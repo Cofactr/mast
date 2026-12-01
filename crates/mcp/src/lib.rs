@@ -23,6 +23,7 @@
 //! in a terminal) the original unattributed tools work as before.
 
 mod jsonrpc;
+mod display_cards;
 mod mast;
 mod tools;
 mod transcript;
