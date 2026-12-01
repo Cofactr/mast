@@ -61,6 +61,7 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerState {
     Working,
+    Stale,
     Waiting,
     Idle,
     Errored,
@@ -153,6 +154,9 @@ pub(crate) fn gather_workers(
         let status = summary["status"].as_str().unwrap_or("unknown");
         let state = if status == "working" {
             WorkerState::Working
+        } else if status.starts_with("working (stale") {
+            partial = true;
+            WorkerState::Stale
         } else if status == "errored" {
             WorkerState::Errored
         } else if status == "awaitingInput" || (status == "idle" && !open.is_empty()) {
@@ -230,19 +234,29 @@ pub(crate) fn local_time(time: DateTime<Utc>) -> String {
 }
 
 fn state_line(snapshot: &WorkerSnapshot) -> String {
-    let count = |state| snapshot.workers.iter().filter(|w| w.state == state).count();
+    let (mut working, mut waiting, mut idle, mut errored, mut stale) = (0, 0, 0, 0, 0);
+    for worker in &snapshot.workers {
+        match worker.state {
+            WorkerState::Working => working += 1,
+            WorkerState::Waiting => waiting += 1,
+            WorkerState::Idle => idle += 1,
+            WorkerState::Errored => errored += 1,
+            WorkerState::Stale => stale += 1,
+        }
+    }
     format!(
-        "{} {}: {} working, {} waiting on you, {} idle, {} errored{}",
+        "{} {}: {} working, {} waiting on you, {} idle, {} errored{}{}",
         snapshot.workers.len(),
         if snapshot.workers.len() == 1 {
             "worker"
         } else {
             "workers"
         },
-        count(WorkerState::Working),
-        count(WorkerState::Waiting),
-        count(WorkerState::Idle),
-        count(WorkerState::Errored),
+        working,
+        waiting,
+        idle,
+        errored,
+        if stale > 0 { format!(", {stale} host may be offline") } else { String::new() },
         if snapshot.partial { " (partial)" } else { "" }
     )
 }
@@ -252,6 +266,7 @@ pub(crate) fn workers(snapshot: &WorkerSnapshot, note: Option<&str>) -> String {
     for worker in &snapshot.workers {
         let state = match worker.state {
             WorkerState::Working => "working",
+            WorkerState::Stale => "host may be offline",
             WorkerState::Waiting => "waiting on you",
             WorkerState::Idle => "idle",
             WorkerState::Errored => "errored",
@@ -292,6 +307,7 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
     for worker in snapshot.workers.iter().take(6) {
         let state = match worker.state {
             WorkerState::Working => "working",
+            WorkerState::Stale => "host may be offline",
             WorkerState::Waiting => "waiting on you",
             WorkerState::Idle => "idle",
             WorkerState::Errored => "errored",
@@ -456,6 +472,16 @@ mod tests {
         let snapshot = gather_workers(&tree, &summaries, "self", false, Some("fixture"), now);
         assert_eq!(snapshot.workers.len(), 1);
         assert_eq!(snapshot.workers[0].title, "Worker");
+    }
+
+    #[test]
+    fn stale_worker_is_present_with_an_offline_warning() {
+        let tree = serde_json::json!({"chats":[{"id":"worker"}],"children":[]});
+        let summaries = vec![serde_json::json!({"id":"worker","title":"Build","status":"working (stale — host may be offline)"})];
+        let snapshot = gather_workers(&tree, &summaries, "self", true, Some("fixture"), Utc::now());
+        assert_eq!(snapshot.workers.len(), 1);
+        assert_eq!(snapshot.workers[0].state, WorkerState::Stale);
+        assert!(workers(&snapshot, None).contains("host may be offline"));
     }
 
     #[test]

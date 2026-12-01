@@ -36,12 +36,11 @@ impl Tools {
                     }
                 },
                 self.zeron.chats(),
-                self.zeron.spaces(),
                 self.zeron.sessions()
             )
         })
         .await;
-        let (outline, chats, spaces, sessions) = match facts {
+        let (outline, chats, sessions) = match facts {
             Ok(Ok(facts)) => facts,
             _ => {
                 return Ok(crate::display_cards::unavailable(
@@ -56,10 +55,19 @@ impl Tools {
                 .ok()
                 .and_then(Result::ok)
                 .flatten();
-        let summaries: Vec<Value> = chats
-            .iter()
-            .map(|chat| summarize_chat(chat, &spaces, &sessions))
-            .collect();
+        let mut sessions_by_chat: std::collections::HashMap<&str, Vec<&Session>> = std::collections::HashMap::new();
+        for session in &sessions { sessions_by_chat.entry(&session.chat_id).or_default().push(session); }
+        let summaries: Vec<Value> = chats.iter().map(|chat| {
+            let session = sessions_by_chat.get(chat.id.as_str()).and_then(|sessions| {
+                sessions.iter().find(|session| session.device_id == chat.device_id).copied()
+                    .or_else(|| sessions.iter().copied().max_by_key(|session| session.updated_at))
+            });
+            let (status, _) = status_of(session);
+            json!({"id":chat.id, "title":chat.title, "parentChatId":chat.parent_chat_id,
+                "archived":chat.archived, "status":status, "harness":chat.config.as_ref().map(|config| config.harness),
+                "model":match chat.model_display() { ChatModelDisplay::Actual { actual, .. } => Some(actual), ChatModelDisplay::Configured(model) => Some(model), ChatModelDisplay::Default => None },
+                "lastMessageAt":chat.last_message_at, "createdAt":chat.created_at})
+        }).collect();
         let mut snapshot = crate::display_cards::gather_workers(
             &outline["tree"],
             &summaries,
