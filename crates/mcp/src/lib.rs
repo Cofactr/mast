@@ -24,6 +24,7 @@
 
 mod jsonrpc;
 mod display_cards;
+mod display_system;
 mod mast;
 mod tools;
 mod transcript;

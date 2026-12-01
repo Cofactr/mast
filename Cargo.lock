@@ -5222,6 +5222,7 @@ dependencies = [
  "chrono",
  "ctor",
  "futures",
+ "libc",
  "mast-doc",
  "mast-engine",
  "mast-harness",
