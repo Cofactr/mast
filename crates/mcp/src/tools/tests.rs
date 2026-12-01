@@ -169,7 +169,7 @@ impl RpcService for World {
                     .unwrap()
                     .push((method.to_owned(), params.clone()));
                 if params["tool"] == agent_tool_names::DISPLAY_SCOPE {
-                    return Ok(RpcReply::Value(json!({"truncated":false,"tree":{
+                    return Ok(RpcReply::Value(json!({"truncated":false,"openRequests":[{"text":"Choose a target"}],"tree":{
                         "chats":[{"id":"chat-alpha-1"},{"id":"chat-beta-2"}],
                         "openUserActionRequests":[{"originChatId":"chat-alpha-1","text":"Choose a target"}],
                         "children":[]
