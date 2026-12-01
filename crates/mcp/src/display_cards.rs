@@ -73,6 +73,7 @@ pub(crate) struct Worker {
     pub harness: String,
     pub model: String,
     pub state: WorkerState,
+    pub started_at: Option<DateTime<Utc>>,
     pub last_activity: Option<DateTime<Utc>>,
     pub requests: Vec<String>,
 }
@@ -173,6 +174,9 @@ pub(crate) fn gather_workers(
             .or_else(|| summary["createdAt"].as_str())
             .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
             .map(|time| time.with_timezone(&Utc));
+        let started_at = summary["startedAt"].as_str()
+            .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+            .map(|time| time.with_timezone(&Utc));
         let url =
             workspace_locator.map(|locator| format!("mast://open/chat/{id}?workspace={locator}"));
         workers.push(Worker {
@@ -181,6 +185,7 @@ pub(crate) fn gather_workers(
             harness: text("harness", "harness unknown"),
             model: text("model", "default model"),
             state,
+            started_at,
             last_activity,
             requests: open,
         });
@@ -221,6 +226,15 @@ fn age(now: DateTime<Utc>, then: Option<DateTime<Utc>>) -> String {
     } else {
         format!("active {} days ago", seconds / 86400)
     }
+}
+
+fn elapsed(now: DateTime<Utc>, then: Option<DateTime<Utc>>) -> String {
+    let Some(then) = then else { return "elapsed time unknown".into(); };
+    let seconds = (now - then).num_seconds().max(0);
+    if seconds < 60 { "less than a minute elapsed".into() }
+    else if seconds < 3600 { format!("{} min elapsed", seconds / 60) }
+    else if seconds < 86400 { format!("{} hr elapsed", seconds / 3600) }
+    else { format!("{} days elapsed", seconds / 86400) }
 }
 
 pub(crate) fn local_time(time: DateTime<Utc>) -> String {
@@ -279,6 +293,9 @@ pub(crate) fn workers(snapshot: &WorkerSnapshot, note: Option<&str>) -> String {
             state,
             age(snapshot.fetched_at, worker.last_activity)
         ));
+        if worker.state == WorkerState::Working {
+            lines.push(format!("  {} · ETA unknown", elapsed(snapshot.fetched_at, worker.started_at)));
+        }
         for request in &worker.requests {
             lines.push(format!("  Needs you: {}", single_line(request)));
         }
@@ -312,10 +329,10 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
             WorkerState::Idle => "idle",
             WorkerState::Errored => "errored",
         };
-        lines.push(format!(
-            "- {}: {state}",
-            reference(&worker.title, worker.url.as_deref())
-        ));
+        let duration = if worker.state == WorkerState::Working {
+            format!(" · {} · ETA unknown", elapsed(snapshot.fetched_at, worker.started_at))
+        } else { String::new() };
+        lines.push(format!("- {}: {state}{duration}", reference(&worker.title, worker.url.as_deref())));
     }
     if snapshot.workers.len() > 6 {
         lines.push(format!("- {} more workers", snapshot.workers.len() - 6));
@@ -426,6 +443,7 @@ mod tests {
                 harness: "codex".into(),
                 model: "model".into(),
                 state: WorkerState::Waiting,
+                started_at: None,
                 last_activity: Some(now - chrono::Duration::minutes(5)),
                 requests: vec!["Choose a target".into()],
             }],
@@ -485,6 +503,16 @@ mod tests {
     }
 
     #[test]
+    fn working_worker_shows_elapsed_time_and_unknown_eta() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
+        let tree = serde_json::json!({"chats":[{"id":"worker"}],"children":[]});
+        let summaries = vec![serde_json::json!({"id":"worker","title":"Build","status":"working","startedAt":"2026-12-01T11:45:00Z"})];
+        let snapshot = gather_workers(&tree, &summaries, "self", true, Some("fixture"), now);
+        assert!(workers(&snapshot, None).contains("15 min elapsed · ETA unknown"));
+        assert!(status(&snapshot, &[], None).contains("15 min elapsed · ETA unknown"));
+    }
+
+    #[test]
     fn status_and_system_explain_unavailable_sources_and_compare_disk() {
         let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
         let snapshot = WorkerSnapshot {
@@ -524,6 +552,7 @@ mod tests {
                 harness: "codex".into(),
                 model: "default".into(),
                 state: WorkerState::Idle,
+                started_at: None,
                 last_activity: None,
                 requests: vec![],
             })

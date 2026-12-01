@@ -66,7 +66,7 @@ impl Tools {
             json!({"id":chat.id, "title":chat.title, "parentChatId":chat.parent_chat_id,
                 "archived":chat.archived, "status":status, "harness":chat.config.as_ref().map(|config| config.harness),
                 "model":match chat.model_display() { ChatModelDisplay::Actual { actual, .. } => Some(actual), ChatModelDisplay::Configured(model) => Some(model), ChatModelDisplay::Default => None },
-                "lastMessageAt":chat.last_message_at, "createdAt":chat.created_at})
+                "lastMessageAt":chat.last_message_at, "createdAt":chat.created_at, "startedAt":session.and_then(|session| session.started_at)})
         }).collect();
         let mut snapshot = crate::display_cards::gather_workers(
             &outline["tree"],
