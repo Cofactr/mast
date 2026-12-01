@@ -2258,6 +2258,20 @@ fn stored_display_card_replaces_its_successful_tool_chip() {
 }
 
 #[test]
+fn display_card_rows_use_the_stored_snapshot() {
+    let card = MessagePart::Card { id:"card".into(),
+        card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working","sections":[{"title":"Workers","rows":[{"text":"Snapshot wording"}]}],"asOf":"3:52 PM today"}),
+        text:"Fallback\nDifferent wording".into() };
+    let entry = assistant("message", MessageStatus::Complete, vec![card]);
+    let rows = rows_for_entry(&entry, false, &mut parse);
+    let RowKind::DisplayCard { tree, .. } = &rows[0].kind else { panic!("missing card") };
+    let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
+    assert!(body.contains("Snapshot wording"));
+    assert!(body.contains("As of 3:52 PM today"));
+    assert!(!body.contains("Different wording"));
+}
+
+#[test]
 fn activity_fold_keeps_card_final_reply_and_error_visible() {
     let entry = assistant("message", MessageStatus::Complete, vec![
         text_part("narration", "Starting work."), tool_part("call", "pwd"),
@@ -2283,6 +2297,14 @@ fn activity_fold_keeps_failed_tools_and_required_actions_visible() {
     let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
     assert!(rows.iter().any(|row| matches!(&row.kind, RowKind::ToolGroup { tools, .. } if tools.iter().any(|tool| tool.is_error))));
     assert!(!rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+    let mut request = tool_part("request-only", "unused");
+    if let MessagePart::Tool { call, .. } = &mut request {
+        *call = ToolCall::Mcp { server:"mast".into(), tool:"work_outline_create_user_action_request".into(), input:None };
+    }
+    let entry = assistant("request", MessageStatus::Complete, vec![request, text_part("final", "Decision needed")]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    assert!(!rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
 }
 
 #[gpui::test]
@@ -2291,6 +2313,17 @@ fn activity_preference_can_be_overridden_per_chat(cx: &mut gpui::TestAppContext)
         crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| settings.show_all_turn_activity = false);
         transcript.update(cx, |this, cx| { this.last_source = None; this.sync(cx); });
         assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+        transcript.update(cx, |this, cx| {
+            let id = this.rows.iter().find(|row| matches!(row.kind, RowKind::ActivityLog { .. })).unwrap().id.clone();
+            this.toggle_fold(id.clone(), 0.0, false);
+            this.last_source = None;
+            this.sync(cx);
+            assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+            this.toggle_fold(id, 0.0, false);
+            this.last_source = None;
+            this.sync(cx);
+            assert!(!this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+        });
         crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| {
             settings.chat_activity_overrides.insert("chat-a".into(), true);
         });

@@ -378,6 +378,26 @@ impl SessionDoc {
         }
     }
 
+    fn index_display_system(&self, part: &MessagePart) -> Result<(), DocError> {
+        if let MessagePart::Card { card, .. } = part {
+            if card["kind"] == "display_system" {
+                if let (Some(label), Some(captured)) = (card["diskFreeLabel"].as_str(), card["capturedAtMillis"].as_i64()) {
+                    let value = serde_json::json!({"label":label, "capturedAtMillis":captured}).to_string();
+                    self.doc.get_map("meta").insert("lastDisplaySystem", value.as_str())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Most recent persisted system measurement, maintained when its card is committed.
+    pub fn last_display_system(&self) -> Option<serde_json::Value> {
+        match self.doc.get_map("meta").get("lastDisplaySystem") {
+            Some(loro::ValueOrContainer::Value(LoroValue::String(value))) => serde_json::from_str(value.as_str()).ok(),
+            _ => None,
+        }
+    }
+
     /// Insert a complete message entry (user/system messages, command-side inserts).
     /// Streaming assistant entries go through [`SegmentWriter`].
     pub fn push_message(&self, entry: &SessionMessageEntry) -> Result<(), DocError> {
@@ -387,6 +407,7 @@ impl SessionDoc {
         let parts = map.insert_container("parts", LoroList::new())?;
         for part in &entry.parts {
             push_part(&parts, part)?;
+            self.index_display_system(part)?;
         }
         self.doc.commit();
         Ok(())
@@ -1257,6 +1278,7 @@ impl<'a> SegmentWriter<'a> {
             match self.written.get(i) {
                 None => {
                     push_part(&parts, part)?;
+                    self.doc.index_display_system(part)?;
                     self.written.push(part.clone());
                     dirty = true;
                 }
@@ -1537,12 +1559,17 @@ mod tests {
         let doc = SessionDoc::init("cards").unwrap();
         let mut writer = SegmentWriter::begin(&doc, "a", "owner", 1).unwrap();
         let mut parts = vec![];
-        let card = serde_json::json!({"version":1,"stateLine":"Working"});
+        let card = serde_json::json!({"version":1,"kind":"display_system","stateLine":"Working","diskFreeLabel":"12.0 GiB","capturedAtMillis":42});
         fold_event_into_parts(&mut parts, &AgentEvent::DisplayCard {
             id:"card-1".into(), card:card.clone(), text:"Working".into(),
         });
         writer.sync(&parts).unwrap();
         assert!(matches!(&doc.read_entries().unwrap()[0].parts[0], MessagePart::Card { card: stored, text, .. } if *stored == card && text == "Working"));
+        assert_eq!(doc.last_display_system().unwrap()["label"], "12.0 GiB");
+        let imported = LoroDoc::new();
+        imported.import(&doc.export_snapshot().unwrap()).unwrap();
+        let reopened = SessionDoc::from_doc(imported);
+        assert_eq!(reopened.last_display_system().unwrap()["capturedAtMillis"], 42);
     }
 
     #[test]

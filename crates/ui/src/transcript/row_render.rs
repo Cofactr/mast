@@ -1,5 +1,24 @@
 use super::*;
 
+fn display_snapshot_age(captured: i64, now: i64) -> String {
+    let seconds = now.saturating_sub(captured).max(0) / 1000;
+    if seconds < 60 { "just now".into() }
+    else if seconds < 3600 { format!("{} min ago", seconds / 60) }
+    else if seconds < 86400 { format!("{} hr ago", seconds / 3600) }
+    else { format!("{} days ago", seconds / 86400) }
+}
+
+#[cfg(test)]
+mod display_age_tests {
+    use super::display_snapshot_age;
+    #[test]
+    fn age_uses_elapsed_time_and_handles_clock_changes() {
+        assert_eq!(display_snapshot_age(1_000, 2_000), "just now");
+        assert_eq!(display_snapshot_age(1_000, 121_000), "2 min ago");
+        assert_eq!(display_snapshot_age(2_000, 1_000), "just now");
+    }
+}
+
 struct RowFrame {
     theme: Theme,
     identity: gpui::Hsla,
@@ -143,7 +162,7 @@ impl Transcript {
         let identity = frame.identity;
         let workspace_root = &frame.workspace_root;
         Some(match &row.kind {
-            RowKind::ActivityLog { steps, .. } => {
+            RowKind::ActivityLog { steps, overridden, .. } => {
                 let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(false);
                 let row_id = row.id.clone();
                 let toggle = crate::components::conversation_message_expander(theme, &row.id, open, 20.0)
@@ -155,7 +174,6 @@ impl Transcript {
                 let mut body = div().w_full().flex().flex_col().gap(px(6.0))
                     .child(div().flex().items_center().justify_between().child(format!("Activity · {steps} steps")).child(toggle));
                 if let Some(chat_id) = self.chat_id.clone() {
-                    let overridden = crate::settings::current(cx).chat_activity_overrides.contains_key(&chat_id);
                     let reset_id = chat_id.clone();
                     body = body.child(div().id(SharedString::from(format!("{}-show-all", row.id))).cursor_pointer().text_color(theme.accent).child("Show everything in this chat")
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -163,7 +181,7 @@ impl Transcript {
                             this.last_source = None;
                             this.sync(cx);
                         })));
-                    if overridden {
+                    if *overridden {
                         body = body.child(div().id(SharedString::from(format!("{}-default", row.id))).cursor_pointer().text_color(theme.text_muted).child("Use default")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| { settings.chat_activity_overrides.remove(&reset_id); });
@@ -207,7 +225,8 @@ impl Transcript {
                 let mut body = div().w_full().flex().flex_col().gap(px(6.0))
                     .child(div().flex().items_center().justify_between()
                         .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
-                        .child(toggle));
+                        .child(toggle))
+                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_metadata_chip("Local · not sent to the agent".into(), theme)));
                 if open {
                     let options = RenderOptions {
                         tasks: None, media: None, row_key: row.id.clone(), veil: None,
@@ -218,6 +237,9 @@ impl Transcript {
                     };
                     for (index, block) in tree.blocks.iter().enumerate() {
                         body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                    }
+                    if let Some(captured) = card["capturedAtMillis"].as_i64() {
+                        body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
                     }
                 }
                 crate::components::section_card(theme).child(body).into_any_element()

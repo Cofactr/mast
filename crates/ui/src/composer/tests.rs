@@ -1272,6 +1272,30 @@ fn mention_token_requires_a_token_boundary_and_tracks_full_token() {
 }
 
 #[test]
+fn local_display_commands_match_only_complete_commands() {
+    assert_eq!(local_display_command("/status"), Some("display_status"));
+    assert_eq!(local_display_command("/workers"), Some("display_workers"));
+    assert_eq!(local_display_command("/system"), Some("display_system"));
+    assert_eq!(local_display_command("/status please"), None);
+    assert_eq!(local_display_command("/other"), None);
+}
+
+#[gpui::test]
+fn local_display_submit_never_falls_through_to_agent_send(cx: &mut gpui::TestAppContext) {
+    let state = cx.new(|_| AppState::new());
+    let composer = cx.new(|cx| Composer::new(state, cx));
+    composer.update(cx, |composer, cx| {
+        for command in ["/status", "/workers", "/system"] {
+            composer.input.update(cx, |input, cx| input.set_text(command, cx));
+            composer.on_submit(cx);
+            assert_eq!(composer.failure.as_deref(), Some("Engine not connected"));
+            assert!(composer.failed_send.is_none());
+            assert_eq!(composer.input.read(cx).text(), command);
+        }
+    });
+}
+
+#[test]
 fn slash_token_at_prompt_start_is_unchanged() {
     assert_eq!(
         slash_token("/comp", 5),

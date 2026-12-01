@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Clone)]
 pub enum RowKind {
-    ActivityLog { rows: Arc<Vec<Row>>, steps: usize },
+    ActivityLog { rows: Arc<Vec<Row>>, steps: usize, overridden: bool },
     ActivityPreference { overridden: bool },
     DisplayCard {
         card: Arc<serde_json::Value>,

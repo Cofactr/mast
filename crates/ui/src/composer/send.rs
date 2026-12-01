@@ -38,6 +38,36 @@ struct PreparedSend {
 }
 
 impl Composer {
+    pub(super) fn send_local_display(&mut self, display: &'static str, command: String, cx: &mut Context<Self>) {
+        let Some(engine) = self.state.read(cx).engine().cloned() else {
+            self.failure = Some("Engine not connected".into()); self.failure_key = None; cx.notify(); return;
+        };
+        let Some(chat_id) = self.state.read(cx).selected_chat.clone() else {
+            self.failure = Some("Open a chat to use this command.".into()); self.failure_key = None; cx.notify(); return;
+        };
+        self.input.update(cx, |input, cx| input.set_text("", cx));
+        self.drafts.remove(&self.current_key);
+        self.failure = None;
+        if self.local_display_tools.as_ref().is_none_or(|(previous, _)| !previous.same_connection(&engine)) {
+            let mast = mast_mcp::Mast::with_shared_client(engine.client_arc());
+            self.local_display_tools = Some((engine, std::sync::Arc::new(mast_mcp::Tools::new(std::sync::Arc::new(mast)))));
+        }
+        let tools = self.local_display_tools.as_ref().expect("display tools initialized").1.clone();
+        let failure_chat_id = chat_id.clone();
+        let task = gpui_tokio::Tokio::spawn(cx, async move {
+            tools.display_local(display, &chat_id).await.map_err(|error| error.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await.map_err(|error| error.to_string()).and_then(|result| result);
+            if let Err(error) = result {
+                this.update(cx, |this, cx| {
+                    this.restore_failed_text(&failure_chat_id, &command, &error, cx);
+                    cx.notify();
+                }).ok();
+            }
+        }).detach();
+    }
+
     /// Queue a Run doc command with an optimistic echo — or, with the agent
     /// busy, park the message on the chat's pending queue instead. New chats
     /// thread the picked config in: worktree creation (when the isolated toggle

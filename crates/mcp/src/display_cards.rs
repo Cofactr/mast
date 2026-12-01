@@ -31,7 +31,7 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
             let candidate = &remainder[start + 1..];
             let Some((label, after_label)) = candidate.split_once("](") else { break };
             let Some((target, after_target)) = after_label.split_once(')') else { break };
-            if target.starts_with("mast://") || target.starts_with("mast-artifact:") || target.starts_with("https://") {
+            if target.starts_with("mast://") || target.starts_with("mast-item:") || target.starts_with("mast-artifact:") || target.starts_with("https://") {
                 links.push(serde_json::json!({"label": label, "target": target}));
             }
             remainder = after_target;
@@ -41,14 +41,21 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
     if !rows.is_empty() {
         sections.push(serde_json::json!({"title":title, "rows":rows}));
     }
-    serde_json::json!({
+    let mut card = serde_json::json!({
         "version": 1,
         "kind": name,
         "state": if state_line.contains("partial") { "partial" } else { "ok" },
         "stateLine": state_line,
         "sections": sections,
         "asOf": as_of,
-    })
+        "capturedAtMillis": Utc::now().timestamp_millis(),
+    });
+    if name == "display_system" {
+        if let Some(label) = state_line.strip_prefix("Disk: ").and_then(|line| line.split_once(" free").map(|(label, _)| label)) {
+            card["diskFreeLabel"] = serde_json::json!(label);
+        }
+    }
+    card
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,7 +346,7 @@ pub(crate) fn unavailable(name: &str, note: Option<&str>) -> String {
 
 pub(crate) fn system(
     free: Option<u64>,
-    previous: Option<u64>,
+    previous: Option<(String, DateTime<Utc>)>,
     sizes: &[crate::display_system::PathSize],
     fetched_at: DateTime<Utc>,
     note: Option<&str>,
@@ -347,7 +354,7 @@ pub(crate) fn system(
     let gib = |bytes: u64| format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0));
     let mut lines = vec![match free {
         Some(bytes) => match previous {
-            Some(before) => format!("Disk: {} free (was {}; partial)", gib(bytes), gib(before)),
+            Some((before, at)) => format!("Disk: {} free (was {} at {}; partial)", gib(bytes), before, local_time(at)),
             None => format!("Disk: {} free (partial)", gib(bytes)),
         },
         None => "Disk: free space unavailable (partial)".into(),
@@ -382,12 +389,13 @@ mod tests {
 
     #[test]
     fn card_snapshot_retains_sections_links_and_time() {
-        let text = "1 worker: working\nNeeds you: 1 open\n- [Review](mast-artifact:abc)\nAs of 3:52 PM today";
+        let text = "1 worker: working\nNeeds you: 1 open\n- [Review](mast-artifact:abc) · [Feature](mast-item:space/item)\nAs of 3:52 PM today";
         let card = card_payload("display_status", text);
         assert_eq!(card["stateLine"], "1 worker: working");
         assert_eq!(card["asOf"], "3:52 PM today");
         assert_eq!(card["sections"][0]["title"], "Needs you");
         assert_eq!(card["sections"][0]["rows"][1]["links"][0]["target"], "mast-artifact:abc");
+        assert_eq!(card["sections"][0]["rows"][1]["links"][1]["target"], "mast-item:space/item");
     }
 
     #[test]
@@ -464,8 +472,8 @@ mod tests {
         assert!(card.contains("1 ready to merge"));
         assert!(card.contains("Running long jobs: unavailable"));
         let gib = 1024 * 1024 * 1024;
-        let card = system(Some(3 * gib), Some(2 * gib), &[], now, None);
-        assert!(card.starts_with("Disk: 3.0 GiB free (was 2.0 GiB; partial)"));
+        let card = system(Some(3 * gib), Some(("2.0 GiB".into(), now)), &[], now, None);
+        assert!(card.starts_with("Disk: 3.0 GiB free (was 2.0 GiB at "));
         assert!(!card.contains("2026-12-01T12:00:00"));
     }
 

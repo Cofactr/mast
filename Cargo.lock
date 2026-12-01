@@ -5426,6 +5426,7 @@ dependencies = [
  "mast-doc",
  "mast-engine",
  "mast-harness",
+ "mast-mcp",
  "mast-proto",
  "mast-rpc",
  "mast-sync",

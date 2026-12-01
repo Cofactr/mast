@@ -231,7 +231,11 @@ impl Transcript {
                         self.activity_cache.insert(entry.id.clone(), CachedRows { fingerprint, rows: folded.clone() });
                         folded
                     };
-                    for row in folded {
+                    for mut row in folded {
+                        if let RowKind::ActivityLog { overridden, .. } = &mut row.kind {
+                            *overridden = override_value.is_some();
+                            row.version = row.version.wrapping_mul(2).wrapping_add(*overridden as u64);
+                        }
                         let expanded = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(false);
                         if expanded {
                             if let RowKind::ActivityLog { rows, .. } = &row.kind {

@@ -4,14 +4,16 @@ use super::*;
 /// questions, errors and its final prose inline.
 pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
     let turn_start = rows.first().is_some_and(|row| row.turn_start);
-    let first_final = rows.iter().rposition(|row| matches!(row.kind, RowKind::Markdown { .. })).map(|last| {
+    let last_action = rows.iter().rposition(|row| matches!(row.kind, RowKind::ToolGroup { .. } | RowKind::DisplayCard { .. } | RowKind::InputChip { .. }));
+    let first_final = rows.iter().rposition(|row| matches!(row.kind, RowKind::Markdown { .. }))
+        .filter(|last| last_action.is_none_or(|action| *last > action)).map(|last| {
         let mut first = last;
         while first > 0 && matches!(rows[first - 1].kind, RowKind::Markdown { .. }) { first -= 1; }
         first
     }).unwrap_or(usize::MAX);
     let mut visible = Vec::new();
     let mut quiet = Vec::new();
-    for (index, row) in rows.into_iter().enumerate() {
+    for (index, mut row) in rows.into_iter().enumerate() {
         let fold = match &row.kind {
             RowKind::Markdown { .. } => index < first_final,
             RowKind::ToolGroup { tools, .. } => tools.iter().all(|tool| {
@@ -25,7 +27,15 @@ pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
             }),
             _ => false,
         };
-        if fold { quiet.push(row); } else { visible.push(row); }
+        if fold {
+            quiet.push(row);
+        } else {
+            if let RowKind::ToolGroup { tools, auto_open, .. } = &mut row.kind {
+                *auto_open = true;
+                row.version = tool_fingerprint(tools, true);
+            }
+            visible.push(row);
+        }
     }
     if quiet.is_empty() { return visible; }
     let entry_id = quiet[0].entry_id.clone();
@@ -38,7 +48,7 @@ pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
     let steps = quiet.iter().map(|row| match &row.kind { RowKind::ToolGroup { tools, .. } => tools.len(), _ => 1 }).sum();
     visible.push(Row {
         id: format!("{}#activity", entry_id).into(), version, turn_start: false,
-        entry_id, timestamp: None, copy_text: None, kind: RowKind::ActivityLog { rows: Arc::new(quiet), steps },
+        entry_id, timestamp: None, copy_text: None, kind: RowKind::ActivityLog { rows: Arc::new(quiet), steps, overridden: false },
     });
     if let Some(first) = visible.first_mut() { first.turn_start = turn_start; }
     visible
@@ -330,7 +340,16 @@ pub fn rows_for_entry(
                     }
                     MessagePart::Card { id: part_id, card, text } => {
                         let key = format!("{}#{}", entry.id, part_id);
-                        let body = text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n");
+                        let body = if card["version"] == 1 && card["sections"].is_array() {
+                            let mut lines: Vec<&str> = card["sections"].as_array().into_iter().flatten()
+                                .flat_map(|section| section["rows"].as_array().into_iter().flatten())
+                                .filter_map(|row| row["text"].as_str()).collect();
+                            let as_of = card["asOf"].as_str().filter(|time| !time.is_empty()).map(|time| format!("As of {time}"));
+                            if let Some(time) = &as_of { lines.push(time); }
+                            lines.join("\n\n")
+                        } else {
+                            text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n")
+                        };
                         rows.push(Row {
                             id: key.clone().into(),
                             version: fnv1a(text.as_bytes()),

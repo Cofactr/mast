@@ -9,6 +9,12 @@ pub struct ConversationDeepLink {
     pub workspace: String,
 }
 
+pub fn parse_mast_item_link(url: &str) -> Option<(String, String)> {
+    let (space, item) = url.strip_prefix("mast-item:")?.split_once('/')?;
+    let valid = |value: &str| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+    (valid(space) && valid(item)).then(|| (space.to_owned(), item.to_owned()))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessConversationLink {
     pub label: &'static str,
@@ -118,6 +124,13 @@ fn decode_component(value: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn item_links_accept_only_a_space_and_item_identifier() {
+        assert_eq!(parse_mast_item_link("mast-item:space-1/item_2"), Some(("space-1".into(), "item_2".into())));
+        assert_eq!(parse_mast_item_link("mast-item:space/../item"), None);
+        assert_eq!(parse_mast_item_link("mast-item:/item"), None);
+    }
 
     fn harness_chat(harness: HarnessId) -> Chat {
         Chat {

@@ -2811,6 +2811,50 @@ impl RpcService for EngineRpc {
             }
             // Agent tools: local to the engine that minted the token (not in
             // `forwardable`, so `targetDeviceId` is ignored).
+            methods::DISPLAY_SCOPE_LOCAL => {
+                let chat_id = params["chatId"].as_str().ok_or_else(|| RpcError::BadParams("chatId is required".into()))?;
+                let result = self.agent_tools.display_scope_for_chat(chat_id).map_err(|error| RpcError::Failed(error.to_wire_message()))?;
+                RpcReply::value(&result)
+            }
+            methods::DISPLAY_PREVIOUS_SYSTEM => {
+                let chat_id = params["chatId"].as_str().ok_or_else(|| RpcError::BadParams("chatId is required".into()))?;
+                if self.workspace.chat(chat_id).map_err(|error| RpcError::Failed(error.to_string()))?.is_none() {
+                    return Err(RpcError::BadParams("chat not found".into()));
+                }
+                let handle = self.doc_host.open(chat_id).map_err(|error| RpcError::Failed(error.to_string()))?;
+                if let Some(previous) = handle.doc().last_display_system() {
+                    return RpcReply::value(&Some(previous));
+                }
+                let entries = handle.doc().read_opening_tail(512).map_err(|error| RpcError::Failed(error.to_string()))?;
+                let previous = entries.iter().rev().flat_map(|entry| entry.parts.iter().rev()).find_map(|part| match part {
+                    mast_doc::MessagePart::Card { card, .. } if card["kind"] == "display_system" => {
+                        Some(serde_json::json!({"label":card["diskFreeLabel"], "capturedAtMillis":card["capturedAtMillis"]}))
+                    }
+                    _ => None,
+                });
+                RpcReply::value(&previous)
+            }
+            methods::DISPLAY_CARD_LOCAL => {
+                let chat_id = params["chatId"].as_str().ok_or_else(|| RpcError::BadParams("chatId is required".into()))?;
+                let mut card = params["card"].clone();
+                let text = params["text"].as_str().ok_or_else(|| RpcError::BadParams("text is required".into()))?;
+                if card["version"] != 1 || !matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")) || text.len() > 16384 || serde_json::to_vec(&card).map_or(true, |bytes| bytes.len() > 32768) {
+                    return Err(RpcError::BadParams("invalid display card".into()));
+                }
+                if self.workspace.chat(chat_id).map_err(|error| RpcError::Failed(error.to_string()))?.is_none() {
+                    return Err(RpcError::BadParams("chat not found".into()));
+                }
+                card["local"] = serde_json::json!(true);
+                let id = format!("card-{}", uuid::Uuid::new_v4().simple());
+                let handle = self.doc_host.open(chat_id).map_err(|error| RpcError::Failed(error.to_string()))?;
+                handle.doc().push_message(&mast_doc::SessionMessageEntry {
+                    id:id.clone(), role:mast_doc::MessageRole::Assistant,
+                    parts:vec![mast_doc::MessagePart::Card { id:id.clone(), card, text:text.to_owned() }],
+                    created_at:chrono::Utc::now().timestamp_millis(), device_id:self.doc_host.device_id().to_owned(),
+                    status:Some(mast_doc::MessageStatus::Complete), continuation_of:None,
+                }).map_err(|error| RpcError::Failed(error.to_string()))?;
+                RpcReply::value(&serde_json::json!({"id":id}))
+            }
             mast_proto::agent_tools::AUTHENTICATE_METHOD => {
                 let p: mast_proto::agent_tools::AgentAuthenticateParams = parse_params(params)?;
                 let origin = self

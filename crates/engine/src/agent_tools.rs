@@ -2725,6 +2725,22 @@ impl AgentToolsService {
 }
 
 impl AgentToolsService {
+    /// Read the same display scope for a local composer command without a run.
+    pub fn display_scope_for_chat(&self, chat_id: &str) -> Result<Value, AgentToolError> {
+        let chat = self.workspace.chat(chat_id).map_err(|error| AgentToolError::invalid(error.to_string()))?
+            .ok_or_else(|| AgentToolError::invalid("chat not found"))?;
+        let Some(space_id) = chat.space_id.clone() else {
+            return Ok(json!({"spaceScope":true,"projectless":true,"truncated":false,"openRequests":[],"tree":{"chats":[],"children":[]}}));
+        };
+        let context = CallContext {
+            grant: AgentGrant { chat_id: chat.id.clone(), run_id: String::new(), space_id,
+                device_id: chat.device_id.clone(), expires_at: None, ttl: None },
+            workspace: &self.workspace, admin_space: None,
+            chat_title: chat.title.clone().unwrap_or_default(),
+        };
+        self.display_scope(&context)
+    }
+
     fn publish_display(&self, context: &CallContext, arguments: &Value) -> Result<Value, AgentToolError> {
         let card = arguments.get("card").filter(|card| card["version"] == 1 && matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")))
             .ok_or_else(|| AgentToolError::invalid("invalid display card"))?;
@@ -2757,10 +2773,12 @@ impl AgentToolsService {
                 }
             }
         }
+        let item_titles: HashMap<&str, &str> = snapshot.items.iter().map(|item| (item.id.as_str(), item.title.as_str())).collect();
         let open_requests: Vec<Value> = snapshot.user_action_requests.iter()
             .filter(|request| request.is_unresolved())
             .filter(|request| root.is_none() || scoped_items.contains(&request.work_item_id))
-            .map(|request| json!({"text":request.text,"originChatId":request.chat_id,"workItemId":request.work_item_id}))
+            .map(|request| json!({"text":request.text,"originChatId":request.chat_id,"workItemId":request.work_item_id,
+                "workItemTitle":item_titles.get(request.work_item_id.as_str()), "links":request.links}))
             .collect();
         if let Some(root) = root {
             let mut result = self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}))?;
