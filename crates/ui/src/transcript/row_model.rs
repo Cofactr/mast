@@ -2,6 +2,10 @@ use super::*;
 
 #[derive(Clone)]
 pub enum RowKind {
+    DisplayCard {
+        card: Arc<serde_json::Value>,
+        tree: Arc<BlockTree>,
+    },
     GeneratedImage {
         owner: String,
         path: String,

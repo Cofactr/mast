@@ -143,6 +143,34 @@ impl Transcript {
         let identity = frame.identity;
         let workspace_root = &frame.workspace_root;
         Some(match &row.kind {
+            RowKind::DisplayCard { card, tree } => {
+                let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(true);
+                let row_id = row.id.clone();
+                let label = card["state"].as_str().unwrap_or("status").to_owned();
+                let state_line = card["stateLine"].as_str().unwrap_or("Status unavailable").to_owned();
+                let toggle = crate::components::conversation_message_expander(theme, &row.id, open, 20.0)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_fold(row_id.clone(), 0.0, true);
+                        cx.notify();
+                    }));
+                let mut body = div().w_full().flex().flex_col().gap(px(6.0))
+                    .child(div().flex().items_center().justify_between()
+                        .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
+                        .child(toggle));
+                if open {
+                    let options = RenderOptions {
+                        tasks: None, media: None, row_key: row.id.clone(), veil: None,
+                        cache: (!render_cache_disabled()).then(|| self.render_cache.clone()),
+                        now: Instant::now(), copy: Some(self.copy_ui_for(&row.id, cx)),
+                        link: self.link_ui(), workspace_root: workspace_root.clone(), code: None,
+                        find: None, question: None,
+                    };
+                    for (index, block) in tree.blocks.iter().enumerate() {
+                        body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                    }
+                }
+                crate::components::section_card(theme).child(body).into_any_element()
+            }
             RowKind::User {
                 source,
                 text,

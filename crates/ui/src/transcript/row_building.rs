@@ -68,6 +68,15 @@ pub fn rows_for_entry(
     let mut group_ix = 0usize;
     let mut pending_group: Vec<ToolItem> = Vec::new();
     let mut group_last_part_ix = 0usize;
+    // Pair successful display calls with stored cards once per entry build.
+    let mut display_cards = std::collections::HashMap::<String, usize>::new();
+    for part in &entry.parts {
+        if let MessagePart::Card { card, .. } = part {
+            if let Some(kind) = card["kind"].as_str() {
+                *display_cards.entry(kind.to_owned()).or_default() += 1;
+            }
+        }
+    }
 
     let flush_group =
         |rows: &mut Vec<Row>, group: &mut Vec<ToolItem>, group_ix: &mut usize, last_ix: usize| {
@@ -109,6 +118,19 @@ pub fn rows_for_entry(
                 subagent_tail,
                 ..
             } => {
+                let name = match call {
+                    mast_proto::ToolCall::Mcp { tool, .. } => Some(tool.as_str()),
+                    mast_proto::ToolCall::Unknown { name, .. } => Some(name.as_str()),
+                    _ => None,
+                };
+                if *resolved && !*is_error {
+                    if let Some(count) = name.and_then(|name| display_cards.get_mut(name)) {
+                        if *count > 0 {
+                            *count -= 1;
+                            continue;
+                        }
+                    }
+                }
                 let item = ToolItem {
                     part_id: part.id().to_owned(),
                     call: call.clone(),
@@ -261,6 +283,19 @@ pub fn rows_for_entry(
                                 }
                             }
                         }
+                    }
+                    MessagePart::Card { id: part_id, card, text } => {
+                        let key = format!("{}#{}", entry.id, part_id);
+                        let body = text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n");
+                        rows.push(Row {
+                            id: key.clone().into(),
+                            version: fnv1a(text.as_bytes()),
+                            turn_start: false,
+                            entry_id: entry_id.clone(),
+                            timestamp: None,
+                            copy_text: Some(text.clone().into()),
+                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body) },
+                        });
                     }
                     MessagePart::Image {
                         id: part_id,

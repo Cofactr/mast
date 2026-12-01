@@ -2240,6 +2240,52 @@ fn tool_part(id: &str, command: &str) -> MessagePart {
     }
 }
 
+#[test]
+fn stored_display_card_replaces_its_successful_tool_chip() {
+    let mut tool = tool_part("call", "unused");
+    if let MessagePart::Tool { call, .. } = &mut tool {
+        *call = ToolCall::Mcp { server: "mast".into(), tool: "display_status".into(), input: None };
+    }
+    let card = MessagePart::Card {
+        id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status"}), text: "Working".into(),
+    };
+    let entry = assistant("message", MessageStatus::Complete, vec![tool, card]);
+    let rows = rows_for_entry(&entry, false, &mut parse);
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].kind, RowKind::DisplayCard { .. }));
+}
+
+#[gpui::test]
+fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        gpui_base::init(cx);
+        cx.set_global(Theme::dark());
+        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx);
+    });
+    let state = cx.new(|_| AppState::new());
+    state.update(cx, |state, _| {
+        state.selected_chat = Some("chat".into());
+        state.transcript_replayed = true;
+        state.transcript = vec![assistant("message", MessageStatus::Complete, vec![MessagePart::Card {
+            id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status","state":"ok","stateLine":"1 worker: working"}),
+            text: "1 worker: working\n\n[Worker](mast://open/chat/worker?workspace=test)\n\nAs of 3:52 PM today".into(),
+        }])];
+        state.transcript_revision += 1;
+    });
+    let transcript = cx.new(|cx| Transcript::new(state, cx));
+    transcript.update(cx, |this, cx| this.sync(cx));
+    struct Fixture(Entity<Transcript>);
+    impl Render for Fixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.clone()
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. }))));
+}
+
 const MD: &str = "# Title\n\npara one\n\n```rust\nlet x = 1;\n```";
 
 #[test]
