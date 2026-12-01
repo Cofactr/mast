@@ -113,7 +113,7 @@ fn render_one(entry: &SessionMessageEntry, options: RenderOptions) -> RenderedMe
     let mut errors = Vec::new();
     for part in &entry.parts {
         match part {
-            MessagePart::Text { text, .. } => {
+            MessagePart::Text { text, .. } | MessagePart::Card { text, .. } => {
                 if !text.trim().is_empty() {
                     text_parts.push(text.as_str());
                 }

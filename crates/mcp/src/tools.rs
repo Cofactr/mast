@@ -74,6 +74,7 @@ pub struct ToolDef {
 pub struct Tools {
     zeron: Arc<Mast>,
     previous_disk: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    display_sizes: tokio::sync::Mutex<Option<crate::display_system::SizeCache>>,
 }
 
 /// The admin-only workflow pack tools; none takes an idempotency key (apply
@@ -373,7 +374,7 @@ fn last_pending_input(messages: &[RenderedMessage]) -> Option<Value> {
 
 impl Tools {
     pub fn new(zeron: Arc<Mast>) -> Self {
-        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()) }
+        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()), display_sizes: tokio::sync::Mutex::new(None) }
     }
 
     /// The original tools, plus the Work Outline agent tools when the
@@ -456,7 +457,9 @@ impl Tools {
         if matches!(name, "display_status" | "display_workers" | "display_system") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
             let text = self.display(name, origin, args).await.map_err(|error| error.to_string())?;
-            return Ok(json!({"card":crate::display_cards::card_payload(name, &text), "text":text}));
+            let card = crate::display_cards::card_payload(name, &text);
+            self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
+            return Ok(json!({"card":card, "text":text}));
         }
         let result = match name {
             "whoami" => self.whoami(origin).await,

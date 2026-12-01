@@ -320,6 +320,15 @@ fn acknowledge_skill_notices(journal: &RunJournal, chat_id: &str, changes: &[(st
 }
 
 impl SessionsEngine {
+    /// Queue a card into the same ordered event stream as the active run.
+    pub fn publish_display_card(&self, chat_id: &str, run_id: &str, card: serde_json::Value, text: String) -> bool {
+        let runs = lock(&self.inner.runs);
+        let Some(run) = runs.get(chat_id).filter(|run| run.run_id == run_id) else { return false; };
+        run.engine_tx.send(AgentEvent::DisplayCard {
+            id: format!("card-{}", uuid::Uuid::new_v4().simple()), card, text,
+        }).is_ok()
+    }
+
     /// Read-side backfill for chats that ran before `actual_model` existed:
     /// fill it from the `SessionStarted` events the run journal kept. Only
     /// touches chats with no recorded model, and skips ones whose journal has not
@@ -4407,6 +4416,25 @@ mod tests {
         assert_eq!(skill_read_paths(&mast_proto::ToolCall::Exec { command: "cat ~/.agents/skills/planner/SKILL.md".into() }, home), vec![expected]);
         assert!(skill_read_paths(&mast_proto::ToolCall::Exec { command: "cat ~/.agents/skills/planner/SKILL.md | head".into() }, home).is_empty());
         assert!(skill_read_paths(&mast_proto::ToolCall::ReadFile { path: "~/.agents/skills/../SKILL.md".into() }, home).is_empty());
+    }
+
+    #[tokio::test]
+    async fn display_card_is_sent_only_to_the_matching_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Arc::new(RunJournal::open(dir.path()).unwrap());
+        let sessions = SessionsEngine::new("device".into(), journal, Arc::new(HarnessRegistry::new()));
+        let (sender, _) = mpsc::channel(1);
+        let (cancel, _) = watch::channel(false);
+        let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+        lock(&sessions.inner.runs).insert("chat".into(), RunHandle {
+            run_id:"run".into(), steerable:true, runtime_config:RuntimeConfig::from_request(HarnessId::Mock, &request()),
+            steer_tx:sender, interrupt_token:CancellationToken::new(), cancel, engine_tx,
+            pending_inputs:Arc::new(Mutex::new(HashMap::new())), routed_steers:Arc::new(Mutex::new(std::collections::VecDeque::new())),
+        });
+        let card = serde_json::json!({"version":1,"stateLine":"Working"});
+        assert!(!sessions.publish_display_card("chat", "other", card.clone(), "Working".into()));
+        assert!(sessions.publish_display_card("chat", "run", card.clone(), "Working".into()));
+        assert!(matches!(engine_rx.recv().await, Some(AgentEvent::DisplayCard { card: received, text, .. }) if received == card && text == "Working"));
     }
 
     #[tokio::test]

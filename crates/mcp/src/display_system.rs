@@ -3,11 +3,25 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub(crate) struct PathSize {
     pub path: PathBuf,
     pub bytes: u64,
     pub incomplete: bool,
     pub unavailable: bool,
+}
+
+pub(crate) struct SizeCache {
+    pub paths: Vec<PathBuf>,
+    pub measured_at: chrono::DateTime<chrono::Utc>,
+    pub completed_at: Instant,
+    pub sizes: Vec<PathSize>,
+}
+
+impl SizeCache {
+    pub fn is_fresh(&self, paths: &[PathBuf], now: Instant) -> bool {
+        self.paths == paths && now.saturating_duration_since(self.completed_at) < Duration::from_secs(30)
+    }
 }
 
 /// Count apparent file sizes without following symlinks or crossing the
@@ -134,5 +148,14 @@ mod tests {
         assert!(sizes[0].incomplete);
         assert_eq!(sizes[1].bytes, 6);
         assert!(!sizes[1].incomplete);
+    }
+
+    #[test]
+    fn cached_measurements_expire_and_do_not_cross_paths() {
+        let now = Instant::now();
+        let cache = SizeCache { paths: vec!["first".into()], measured_at: chrono::Utc::now(), completed_at: now, sizes: vec![] };
+        assert!(cache.is_fresh(&["first".into()], now + Duration::from_secs(29)));
+        assert!(!cache.is_fresh(&["first".into()], now + Duration::from_secs(30)));
+        assert!(!cache.is_fresh(&["second".into()], now));
     }
 }

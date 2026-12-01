@@ -1151,6 +1151,7 @@ impl AgentToolsService {
             tools::GET_USER_ACTION_REQUEST => self.get_user_action_request(context, arguments),
             tools::READ_SUBTREE => self.read_subtree(context, arguments),
             tools::DISPLAY_SCOPE => self.display_scope(context),
+            tools::DISPLAY_PUBLISH => self.publish_display(context, arguments),
             tools::HEALTH => self.health(context, arguments),
             tools::CREATE_CHILD => self.create_child(context, arguments),
             tools::LINK => self.link(context, arguments),
@@ -2724,6 +2725,20 @@ impl AgentToolsService {
 }
 
 impl AgentToolsService {
+    fn publish_display(&self, context: &CallContext, arguments: &Value) -> Result<Value, AgentToolError> {
+        let card = arguments.get("card").filter(|card| card["version"] == 1 && matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")))
+            .ok_or_else(|| AgentToolError::invalid("invalid display card"))?;
+        let text = arguments["text"].as_str().ok_or_else(|| AgentToolError::invalid("display text is required"))?;
+        if text.len() > 16384 || serde_json::to_vec(card).map_or(true, |bytes| bytes.len() > 32768) {
+            return Err(AgentToolError::invalid("display card is too large"));
+        }
+        let sessions = lock(&self.sessions).clone().ok_or_else(|| AgentToolError::invalid("session is unavailable"))?;
+        if !sessions.publish_display_card(&context.grant.chat_id, &context.grant.run_id, card.clone(), text.to_owned()) {
+            return Err(AgentToolError::invalid("display run is no longer active"));
+        }
+        Ok(json!({"published": true}))
+    }
+
     /// A Space chat without an item needs a Space-wide snapshot. Item-bound
     /// chats retain the same subtree authorization as the outline tool.
     fn display_scope(&self, context: &CallContext) -> Result<Value, AgentToolError> {

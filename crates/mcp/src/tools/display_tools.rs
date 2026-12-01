@@ -78,8 +78,19 @@ impl Tools {
                 args.note.as_deref(),
             )));
         }
+        let titles: std::collections::HashMap<&str, &str> = summaries.iter().filter_map(|chat| {
+            Some((chat["id"].as_str()?, chat["title"].as_str()?))
+        }).collect();
         let requests: Vec<String> = outline["openRequests"].as_array().into_iter().flatten()
-            .filter_map(|request| request["text"].as_str().map(str::to_owned)).collect();
+            .filter_map(|request| {
+                let text = request["text"].as_str()?;
+                let origin = request["originChatId"].as_str().and_then(|id| {
+                    let title = titles.get(id)?;
+                    let locator = locator.as_deref()?;
+                    Some(format!("[{}](mast://open/chat/{id}?workspace={locator})", title.replace(['[', ']'], "")))
+                }).unwrap_or_else(|| "unknown reference".to_owned());
+                Some(format!("{text} · {origin}"))
+            }).collect();
         Ok(with_scope(crate::display_cards::status(
             &snapshot,
             &requests,
@@ -127,13 +138,24 @@ impl Tools {
             .or_else(|| std::env::var_os("HOME"))
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| root.clone());
-        let (free, mut sizes) = tokio::task::spawn_blocking(move || {
-            (
-                crate::display_system::free_bytes(&volume).ok(),
-                crate::display_system::path_sizes(&paths, Duration::from_secs(2), 100_000),
-            )
-        })
-        .await?;
+        // Serialize scans and reuse a recent result for repeated status checks.
+        let mut cache = self.display_sizes.lock().await;
+        let cached = cache.as_ref().filter(|entry| entry.is_fresh(&paths, std::time::Instant::now()));
+        let previous_sizes = cached.map(|entry| (entry.sizes.clone(), entry.measured_at));
+        let scan_paths = paths.clone();
+        let needs_scan = previous_sizes.is_none();
+        let (free, measured) = tokio::task::spawn_blocking(move || {
+            (crate::display_system::free_bytes(&volume).ok(), needs_scan.then(|| crate::display_system::path_sizes(&scan_paths, Duration::from_secs(2), 100_000)))
+        }).await?;
+        let (mut sizes, measured_at, cached) = if let Some(sizes) = measured {
+            let measured_at = chrono::Utc::now();
+            *cache = Some(crate::display_system::SizeCache { paths, measured_at, completed_at: std::time::Instant::now(), sizes: sizes.clone() });
+            (sizes, measured_at, false)
+        } else {
+            let (sizes, measured_at) = previous_sizes.expect("cached size measurement");
+            (sizes, measured_at, true)
+        };
+        drop(cache);
         sizes.sort_by(|a, b| b.bytes.cmp(&a.bytes));
         // TODO: persist the previous snapshot across MCP server processes for
         // comparisons spanning turns. This cache covers calls in this process.
@@ -143,13 +165,17 @@ impl Tools {
                 .ok()?
                 .insert(origin.chat_id.clone(), free)
         });
-        Ok(crate::display_cards::system(
+        let mut result = crate::display_cards::system(
             free,
             previous,
             &sizes,
             chrono::Utc::now(),
             note,
-        ))
+        );
+        if cached {
+            result.push_str(&format!("\nDirectory sizes measured {}", crate::display_cards::local_time(measured_at)));
+        }
+        Ok(result)
     }
 }
 

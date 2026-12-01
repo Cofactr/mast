@@ -212,7 +212,7 @@ fn age(now: DateTime<Utc>, then: Option<DateTime<Utc>>) -> String {
     }
 }
 
-fn local_time(time: DateTime<Utc>) -> String {
+pub(crate) fn local_time(time: DateTime<Utc>) -> String {
     let local = time.with_timezone(&Local);
     let date = if local.date_naive() == Local::now().date_naive() {
         "today".to_owned()

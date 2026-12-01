@@ -76,6 +76,8 @@ struct DocPartJson {
     mime_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card: Option<serde_json::Value>,
     /// Thinking body for `kind: "reasoning"` (additive). Deliberately NOT the
     /// `text` field: old readers' unknown-kind fallback renders `text` as
     /// prose, so reasoning riding `text` would leak raw thinking into old
@@ -201,6 +203,10 @@ fn to_doc_part(part: &MessagePart) -> Result<DocPartJson, DocError> {
             resolved: Some(*resolved),
             ..Default::default()
         },
+        MessagePart::Card { id, card, text } => DocPartJson {
+            id: id.clone(), kind: "card".into(), card: Some(card.clone()), text: Some(text.clone()),
+            ..Default::default()
+        },
         MessagePart::Error { id, message } => DocPartJson {
             id: id.clone(),
             kind: "error".into(),
@@ -213,6 +219,10 @@ fn to_doc_part(part: &MessagePart) -> Result<DocPartJson, DocError> {
 /// Doc part json → app part (mirror of `fromDocParts`; malformed degrades to empty text).
 fn from_doc_part(p: DocPartJson) -> MessagePart {
     match p.kind.as_str() {
+        "card" => match p.card {
+            Some(card) => MessagePart::Card { id: p.id, card, text: p.text.unwrap_or_default() },
+            None => MessagePart::Text { id: p.id, text: p.text.unwrap_or_default() },
+        },
         "image" => image_part(p.id, p.path, p.name, p.mime_type),
         "tool" => match p.call.and_then(|c| serde_json::from_value(c).ok()) {
             Some(call) => MessagePart::Tool {
@@ -921,6 +931,9 @@ fn push_part(parts: &LoroList, part: &MessagePart) -> Result<(), DocError> {
     if let Some(call) = &doc_part.call {
         map.insert("call", loro_value_from_json(call))?;
     }
+    if let Some(card) = &doc_part.card {
+        map.insert("card", loro_value_from_json(card))?;
+    }
     if let Some(is_error) = doc_part.is_error {
         map.insert("isError", is_error)?;
     }
@@ -1517,6 +1530,19 @@ mod tests {
             doc.export_snapshot().unwrap(),
             "preview never mutates storage"
         );
+    }
+
+    #[test]
+    fn display_card_snapshot_round_trips_in_the_stream() {
+        let doc = SessionDoc::init("cards").unwrap();
+        let mut writer = SegmentWriter::begin(&doc, "a", "owner", 1).unwrap();
+        let mut parts = vec![];
+        let card = serde_json::json!({"version":1,"stateLine":"Working"});
+        fold_event_into_parts(&mut parts, &AgentEvent::DisplayCard {
+            id:"card-1".into(), card:card.clone(), text:"Working".into(),
+        });
+        writer.sync(&parts).unwrap();
+        assert!(matches!(&doc.read_entries().unwrap()[0].parts[0], MessagePart::Card { card: stored, text, .. } if *stored == card && text == "Working"));
     }
 
     #[test]

@@ -478,6 +478,13 @@ pub enum AgentEvent {
         id: String,
         call: ToolCall,
     },
+    /// Immutable display snapshot produced by an authenticated engine tool.
+    #[serde(rename_all = "camelCase")]
+    DisplayCard {
+        id: String,
+        card: serde_json::Value,
+        text: String,
+    },
     #[serde(rename_all = "camelCase")]
     ToolResult {
         id: String,
@@ -875,6 +882,7 @@ pub mod agent_tools {
         pub const READ_SUBTREE: &str = "work_outline_read_subtree";
         /// Internal snapshot for display cards; scoped to the caller's item or Space.
         pub const DISPLAY_SCOPE: &str = "display_scope_snapshot";
+        pub const DISPLAY_PUBLISH: &str = "display_publish_snapshot";
         /// Read-only cleanup checks for the calling item's subtree.
         pub const HEALTH: &str = "work_outline_health";
         /// Create a child under the Chat's item or one of its descendants.
