@@ -1,6 +1,6 @@
 //! Fixed wording for data-backed display tools.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -158,6 +158,16 @@ fn age(now: DateTime<Utc>, then: Option<DateTime<Utc>>) -> String {
     }
 }
 
+fn local_time(time: DateTime<Utc>) -> String {
+    let local = time.with_timezone(&Local);
+    let date = if local.date_naive() == Local::now().date_naive() {
+        "today".to_owned()
+    } else {
+        local.format("%b %-d, %Y").to_string()
+    };
+    format!("{} {date}", local.format("%-I:%M %p"))
+}
+
 fn state_line(snapshot: &WorkerSnapshot) -> String {
     let count = |state| snapshot.workers.iter().filter(|w| w.state == state).count();
     format!(
@@ -205,7 +215,7 @@ pub(crate) fn workers(snapshot: &WorkerSnapshot, note: Option<&str>) -> String {
         lines.truncate(20);
         lines.push(format!("{omitted} more rows omitted."));
     }
-    lines.push(format!("As of {}", snapshot.fetched_at.to_rfc3339()));
+    lines.push(format!("As of {}", local_time(snapshot.fetched_at)));
     if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
         lines.push(format!("Note: {}", single_line(note)));
     }
@@ -249,7 +259,7 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
     ));
     // TODO: expose verified running processes from the engine journal.
     lines.push("Running long jobs: unavailable".into());
-    lines.push(format!("As of {}", snapshot.fetched_at.to_rfc3339()));
+    lines.push(format!("As of {}", local_time(snapshot.fetched_at)));
     if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
         lines.push(format!("Note: {}", single_line(note)));
     }
@@ -266,7 +276,7 @@ pub(crate) fn unavailable(name: &str, note: Option<&str>) -> String {
             "Running long jobs: unavailable".to_owned(),
         ],
     };
-    lines.push(format!("As of {}", Utc::now().to_rfc3339()));
+    lines.push(format!("As of {}", local_time(Utc::now())));
     if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
         lines.push(format!("Note: {}", single_line(note)));
     }
@@ -293,14 +303,18 @@ pub(crate) fn system(
         let value = if size.unavailable {
             "unavailable".into()
         } else if size.incomplete {
-            format!("at least {}", gib(size.bytes))
+            if size.bytes < 1024 * 1024 * 1024 {
+                "still measuring".into()
+            } else {
+                format!("over {} GiB (still measuring)", (size.bytes - 1) / (1024 * 1024 * 1024))
+            }
         } else {
             gib(size.bytes)
         };
         lines.push(format!("- {path}: {value}"));
     }
     lines.push("Running long jobs: unavailable".into());
-    lines.push(format!("As of {}", fetched_at.to_rfc3339()));
+    lines.push(format!("As of {}", local_time(fetched_at)));
     if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
         lines.push(format!("Note: {}", single_line(note)));
     }
@@ -375,7 +389,18 @@ mod tests {
         let gib = 1024 * 1024 * 1024;
         let card = system(Some(3 * gib), Some(2 * gib), &[], now, None);
         assert!(card.starts_with("Disk: 3.0 GiB free (was 2.0 GiB; partial)"));
-        assert!(card.contains("2026-12-01T12:00:00"));
+        assert!(!card.contains("2026-12-01T12:00:00"));
+    }
+
+    #[test]
+    fn incomplete_disk_measurement_does_not_claim_zero_size() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
+        let sizes = [crate::display_system::PathSize {
+            path: ".worktrees".into(), bytes: 0, incomplete: true, unavailable: false,
+        }];
+        let card = system(None, None, &sizes, now, None);
+        assert!(card.contains(".worktrees: still measuring"));
+        assert!(!card.contains("0.0 GiB"));
     }
 
     #[test]
