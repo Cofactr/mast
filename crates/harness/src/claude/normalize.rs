@@ -1016,6 +1016,15 @@ mod tests {
     }
 
     #[test]
+    fn claude_display_status_result_remains_json_text() {
+        let ev = normalize_one(r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"{\"result\":\"8 workers: working\\n- [Design](mast://open/chat/design)\"}"}]}]}}"#);
+        assert!(matches!(&ev[..], [AgentEvent::ToolResult { id, output: Some(output), .. }]
+            if id == "t1" && output == "{\"result\":\"8 workers: working\\n- [Design](mast://open/chat/design)\"}"));
+        assert!(matches!(decode_tool_use("mcp__mast-agent__display_status", &json!({})),
+            ToolCall::Mcp { server, tool, .. } if server == "mast-agent" && tool == "display_status"));
+    }
+
+    #[test]
     fn spawn_prompt_seeds_the_subagent_opening_user_message() {
         // The wire never echoes a Task's prompt on the child feed, so the
         // spawn itself seeds the subagent's opening user entry.

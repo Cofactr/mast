@@ -1,5 +1,29 @@
 use super::*;
 
+// Release 120 persisted the Claude adapter's JSON text, often shortened to
+// the document's inline output limit. Recover its readable prefix even when
+// the closing JSON and an escape sequence were cut off by that limit.
+fn legacy_display_text(output: &str) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(output) {
+        return value.get("result")?.as_str().map(str::to_owned);
+    }
+    let rest = output.trim_start().strip_prefix('{')?.trim_start()
+        .strip_prefix("\"result\"")?.trim_start().strip_prefix(':')?.trim_start();
+    if !rest.starts_with('"') { return None; }
+    let prefix = rest.strip_suffix('…').unwrap_or(rest);
+    let mut end = prefix.len();
+    for _ in 0..=6 {
+        let candidate = format!("{}\"", &prefix[..end]);
+        if let Ok(mut value) = serde_json::from_str::<String>(&candidate) {
+            value.push('…');
+            return Some(value);
+        }
+        if end == 0 { break; }
+        end = prefix[..end].char_indices().next_back().map_or(0, |(index, _)| index);
+    }
+    None
+}
+
 /// Fold routine rows of one completed assistant entry, preserving cards,
 /// questions, errors and its final prose inline.
 pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
@@ -182,6 +206,22 @@ pub fn rows_for_entry(
                         if *count > 0 {
                             *count -= 1;
                             continue;
+                        }
+                    }
+                    if let mast_proto::ToolCall::Mcp { server, tool, .. } = call {
+                        if matches!(server.as_str(), "mast-agent" | "mast")
+                            && matches!(tool.as_str(), "display_status" | "display_workers" | "display_system")
+                        {
+                            if let Some(text) = output.as_deref().and_then(legacy_display_text).filter(|text| !text.trim().is_empty()) {
+                                flush_group(&mut rows, &mut pending_group, &mut group_ix, group_last_part_ix);
+                                let key = format!("{}#{}", entry.id, part.id());
+                                let (state, body) = text.split_once('\n').unwrap_or((&text, ""));
+                                let card = serde_json::json!({"kind":tool,"state":"status","stateLine":state});
+                                rows.push(Row { id:key.clone().into(), version:fnv1a(text.as_bytes()), turn_start:false,
+                                    entry_id:entry_id.clone(), timestamp:None, copy_text:Some(text.clone().into()),
+                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body) } });
+                                continue;
+                            }
                         }
                     }
                 }

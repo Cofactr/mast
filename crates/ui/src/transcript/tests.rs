@@ -2364,6 +2364,54 @@ fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) 
     transcript.read_with(cx, |this, _| assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. }))));
 }
 
+#[gpui::test]
+fn claude_display_status_snapshot_and_release_120_results_render_as_cards(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| { gpui_base::init(cx); cx.set_global(Theme::dark());
+        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx); });
+    let raw = serde_json::json!({"result":format!("8 workers: working (partial)\n- [Design](mast://open/chat/design) {}", "details ".repeat(40))}).to_string();
+    let mut parts = vec![tool_part("t1", "unused")];
+    if let MessagePart::Tool { call, .. } = &mut parts[0] {
+        *call = mast_harness::claude::decode_tool_use("mcp__mast-agent__display_status", &serde_json::json!({}));
+    }
+    let snapshot = mast_proto::AgentEvent::DisplayCard { id:"snapshot".into(),
+        card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"8 workers: working (partial)","sections":[{"rows":[{"text":"[Design](mast://open/chat/design)"}]}]}),
+        text:"8 workers: working (partial)\n- [Design](mast://open/chat/design)".into() };
+    mast_doc::parts::fold_event_into_parts(&mut parts, &snapshot);
+    mast_doc::parts::fold_event_into_parts(&mut parts, &mast_proto::AgentEvent::ToolResult {
+        id:"t1".into(), is_error:false, output:Some(raw.clone()), exit_code:None, diff:None,
+    });
+    let state = cx.new(|_| AppState::new());
+    state.update(cx, |state, _| { state.selected_chat = Some("chat".into()); state.transcript_replayed = true;
+        state.transcript = vec![assistant("new", MessageStatus::Complete, parts)]; state.transcript_revision += 1; });
+    let transcript = cx.new(|cx| Transcript::new(state.clone(), cx));
+    transcript.update(cx, |this, cx| this.sync(cx));
+    struct Fixture(Entity<Transcript>);
+    impl Render for Fixture { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { self.0.clone() } }
+    let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| {
+        assert_eq!(this.rows.iter().filter(|row| matches!(row.kind, RowKind::DisplayCard { .. })).count(), 1);
+        assert!(!this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    });
+    // Old documents have only the 160-character JSON summary and no card.
+    let mut old = tool_part("old", "unused");
+    if let MessagePart::Tool { call, output, .. } = &mut old {
+        *call = mast_harness::claude::decode_tool_use("mcp__mast-agent__display_status", &serde_json::json!({}));
+        *output = mast_doc::parts::summarize_tool_output(&raw);
+    }
+    state.update(cx, |state, _| { state.transcript = vec![assistant("old", MessageStatus::Complete, vec![old])]; state.transcript_revision += 1; });
+    transcript.update(cx, |this, cx| this.sync(cx));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| {
+        let RowKind::DisplayCard { card, tree } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
+        assert_eq!(card["stateLine"], "8 workers: working (partial)");
+        let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
+        assert!(body.contains("Design"));
+        assert!(!body.contains("{\"result\":"));
+    });
+}
+
 const MD: &str = "# Title\n\npara one\n\n```rust\nlet x = 1;\n```";
 
 #[test]
