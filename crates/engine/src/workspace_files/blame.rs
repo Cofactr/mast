@@ -131,7 +131,7 @@ impl WorkspaceFiles {
         let mut branches: Vec<String> = Vec::new();
         for chat in &chats {
             let (Some(branch), Some(cwd)) = (chat.branch.as_deref(), chat.cwd.as_deref()) else { continue };
-            if roots.iter().any(|r| Path::new(cwd).starts_with(r)) && !branches.iter().any(|b| b == branch) {
+            if checkout_contains_cwd(&roots, cwd) && !branches.iter().any(|b| b == branch) {
                 branches.push(branch.to_owned());
             }
         }
@@ -184,14 +184,14 @@ impl WorkspaceFiles {
             return;
         }
         let chats = host.watch_chats().borrow().clone();
+        let checkout_chats: Vec<_> = chats.iter().filter(|chat| {
+            chat.cwd.as_deref().is_some_and(|cwd| checkout_contains_cwd(&entry.repo_roots, cwd))
+        }).collect();
         for index in unrecorded {
             let Some(branches) = entry.candidates.get(&blame.commits[index].sha) else { continue };
-            let guess = chats
+            let guess = checkout_chats
                 .iter()
-                .filter(|chat| {
-                    chat.branch.as_deref().is_some_and(|b| branches.iter().any(|x| x == b))
-                        && chat.cwd.as_deref().is_some_and(|cwd| entry.repo_roots.iter().any(|r| Path::new(cwd).starts_with(r)))
-                })
+                .filter(|chat| chat.branch.as_deref().is_some_and(|b| branches.iter().any(|x| x == b)))
                 .max_by_key(|chat| (!chat.archived, chat.last_message_at));
             if let Some(chat) = guess {
                 blame.commits[index].chat = Some(BlameChat {
@@ -244,6 +244,14 @@ impl WorkspaceFiles {
     pub fn set_transcript_reader(&self, reader: crate::provenance::TranscriptReader) {
         let _ = self.inner.transcripts.set(reader);
     }
+}
+
+// Git reports canonical worktree paths, while chat working directories can use
+// aliases such as macOS /var. Resolve the stored path before comparing them.
+fn checkout_contains_cwd(roots: &[PathBuf], cwd: &str) -> bool {
+    std::fs::canonicalize(cwd)
+        .ok()
+        .is_some_and(|cwd| roots.iter().any(|root| cwd.starts_with(root)))
 }
 
 /// The repository's default branch: `origin/HEAD` when set, else the first of

@@ -798,7 +798,16 @@ async fn blame_attributes_lines_to_records_and_guesses_only_within_the_branch() 
     git(&repo, &["commit", "-qam", "second"]).await;
     let second = sha_of("HEAD").await;
     let core = assemble(&temp.path().join("data"), "device-blame");
-    let cwd = Some(repo.to_string_lossy().to_string());
+    // A chat can retain a symlinked path even though Git reports the canonical worktree.
+    #[cfg(unix)]
+    let chat_repo = {
+        let alias = temp.path().join("repo-alias");
+        std::os::unix::fs::symlink(&repo, &alias).unwrap();
+        alias
+    };
+    #[cfg(not(unix))]
+    let chat_repo = repo.clone();
+    let cwd = Some(chat_repo.to_string_lossy().to_string());
     core.workspace.create_space("space-blame", &core.device_id, &repo.to_string_lossy(), None, true).unwrap();
     core.workspace.create_chat("chat-blame", Some("space-blame"), None, None, cwd.clone()).unwrap();
     core.workspace.create_chat("chat-branch", Some("space-blame"), None, None, cwd).unwrap();
