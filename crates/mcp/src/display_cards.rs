@@ -1,6 +1,8 @@
 //! Fixed wording for data-backed display tools.
 
 use chrono::{DateTime, Utc};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerState {
@@ -24,6 +26,61 @@ pub(crate) struct WorkerSnapshot {
     pub workers: Vec<Worker>,
     pub fetched_at: DateTime<Utc>,
     pub partial: bool,
+}
+
+/// Join one outline snapshot with the engine's chat summaries. A missing row
+/// stays missing rather than becoming an invented idle worker.
+pub(crate) fn gather_workers(
+    tree: &Value,
+    summaries: &[Value],
+    caller: &str,
+    workspace_locator: Option<&str>,
+    fetched_at: DateTime<Utc>,
+) -> WorkerSnapshot {
+    fn visit(node: &Value, ids: &mut HashSet<String>, requests: &mut HashMap<String, Vec<String>>, partial: &mut bool) {
+        for field in ["chatsOmitted", "childrenOmitted", "openUserActionRequestsOmitted"] {
+            *partial |= node[field].as_u64().unwrap_or(0) > 0;
+        }
+        if let Some(chats) = node["chats"].as_array() {
+            ids.extend(chats.iter().filter_map(|chat| chat["id"].as_str().map(str::to_owned)));
+        }
+        if let Some(open) = node["openUserActionRequests"].as_array() {
+            for request in open {
+                if let (Some(id), Some(text)) = (request["originChatId"].as_str(), request["text"].as_str()) {
+                    requests.entry(id.to_owned()).or_default().push(text.to_owned());
+                }
+            }
+        }
+        if let Some(children) = node["children"].as_array() {
+            for child in children { visit(child, ids, requests, partial); }
+        }
+    }
+    let mut ids = HashSet::new();
+    let mut requests = HashMap::new();
+    let mut partial = false;
+    visit(tree, &mut ids, &mut requests, &mut partial);
+    ids.remove(caller);
+    let mut workers = Vec::new();
+    for summary in summaries {
+        let Some(id) = summary["id"].as_str() else { continue };
+        if !ids.remove(id) || summary["archived"].as_bool().unwrap_or(false) { continue; }
+        let open = requests.remove(id).unwrap_or_default();
+        let status = summary["status"].as_str().unwrap_or("unknown");
+        let state = if status == "awaitingInput" || !open.is_empty() { WorkerState::Waiting }
+            else if status == "working" { WorkerState::Working }
+            else if status == "errored" { WorkerState::Errored }
+            else if status == "idle" { WorkerState::Idle }
+            else { partial = true; continue };
+        let text = |key: &str, fallback: &str| summary[key].as_str().unwrap_or(fallback).to_owned();
+        let last_activity = summary["lastMessageAt"].as_str().or_else(|| summary["createdAt"].as_str())
+            .and_then(|time| DateTime::parse_from_rfc3339(time).ok()).map(|time| time.with_timezone(&Utc));
+        let url = workspace_locator.map(|locator| format!("mast://open/chat/{id}?workspace={locator}"));
+        workers.push(Worker { title: text("title", ""), url, harness: text("harness", "harness unknown"),
+            model: text("model", "default model"), state, last_activity, requests: open });
+    }
+    partial |= !ids.is_empty();
+    workers.sort_by(|a, b| a.title.cmp(&b.title));
+    WorkerSnapshot { workers, fetched_at, partial }
 }
 
 fn single_line(value: &str) -> String {
@@ -101,5 +158,20 @@ mod tests {
     #[test]
     fn unresolved_reference_does_not_reveal_a_hash() {
         assert_eq!(reference("123456789abcdef", None), "unknown reference");
+    }
+
+    #[test]
+    fn gathers_subtree_and_marks_missing_rows_partial() {
+        let tree = serde_json::json!({"chats":[{"id":"self"},{"id":"worker"},{"id":"missing"}],
+            "openUserActionRequests":[{"originChatId":"worker","text":"Choose"}], "children":[]});
+        let summaries = vec![serde_json::json!({"id":"worker", "title":"Build", "status":"working",
+            "harness":"codex", "model":"model", "lastMessageAt":"2026-12-01T11:55:00Z"})];
+        let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
+        let snapshot = gather_workers(&tree, &summaries, "self", Some("fixture"), now);
+        assert!(snapshot.partial);
+        assert_eq!(snapshot.workers.len(), 1);
+        assert_eq!(snapshot.workers[0].state, WorkerState::Waiting);
+        assert_eq!(snapshot.workers[0].requests, ["Choose"]);
+        assert!(workers(&snapshot, None).contains("[Build](mast://open/chat/worker?workspace=fixture)"));
     }
 }
