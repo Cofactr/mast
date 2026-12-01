@@ -10,11 +10,20 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
     let mut lines = text.lines();
     let state_line = lines.next().unwrap_or_default();
     let mut rows = Vec::new();
+    let mut sections = Vec::new();
+    let mut title = "Details";
     let mut as_of = "";
     for line in lines {
         if let Some(time) = line.strip_prefix("As of ") {
             as_of = time;
             continue;
+        }
+        if line.starts_with("Needs you:") || line.starts_with("Not yet released:") || line.starts_with("Running long jobs:") {
+            if !rows.is_empty() {
+                sections.push(serde_json::json!({"title":title, "rows":rows}));
+                rows = Vec::new();
+            }
+            title = line.split_once(':').map(|(label, _)| label).unwrap_or("Details");
         }
         let mut links = Vec::new();
         let mut remainder = line;
@@ -22,19 +31,22 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
             let candidate = &remainder[start + 1..];
             let Some((label, after_label)) = candidate.split_once("](") else { break };
             let Some((target, after_target)) = after_label.split_once(')') else { break };
-            if target.starts_with("mast://") || target.starts_with("https://") {
+            if target.starts_with("mast://") || target.starts_with("mast-artifact:") || target.starts_with("https://") {
                 links.push(serde_json::json!({"label": label, "target": target}));
             }
             remainder = after_target;
         }
         rows.push(serde_json::json!({"text":line, "links":links}));
     }
+    if !rows.is_empty() {
+        sections.push(serde_json::json!({"title":title, "rows":rows}));
+    }
     serde_json::json!({
         "version": 1,
         "kind": name,
         "state": if state_line.contains("partial") { "partial" } else { "ok" },
         "stateLine": state_line,
-        "sections": [{"title":"Details", "rows":rows}],
+        "sections": sections,
         "asOf": as_of,
     })
 }
@@ -367,6 +379,16 @@ pub(crate) fn system(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn card_snapshot_retains_sections_links_and_time() {
+        let text = "1 worker: working\nNeeds you: 1 open\n- [Review](mast-artifact:abc)\nAs of 3:52 PM today";
+        let card = card_payload("display_status", text);
+        assert_eq!(card["stateLine"], "1 worker: working");
+        assert_eq!(card["asOf"], "3:52 PM today");
+        assert_eq!(card["sections"][0]["title"], "Needs you");
+        assert_eq!(card["sections"][0]["rows"][1]["links"][0]["target"], "mast-artifact:abc");
+    }
 
     #[test]
     fn worker_card_starts_with_counts_and_links_titles() {
