@@ -63,32 +63,28 @@ impl Tools {
             chrono::Utc::now(),
         );
         snapshot.partial |= locator.is_none() || outline["truncated"].as_bool().unwrap_or(false);
+        let scope = if outline["spaceScope"].as_bool().unwrap_or(false) {
+            "this chat's workers; Needs-you covers this Space".to_owned()
+        } else {
+            format!("this chat's workers and the {} item subtree", outline["scopeTitle"].as_str().unwrap_or("current"))
+        };
+        let with_scope = |card: String| match card.split_once('\n') {
+            Some((first, rest)) => format!("{first}\nScope: {scope}\n{rest}"),
+            None => format!("{card}\nScope: {scope}"),
+        };
         if name == "display_workers" {
-            return Ok(crate::display_cards::workers(
+            return Ok(with_scope(crate::display_cards::workers(
                 &snapshot,
                 args.note.as_deref(),
-            ));
+            )));
         }
-        fn collect(node: &Value, requests: &mut Vec<String>) {
-            if let Some(open) = node["openUserActionRequests"].as_array() {
-                requests.extend(
-                    open.iter()
-                        .filter_map(|r| r["text"].as_str().map(str::to_owned)),
-                );
-            }
-            if let Some(children) = node["children"].as_array() {
-                for child in children {
-                    collect(child, requests);
-                }
-            }
-        }
-        let mut requests = Vec::new();
-        collect(&outline["tree"], &mut requests);
-        Ok(crate::display_cards::status(
+        let requests: Vec<String> = outline["openRequests"].as_array().into_iter().flatten()
+            .filter_map(|request| request["text"].as_str().map(str::to_owned)).collect();
+        Ok(with_scope(crate::display_cards::status(
             &snapshot,
             &requests,
             args.note.as_deref(),
-        ))
+        )))
     }
 
     async fn display_workspace_locator(&self) -> anyhow::Result<Option<String>> {

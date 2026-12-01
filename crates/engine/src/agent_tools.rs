@@ -2727,12 +2727,31 @@ impl AgentToolsService {
     /// A Space chat without an item needs a Space-wide snapshot. Item-bound
     /// chats retain the same subtree authorization as the outline tool.
     fn display_scope(&self, context: &CallContext) -> Result<Value, AgentToolError> {
-        if context.current_item_id().is_some() {
-            return self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}));
-        }
         let snapshot = self.work_outline.snapshot(&context.grant.space_id);
         if !snapshot.available {
             return Err(AgentToolError::invalid("Space outline is unavailable"));
+        }
+        // Match the Needs-you view: include archived and completed descendants,
+        // and do not rely on the capped outline tree for request rows.
+        let root = context.current_item_id();
+        let mut scoped_items = std::collections::HashSet::new();
+        if let Some(root) = root.as_deref() {
+            for item in &snapshot.items {
+                if item.id == root || item.parent_work_item_id.as_ref().is_some_and(|id| scoped_items.contains(id)) {
+                    scoped_items.insert(item.id.clone());
+                }
+            }
+        }
+        let open_requests: Vec<Value> = snapshot.user_action_requests.iter()
+            .filter(|request| request.is_unresolved())
+            .filter(|request| root.is_none() || scoped_items.contains(&request.work_item_id))
+            .map(|request| json!({"text":request.text,"originChatId":request.chat_id,"workItemId":request.work_item_id}))
+            .collect();
+        if let Some(root) = root {
+            let mut result = self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}))?;
+            result["openRequests"] = json!(open_requests);
+            result["scopeTitle"] = json!(snapshot.item(&root).map(|item| item.title.as_str()).unwrap_or("this item"));
+            return Ok(result);
         }
         let sessions = lock(&self.sessions).clone();
         let mut requests: HashMap<&str, Vec<&mast_proto::UserActionRequestView>> = HashMap::new();
@@ -2747,7 +2766,7 @@ impl AgentToolsService {
         let children: Vec<Value> = snapshot.root_work_item_ids.iter()
             .filter(|id| snapshot.item(id).is_some_and(|item| item.archived_at.is_none()))
             .filter_map(|id| walk.node(id, 0, &mut count, &mut truncated)).collect();
-        Ok(json!({"truncated":truncated,"spaceScope":true,"tree":{
+        Ok(json!({"truncated":truncated,"spaceScope":true,"openRequests":open_requests,"tree":{
             "chats":snapshot.unassociated_chat_ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "openUserActionRequests":[], "children":children
         }}))

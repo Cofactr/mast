@@ -1360,6 +1360,26 @@ async fn display_scope_uses_space_for_unassigned_chat_and_item_for_assigned_chat
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn display_scope_includes_requests_on_archived_descendants() {
+    let rig = rig().await;
+    let root = create_item(&rig, "display-root", "Root", None).await;
+    let child = create_item(&rig, "display-child", "Child", Some(&root)).await;
+    assign_chat(&rig, "display-caller", CHAT, &root).await;
+    rig.client.call(methods::WORK_OUTLINE_MUTATE, json!({
+        "op":"createUserActionRequest", "workItemId":child,
+        "origin":{"chatId":CHAT}, "text":"Review the decision", "operationId":"display-request"
+    })).await.unwrap();
+    rig.client.call(methods::WORK_OUTLINE_MUTATE, json!({
+        "op":"archiveWorkItem", "workItemId":child,
+        "descendantArchivePolicy":{"type":"archiveDescendants"}, "operationId":"display-archive"
+    })).await.unwrap();
+    let lease = rig.core.sessions.agent_tokens().mint(CHAT, "display-run", SPACE, &rig.core.device_id);
+    let display = tool(&rig, lease.token(), "display_scope_snapshot", json!({})).await.unwrap();
+    assert_eq!(display["openRequests"][0]["text"], "Review the decision");
+    assert_eq!(display["scopeTitle"], "Root");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn health_is_read_only_and_restricted_to_the_callers_subtree() {
     let rig = rig().await;
     let root = create_item(&rig, "health-root", "Root", None).await;
