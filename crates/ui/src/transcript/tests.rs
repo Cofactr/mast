@@ -115,7 +115,9 @@ fn with_tool_group_navigation(
     cx.update(|cx| {
         gpui_base::init(cx);
         cx.set_global(Theme::dark());
-        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx);
+        let mut settings = crate::settings::UiSettings::default();
+        settings.show_all_turn_activity = true;
+        crate::settings::init(settings, dir.path(), cx);
         let state = cx.new(|_| AppState::new());
         let transcript = cx.new(|cx| Transcript::new(state.clone(), cx));
         transcript.update(cx, |this, _| this.retain_for_route_exit());
@@ -747,7 +749,7 @@ fn tool_group_navigation_keeps_user_pins_and_new_arrivals(cx: &mut gpui::TestApp
         // Cached replay can land without an intervening pending frame.
         replay_tool_group(&state, &transcript, "chat-a", cx);
         transcript.update(cx, |this, cx| {
-            let row = this.rows[0].clone();
+            let row = this.rows.iter().find(|row| matches!(row.kind, RowKind::ToolGroup { .. })).unwrap().clone();
             let RowKind::ToolGroup {
                 tools,
                 auto_open,
@@ -2238,6 +2240,176 @@ fn tool_part(id: &str, command: &str) -> MessagePart {
         subagent_status: None,
         subagent_tail: None,
     }
+}
+
+#[test]
+fn stored_display_card_replaces_its_successful_tool_chip() {
+    let mut tool = tool_part("call", "unused");
+    if let MessagePart::Tool { call, .. } = &mut tool {
+        *call = ToolCall::Mcp { server: "mast".into(), tool: "display_status".into(), input: None };
+    }
+    let card = MessagePart::Card {
+        id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status"}), text: "Working".into(),
+    };
+    let entry = assistant("message", MessageStatus::Complete, vec![tool, card]);
+    let rows = rows_for_entry(&entry, false, &mut parse);
+    assert_eq!(rows.len(), 1);
+    assert!(matches!(rows[0].kind, RowKind::DisplayCard { .. }));
+}
+
+#[test]
+fn display_card_rows_use_the_stored_snapshot() {
+    let card = MessagePart::Card { id:"card".into(),
+        card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working","sections":[{"title":"Workers","rows":[{"text":"Snapshot wording"}]}],"asOf":"3:52 PM today"}),
+        text:"Fallback\nDifferent wording".into() };
+    let entry = assistant("message", MessageStatus::Complete, vec![card]);
+    let rows = rows_for_entry(&entry, false, &mut parse);
+    let RowKind::DisplayCard { tree, .. } = &rows[0].kind else { panic!("missing card") };
+    let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
+    assert!(body.contains("Snapshot wording"));
+    assert!(body.contains("As of 3:52 PM today"));
+    assert!(!body.contains("Different wording"));
+}
+
+#[test]
+fn activity_fold_keeps_card_final_reply_and_error_visible() {
+    let entry = assistant("message", MessageStatus::Complete, vec![
+        text_part("narration", "Starting work."), tool_part("call", "pwd"),
+        MessagePart::Card { id:"card".into(), card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working"}), text:"Working".into() },
+        text_part("final", "All done."), MessagePart::Error { id:"error".into(), message:"Failure".into() },
+    ]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::Markdown { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ErrorChip { .. })));
+    assert!(matches!(&rows.last().unwrap().kind, RowKind::ActivityLog { rows, .. } if rows.len() == 2));
+}
+
+#[test]
+fn activity_fold_keeps_failed_tools_and_required_actions_visible() {
+    let mut failed = tool_part("failed", "false");
+    if let MessagePart::Tool { is_error, .. } = &mut failed { *is_error = true; }
+    let mut request = tool_part("request", "unused");
+    if let MessagePart::Tool { call, .. } = &mut request {
+        *call = ToolCall::Mcp { server:"mast".into(), tool:"work_outline_create_user_action_request".into(), input:None };
+    }
+    let entry = assistant("message", MessageStatus::Complete, vec![failed, request, text_part("final", "Done")]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(&row.kind, RowKind::ToolGroup { tools, .. } if tools.iter().any(|tool| tool.is_error))));
+    assert!(!rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+    let mut request = tool_part("request-only", "unused");
+    if let MessagePart::Tool { call, .. } = &mut request {
+        *call = ToolCall::Mcp { server:"mast".into(), tool:"work_outline_create_user_action_request".into(), input:None };
+    }
+    let entry = assistant("request", MessageStatus::Complete, vec![request, text_part("final", "Decision needed")]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    assert!(!rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+}
+
+#[gpui::test]
+fn activity_preference_can_be_overridden_per_chat(cx: &mut gpui::TestAppContext) {
+    with_tool_group_navigation(cx, |_state, transcript, cx| {
+        crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| settings.show_all_turn_activity = false);
+        transcript.update(cx, |this, cx| { this.last_source = None; this.sync(cx); });
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+        transcript.update(cx, |this, cx| {
+            let id = this.rows.iter().find(|row| matches!(row.kind, RowKind::ActivityLog { .. })).unwrap().id.clone();
+            this.toggle_fold(id.clone(), 0.0, false);
+            this.last_source = None;
+            this.sync(cx);
+            assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+            this.toggle_fold(id, 0.0, false);
+            this.last_source = None;
+            this.sync(cx);
+            assert!(!this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+        });
+        crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| {
+            settings.chat_activity_overrides.insert("chat-a".into(), true);
+        });
+        transcript.update(cx, |this, cx| { this.last_source = None; this.sync(cx); });
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ActivityPreference { overridden: true })));
+    });
+}
+
+#[gpui::test]
+fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        gpui_base::init(cx);
+        cx.set_global(Theme::dark());
+        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx);
+    });
+    let state = cx.new(|_| AppState::new());
+    state.update(cx, |state, _| {
+        state.selected_chat = Some("chat".into());
+        state.transcript_replayed = true;
+        state.transcript = vec![assistant("message", MessageStatus::Complete, vec![MessagePart::Card {
+            id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status","state":"ok","stateLine":"1 worker: working"}),
+            text: "1 worker: working\n\n[Worker](mast://open/chat/worker?workspace=test)\n\nAs of 3:52 PM today".into(),
+        }])];
+        state.transcript_revision += 1;
+    });
+    let transcript = cx.new(|cx| Transcript::new(state, cx));
+    transcript.update(cx, |this, cx| this.sync(cx));
+    struct Fixture(Entity<Transcript>);
+    impl Render for Fixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.clone()
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. }))));
+}
+
+#[gpui::test]
+fn claude_display_status_snapshot_and_release_120_results_render_as_cards(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| { gpui_base::init(cx); cx.set_global(Theme::dark());
+        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx); });
+    let raw = serde_json::json!({"result":format!("8 workers: working (partial)\n- [Design](mast://open/chat/design) {}", "details ".repeat(40))}).to_string();
+    let mut parts = vec![tool_part("t1", "unused")];
+    if let MessagePart::Tool { call, .. } = &mut parts[0] {
+        *call = mast_harness::claude::decode_tool_use("mcp__mast-agent__display_status", &serde_json::json!({}));
+    }
+    let snapshot = mast_proto::AgentEvent::DisplayCard { id:"snapshot".into(),
+        card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"8 workers: working (partial)","sections":[{"rows":[{"text":"[Design](mast://open/chat/design)"}]}]}),
+        text:"8 workers: working (partial)\n- [Design](mast://open/chat/design)".into() };
+    mast_doc::parts::fold_event_into_parts(&mut parts, &snapshot);
+    mast_doc::parts::fold_event_into_parts(&mut parts, &mast_proto::AgentEvent::ToolResult {
+        id:"t1".into(), is_error:false, output:Some(raw.clone()), exit_code:None, diff:None,
+    });
+    let state = cx.new(|_| AppState::new());
+    state.update(cx, |state, _| { state.selected_chat = Some("chat".into()); state.transcript_replayed = true;
+        state.transcript = vec![assistant("new", MessageStatus::Complete, parts)]; state.transcript_revision += 1; });
+    let transcript = cx.new(|cx| Transcript::new(state.clone(), cx));
+    transcript.update(cx, |this, cx| this.sync(cx));
+    struct Fixture(Entity<Transcript>);
+    impl Render for Fixture { fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { self.0.clone() } }
+    let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| {
+        assert_eq!(this.rows.iter().filter(|row| matches!(row.kind, RowKind::DisplayCard { .. })).count(), 1);
+        assert!(!this.rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    });
+    // Old documents have only the 160-character JSON summary and no card.
+    let mut old = tool_part("old", "unused");
+    if let MessagePart::Tool { call, output, .. } = &mut old {
+        *call = mast_harness::claude::decode_tool_use("mcp__mast-agent__display_status", &serde_json::json!({}));
+        *output = mast_doc::parts::summarize_tool_output(&raw);
+    }
+    state.update(cx, |state, _| { state.transcript = vec![assistant("old", MessageStatus::Complete, vec![old])]; state.transcript_revision += 1; });
+    transcript.update(cx, |this, cx| this.sync(cx));
+    cx.run_until_parked();
+    transcript.read_with(cx, |this, _| {
+        let RowKind::DisplayCard { card, tree } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
+        assert_eq!(card["stateLine"], "8 workers: working (partial)");
+        let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
+        assert!(body.contains("Design"));
+        assert!(!body.contains("{\"result\":"));
+    });
 }
 
 const MD: &str = "# Title\n\npara one\n\n```rust\nlet x = 1;\n```";

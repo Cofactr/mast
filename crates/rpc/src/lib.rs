@@ -488,6 +488,9 @@ pub mod methods {
     /// empty-not-error stance. IPC-only, same reason as its sibling
     /// external-import/subagent methods (device-local filesystem reads).
     pub const READ_SUBAGENT_TRANSCRIPT: &str = "ReadSubagentTranscript";
+    pub const DISPLAY_SCOPE_LOCAL: &str = "DisplayScopeLocal";
+    pub const DISPLAY_CARD_LOCAL: &str = "DisplayCardLocal";
+    pub const DISPLAY_PREVIOUS_SYSTEM: &str = "DisplayPreviousSystem";
     /// Every open PR the signed-in `gh` account authored, across every repo
     /// it can see (ticket 002 phase 5, "My PRs" pane). No params →
     /// `MyPrItem[]`. Pure cache read — populated by its own background sweep

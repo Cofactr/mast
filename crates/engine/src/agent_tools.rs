@@ -1151,6 +1151,7 @@ impl AgentToolsService {
             tools::GET_USER_ACTION_REQUEST => self.get_user_action_request(context, arguments),
             tools::READ_SUBTREE => self.read_subtree(context, arguments),
             tools::DISPLAY_SCOPE => self.display_scope(context),
+            tools::DISPLAY_PUBLISH => self.publish_display(context, arguments),
             tools::HEALTH => self.health(context, arguments),
             tools::CREATE_CHILD => self.create_child(context, arguments),
             tools::LINK => self.link(context, arguments),
@@ -2724,15 +2725,66 @@ impl AgentToolsService {
 }
 
 impl AgentToolsService {
+    /// Read the same display scope for a local composer command without a run.
+    pub fn display_scope_for_chat(&self, chat_id: &str) -> Result<Value, AgentToolError> {
+        let chat = self.workspace.chat(chat_id).map_err(|error| AgentToolError::invalid(error.to_string()))?
+            .ok_or_else(|| AgentToolError::invalid("chat not found"))?;
+        let Some(space_id) = chat.space_id.clone() else {
+            return Ok(json!({"spaceScope":true,"projectless":true,"truncated":false,"openRequests":[],"tree":{"chats":[],"children":[]}}));
+        };
+        let context = CallContext {
+            grant: AgentGrant { chat_id: chat.id.clone(), run_id: String::new(), space_id,
+                device_id: chat.device_id.clone(), expires_at: None, ttl: None },
+            workspace: &self.workspace, admin_space: None,
+            chat_title: chat.title.clone().unwrap_or_default(),
+        };
+        self.display_scope(&context)
+    }
+
+    fn publish_display(&self, context: &CallContext, arguments: &Value) -> Result<Value, AgentToolError> {
+        let card = arguments.get("card").filter(|card| card["version"] == 1 && matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")))
+            .ok_or_else(|| AgentToolError::invalid("invalid display card"))?;
+        let text = arguments["text"].as_str().ok_or_else(|| AgentToolError::invalid("display text is required"))?;
+        if text.len() > 16384 || serde_json::to_vec(card).map_or(true, |bytes| bytes.len() > 32768) {
+            return Err(AgentToolError::invalid("display card is too large"));
+        }
+        let sessions = lock(&self.sessions).clone().ok_or_else(|| AgentToolError::invalid("session is unavailable"))?;
+        if !sessions.publish_display_card(&context.grant.chat_id, &context.grant.run_id, card.clone(), text.to_owned()) {
+            return Err(AgentToolError::invalid("display run is no longer active"));
+        }
+        Ok(json!({"published": true}))
+    }
+
     /// A Space chat without an item needs a Space-wide snapshot. Item-bound
     /// chats retain the same subtree authorization as the outline tool.
     fn display_scope(&self, context: &CallContext) -> Result<Value, AgentToolError> {
-        if context.current_item_id().is_some() {
-            return self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}));
-        }
         let snapshot = self.work_outline.snapshot(&context.grant.space_id);
         if !snapshot.available {
             return Err(AgentToolError::invalid("Space outline is unavailable"));
+        }
+        // Match the Needs-you view: include archived and completed descendants,
+        // and do not rely on the capped outline tree for request rows.
+        let root = context.current_item_id();
+        let mut scoped_items = std::collections::HashSet::new();
+        if let Some(root) = root.as_deref() {
+            for item in &snapshot.items {
+                if item.id == root || item.parent_work_item_id.as_ref().is_some_and(|id| scoped_items.contains(id)) {
+                    scoped_items.insert(item.id.clone());
+                }
+            }
+        }
+        let item_titles: HashMap<&str, &str> = snapshot.items.iter().map(|item| (item.id.as_str(), item.title.as_str())).collect();
+        let open_requests: Vec<Value> = snapshot.user_action_requests.iter()
+            .filter(|request| request.is_unresolved())
+            .filter(|request| root.is_none() || scoped_items.contains(&request.work_item_id))
+            .map(|request| json!({"text":request.text,"originChatId":request.chat_id,"workItemId":request.work_item_id,
+                "workItemTitle":item_titles.get(request.work_item_id.as_str()), "links":request.links}))
+            .collect();
+        if let Some(root) = root {
+            let mut result = self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}))?;
+            result["openRequests"] = json!(open_requests);
+            result["scopeTitle"] = json!(snapshot.item(&root).map(|item| item.title.as_str()).unwrap_or("this item"));
+            return Ok(result);
         }
         let sessions = lock(&self.sessions).clone();
         let mut requests: HashMap<&str, Vec<&mast_proto::UserActionRequestView>> = HashMap::new();
@@ -2747,7 +2799,7 @@ impl AgentToolsService {
         let children: Vec<Value> = snapshot.root_work_item_ids.iter()
             .filter(|id| snapshot.item(id).is_some_and(|item| item.archived_at.is_none()))
             .filter_map(|id| walk.node(id, 0, &mut count, &mut truncated)).collect();
-        Ok(json!({"truncated":truncated,"tree":{
+        Ok(json!({"truncated":truncated,"spaceScope":true,"openRequests":open_requests,"tree":{
             "chats":snapshot.unassociated_chat_ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "openUserActionRequests":[], "children":children
         }}))

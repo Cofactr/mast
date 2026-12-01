@@ -73,7 +73,8 @@ pub struct ToolDef {
 
 pub struct Tools {
     zeron: Arc<Mast>,
-    previous_disk: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    previous_disk: std::sync::Mutex<std::collections::HashMap<String, (String, chrono::DateTime<chrono::Utc>)>>,
+    display_sizes: tokio::sync::Mutex<Option<crate::display_system::SizeCache>>,
 }
 
 /// The admin-only workflow pack tools; none takes an idempotency key (apply
@@ -373,7 +374,23 @@ fn last_pending_input(messages: &[RenderedMessage]) -> Option<Value> {
 
 impl Tools {
     pub fn new(zeron: Arc<Mast>) -> Self {
-        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()) }
+        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()), display_sizes: tokio::sync::Mutex::new(None) }
+    }
+
+    /// Fetch and store a display snapshot for a composer command, without an agent run.
+    pub async fn display_local(&self, name: &str, chat_id: &str) -> anyhow::Result<()> {
+        if !matches!(name, "display_status" | "display_workers" | "display_system") {
+            anyhow::bail!("unknown display");
+        }
+        let chats = self.zeron.chats().await?;
+        let chat = chats.iter().find(|chat| chat.id == chat_id).ok_or_else(|| anyhow::anyhow!("chat not found"))?;
+        let origin = AgentOrigin { chat_id:chat.id.clone(), run_id:String::new(),
+            space_id:chat.space_id.clone().unwrap_or_default(),
+            device_id:chat.device_id.clone(), admin_space_id:None };
+        let text = self.display(name, &origin, json!({}), true).await?;
+        let card = crate::display_cards::card_payload(name, &text);
+        self.zeron.call(methods::DISPLAY_CARD_LOCAL, json!({"chatId":chat_id, "card":card, "text":text})).await?;
+        Ok(())
     }
 
     /// The original tools, plus the Work Outline agent tools when the
@@ -455,7 +472,10 @@ impl Tools {
         let origin = origin.as_ref();
         if matches!(name, "display_status" | "display_workers" | "display_system") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
-            return self.display(name, origin, args).await.map(Value::String).map_err(|error| error.to_string());
+            let text = self.display(name, origin, args, false).await.map_err(|error| error.to_string())?;
+            let card = crate::display_cards::card_payload(name, &text);
+            self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
+            return Ok(json!({"card":card, "text":text}));
         }
         let result = match name {
             "whoami" => self.whoami(origin).await,

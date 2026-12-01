@@ -1,5 +1,83 @@
 use super::*;
 
+// Release 120 persisted the Claude adapter's JSON text, often shortened to
+// the document's inline output limit. Recover its readable prefix even when
+// the closing JSON and an escape sequence were cut off by that limit.
+fn legacy_display_text(output: &str) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(output) {
+        return value.get("result")?.as_str().map(str::to_owned);
+    }
+    let rest = output.trim_start().strip_prefix('{')?.trim_start()
+        .strip_prefix("\"result\"")?.trim_start().strip_prefix(':')?.trim_start();
+    if !rest.starts_with('"') { return None; }
+    let prefix = rest.strip_suffix('…').unwrap_or(rest);
+    let mut end = prefix.len();
+    for _ in 0..=6 {
+        let candidate = format!("{}\"", &prefix[..end]);
+        if let Ok(mut value) = serde_json::from_str::<String>(&candidate) {
+            value.push('…');
+            return Some(value);
+        }
+        if end == 0 { break; }
+        end = prefix[..end].char_indices().next_back().map_or(0, |(index, _)| index);
+    }
+    None
+}
+
+/// Fold routine rows of one completed assistant entry, preserving cards,
+/// questions, errors and its final prose inline.
+pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
+    let turn_start = rows.first().is_some_and(|row| row.turn_start);
+    let last_action = rows.iter().rposition(|row| matches!(row.kind, RowKind::ToolGroup { .. } | RowKind::DisplayCard { .. } | RowKind::InputChip { .. }));
+    let first_final = rows.iter().rposition(|row| matches!(row.kind, RowKind::Markdown { .. }))
+        .filter(|last| last_action.is_none_or(|action| *last > action)).map(|last| {
+        let mut first = last;
+        while first > 0 && matches!(rows[first - 1].kind, RowKind::Markdown { .. }) { first -= 1; }
+        first
+    }).unwrap_or(usize::MAX);
+    let mut visible = Vec::new();
+    let mut quiet = Vec::new();
+    for (index, mut row) in rows.into_iter().enumerate() {
+        let fold = match &row.kind {
+            RowKind::Markdown { .. } => index < first_final,
+            RowKind::ToolGroup { tools, .. } => tools.iter().all(|tool| {
+                if tool.is_error || !tool.resolved { return false; }
+                let name = match &tool.call {
+                    mast_proto::ToolCall::Mcp { tool, .. } => tool.as_str(),
+                    mast_proto::ToolCall::Unknown { name, .. } => name.as_str(),
+                    _ => "",
+                };
+                !["request_user_input", "create_user_action_request", "approval"].iter().any(|part| name.contains(part))
+            }),
+            _ => false,
+        };
+        if fold {
+            quiet.push(row);
+        } else {
+            if let RowKind::ToolGroup { tools, auto_open, .. } = &mut row.kind {
+                *auto_open = true;
+                row.version = tool_fingerprint(tools, true);
+            }
+            visible.push(row);
+        }
+    }
+    if quiet.is_empty() { return visible; }
+    let entry_id = quiet[0].entry_id.clone();
+    let mut fingerprint = Vec::new();
+    for row in &quiet {
+        fingerprint.extend_from_slice(row.id.as_bytes());
+        fingerprint.extend_from_slice(&row.version.to_le_bytes());
+    }
+    let version = fnv1a(&fingerprint);
+    let steps = quiet.iter().map(|row| match &row.kind { RowKind::ToolGroup { tools, .. } => tools.len(), _ => 1 }).sum();
+    visible.push(Row {
+        id: format!("{}#activity", entry_id).into(), version, turn_start: false,
+        entry_id, timestamp: None, copy_text: None, kind: RowKind::ActivityLog { rows: Arc::new(quiet), steps, overridden: false },
+    });
+    if let Some(first) = visible.first_mut() { first.turn_start = turn_start; }
+    visible
+}
+
 /// Build the block rows of one (already continuation-joined) entry.
 ///
 /// `parse` maps `(part_key, text)` to a block tree — the entity supplies
@@ -68,6 +146,15 @@ pub fn rows_for_entry(
     let mut group_ix = 0usize;
     let mut pending_group: Vec<ToolItem> = Vec::new();
     let mut group_last_part_ix = 0usize;
+    // Pair successful display calls with stored cards once per entry build.
+    let mut display_cards = std::collections::HashMap::<String, usize>::new();
+    for part in &entry.parts {
+        if let MessagePart::Card { card, .. } = part {
+            if let Some(kind) = card["kind"].as_str() {
+                *display_cards.entry(kind.to_owned()).or_default() += 1;
+            }
+        }
+    }
 
     let flush_group =
         |rows: &mut Vec<Row>, group: &mut Vec<ToolItem>, group_ix: &mut usize, last_ix: usize| {
@@ -109,6 +196,35 @@ pub fn rows_for_entry(
                 subagent_tail,
                 ..
             } => {
+                let name = match call {
+                    mast_proto::ToolCall::Mcp { tool, .. } => Some(tool.as_str()),
+                    mast_proto::ToolCall::Unknown { name, .. } => Some(name.as_str()),
+                    _ => None,
+                };
+                if *resolved && !*is_error {
+                    if let Some(count) = name.and_then(|name| display_cards.get_mut(name)) {
+                        if *count > 0 {
+                            *count -= 1;
+                            continue;
+                        }
+                    }
+                    if let mast_proto::ToolCall::Mcp { server, tool, .. } = call {
+                        if matches!(server.as_str(), "mast-agent" | "mast")
+                            && matches!(tool.as_str(), "display_status" | "display_workers" | "display_system")
+                        {
+                            if let Some(text) = output.as_deref().and_then(legacy_display_text).filter(|text| !text.trim().is_empty()) {
+                                flush_group(&mut rows, &mut pending_group, &mut group_ix, group_last_part_ix);
+                                let key = format!("{}#{}", entry.id, part.id());
+                                let (state, body) = text.split_once('\n').unwrap_or((&text, ""));
+                                let card = serde_json::json!({"kind":tool,"state":"status","stateLine":state});
+                                rows.push(Row { id:key.clone().into(), version:fnv1a(text.as_bytes()), turn_start:false,
+                                    entry_id:entry_id.clone(), timestamp:None, copy_text:Some(text.clone().into()),
+                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body) } });
+                                continue;
+                            }
+                        }
+                    }
+                }
                 let item = ToolItem {
                     part_id: part.id().to_owned(),
                     call: call.clone(),
@@ -261,6 +377,28 @@ pub fn rows_for_entry(
                                 }
                             }
                         }
+                    }
+                    MessagePart::Card { id: part_id, card, text } => {
+                        let key = format!("{}#{}", entry.id, part_id);
+                        let body = if card["version"] == 1 && card["sections"].is_array() {
+                            let mut lines: Vec<&str> = card["sections"].as_array().into_iter().flatten()
+                                .flat_map(|section| section["rows"].as_array().into_iter().flatten())
+                                .filter_map(|row| row["text"].as_str()).collect();
+                            let as_of = card["asOf"].as_str().filter(|time| !time.is_empty()).map(|time| format!("As of {time}"));
+                            if let Some(time) = &as_of { lines.push(time); }
+                            lines.join("\n\n")
+                        } else {
+                            text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n")
+                        };
+                        rows.push(Row {
+                            id: key.clone().into(),
+                            version: fnv1a(text.as_bytes()),
+                            turn_start: false,
+                            entry_id: entry_id.clone(),
+                            timestamp: None,
+                            copy_text: Some(text.clone().into()),
+                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body) },
+                        });
                     }
                     MessagePart::Image {
                         id: part_id,

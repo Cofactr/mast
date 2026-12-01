@@ -467,6 +467,15 @@ pub enum ComposerEvent {
     Queued { chat_id: String, message_id: String },
 }
 
+fn local_display_command(text: &str) -> Option<&'static str> {
+    match text {
+        "/status" => Some("display_status"),
+        "/workers" => Some("display_workers"),
+        "/system" => Some("display_system"),
+        _ => None,
+    }
+}
+
 /// What the composer's render reads from `AppState` (the rest is its own
 /// fields and its child entities): the selected chat and project rows, queue,
 /// review comments for the current draft key, delivery posture, device
@@ -619,6 +628,7 @@ pub struct Composer {
     answered_requests: HashSet<String>,
     advance_task: Option<Task<()>>,
     send_task: Option<Task<()>>,
+    local_display_tools: Option<(crate::state::EngineHandle, std::sync::Arc<mast_mcp::Tools>)>,
     #[cfg(test)]
     fail_send_before_dispatch: bool,
     /// The queued message being edited in the composer (see
@@ -934,6 +944,7 @@ impl Composer {
             action_task: None,
             advance_task: None,
             send_task: None,
+            local_display_tools: None,
             #[cfg(test)]
             fail_send_before_dispatch: false,
             interrupting: HashSet::new(),
@@ -1350,6 +1361,20 @@ impl Composer {
             return;
         }
         let text = self.input.read(cx).text().trim().to_string();
+        let local_display = local_display_command(&text);
+        if let Some(display) = local_display {
+            if self.staged().is_empty() && self.staged_appshots().is_empty() && self.staged_skills().is_empty()
+                && self.staged_comments(cx).is_empty() && self.state.read(cx).code_refs(&self.current_key).is_empty()
+                && !self.state.read(cx).code_ref_load_pending(&self.current_key)
+            {
+                self.send_local_display(display, text, cx);
+            } else {
+                self.failure = Some("Remove attachments before using this command.".into());
+                self.failure_key = None;
+                cx.notify();
+            }
+            return;
+        }
         let no_content = !composer_has_content(
             &text,
             self.staged().len() + self.staged_appshots().len() + self.staged_skills().len(),

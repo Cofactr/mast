@@ -238,6 +238,11 @@ pub enum MessagePart {
         id: String,
         text: String,
     },
+    Card {
+        id: String,
+        card: serde_json::Value,
+        text: String,
+    },
     #[serde(rename_all = "camelCase")]
     Tool {
         id: String,
@@ -307,6 +312,7 @@ impl MessagePart {
             MessagePart::Text { id, .. }
             | MessagePart::Image { id, .. }
             | MessagePart::Reasoning { id, .. }
+            | MessagePart::Card { id, .. }
             | MessagePart::Tool { id, .. }
             | MessagePart::Input { id, .. }
             | MessagePart::Error { id, .. } => id,
@@ -316,6 +322,7 @@ impl MessagePart {
     pub fn byte_len(&self) -> usize {
         match self {
             MessagePart::Text { text, .. } | MessagePart::Reasoning { text, .. } => text.len(),
+            MessagePart::Card { card, text, .. } => text.len() + serde_json::to_vec(card).map_or(0, |value| value.len()),
             MessagePart::Tool {
                 call,
                 output,
@@ -373,6 +380,11 @@ pub fn fold_event_into_parts(out: &mut Vec<MessagePart>, event: &AgentEvent) {
                     id,
                     text: text.clone(),
                 });
+            }
+        }
+        AgentEvent::DisplayCard { id, card, text } => {
+            if !out.iter().any(|part| part.id() == id) {
+                out.push(MessagePart::Card { id: id.clone(), card: card.clone(), text: text.clone() });
             }
         }
         AgentEvent::GeneratedImage {

@@ -1360,6 +1360,56 @@ async fn display_scope_uses_space_for_unassigned_chat_and_item_for_assigned_chat
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn display_scope_includes_requests_on_archived_descendants() {
+    let rig = rig().await;
+    let root = create_item(&rig, "display-root", "Root", None).await;
+    let child = create_item(&rig, "display-child", "Child", Some(&root)).await;
+    assign_chat(&rig, "display-caller", CHAT, &root).await;
+    rig.client.call(methods::WORK_OUTLINE_MUTATE, json!({
+        "op":"createUserActionRequest", "workItemId":child,
+        "origin":{"chatId":CHAT}, "text":"Review the decision", "operationId":"display-request"
+    })).await.unwrap();
+    rig.client.call(methods::WORK_OUTLINE_MUTATE, json!({
+        "op":"archiveWorkItem", "workItemId":child,
+        "descendantArchivePolicy":{"type":"archiveDescendants"}, "operationId":"display-archive"
+    })).await.unwrap();
+    let lease = rig.core.sessions.agent_tokens().mint(CHAT, "display-run", SPACE, &rig.core.device_id);
+    let display = tool(&rig, lease.token(), "display_scope_snapshot", json!({})).await.unwrap();
+    assert_eq!(display["openRequests"][0]["text"], "Review the decision");
+    assert_eq!(display["scopeTitle"], "Root");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_display_is_stored_without_starting_a_run() {
+    let rig = rig().await;
+    let scope = rig.client.call(methods::DISPLAY_SCOPE_LOCAL, json!({"chatId":CHAT})).await.unwrap();
+    assert!(scope["tree"].is_object());
+    rig.client.call(methods::DISPLAY_CARD_LOCAL, json!({"chatId":CHAT,
+        "card":{"version":1,"kind":"display_status","stateLine":"Working"}, "text":"Working"})).await.unwrap();
+    let entries = rig.core.doc_host.open(CHAT).unwrap().doc().read_entries().unwrap();
+    assert!(entries.iter().flat_map(|entry| &entry.parts).any(|part| matches!(part,
+        mast_doc::MessagePart::Card { card, text, .. } if card["local"] == true && text == "Working")));
+    assert!(rig.harness.spawns.lock().unwrap().is_empty());
+    let projectless = rig.client.call(methods::DISPLAY_SCOPE_LOCAL, json!({"chatId":PROJECTLESS})).await.unwrap();
+    assert_eq!(projectless["projectless"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_display_snapshot_reaches_the_streaming_transcript() {
+    let rig = rig().await;
+    rig.core.doc_host.queue_command(CHAT, run_command("show status", &rig.space_path)).unwrap();
+    wait_for(|| !rig.harness.spawns.lock().unwrap().is_empty(), "run").await;
+    let Spawn::WithTools { tools, .. } = rig.harness.spawns.lock().unwrap()[0].clone() else { panic!("missing token") };
+    let token = &tools.env["MAST_AGENT_TOKEN"];
+    tool(&rig, token, "display_publish_snapshot", json!({"card":{"version":1,"kind":"display_status","stateLine":"Working"},"text":"Working"})).await.unwrap();
+    rig.harness.release.notify_one();
+    wait_for(|| rig.core.sessions.session_status(CHAT).is_some_and(|s| s.status == mast_proto::SessionStatus::Idle), "completed turn").await;
+    let entries = rig.core.doc_host.open(CHAT).unwrap().doc().read_entries().unwrap();
+    assert!(entries.iter().flat_map(|entry| &entry.parts).any(|part| matches!(part,
+        mast_doc::MessagePart::Card { card, text, .. } if card["stateLine"] == "Working" && text == "Working")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn health_is_read_only_and_restricted_to_the_callers_subtree() {
     let rig = rig().await;
     let root = create_item(&rig, "health-root", "Root", None).await;

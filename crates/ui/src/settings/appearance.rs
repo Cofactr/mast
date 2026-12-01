@@ -2662,6 +2662,17 @@ impl Render for AppearancePage {
                     cx.notify();
                 }))).into_any_element());
         settings_rows.push(crate::artifacts::preview_thumb::settings_row(&theme, ui_settings.open_diagrams_automatically, cx));
+        let show_all_activity = ui_settings.show_all_turn_activity;
+        settings_rows.push(widgets::card_row(&theme, false)
+            .child(widgets::row_tile(&theme, icons::LIST))
+            .child(div().flex_1().child(widgets::row_title(&theme, "Show all turn activity"))
+                .child(widgets::meta_line(&theme, vec![div().child("Show narration and routine tools in full. This default is provisional.").into_any_element()])))
+            .child(widgets::toggle_switch(&theme, show_all_activity)
+                .id("show-all-turn-activity").cursor_pointer()
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| settings.show_all_turn_activity = !show_all_activity);
+                    cx.notify();
+                }))).into_any_element());
         settings_rows.push(
             widgets::card_row(&theme, false)
                 .child(widgets::row_tile(&theme, icons::TUNING))

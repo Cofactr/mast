@@ -38,6 +38,7 @@ pub enum EngineMode {
 #[async_trait]
 trait EngineBackend: Send + Sync {
     fn client(&self) -> &RpcClient;
+    fn client_arc(&self) -> Arc<RpcClient>;
     fn mode(&self) -> EngineMode;
     /// Graceful teardown (drains runs / flushes docs for the in-process engine).
     async fn shutdown(&self);
@@ -51,7 +52,7 @@ struct InProcessEngine {
     /// Serves this engine to other viewports over the IPC port. `None` when the
     /// port was already taken — the window still works over its own transport.
     ipc_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
-    client: RpcClient,
+    client: Arc<RpcClient>,
 }
 
 #[async_trait]
@@ -59,6 +60,7 @@ impl EngineBackend for InProcessEngine {
     fn client(&self) -> &RpcClient {
         &self.client
     }
+    fn client_arc(&self) -> Arc<RpcClient> { self.client.clone() }
     fn mode(&self) -> EngineMode {
         EngineMode::InProcess
     }
@@ -163,6 +165,7 @@ impl EngineBackend for RemoteEngine {
     fn client(&self) -> &RpcClient {
         &self.client
     }
+    fn client_arc(&self) -> Arc<RpcClient> { self.client.clone() }
     fn mode(&self) -> EngineMode {
         EngineMode::Remote {
             url: self.url.clone(),
@@ -251,7 +254,7 @@ impl EngineHandle {
             state: state_rx.clone(),
             service: assembled_service.clone(),
         });
-        let client = memory_client(service.clone());
+        let client = Arc::new(memory_client(service.clone()));
 
         // Serve the same service on the IPC port so a terminal viewport can
         // attach to this window's engine with no setup. Deliberately the
@@ -445,6 +448,8 @@ impl EngineHandle {
     pub fn client(&self) -> &RpcClient {
         self.inner.client()
     }
+
+    pub(crate) fn client_arc(&self) -> Arc<RpcClient> { self.inner.client_arc() }
 
     pub fn mode(&self) -> EngineMode {
         self.inner.mode()

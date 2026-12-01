@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub(crate) struct PathSize {
     pub path: PathBuf,
     pub bytes: u64,
@@ -10,14 +11,29 @@ pub(crate) struct PathSize {
     pub unavailable: bool,
 }
 
+pub(crate) struct SizeCache {
+    pub paths: Vec<PathBuf>,
+    pub measured_at: chrono::DateTime<chrono::Utc>,
+    pub completed_at: Instant,
+    pub sizes: Vec<PathSize>,
+}
+
+impl SizeCache {
+    pub fn is_fresh(&self, paths: &[PathBuf], now: Instant) -> bool {
+        self.paths == paths && now.saturating_duration_since(self.completed_at) < Duration::from_secs(30)
+    }
+}
+
 /// Count apparent file sizes without following symlinks or crossing the
 /// shared time and entry budget. Unreadable subtrees are explicitly partial.
 pub(crate) fn path_sizes(paths: &[PathBuf], budget: Duration, entry_limit: usize) -> Vec<PathSize> {
-    let deadline = Instant::now() + budget;
-    let mut remaining = entry_limit;
+    let per_path_budget = budget / paths.len().max(1) as u32;
+    let per_path_limit = entry_limit / paths.len().max(1);
     paths
         .iter()
         .map(|path| {
+            let deadline = Instant::now() + per_path_budget;
+            let mut remaining = per_path_limit;
             let mut result = PathSize {
                 path: path.clone(),
                 bytes: 0,
@@ -118,5 +134,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let results = path_sizes(&[dir.path().to_owned()], Duration::from_secs(1), 0);
         assert!(results[0].incomplete);
+    }
+
+    #[test]
+    fn one_large_path_does_not_exhaust_the_next_paths_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::write(first.join("file"), b"first").unwrap();
+        std::fs::write(&second, b"second").unwrap();
+        let sizes = path_sizes(&[first, second], Duration::from_secs(1), 2);
+        assert!(sizes[0].incomplete);
+        assert_eq!(sizes[1].bytes, 6);
+        assert!(!sizes[1].incomplete);
+    }
+
+    #[test]
+    fn cached_measurements_expire_and_do_not_cross_paths() {
+        let now = Instant::now();
+        let cache = SizeCache { paths: vec!["first".into()], measured_at: chrono::Utc::now(), completed_at: now, sizes: vec![] };
+        assert!(cache.is_fresh(&["first".into()], now + Duration::from_secs(29)));
+        assert!(!cache.is_fresh(&["first".into()], now + Duration::from_secs(30)));
+        assert!(!cache.is_fresh(&["second".into()], now));
     }
 }

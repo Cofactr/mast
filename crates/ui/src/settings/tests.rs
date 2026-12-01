@@ -733,6 +733,8 @@ fn round_trip() {
         sidebar_compact: true,
         team_tab_visibility: TeamTabVisibility::Auto,
         compact_single_chat: true,
+        show_all_turn_activity: false,
+        chat_activity_overrides: HashMap::new(),
         sidebar_show_project_icon: false,
         sidebar_show_project_label: false,
         sidebar_show_harness: false,

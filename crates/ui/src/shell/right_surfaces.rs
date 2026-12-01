@@ -399,6 +399,20 @@ impl Shell {
             return LinkOutcome::Rejected;
         }
         if let Some(outcome) = self.activate_pinned_code_ref(activation, window, cx) { return outcome; }
+        if matches!(activation.action, LinkAction::Primary | LinkAction::Internal) {
+            if crate::links::parse_mast_conversation_link(&activation.target.original).is_ok() {
+                self.state.update(cx, |state, cx| state.open_deep_link(&activation.target.original, cx));
+                self.leave_overview_for_chat(cx);
+                return LinkOutcome::Internal;
+            }
+            if activation.target.original.starts_with("mast-item:") {
+                if let Some((space_id, item_id)) = crate::links::parse_mast_item_link(&activation.target.original) {
+                    self.open_work_item_in_overview(space_id, item_id, cx);
+                    return LinkOutcome::Internal;
+                }
+                return LinkOutcome::Rejected;
+            }
+        }
         if activation.target.navigation.is_err() {
             if crate::artifacts::model::link_target(&activation.target.original).is_some() {
                 if activation.action == LinkAction::Copy {

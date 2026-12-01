@@ -133,6 +133,7 @@ impl Transcript {
             self.rows.clear();
             self.rows_generation = self.rows_generation.wrapping_add(1);
             self.row_cache.clear();
+            self.activity_cache.clear();
             self.live_parsers.clear();
             self.tree_cache.clear();
             self.folds.clear();
@@ -195,6 +196,10 @@ impl Transcript {
     }
     fn build_sync_rows(&mut self, cx: &mut Context<Self>) -> SyncRows {
         let mut new_rows: Vec<Row> = Vec::new();
+        let settings = crate::settings::current(cx);
+        let override_value = self.chat_id.as_ref().and_then(|id| settings.chat_activity_overrides.get(id)).copied();
+        let show_all = override_value.unwrap_or(settings.show_all_turn_activity);
+        self.activity_preference = (show_all, override_value.is_some());
         // Borrow the transcript only while deriving rows. Cloning the entity
         // handle lets rows_for mutate our caches without copying every text
         // and tool payload on each app-state notification.
@@ -210,13 +215,39 @@ impl Transcript {
                 .as_ref()
                 .and_then(|id| state.prepared_transcripts.get(id));
             for entry in entries {
-                if let Some(rows) = prepared.and_then(|p| p.rows.get(&entry.id)) {
+                let rows = if let Some(rows) = prepared.and_then(|p| p.rows.get(&entry.id)) {
                     #[cfg(test)]
                     SYNC_ROW_COUNTS.with(|counts| { let (visited, cloned) = counts.get(); counts.set((visited + rows.len(), cloned + rows.len())); });
-                    new_rows.extend(rows.iter().cloned());
+                    rows.as_ref().clone()
                 } else {
-                    new_rows.extend(self.rows_for(entry, false));
-                }
+                    self.rows_for(entry, false)
+                };
+                if !show_all && entry.role == MessageRole::Assistant && entry.status == Some(MessageStatus::Complete) {
+                    let fingerprint = entry_fingerprint(entry, false);
+                    let folded = if let Some(cached) = self.activity_cache.get(&entry.id).filter(|cached| cached.fingerprint == fingerprint) {
+                        cached.rows.clone()
+                    } else {
+                        let folded = row_building::fold_turn_activity(rows);
+                        self.activity_cache.insert(entry.id.clone(), CachedRows { fingerprint, rows: folded.clone() });
+                        folded
+                    };
+                    for mut row in folded {
+                        if let RowKind::ActivityLog { overridden, .. } = &mut row.kind {
+                            *overridden = override_value.is_some();
+                            row.version = row.version.wrapping_mul(2).wrapping_add(*overridden as u64);
+                        }
+                        let expanded = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(false);
+                        if expanded {
+                            if let RowKind::ActivityLog { rows, .. } = &row.kind {
+                                let children = rows.clone();
+                                new_rows.push(row);
+                                new_rows.extend(children.iter().cloned());
+                                continue;
+                            }
+                        }
+                        new_rows.push(row);
+                    }
+                } else { new_rows.extend(rows); }
             }
             if self.doc_override.is_none() {
                 for echo in state.pending_echoes() {
@@ -230,6 +261,17 @@ impl Transcript {
                     .is_some_and(|e| e.status == Some(MessageStatus::Streaming)),
             )
         };
+
+        if show_all && self.doc_override.is_none() && !entries_empty {
+            if let Some(chat_id) = &self.chat_id {
+                let key: SharedString = format!("{chat_id}#activity-preference").into();
+                new_rows.insert(0, Row {
+                    id: key.clone(), version: settings.chat_activity_overrides.contains_key(chat_id) as u64,
+                    turn_start: false, entry_id: key, timestamp: None, copy_text: None,
+                    kind: RowKind::ActivityPreference { overridden: settings.chat_activity_overrides.contains_key(chat_id) },
+                });
+            }
+        }
 
         SyncRows { new_rows, entries_empty, tail_streaming }
     }

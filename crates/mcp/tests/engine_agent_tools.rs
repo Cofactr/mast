@@ -86,6 +86,45 @@ async fn wait_for<F: FnMut() -> bool>(mut predicate: F, what: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn local_displays_use_the_engine_without_a_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let core = EngineCore::assemble(&root.join("data"), Arc::new(HarnessRegistry::new()), HarnessId::Mock, None).unwrap();
+    let client = mast_rpc::memory_client(core.rpc_service());
+    client.call(methods::MUTATE, json!({"op":"createSpace","spaceId":SPACE,"deviceId":core.device_id,"path":root.to_string_lossy()})).await.unwrap();
+    client.call(methods::MUTATE, json!({"op":"createChat","chatId":PARENT,"spaceId":SPACE,"deviceId":core.device_id})).await.unwrap();
+    client.call(methods::MUTATE, json!({"op":"createChat","chatId":"projectless","deviceId":core.device_id})).await.unwrap();
+    let tools = Tools::new(Arc::new(Mast::with_client(client, None)));
+    for name in ["display_status", "display_workers", "display_system"] {
+        tools.display_local(name, PARENT).await.unwrap();
+    }
+    let entries = core.doc_host.open(PARENT).unwrap().doc().read_entries().unwrap();
+    let cards: Vec<_> = entries.iter().flat_map(|entry| &entry.parts).filter_map(|part| match part {
+        mast_doc::MessagePart::Card { card, .. } => Some(card), _ => None,
+    }).collect();
+    assert_eq!(cards.len(), 3);
+    assert!(cards.iter().all(|card| card["local"] == true));
+    assert!(core.sessions.session_status(PARENT).is_none_or(|status| status.status == mast_proto::SessionStatus::Idle));
+    let previous = mast_rpc::memory_client(core.rpc_service()).call(methods::DISPLAY_PREVIOUS_SYSTEM, json!({"chatId":PARENT})).await.unwrap();
+    assert!(previous["label"].is_string(), "previous measurement: {previous}");
+    core.doc_host.open(PARENT).unwrap().doc().push_message(&mast_doc::SessionMessageEntry {
+        id:"history".into(), role:mast_doc::MessageRole::Assistant,
+        parts:(0..520).map(|index| mast_doc::MessagePart::Text { id:format!("text-{index}"), text:"Earlier work".into() }).collect(),
+        created_at:0, device_id:core.device_id.clone(), status:Some(mast_doc::MessageStatus::Complete), continuation_of:None,
+    }).unwrap();
+    let fresh_tools = Tools::new(Arc::new(Mast::with_client(mast_rpc::memory_client(core.rpc_service()), None)));
+    fresh_tools.display_local("display_system", PARENT).await.unwrap();
+    let entries = core.doc_host.open(PARENT).unwrap().doc().read_entries().unwrap();
+    assert!(entries.iter().rev().flat_map(|entry| entry.parts.iter().rev()).any(|part| matches!(part,
+        mast_doc::MessagePart::Card { card, text, .. } if card["kind"] == "display_system" && text.contains("was "))));
+    for name in ["display_status", "display_workers", "display_system"] {
+        tools.display_local(name, "projectless").await.unwrap();
+    }
+    let projectless = core.doc_host.open("projectless").unwrap().doc().read_entries().unwrap();
+    assert_eq!(projectless.iter().flat_map(|entry| &entry.parts).filter(|part| matches!(part, mast_doc::MessagePart::Card { .. })).count(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn review_publish_validates_input_and_example() {
     let tmp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(tmp.path()).unwrap();

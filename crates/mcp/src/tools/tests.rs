@@ -64,6 +64,11 @@ impl World {
 impl RpcService for World {
     async fn handle(&self, method: &str, params: Value) -> Result<RpcReply, RpcError> {
         Ok(match method {
+            methods::DISPLAY_SCOPE_LOCAL => RpcReply::Value(json!({"truncated":false,"spaceScope":true,"openRequests":[],"tree":{"chats":[],"children":[]}})),
+            methods::DISPLAY_CARD_LOCAL => {
+                self.writes.lock().unwrap().push((method.to_owned(), params));
+                RpcReply::Value(json!({"id":"card"}))
+            }
             methods::LOCAL_DEVICE => RpcReply::Value(json!({ "deviceId": "dev-local" })),
             methods::ENGINE_INFO => RpcReply::Value(json!({
                 "deviceId": "dev-local", "workspaceScope": "local"
@@ -169,7 +174,7 @@ impl RpcService for World {
                     .unwrap()
                     .push((method.to_owned(), params.clone()));
                 if params["tool"] == agent_tool_names::DISPLAY_SCOPE {
-                    return Ok(RpcReply::Value(json!({"truncated":false,"tree":{
+                    return Ok(RpcReply::Value(json!({"truncated":false,"openRequests":[{"text":"Choose a target","originChatId":"chat-alpha-1","workItemId":"item-1","workItemTitle":"Feature","links":[{"label":"Plan","target":{"type":"artifact","id":"plan-1"}}]}],"tree":{
                         "chats":[{"id":"chat-alpha-1"},{"id":"chat-beta-2"}],
                         "openUserActionRequests":[{"originChatId":"chat-alpha-1","text":"Choose a target"}],
                         "children":[]
@@ -308,16 +313,33 @@ async fn display_cards_fetch_engine_facts_and_validate_notes() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), Some(BETA_TOKEN));
     let card = server.call("display_workers", json!({})).await.unwrap();
-    let card = card.as_str().unwrap();
-    assert!(card.starts_with("1 worker: 0 working, 1 waiting on you"));
-    assert!(card.contains("[Alpha](mast://open/chat/chat-alpha-1?workspace="));
-    assert!(card.contains("Choose a target"));
+    let text = card["text"].as_str().unwrap();
+    assert!(text.starts_with("1 worker: 0 working, 1 waiting on you"));
+    assert!(text.contains("[Alpha](mast://open/chat/chat-alpha-1?workspace="));
+    assert!(text.contains("Choose a target"));
+    assert_eq!(card["card"]["version"], 1);
+    assert!(card["card"]["sections"][0]["rows"].as_array().unwrap().iter().any(|row| row["links"][0]["label"] == "Alpha"));
     assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_SCOPE).len(), 1);
+    let response = crate::jsonrpc::handle_request(&server, json!(1), "tools/call", json!({"name":"display_workers", "arguments":{}})).await;
+    assert!(response["result"]["content"][0]["text"].as_str().unwrap().starts_with("1 worker:"));
+    assert_eq!(response["result"]["structuredContent"]["card"]["version"], 1);
     let status = server.call("display_status", json!({"note":"context"})).await.unwrap();
-    assert!(status.as_str().unwrap().contains("Needs you: 1 open"));
+    assert!(status["text"].as_str().unwrap().contains("Needs you: 1 open"));
+    assert!(status["text"].as_str().unwrap().contains("[Feature](mast-item:space-1/item-1)"));
+    assert!(status["text"].as_str().unwrap().contains("[Plan](mast-artifact:plan-1)"));
     assert!(server.call("display_workers", json!({"note":"x".repeat(141)})).await.is_err());
     assert!(server.call("display_workers", json!({"workers":[]})).await.is_err());
     assert!(!tools(world.clone(), None).has("display_status"));
+}
+
+#[tokio::test]
+async fn local_display_stores_a_card_without_an_agent_tool_call() {
+    let world = Arc::new(World::default());
+    let server = tools(world.clone(), None);
+    server.display_local("display_status", "chat-beta-2").await.unwrap();
+    let writes = world.writes.lock().unwrap();
+    assert!(writes.iter().any(|(method, params)| method == methods::DISPLAY_CARD_LOCAL && params["card"]["kind"] == "display_status"));
+    assert!(!writes.iter().any(|(method, _)| method == agent_tools::TOOL_CALL_METHOD));
 }
 
 #[tokio::test]

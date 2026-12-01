@@ -118,6 +118,11 @@ impl Mast {
         }
     }
 
+    /// Share the UI's existing engine connection for local display commands.
+    pub fn with_shared_client(client: Arc<RpcClient>) -> Self {
+        Self { url: String::new(), token: None, rpc: Mutex::new(Some(client)) }
+    }
+
     /// Whether the engine injected this server into an agent Run.
     pub fn has_token(&self) -> bool {
         self.token.is_some()

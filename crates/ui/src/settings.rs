@@ -661,6 +661,10 @@ pub struct UiSettings {
     pub sidebar_compact: bool,
     pub team_tab_visibility: TeamTabVisibility,
     pub compact_single_chat: bool,
+    /// Show all turn activity instead of folding routine narration and tools.
+    pub show_all_turn_activity: bool,
+    /// Per-chat override of the turn activity preference.
+    pub chat_activity_overrides: std::collections::HashMap<String, bool>,
     pub sidebar_show_project_icon: bool,
     pub sidebar_show_harness: bool,
     pub sidebar_show_branch: bool,
@@ -847,6 +851,8 @@ impl Default for UiSettings {
             sidebar_compact: true,
             team_tab_visibility: TeamTabVisibility::Auto,
             compact_single_chat: true,
+            show_all_turn_activity: false,
+            chat_activity_overrides: std::collections::HashMap::new(),
             sidebar_show_project_icon: true,
             sidebar_show_harness: true,
             sidebar_show_branch: true,

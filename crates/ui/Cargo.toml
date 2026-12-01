@@ -55,6 +55,7 @@ mast-proto.workspace = true
 similar.workspace = true
 mast-doc.workspace = true
 mast-engine.workspace = true
+mast-mcp.workspace = true
 mast-harness.workspace = true
 mast-rpc.workspace = true
 mast-update.workspace = true
