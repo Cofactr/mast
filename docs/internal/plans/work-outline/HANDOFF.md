@@ -1221,6 +1221,32 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-01 afternoon; coordinator 9ca67830)
+
+- **Installed: release 120** (19067d80e); Mikey to restart. 119 backed up as
+  `~/zeron-dev-app-backups/mast-release119-646da66b5`.
+  - Release tests vs 8b396b03c: nextest 2891/2893, UI 2940/0. The 2 failures (engine `symbols::checkout_index_budget_and_no_changes`,
+    `workspace_files` blame branch) also fail on 8b396b03c, so they predate this release. They are bug item 9a68276e; worker
+    da9ab2b0 is on branch fix-engine-clean-build-tests. Its early finding is a path canonicalisation mismatch, not missing
+    grammars.
+  - The release-test gate was skipped with Michael's OK (logged in docs/internal/perf-gate-overrides.md).
+  - Soak vs 119 (real data, 180 s): CPU 12.9 vs 13.7 %, steady 1.0 vs 0.9 %, footprint 666 vs 814 MB, growth −56 MB.
+  - **D6 display tools v0** (d6-display-tools-v0, Terra): new Mast MCP tools `display_status`, `display_workers` and
+    `display_system` return fixed-format text cards, with facts gathered by Mast and a state line first. Wording is
+    editable in one place (docs/display-tools.md). Known limits: long jobs show "unavailable"; "not released" counts
+    Ready to merge requests; the disk delta lasts only for the MCP process. No UI change. This is the first slice of
+    next-gen design D6 (mast-artifact:48b5bdb6).
+- **zeron/target was `cargo clean`ed on 2026-12-01** (disk incident). Cause: xctrace raw `instruments*.ktrace` files
+  (~166 GB) left in the user temp dir by the next-gen shell benchmarks. `prototypes/next-gen/bench/run_all.sh` now
+  sweeps them, locks against overlapping runs, stops at <50 GB free, and runs under one `caffeinate -dims`.
+- **Next-gen app plan** (item 018c2b98, planner chat a818f204, plan mast-artifact:35d836f8 rev 10+, sheet mast-artifact:f12640a8):
+  - All rows are decided except `shell`, which waits on a clean benchmark rerun (machine untouched ~90 min). The 2026-11-30
+    run is unusable because the display slept and windows were covered.
+  - Design deliverables D1–D4 and D6 are drafted. D5 (app shell) comes after the shell decision. Design decisions D-1
+    onward are in the plan.
+  - Clickable chat prototype: `prototypes/next-gen/chat-proto` (`npm run dev`). It has synthetic content until a reduced
+    export of the planner chat lands.
+
 ## In flight (snapshot 2026-11-24 evening; coordinator 9ca67830)
 
 - **Installed: release 119** (646da66b5); Mikey to restart. 118 backed up as
