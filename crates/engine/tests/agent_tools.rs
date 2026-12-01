@@ -1343,6 +1343,22 @@ async fn read_subtree_lists_descendants_chats_and_requests_within_the_callers_su
     assert_eq!(own["tree"]["id"], a_grand);
 }
 
+#[tokio::test]
+async fn display_scope_uses_space_for_unassigned_chat_and_item_for_assigned_chat() {
+    let rig = rig().await;
+    let first = create_item(&rig, "display-first", "First", None).await;
+    let second = create_item(&rig, "display-second", "Second", None).await;
+    assign_chat(&rig, "display-worker", OTHER_CHAT, &second).await;
+    let lease = rig.core.sessions.agent_tokens().mint(CHAT, "display-run", SPACE, &rig.core.device_id);
+    let space = tool(&rig, lease.token(), "display_scope_snapshot", json!({})).await.unwrap();
+    assert_eq!(space["tree"]["children"].as_array().unwrap().len(), 2);
+    assert!(space["tree"]["chats"].as_array().unwrap().iter().any(|row| row["id"] == CHAT));
+    assign_chat(&rig, "display-caller", CHAT, &first).await;
+    let item = tool(&rig, lease.token(), "display_scope_snapshot", json!({})).await.unwrap();
+    assert_eq!(item["tree"]["id"], first);
+    assert!(!item.to_string().contains("Second"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn health_is_read_only_and_restricted_to_the_callers_subtree() {
     let rig = rig().await;

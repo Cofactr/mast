@@ -15,33 +15,59 @@ pub(crate) struct PathSize {
 pub(crate) fn path_sizes(paths: &[PathBuf], budget: Duration, entry_limit: usize) -> Vec<PathSize> {
     let deadline = Instant::now() + budget;
     let mut remaining = entry_limit;
-    paths.iter().map(|path| {
-        let mut result = PathSize { path: path.clone(), bytes: 0, incomplete: false, unavailable: false };
-        let mut pending = vec![path.clone()];
-        while let Some(next) = pending.pop() {
-            if remaining == 0 || Instant::now() >= deadline { result.incomplete = true; break; }
-            remaining -= 1;
-            let metadata = match std::fs::symlink_metadata(&next) {
-                Ok(metadata) => metadata,
-                Err(_) => { if next == *path { result.unavailable = true; } else { result.incomplete = true; } continue; }
+    paths
+        .iter()
+        .map(|path| {
+            let mut result = PathSize {
+                path: path.clone(),
+                bytes: 0,
+                incomplete: false,
+                unavailable: false,
             };
-            if metadata.file_type().is_symlink() { continue; }
-            if metadata.is_file() { result.bytes = result.bytes.saturating_add(metadata.len()); }
-            else if metadata.is_dir() {
-                match std::fs::read_dir(&next) {
-                    Ok(entries) => for entry in entries {
-                        if pending.len() >= remaining || Instant::now() >= deadline {
+            let mut pending = vec![path.clone()];
+            while let Some(next) = pending.pop() {
+                if remaining == 0 || Instant::now() >= deadline {
+                    result.incomplete = true;
+                    break;
+                }
+                remaining -= 1;
+                let metadata = match std::fs::symlink_metadata(&next) {
+                    Ok(metadata) => metadata,
+                    Err(_) => {
+                        if next == *path {
+                            result.unavailable = true;
+                        } else {
                             result.incomplete = true;
-                            break;
                         }
-                        match entry { Ok(entry) => pending.push(entry.path()), Err(_) => result.incomplete = true }
-                    },
-                    Err(_) => result.incomplete = true,
+                        continue;
+                    }
+                };
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                if metadata.is_file() {
+                    result.bytes = result.bytes.saturating_add(metadata.len());
+                } else if metadata.is_dir() {
+                    match std::fs::read_dir(&next) {
+                        Ok(entries) => {
+                            for entry in entries {
+                                if pending.len() >= remaining || Instant::now() >= deadline {
+                                    result.incomplete = true;
+                                    break;
+                                }
+                                match entry {
+                                    Ok(entry) => pending.push(entry.path()),
+                                    Err(_) => result.incomplete = true,
+                                }
+                            }
+                        }
+                        Err(_) => result.incomplete = true,
+                    }
                 }
             }
-        }
-        result
-    }).collect()
+            result
+        })
+        .collect()
 }
 
 #[cfg(unix)]
@@ -60,7 +86,10 @@ pub(crate) fn free_bytes(path: &Path) -> std::io::Result<u64> {
 
 #[cfg(not(unix))]
 pub(crate) fn free_bytes(_path: &Path) -> std::io::Result<u64> {
-    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "disk space unavailable"))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "disk space unavailable",
+    ))
 }
 
 #[cfg(test)]
@@ -73,7 +102,11 @@ mod tests {
         std::fs::write(dir.path().join("one"), b"1234").unwrap();
         std::fs::create_dir(dir.path().join("nested")).unwrap();
         std::fs::write(dir.path().join("nested/two"), b"123456").unwrap();
-        let results = path_sizes(&[dir.path().to_owned(), dir.path().join("missing")], Duration::from_secs(1), 100);
+        let results = path_sizes(
+            &[dir.path().to_owned(), dir.path().join("missing")],
+            Duration::from_secs(1),
+            100,
+        );
         assert_eq!(results[0].bytes, 10);
         assert!(!results[0].incomplete);
         assert!(results[1].unavailable);

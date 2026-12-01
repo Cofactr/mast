@@ -168,6 +168,13 @@ impl RpcService for World {
                     .lock()
                     .unwrap()
                     .push((method.to_owned(), params.clone()));
+                if params["tool"] == agent_tool_names::DISPLAY_SCOPE {
+                    return Ok(RpcReply::Value(json!({"truncated":false,"tree":{
+                        "chats":[{"id":"chat-alpha-1"},{"id":"chat-beta-2"}],
+                        "openUserActionRequests":[{"originChatId":"chat-alpha-1","text":"Choose a target"}],
+                        "children":[]
+                    }})));
+                }
                 if params["tool"] == agent_tool_names::ARTIFACT_RENDER_CHECK {
                     return Ok(RpcReply::Value(json!({
                         "artifactId": "a1", "errors": [], "warnings": ["overflow"],
@@ -294,6 +301,23 @@ fn tools(world: Arc<World>, token: Option<&str>) -> Tools {
         client,
         token.map(str::to_owned),
     )))
+}
+
+#[tokio::test]
+async fn display_cards_fetch_engine_facts_and_validate_notes() {
+    let world = Arc::new(World::default());
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let card = server.call("display_workers", json!({})).await.unwrap();
+    let card = card.as_str().unwrap();
+    assert!(card.starts_with("1 worker: 0 working, 1 waiting on you"));
+    assert!(card.contains("[Alpha](mast://open/chat/chat-alpha-1?workspace="));
+    assert!(card.contains("Choose a target"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_SCOPE).len(), 1);
+    let status = server.call("display_status", json!({"note":"context"})).await.unwrap();
+    assert!(status.as_str().unwrap().contains("Needs you: 1 open"));
+    assert!(server.call("display_workers", json!({"note":"x".repeat(141)})).await.is_err());
+    assert!(server.call("display_workers", json!({"workers":[]})).await.is_err());
+    assert!(!tools(world.clone(), None).has("display_status"));
 }
 
 #[tokio::test]

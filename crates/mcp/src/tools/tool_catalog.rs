@@ -3,6 +3,17 @@ use mast_proto::agent_tools::tools as agent_tool_names;
 
 use super::ToolDef;
 
+pub(super) fn display_catalog() -> Vec<ToolDef> {
+    let schema = || json!({"type":"object", "additionalProperties":false,
+        "properties":{"note":{"type":"string", "maxLength":140,
+        "description":"Optional short context; Mast supplies the facts."}}});
+    vec![
+        ToolDef { name: "display_status", description: "When asked for status, show this roll-up instead of writing a status answer. Mast fetches workers, open requests, unreleased work and known long jobs. Add at most a short note; do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_workers", description: "When asked about workers or their progress, show this worker card instead of describing their status. Mast fetches the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_system", description: "When asked about disk space, system use or long jobs, show this system card instead of writing a status answer. Mast measures the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
+    ]
+}
+
 fn chat_key_schema(extra: Value) -> Value {
     let mut properties = json!({
         "chat": {

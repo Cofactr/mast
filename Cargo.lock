@@ -5230,6 +5230,7 @@ dependencies = [
  "mast-rpc",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tracing",

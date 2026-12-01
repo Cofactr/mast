@@ -1150,6 +1150,7 @@ impl AgentToolsService {
             tools::READ_CURRENT => Ok(self.read_current(context)),
             tools::GET_USER_ACTION_REQUEST => self.get_user_action_request(context, arguments),
             tools::READ_SUBTREE => self.read_subtree(context, arguments),
+            tools::DISPLAY_SCOPE => self.display_scope(context),
             tools::HEALTH => self.health(context, arguments),
             tools::CREATE_CHILD => self.create_child(context, arguments),
             tools::LINK => self.link(context, arguments),
@@ -2723,6 +2724,35 @@ impl AgentToolsService {
 }
 
 impl AgentToolsService {
+    /// A Space chat without an item needs a Space-wide snapshot. Item-bound
+    /// chats retain the same subtree authorization as the outline tool.
+    fn display_scope(&self, context: &CallContext) -> Result<Value, AgentToolError> {
+        if context.current_item_id().is_some() {
+            return self.read_subtree(context, &json!({"maxDepth":8,"includeCompleted":true}));
+        }
+        let snapshot = self.work_outline.snapshot(&context.grant.space_id);
+        if !snapshot.available {
+            return Err(AgentToolError::invalid("Space outline is unavailable"));
+        }
+        let sessions = lock(&self.sessions).clone();
+        let mut requests: HashMap<&str, Vec<&mast_proto::UserActionRequestView>> = HashMap::new();
+        for request in snapshot.user_action_requests.iter().filter(|r| r.is_unresolved()) {
+            requests.entry(request.work_item_id.as_str()).or_default().push(request);
+        }
+        let walk = SubtreeWalk { snapshot: &snapshot, workspace: &self.workspace,
+            sessions: sessions.as_ref(), requests: &requests, include_archived: false,
+            include_completed: true, max_depth: MAX_SUBTREE_DEPTH };
+        let mut count = 0;
+        let mut truncated = false;
+        let children: Vec<Value> = snapshot.root_work_item_ids.iter()
+            .filter(|id| snapshot.item(id).is_some_and(|item| item.archived_at.is_none()))
+            .filter_map(|id| walk.node(id, 0, &mut count, &mut truncated)).collect();
+        Ok(json!({"truncated":truncated,"tree":{
+            "chats":snapshot.unassociated_chat_ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),
+            "openUserActionRequests":[], "children":children
+        }}))
+    }
+
     /// `work_outline_read_subtree`: the caller's item (or a descendant) with
     /// its descendants, each with its attached Chats and open user action
     /// requests, from ONE snapshot. Read-only; the target must be the

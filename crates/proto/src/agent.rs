@@ -865,7 +865,7 @@ pub mod agent_tools {
             "whoami", "list_devices", "list_projects", "list_harnesses", "list_models",
             "list_chats", "get_chat", "create_chat", "read_chat", "send_message",
             "report_to_parent", "wait_for_turn", "interrupt_chat", "respond_to_input",
-            "archive_chat",
+            "archive_chat", "display_status", "display_workers", "display_system",
         ];
         /// The Chat's work item, its effective instructions, and the Space.
         pub const READ_CURRENT: &str = "work_outline_read_current";
@@ -873,6 +873,8 @@ pub mod agent_tools {
         /// The Chat's item (or a descendant) with its descendants, their
         /// attached Chats, and open user action requests; read-only.
         pub const READ_SUBTREE: &str = "work_outline_read_subtree";
+        /// Internal snapshot for display cards; scoped to the caller's item or Space.
+        pub const DISPLAY_SCOPE: &str = "display_scope_snapshot";
         /// Read-only cleanup checks for the calling item's subtree.
         pub const HEALTH: &str = "work_outline_health";
         /// Create a child under the Chat's item or one of its descendants.
