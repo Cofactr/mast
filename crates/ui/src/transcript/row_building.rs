@@ -1,5 +1,49 @@
 use super::*;
 
+/// Fold routine rows of one completed assistant entry, preserving cards,
+/// questions, errors and its final prose inline.
+pub(super) fn fold_turn_activity(rows: Vec<Row>) -> Vec<Row> {
+    let turn_start = rows.first().is_some_and(|row| row.turn_start);
+    let first_final = rows.iter().rposition(|row| matches!(row.kind, RowKind::Markdown { .. })).map(|last| {
+        let mut first = last;
+        while first > 0 && matches!(rows[first - 1].kind, RowKind::Markdown { .. }) { first -= 1; }
+        first
+    }).unwrap_or(usize::MAX);
+    let mut visible = Vec::new();
+    let mut quiet = Vec::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let fold = match &row.kind {
+            RowKind::Markdown { .. } => index < first_final,
+            RowKind::ToolGroup { tools, .. } => tools.iter().all(|tool| {
+                if tool.is_error || !tool.resolved { return false; }
+                let name = match &tool.call {
+                    mast_proto::ToolCall::Mcp { tool, .. } => tool.as_str(),
+                    mast_proto::ToolCall::Unknown { name, .. } => name.as_str(),
+                    _ => "",
+                };
+                !["request_user_input", "create_user_action_request", "approval"].iter().any(|part| name.contains(part))
+            }),
+            _ => false,
+        };
+        if fold { quiet.push(row); } else { visible.push(row); }
+    }
+    if quiet.is_empty() { return visible; }
+    let entry_id = quiet[0].entry_id.clone();
+    let mut fingerprint = Vec::new();
+    for row in &quiet {
+        fingerprint.extend_from_slice(row.id.as_bytes());
+        fingerprint.extend_from_slice(&row.version.to_le_bytes());
+    }
+    let version = fnv1a(&fingerprint);
+    let steps = quiet.iter().map(|row| match &row.kind { RowKind::ToolGroup { tools, .. } => tools.len(), _ => 1 }).sum();
+    visible.push(Row {
+        id: format!("{}#activity", entry_id).into(), version, turn_start: false,
+        entry_id, timestamp: None, copy_text: None, kind: RowKind::ActivityLog { rows: Arc::new(quiet), steps },
+    });
+    if let Some(first) = visible.first_mut() { first.turn_start = turn_start; }
+    visible
+}
+
 /// Build the block rows of one (already continuation-joined) entry.
 ///
 /// `parse` maps `(part_key, text)` to a block tree — the entity supplies

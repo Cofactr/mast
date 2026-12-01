@@ -1357,6 +1357,7 @@ pub struct Transcript {
     /// don't need it (the pin branch already opens at the end).
     land_end_pending: bool,
     row_cache: HashMap<String, CachedRows>,
+    activity_cache: HashMap<String, CachedRows>,
     live_parsers: HashMap<String, IncrementalParser>,
     tree_cache: HashMap<String, (usize, Arc<BlockTree>)>,
     folds: HashMap<SharedString, FoldState>,
@@ -1517,6 +1518,8 @@ pub struct Transcript {
     blob_fetch_order: HashMap<SharedString, u64>,
     blob_fetch_counter: u64,
     _observe: Subscription,
+    _settings_observe: Subscription,
+    activity_preference: (bool, bool),
     _text_changes: Subscription,
 }
 
@@ -1647,6 +1650,15 @@ impl Transcript {
             .ok();
         });
         let observe = cx.observe(&state, |this: &mut Self, _, cx| this.sync(cx));
+        let settings_observe = cx.observe_global::<crate::settings::SettingsStore>(|this: &mut Self, cx| {
+            let settings = crate::settings::current(cx);
+            let override_value = this.chat_id.as_ref().and_then(|id| settings.chat_activity_overrides.get(id)).copied();
+            let preference = (override_value.unwrap_or(settings.show_all_turn_activity), override_value.is_some());
+            if this.activity_preference != preference {
+                this.last_source = None;
+                this.sync(cx);
+            }
+        });
         let text_changes = cx.subscribe(
             &state,
             |this: &mut Self, state, event: &crate::state::TranscriptTextChanged, cx| {
@@ -1698,6 +1710,7 @@ impl Transcript {
             viewport_finalize_scheduled: false,
             viewport_layout_revision: 0,
             row_cache: HashMap::new(),
+            activity_cache: HashMap::new(),
             live_parsers: HashMap::new(),
             tree_cache: HashMap::new(),
             folds: HashMap::new(),
@@ -1758,6 +1771,8 @@ impl Transcript {
             blob_fetch_order: HashMap::new(),
             blob_fetch_counter: 0,
             _observe: observe,
+            _settings_observe: settings_observe,
+            activity_preference: (false, false),
             _text_changes: text_changes,
         };
         this.sync(cx);

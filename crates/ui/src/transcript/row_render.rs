@@ -143,6 +143,57 @@ impl Transcript {
         let identity = frame.identity;
         let workspace_root = &frame.workspace_root;
         Some(match &row.kind {
+            RowKind::ActivityLog { steps, .. } => {
+                let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(false);
+                let row_id = row.id.clone();
+                let toggle = crate::components::conversation_message_expander(theme, &row.id, open, 20.0)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_fold(row_id.clone(), 0.0, false);
+                        this.last_source = None;
+                        this.sync(cx);
+                    }));
+                let mut body = div().w_full().flex().flex_col().gap(px(6.0))
+                    .child(div().flex().items_center().justify_between().child(format!("Activity · {steps} steps")).child(toggle));
+                if let Some(chat_id) = self.chat_id.clone() {
+                    let overridden = crate::settings::current(cx).chat_activity_overrides.contains_key(&chat_id);
+                    let reset_id = chat_id.clone();
+                    body = body.child(div().id(SharedString::from(format!("{}-show-all", row.id))).cursor_pointer().text_color(theme.accent).child("Show everything in this chat")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| { settings.chat_activity_overrides.insert(chat_id.clone(), true); });
+                            this.last_source = None;
+                            this.sync(cx);
+                        })));
+                    if overridden {
+                        body = body.child(div().id(SharedString::from(format!("{}-default", row.id))).cursor_pointer().text_color(theme.text_muted).child("Use default")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| { settings.chat_activity_overrides.remove(&reset_id); });
+                                this.last_source = None;
+                                this.sync(cx);
+                            })));
+                    }
+                }
+                crate::components::conversation_tool_panel(theme, identity, body.into_any_element())
+            }
+            RowKind::ActivityPreference { overridden } => {
+                let chat_id = self.chat_id.clone()?;
+                let reset_id = chat_id.clone();
+                let mut body = div().flex().items_center().gap(px(8.0))
+                    .child(div().id("fold-activity").cursor_pointer().text_color(theme.accent).child("Fold activity in this chat")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| { settings.chat_activity_overrides.insert(chat_id.clone(), false); });
+                            this.last_source = None;
+                            this.sync(cx);
+                        })));
+                if *overridden {
+                    body = body.child(div().id("default-activity").cursor_pointer().text_color(theme.text_muted).child("Use default")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| { settings.chat_activity_overrides.remove(&reset_id); });
+                                this.last_source = None;
+                            this.sync(cx);
+                        })));
+                }
+                body.into_any_element()
+            }
             RowKind::DisplayCard { card, tree } => {
                 let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(true);
                 let row_id = row.id.clone();

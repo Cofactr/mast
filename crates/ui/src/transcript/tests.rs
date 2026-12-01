@@ -115,7 +115,9 @@ fn with_tool_group_navigation(
     cx.update(|cx| {
         gpui_base::init(cx);
         cx.set_global(Theme::dark());
-        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx);
+        let mut settings = crate::settings::UiSettings::default();
+        settings.show_all_turn_activity = true;
+        crate::settings::init(settings, dir.path(), cx);
         let state = cx.new(|_| AppState::new());
         let transcript = cx.new(|cx| Transcript::new(state.clone(), cx));
         transcript.update(cx, |this, _| this.retain_for_route_exit());
@@ -747,7 +749,7 @@ fn tool_group_navigation_keeps_user_pins_and_new_arrivals(cx: &mut gpui::TestApp
         // Cached replay can land without an intervening pending frame.
         replay_tool_group(&state, &transcript, "chat-a", cx);
         transcript.update(cx, |this, cx| {
-            let row = this.rows[0].clone();
+            let row = this.rows.iter().find(|row| matches!(row.kind, RowKind::ToolGroup { .. })).unwrap().clone();
             let RowKind::ToolGroup {
                 tools,
                 auto_open,
@@ -2253,6 +2255,49 @@ fn stored_display_card_replaces_its_successful_tool_chip() {
     let rows = rows_for_entry(&entry, false, &mut parse);
     assert_eq!(rows.len(), 1);
     assert!(matches!(rows[0].kind, RowKind::DisplayCard { .. }));
+}
+
+#[test]
+fn activity_fold_keeps_card_final_reply_and_error_visible() {
+    let entry = assistant("message", MessageStatus::Complete, vec![
+        text_part("narration", "Starting work."), tool_part("call", "pwd"),
+        MessagePart::Card { id:"card".into(), card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working"}), text:"Working".into() },
+        text_part("final", "All done."), MessagePart::Error { id:"error".into(), message:"Failure".into() },
+    ]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::Markdown { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ErrorChip { .. })));
+    assert!(matches!(&rows.last().unwrap().kind, RowKind::ActivityLog { rows, .. } if rows.len() == 2));
+}
+
+#[test]
+fn activity_fold_keeps_failed_tools_and_required_actions_visible() {
+    let mut failed = tool_part("failed", "false");
+    if let MessagePart::Tool { is_error, .. } = &mut failed { *is_error = true; }
+    let mut request = tool_part("request", "unused");
+    if let MessagePart::Tool { call, .. } = &mut request {
+        *call = ToolCall::Mcp { server:"mast".into(), tool:"work_outline_create_user_action_request".into(), input:None };
+    }
+    let entry = assistant("message", MessageStatus::Complete, vec![failed, request, text_part("final", "Done")]);
+    let rows = row_building::fold_turn_activity(rows_for_entry(&entry, false, &mut parse));
+    assert!(rows.iter().any(|row| matches!(&row.kind, RowKind::ToolGroup { tools, .. } if tools.iter().any(|tool| tool.is_error))));
+    assert!(!rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+}
+
+#[gpui::test]
+fn activity_preference_can_be_overridden_per_chat(cx: &mut gpui::TestAppContext) {
+    with_tool_group_navigation(cx, |_state, transcript, cx| {
+        crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| settings.show_all_turn_activity = false);
+        transcript.update(cx, |this, cx| { this.last_source = None; this.sync(cx); });
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ActivityLog { .. })));
+        crate::settings::update(crate::settings::SavePolicy::Debounced, cx, |settings| {
+            settings.chat_activity_overrides.insert("chat-a".into(), true);
+        });
+        transcript.update(cx, |this, cx| { this.last_source = None; this.sync(cx); });
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+        assert!(transcript.read(cx).rows.iter().any(|row| matches!(row.kind, RowKind::ActivityPreference { overridden: true })));
+    });
 }
 
 #[gpui::test]
