@@ -18,6 +18,8 @@ uuid.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
 futures.workspace = true
+libc.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 ctor = "1"

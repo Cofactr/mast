@@ -43,8 +43,9 @@ use crate::mast::{HarnessInfo, Mast, TurnOutcome, resolve_chat_in, session_for, 
 use crate::transcript::{RenderOptions, RenderedMessage, cap_messages, render_entries};
 
 mod tool_catalog;
+mod display_tools;
 use tool_catalog::{
-    DIFF_TARGET_TOOLS, artifact_catalog, catalog, diff_target_catalog, friction_catalog,
+    DIFF_TARGET_TOOLS, artifact_catalog, catalog, diff_target_catalog, display_catalog, friction_catalog,
     work_outline_catalog,
 };
 
@@ -72,6 +73,7 @@ pub struct ToolDef {
 
 pub struct Tools {
     zeron: Arc<Mast>,
+    previous_disk: std::sync::Mutex<std::collections::HashMap<String, u64>>,
 }
 
 /// The admin-only workflow pack tools; none takes an idempotency key (apply
@@ -371,7 +373,7 @@ fn last_pending_input(messages: &[RenderedMessage]) -> Option<Value> {
 
 impl Tools {
     pub fn new(zeron: Arc<Mast>) -> Self {
-        Self { zeron }
+        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()) }
     }
 
     /// The original tools, plus the Work Outline agent tools when the
@@ -379,6 +381,7 @@ impl Tools {
     pub fn list(&self) -> Vec<ToolDef> {
         let mut defs = catalog();
         if self.zeron.has_token() {
+            defs.extend(display_catalog());
             defs.extend(work_outline_catalog());
             defs.extend(artifact_catalog());
             defs.extend(diff_target_catalog());
@@ -450,6 +453,10 @@ impl Tools {
         }
         let origin = self.zeron.authenticate().await.map_err(|e| e.to_string())?;
         let origin = origin.as_ref();
+        if matches!(name, "display_status" | "display_workers" | "display_system") {
+            let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
+            return self.display(name, origin, args).await.map(Value::String).map_err(|error| error.to_string());
+        }
         let result = match name {
             "whoami" => self.whoami(origin).await,
             "list_devices" => self.list_devices(origin).await,

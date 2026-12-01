@@ -26,18 +26,16 @@ const LATEST_PROTOCOL: &str = "2025-11-25";
 /// tool descriptions (`tools.rs`).
 const INSTRUCTIONS: &str = "\
 Mast runs coding agents in Space chats.\n\
+For status, workers or disk, call the matching display tool; do not restate its card.\n\
 If you hit a bug, a failed tool call, or need a workaround, report it with `report_friction`.\n\
 \n\
 Worktrees: after `git worktree add` or resuming a worktree for \
 this chat, call `bind_chat_worktree` with its absolute top-level \
 path.\n\
 \n\
-Blocked decisions: if your chat has a work item \
-(`work_outline_read_current`) and is blocked on a decision, approval, or \
-missing information from the user, call \
+Blocked decisions: if blocked on the user, call \
 `work_outline_create_user_action_request` (one-line question, context in \
-`detail`, a `dedupeKey` per topic; optional `kind`, `links`, `facts`) as well \
-as asking in chat; resolve it \
+`detail`, a `dedupeKey` per topic) as well as asking in chat; resolve it \
 with `work_outline_resolve_user_action_request` once answered. Use built-in questions for small clarifications.\n\
 \n\
 Planning artifacts: publish plans, docs and mockups you want the user to \
