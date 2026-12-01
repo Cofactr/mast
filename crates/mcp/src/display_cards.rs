@@ -34,6 +34,7 @@ pub(crate) fn gather_workers(
     tree: &Value,
     summaries: &[Value],
     caller: &str,
+    include_item_subtree: bool,
     workspace_locator: Option<&str>,
     fetched_at: DateTime<Utc>,
 ) -> WorkerSnapshot {
@@ -79,6 +80,12 @@ pub(crate) fn gather_workers(
     let mut requests = HashMap::new();
     let mut partial = false;
     visit(tree, &mut ids, &mut requests, &mut partial);
+    if !include_item_subtree {
+        ids.clear();
+    }
+    ids.extend(summaries.iter().filter(|summary| {
+        summary["parentChatId"].as_str() == Some(caller)
+    }).filter_map(|summary| summary["id"].as_str().map(str::to_owned)));
     ids.remove(caller);
     let mut workers = Vec::new();
     for summary in summaries {
@@ -363,7 +370,7 @@ mod tests {
             "harness":"codex", "model":"model", "lastMessageAt":"2026-12-01T11:55:00Z"}),
         ];
         let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
-        let snapshot = gather_workers(&tree, &summaries, "self", Some("fixture"), now);
+        let snapshot = gather_workers(&tree, &summaries, "self", true, Some("fixture"), now);
         assert!(snapshot.partial);
         assert_eq!(snapshot.workers.len(), 1);
         assert_eq!(snapshot.workers[0].state, WorkerState::Waiting);
@@ -371,6 +378,19 @@ mod tests {
         assert!(
             workers(&snapshot, None).contains("[Build](mast://open/chat/worker?workspace=fixture)")
         );
+    }
+
+    #[test]
+    fn space_scope_keeps_direct_workers_and_excludes_unrelated_chats() {
+        let tree = serde_json::json!({"chats":[{"id":"unrelated"}],"children":[]});
+        let summaries = vec![
+            serde_json::json!({"id":"unrelated", "title":"Other", "status":"idle"}),
+            serde_json::json!({"id":"child", "title":"Worker", "status":"idle", "parentChatId":"self"}),
+        ];
+        let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
+        let snapshot = gather_workers(&tree, &summaries, "self", false, Some("fixture"), now);
+        assert_eq!(snapshot.workers.len(), 1);
+        assert_eq!(snapshot.workers[0].title, "Worker");
     }
 
     #[test]

@@ -2747,7 +2747,7 @@ impl AgentToolsService {
         let children: Vec<Value> = snapshot.root_work_item_ids.iter()
             .filter(|id| snapshot.item(id).is_some_and(|item| item.archived_at.is_none()))
             .filter_map(|id| walk.node(id, 0, &mut count, &mut truncated)).collect();
-        Ok(json!({"truncated":truncated,"tree":{
+        Ok(json!({"truncated":truncated,"spaceScope":true,"tree":{
             "chats":snapshot.unassociated_chat_ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),
             "openUserActionRequests":[], "children":children
         }}))

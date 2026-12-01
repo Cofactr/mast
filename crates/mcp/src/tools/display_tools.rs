@@ -58,6 +58,7 @@ impl Tools {
             &outline["tree"],
             &summaries,
             &origin.chat_id,
+            !outline["spaceScope"].as_bool().unwrap_or(false),
             locator.as_deref(),
             chrono::Utc::now(),
         );
