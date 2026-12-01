@@ -455,7 +455,8 @@ impl Tools {
         let origin = origin.as_ref();
         if matches!(name, "display_status" | "display_workers" | "display_system") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
-            return self.display(name, origin, args).await.map(Value::String).map_err(|error| error.to_string());
+            let text = self.display(name, origin, args).await.map_err(|error| error.to_string())?;
+            return Ok(json!({"card":crate::display_cards::card_payload(name, &text), "text":text}));
         }
         let result = match name {
             "whoami" => self.whoami(origin).await,

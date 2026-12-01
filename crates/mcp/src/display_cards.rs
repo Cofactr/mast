@@ -4,6 +4,41 @@ use chrono::{DateTime, Local, Utc};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
+/// Freeze the wording and links sent by a display tool alongside its text
+/// fallback. A renderer consumes these rows directly, without a template.
+pub(crate) fn card_payload(name: &str, text: &str) -> Value {
+    let mut lines = text.lines();
+    let state_line = lines.next().unwrap_or_default();
+    let mut rows = Vec::new();
+    let mut as_of = "";
+    for line in lines {
+        if let Some(time) = line.strip_prefix("As of ") {
+            as_of = time;
+            continue;
+        }
+        let mut links = Vec::new();
+        let mut remainder = line;
+        while let Some(start) = remainder.find('[') {
+            let candidate = &remainder[start + 1..];
+            let Some((label, after_label)) = candidate.split_once("](") else { break };
+            let Some((target, after_target)) = after_label.split_once(')') else { break };
+            if target.starts_with("mast://") || target.starts_with("https://") {
+                links.push(serde_json::json!({"label": label, "target": target}));
+            }
+            remainder = after_target;
+        }
+        rows.push(serde_json::json!({"text":line, "links":links}));
+    }
+    serde_json::json!({
+        "version": 1,
+        "kind": name,
+        "state": if state_line.contains("partial") { "partial" } else { "ok" },
+        "stateLine": state_line,
+        "sections": [{"title":"Details", "rows":rows}],
+        "asOf": as_of,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerState {
     Working,
