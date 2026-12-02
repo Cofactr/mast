@@ -1221,9 +1221,32 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-01 evening; coordinator 9ca67830)
+
+- **Installed: release 121** (c30de77e7); Mikey to restart. 120 backed up as
+  `~/zeron-dev-app-backups/mast-release120-19067d80e`.
+  - Release tests vs 012a5a036: nextest 2908/2908, UI 2951/0. Stamped with no override.
+  - Soak vs 120 (real data, 180 s): CPU 11.8 vs 11.9 %, steady 0.7 vs 0.6 %, footprint 710 vs 608 MB, growth −21 MB.
+    The first two soak attempts were invalid (load > 12 from Docker; the Mac slept mid-run). It now runs under `caffeinate -ims`.
+  - **D6 display cards, full** (d6-display-cards-full, Terra):
+    - Phase 1: display_* tools return a versioned structured card. The engine stores the card snapshot independently of the
+      harness result, so Claude Code (which drops structuredContent) still gets cards. Old release-120 `{"result":…}`
+      summaries render as readable cards. Cards keep their original wording.
+    - Phase 2: a GPUI card renderer in the transcript (state chip, sections, links, as-of time).
+    - Phase 3: a folded activity log. Cards, gates, errors and the final reply stay visible; it's a provisional setting
+      with a per-chat override.
+    - Phase 4: `/status`, `/workers` and `/system` in the composer render cards locally with no agent turn.
+    - v0 fixes: the Needs-you and worker scopes are explicit, disk measurement within a budget never prints a wrong lower
+      bound, and times are local.
+  - **fix-engine-clean-build-tests**: macOS `/var` vs `/private/var` path comparisons in the symbols test fixture, blame
+    chat-directory matching and the source-context test (bug 9a68276e).
+  - **Installed dependency baseline updated**: mast-ui → mast-mcp, plus libc and sha2 in mast-mcp. No new third-party crates.
+  - Under plain `cargo test` (not the nextest release profile), 4 engine integration tests still fail on 120 and 121:
+    generated-image path, external-import sync, online runtime shutdown, chat titling. Untriaged.
+
 ## In flight (snapshot 2026-12-01 afternoon; coordinator 9ca67830)
 
-- **Installed: release 120** (19067d80e); Mikey to restart. 119 backed up as
+- **Installed: release 120** (19067d80e); superseded by 121. 119 backed up as
   `~/zeron-dev-app-backups/mast-release119-646da66b5`.
   - Release tests vs 8b396b03c: nextest 2891/2893, UI 2940/0. The 2 failures (engine `symbols::checkout_index_budget_and_no_changes`,
     `workspace_files` blame branch) also fail on 8b396b03c, so they predate this release. They are bug item 9a68276e; worker
