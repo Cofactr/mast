@@ -58,7 +58,7 @@ async fn process_snapshot() -> Result<ProcessSnapshot, String> {
         .map_err(|_| "Process list is unavailable".to_owned())?;
     let truncated = bytes.len() > PROCESS_LIMIT;
     if truncated { bytes.truncate(PROCESS_LIMIT); let _ = child.kill().await; }
-    else if !child.wait().await.map_err(|_| "Process list is unavailable".to_owned())?.success() { return Err("Process list is unavailable".into()); }
+    else if !tokio::time::timeout(Duration::from_secs(3), child.wait()).await.map_err(|_| "Process list timed out".to_owned())?.map_err(|_| "Process list is unavailable".to_owned())?.success() { return Err("Process list is unavailable".into()); }
     let mut processes = Vec::new();
     for line in String::from_utf8_lossy(&bytes).lines() {
         let line = line.trim();
@@ -177,6 +177,25 @@ mod tests {
         assert_eq!((results.suites[0].passed, results.suites[0].failed, results.suites[0].skipped), (9, 1, 2));
         assert_eq!(results.failures, ["mast-engine test::broken"]);
     }
+
+    #[test]
+    fn release_paths_and_commit_arguments_are_confined() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        assert_eq!(release_directory(root.path(), None).unwrap(), root.path().canonicalize().unwrap());
+        assert!(release_directory(root.path(), outside.path().to_str()).is_err());
+        assert!(commit_argument("deadbeef").is_ok());
+        assert!(commit_argument("--help").is_err());
+        assert!(commit_argument("HEAD").is_err());
+    }
+
+    #[tokio::test]
+    async fn reads_commit_from_local_repository() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let commit = git_read(&repo, &["rev-parse", "--verify", "HEAD^{commit}"]).await.unwrap();
+        assert_eq!(commit.len(), 40);
+        assert!(commit.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
 }
 
 #[derive(Deserialize)]
@@ -284,5 +303,115 @@ impl Tools {
         card["state"] = json!(if log.1 || results.truncated || state == "Results unavailable" { "partial" } else { "ok" });
         let summary = if results.suites.is_empty() { state.to_owned() } else { format!("{state}: {passed} passed, {failed} failed") };
         Ok((card, format!("{summary}. Displayed to the user; do not restate.")))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReleaseArgs {
+    release_number: Option<u64>,
+    commit: Option<String>,
+    base_commit: Option<String>,
+    repo_path: Option<String>,
+    release_tests_log: Option<String>,
+    outcome: Option<String>,
+    backup_path: Option<String>,
+    override_reason: Option<String>,
+    restart: Option<String>,
+    try_next: Option<String>,
+    note: Option<String>,
+}
+
+fn release_directory(root: &Path, requested: Option<&str>) -> Result<PathBuf, String> {
+    let root = root.canonicalize().map_err(|_| "Workspace is unavailable".to_owned())?;
+    let path = requested.map(PathBuf::from).unwrap_or_else(|| root.clone());
+    let path = if path.is_absolute() { path } else { root.join(path) };
+    let path = path.canonicalize().map_err(|_| "Repository is unavailable".to_owned())?;
+    if !path.starts_with(root) || !path.is_dir() { return Err("Repository must be a directory inside the workspace".into()); }
+    Ok(path)
+}
+
+fn commit_argument(value: &str) -> Result<&str, String> {
+    if !(4..=40).contains(&value.len()) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) { return Err("commit must be a hexadecimal commit id".into()); }
+    Ok(value)
+}
+
+async fn git_read(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = mast_harness::git_command_async();
+    let mut child = command.args(args).current_dir(repo).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
+        .kill_on_drop(true).spawn().map_err(|_| "Git is unavailable".to_owned())?;
+    let stdout = child.stdout.take().ok_or("Git output is unavailable")?;
+    let mut bytes = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), stdout.take(65537).read_to_end(&mut bytes))
+        .await.map_err(|_| "Git timed out".to_owned())?.map_err(|_| "Git output is unavailable".to_owned())?;
+    if bytes.len() > 65536 { let _ = child.kill().await; return Err("Git output exceeds the limit".into()); }
+    if !tokio::time::timeout(Duration::from_secs(3), child.wait()).await.map_err(|_| "Git timed out".to_owned())?.map_err(|_| "Git failed".to_owned())?.success() { return Err("Commit or repository is unavailable".into()); }
+    Ok(String::from_utf8_lossy(&bytes).trim().to_owned())
+}
+
+impl Tools {
+    pub(super) async fn display_release(&self, origin: &AgentOrigin, args: Value) -> Result<(Value, String), String> {
+        let args: ReleaseArgs = serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
+        if args.release_number.is_none() && args.commit.is_none() { return Err("Provide releaseNumber or commit".into()); }
+        if args.release_number == Some(0) { return Err("releaseNumber must be positive".into()); }
+        if args.base_commit.is_some() && args.commit.is_none() { return Err("baseCommit requires commit".into()); }
+        for (field, value, limit) in [("outcome", args.outcome.as_deref(), 20), ("backupPath", args.backup_path.as_deref(), 300), ("overrideReason", args.override_reason.as_deref(), 300), ("restart", args.restart.as_deref(), 300), ("tryNext", args.try_next.as_deref(), 300), ("note", args.note.as_deref(), 140)] {
+            if value.is_some_and(|value| value.trim().is_empty() || value.chars().count() > limit || value.contains(['\n','\r'])) { return Err(format!("{field} must be 1 to {limit} characters on one line")); }
+        }
+        let outcome = match args.outcome.as_deref() { Some("released") => "Released", Some("failed") => "Failed", Some("inProgress") => "Running", None | Some("unknown") => "Release", _ => return Err("outcome must be released, failed, inProgress or unknown".into()) };
+        let root = self.display_workspace(origin).await?;
+        let repo = release_directory(&root, args.repo_path.as_deref())?;
+        let mut rows = Vec::new();
+        let mut partial = false;
+        if args.outcome.is_some() { rows.push(DisplayRow::KeyValue { key: "Outcome (agent)".into(), value: outcome.into() }); }
+        if let Some(number) = args.release_number { rows.push(DisplayRow::KeyValue { key: "Release number (agent)".into(), value: number.to_string() }); }
+        if let Some(commit) = args.commit.as_deref() {
+            let commit = commit_argument(commit)?;
+            let object = format!("{commit}^{{commit}}");
+            let full = git_read(&repo, &["rev-parse", "--verify", "--end-of-options", &object]).await?;
+            if full.len() != 40 || !full.bytes().all(|byte| byte.is_ascii_hexdigit()) { return Err("Git returned an invalid commit".into()); }
+            rows.push(DisplayRow::KeyValue { key:"Commit".into(), value:full[..12].into() });
+            let history = if let Some(base) = args.base_commit.as_deref() {
+                let base = commit_argument(base)?;
+                let range = format!("{base}..{full}");
+                git_read(&repo, &["log", "--first-parent", "--merges", "-n", "40", "--format=%s", &range]).await?
+            } else {
+                git_read(&repo, &["log", "-1", "--merges", "--format=%s", &full]).await?
+            };
+            let merges: Vec<_> = history.lines().map(|line| short(line, 200)).filter(|line| !line.is_empty()).collect();
+            if merges.len() == 40 { partial = true; rows.push(DisplayRow::KeyValue { key:"Merged branches".into(), value:"Showing up to 40 merge commits".into() }); }
+            if !merges.is_empty() {
+                rows.push(DisplayRow::Checklist { items: merges.iter().map(|label| mast_proto::display_card::ChecklistItem { label:label.clone(), done:true }).collect() });
+            }
+            if args.base_commit.is_none() { partial = true; rows.push(DisplayRow::KeyValue { key:"Merged branches".into(), value:"Only the selected commit was checked; supply baseCommit for a range".into() }); }
+            let stamp_path = repo.join("target/perf-gate").join(format!("{full}.json"));
+            let stamp = read_tail(&root, &stamp_path.to_string_lossy()).ok().and_then(|(text, truncated)| (!truncated).then(|| serde_json::from_str::<Value>(&text).ok()).flatten());
+            if let Some(stamp) = stamp.filter(|stamp| stamp["commit"].as_str() == Some(full.as_str())) {
+                if let Some(result) = stamp["release_tests"].as_str() { rows.push(DisplayRow::KeyValue { key:"Release tests".into(), value:short(result, 100) }); }
+                if let Some(soak) = stamp["soak"].as_object() {
+                    for (key, label, unit) in [("cpu_pct", "Soak CPU", "%"), ("steady_cpu_pct", "Steady CPU", "%"), ("footprint_mb", "Footprint", "MB"), ("git_spawns_per_min", "Git spawns", "/min")] {
+                        if let Some(value) = soak.get(key).and_then(Value::as_f64) { rows.push(DisplayRow::KeyValue { key:label.into(), value:format!("{value} {unit}") }); }
+                    }
+                    if let Some(pass) = soak.get("pass").and_then(Value::as_bool) { rows.push(DisplayRow::KeyValue { key:"Soak".into(), value:if pass { "Passed" } else { "Failed" }.into() }); }
+                } else { partial = true; }
+            } else { partial = true; }
+        } else { partial = true; }
+        if let Some(path) = args.release_tests_log {
+            let root = root.clone();
+            let (text, truncated) = tokio::task::spawn_blocking(move || read_tail(&root, &path)).await.map_err(|_| "Log read failed".to_owned())??;
+            let results = parse_test_log(&text);
+            if results.suites.is_empty() || truncated || results.truncated { partial = true; }
+            if !results.suites.is_empty() { rows.push(DisplayRow::Table { columns:vec!["Suite".into(),"Passed".into(),"Failed".into(),"Skipped".into()], rows:results.suites.into_iter().map(|suite| vec![suite.name, suite.passed.to_string(), suite.failed.to_string(), suite.skipped.to_string()]).collect() }); }
+        } else { partial = true; }
+        for (label, value) in [("Backup (agent)", args.backup_path), ("Override (agent)", args.override_reason), ("Restart (agent)", args.restart), ("Try (agent)", args.try_next), ("Note (agent)", args.note)] {
+            if let Some(value) = value { rows.push(DisplayRow::KeyValue { key:label.into(), value:short(&value, 300) }); }
+        }
+        let title = args.release_number.map(|number| format!("{outcome} · release {number}")).unwrap_or_else(|| format!("{outcome} · commit"));
+        let card = DisplayCard { version:2, kind:"display_release".into(), state_line:title.clone(), rows };
+        card.validate()?;
+        let mut card = serde_json::to_value(card).map_err(|error| error.to_string())?;
+        card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
+        card["state"] = json!(if partial { "partial" } else { "ok" });
+        Ok((card, format!("{title}. Displayed to the user; do not restate.")))
     }
 }

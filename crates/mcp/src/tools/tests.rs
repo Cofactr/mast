@@ -361,6 +361,19 @@ async fn display_tests_publishes_baseline_classification() {
 }
 
 #[tokio::test]
+async fn display_release_marks_agent_fields_and_missing_sources() {
+    let root = tempfile::tempdir().unwrap();
+    let world = Arc::new(World { space_path: Some(root.path().to_string_lossy().into_owned()), ..World::default() });
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let result = server.call("display_release", json!({"releaseNumber":121,"outcome":"released","restart":"Restart Mast"})).await.unwrap();
+    assert_eq!(result["card"]["version"], 2);
+    assert_eq!(result["card"]["state"], "partial");
+    assert!(result["card"]["rows"].as_array().unwrap().iter().any(|row| row["key"] == "Restart (agent)" && row["value"] == "Restart Mast"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
+    assert!(server.call("display_release", json!({"commit":"--help"})).await.is_err());
+}
+
+#[tokio::test]
 async fn local_display_stores_a_card_without_an_agent_tool_call() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), None);

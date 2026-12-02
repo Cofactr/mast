@@ -472,9 +472,9 @@ impl Tools {
         }
         let origin = self.zeron.authenticate().await.map_err(|e| e.to_string())?;
         let origin = origin.as_ref();
-        if matches!(name, "display_job" | "display_tests") {
+        if matches!(name, "display_job" | "display_tests" | "display_release") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
-            let (card, text) = if name == "display_job" { self.display_job(origin, args).await? } else { self.display_tests(origin, args).await? };
+            let (card, text) = match name { "display_job" => self.display_job(origin, args).await?, "display_tests" => self.display_tests(origin, args).await?, _ => self.display_release(origin, args).await? };
             self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
             return Ok(json!({"card":card, "text":text}));
         }

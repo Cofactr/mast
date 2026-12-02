@@ -20,6 +20,12 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
             "logPath":{"type":"string","description":"Test log inside the workspace."}, "baselineLog":{"type":"string","description":"Optional baseline log inside the workspace."},
             "knownFailures":{"type":"array","maxItems":100,"items":{"type":"string","maxLength":200}}, "note":{"type":"string","maxLength":140}
         }}) },
+        ToolDef { name: "display_release", description: "When reporting a release, call this tool and write at most one line; do not restate the card. Mast reads the commit, merge range, perf-gate stamp and test log. Backup, outcome, override and restart instructions are marked agent-supplied.", input_schema: json!({"type":"object","additionalProperties":false,"properties":{
+            "releaseNumber":{"type":"integer","minimum":1}, "commit":{"type":"string","description":"Hex commit id."}, "baseCommit":{"type":"string","description":"Previous release commit for the merge range."},
+            "repoPath":{"type":"string","description":"Repository inside the workspace."}, "releaseTestsLog":{"type":"string","description":"Log inside the workspace."},
+            "outcome":{"type":"string","enum":["released","failed","inProgress","unknown"]}, "backupPath":{"type":"string","maxLength":300},
+            "overrideReason":{"type":"string","maxLength":300}, "restart":{"type":"string","maxLength":300}, "tryNext":{"type":"string","maxLength":300}, "note":{"type":"string","maxLength":140}
+        }}) },
     ]
 }
 
