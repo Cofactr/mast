@@ -419,6 +419,7 @@ async fn display_compare_and_show_validate_typed_content() {
     assert!(!shown.to_string().contains("secret-value"));
     assert_eq!(shown["card"]["rows"].as_array().unwrap().len(), 3);
     assert!(server.call("show", json!({"title":"Invalid","table":{"columns":["A"],"rows":[[]]}})).await.is_err());
+    assert!(server.call("show", json!({"title":"Large","keyValues":[{"key":"A","value":"x".repeat(33000)}]})).await.is_err());
     assert!(server.call("display_compare", json!({"title":"Empty","values":[]})).await.is_err());
 }
 

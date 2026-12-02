@@ -1035,13 +1035,16 @@ impl Tools {
                 });
             }
             let stamp_path = repo.join("target/perf-gate").join(format!("{full}.json"));
-            let stamp = read_tail(&root, &stamp_path.to_string_lossy())
-                .ok()
-                .and_then(|(text, truncated)| {
-                    (!truncated)
-                        .then(|| serde_json::from_str::<Value>(&text).ok())
-                        .flatten()
-                });
+            let stamp_root = root.clone();
+            let stamp = tokio::task::spawn_blocking(move || {
+                read_tail(&stamp_root, &stamp_path.to_string_lossy())
+                    .ok()
+                    .and_then(|(text, truncated)| {
+                        (!truncated)
+                            .then(|| serde_json::from_str::<Value>(&text).ok())
+                            .flatten()
+                    })
+            }).await.map_err(|_| "Perf stamp read failed".to_owned())?;
             if let Some(stamp) =
                 stamp.filter(|stamp| stamp["commit"].as_str() == Some(full.as_str()))
             {
@@ -1178,6 +1181,7 @@ struct QuestionInput {
 
 impl Tools {
     pub(super) fn display_questions(&self, args: Value) -> Result<(Value, String), String> {
+        validate_input_size(&args)?;
         let args: QuestionsArgs =
             serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
         if args.questions.is_empty() || args.questions.len() > 10 {
@@ -1299,6 +1303,14 @@ fn valid_note(note: &Option<String>) -> Result<(), String> {
         Ok(())
     }
 }
+
+fn validate_input_size(args: &Value) -> Result<(), String> {
+    if serde_json::to_vec(args).map_or(true, |bytes| bytes.len() > 32768) {
+        Err("Card input exceeds 32768 bytes".into())
+    } else {
+        Ok(())
+    }
+}
 fn publish_filled_card(
     kind: &str,
     title: String,
@@ -1320,6 +1332,7 @@ fn publish_filled_card(
 
 impl Tools {
     pub(super) fn display_compare(&self, args: Value) -> Result<(Value, String), String> {
+        validate_input_size(&args)?;
         let args: CompareArgs =
             serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
         valid_note(&args.note)?;
@@ -1349,6 +1362,7 @@ impl Tools {
     }
 
     pub(super) fn display_show(&self, args: Value) -> Result<(Value, String), String> {
+        validate_input_size(&args)?;
         let args: ShowArgs =
             serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
         valid_note(&args.note)?;
