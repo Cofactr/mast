@@ -26,6 +26,12 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
             "outcome":{"type":"string","enum":["released","failed","inProgress","unknown"]}, "backupPath":{"type":"string","maxLength":300},
             "overrideReason":{"type":"string","maxLength":300}, "restart":{"type":"string","maxLength":300}, "tryNext":{"type":"string","maxLength":300}, "note":{"type":"string","maxLength":140}
         }}) },
+        ToolDef { name: "display_questions", description: "Show open decisions with options and a recommendation. Options are read-only for now; the user can reply in chat or use Required Actions. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"required":["questions"],"properties":{
+            "questions":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["question","options"],"properties":{
+                "question":{"type":"string","maxLength":300}, "options":{"type":"array","minItems":2,"maxItems":5,"items":{"type":"object","required":["id","label"],"properties":{"id":{"type":"string","maxLength":64},"label":{"type":"string","maxLength":200}}}},
+                "recommended":{"type":"string"}, "actionId":{"type":"string","description":"Optional linked Required Action id; the card remains read-only."}
+            }}}, "note":{"type":"string","maxLength":140}
+        }}) },
     ]
 }
 

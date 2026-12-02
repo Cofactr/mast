@@ -390,7 +390,11 @@ impl Tools {
                 if let Some(result) = stamp["release_tests"].as_str() { rows.push(DisplayRow::KeyValue { key:"Release tests".into(), value:short(result, 100) }); }
                 if let Some(soak) = stamp["soak"].as_object() {
                     for (key, label, unit) in [("cpu_pct", "Soak CPU", "%"), ("steady_cpu_pct", "Steady CPU", "%"), ("footprint_mb", "Footprint", "MB"), ("git_spawns_per_min", "Git spawns", "/min")] {
-                        if let Some(value) = soak.get(key).and_then(Value::as_f64) { rows.push(DisplayRow::KeyValue { key:label.into(), value:format!("{value} {unit}") }); }
+                        if let Some(after) = soak.get(key).and_then(Value::as_f64) {
+                            if let Some(before) = soak.get("baseline").and_then(|baseline| baseline.get(key)).and_then(Value::as_f64) {
+                                rows.push(DisplayRow::Compare { label:label.into(), before, after, unit:unit.into() });
+                            } else { partial = true; rows.push(DisplayRow::KeyValue { key:label.into(), value:format!("{after} {unit}") }); }
+                        }
                     }
                     if let Some(pass) = soak.get("pass").and_then(Value::as_bool) { rows.push(DisplayRow::KeyValue { key:"Soak".into(), value:if pass { "Passed" } else { "Failed" }.into() }); }
                 } else { partial = true; }
@@ -413,5 +417,32 @@ impl Tools {
         card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
         card["state"] = json!(if partial { "partial" } else { "ok" });
         Ok((card, format!("{title}. Displayed to the user; do not restate.")))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QuestionsArgs { questions: Vec<QuestionInput>, note: Option<String> }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QuestionInput { question: String, options: Vec<mast_proto::display_card::DisplayOption>, recommended: Option<String>, action_id: Option<String> }
+
+impl Tools {
+    pub(super) fn display_questions(&self, args: Value) -> Result<(Value, String), String> {
+        let args: QuestionsArgs = serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
+        if args.questions.is_empty() || args.questions.len() > 10 { return Err("questions must contain 1 to 10 questions".into()); }
+        if args.note.as_ref().is_some_and(|note| note.trim().is_empty() || note.chars().count() > 140 || note.contains(['\n','\r'])) { return Err("note must be 1 to 140 characters on one line".into()); }
+        if args.questions.iter().any(|question| question.question.trim().is_empty() || question.question.chars().count() > 300 || question.question.contains(['\n','\r']) || question.options.iter().any(|option| option.label.trim().is_empty() || option.label.chars().count() > 200 || option.label.contains(['\n','\r']))) { return Err("question and option labels must be nonempty single lines within their limits".into()); }
+        let count = args.questions.len();
+        let mut rows: Vec<_> = args.questions.into_iter().map(|question| DisplayRow::Options { question:short(&question.question, 300), options:question.options.into_iter().map(|option| mast_proto::display_card::DisplayOption { id:option.id, label:short(&option.label, 200) }).collect(), recommended:question.recommended, action_id:question.action_id }).collect();
+        rows.push(DisplayRow::KeyValue { key:"Answer".into(), value:"Reply in chat or use Required Actions; these options are read-only".into() });
+        if let Some(note) = args.note { rows.push(DisplayRow::KeyValue { key:"Note (agent)".into(), value:short(&note, 140) }); }
+        let title = if count == 1 { "1 question needs an answer".to_owned() } else { format!("{count} questions need an answer") };
+        let card = DisplayCard { version:2, kind:"display_questions".into(), state_line:title.clone(), rows };
+        card.validate()?;
+        let mut card = serde_json::to_value(card).map_err(|error| error.to_string())?;
+        card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
+        card["state"] = json!("partial");
+        Ok((card, format!("{title}. Options are read-only. Displayed to the user; do not restate.")))
     }
 }

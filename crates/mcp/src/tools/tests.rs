@@ -374,6 +374,20 @@ async fn display_release_marks_agent_fields_and_missing_sources() {
 }
 
 #[tokio::test]
+async fn display_questions_publishes_read_only_options() {
+    let world = Arc::new(World::default());
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let args = json!({"questions":[{"question":"Which target?","options":[{"id":"one","label":"One"},{"id":"two","label":"Two"}],"recommended":"one"}]});
+    let result = server.call("display_questions", args.clone()).await.unwrap();
+    assert_eq!(result["card"]["rows"][0]["recommended"], "one");
+    assert!(result["text"].as_str().unwrap().contains("read-only"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
+    let mut invalid = args;
+    invalid["questions"][0]["recommended"] = json!("missing");
+    assert!(server.call("display_questions", invalid).await.is_err());
+}
+
+#[tokio::test]
 async fn local_display_stores_a_card_without_an_agent_tool_call() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), None);
