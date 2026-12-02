@@ -325,8 +325,11 @@ async fn display_cards_fetch_engine_facts_and_validate_notes() {
     assert_eq!(response["result"]["structuredContent"]["card"]["version"], 1);
     let status = server.call("display_status", json!({"note":"context"})).await.unwrap();
     assert!(status["text"].as_str().unwrap().contains("Needs you: 1 open"));
-    assert!(status["text"].as_str().unwrap().contains("[Feature](mast-item:space-1/item-1)"));
-    assert!(status["text"].as_str().unwrap().contains("[Plan](mast-artifact:plan-1)"));
+    let text = status["text"].as_str().unwrap();
+    let request = text.lines().find(|line| line.contains("Choose a target")).unwrap();
+    assert!(request.contains("[Open](mast-artifact:plan-1)"));
+    assert_eq!(request.matches("](").count(), 1);
+    assert!(!text.contains("unknown reference"));
     assert!(server.call("display_workers", json!({"note":"x".repeat(141)})).await.is_err());
     assert!(server.call("display_workers", json!({"workers":[]})).await.is_err());
     assert!(!tools(world.clone(), None).has("display_status"));
