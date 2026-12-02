@@ -1,5 +1,35 @@
 use super::*;
 
+fn display_card_body(card: &serde_json::Value) -> String {
+    let mut unavailable = 0usize;
+    let mut lines: Vec<&str> = card["sections"].as_array().into_iter().flatten()
+        .flat_map(|section| section["rows"].as_array().into_iter().flatten())
+        .filter_map(|row| row["text"].as_str())
+        .filter(|line| {
+            if line.split_once(':').is_some_and(|(_, value)| value.trim() == "unavailable") {
+                unavailable += 1;
+                false
+            } else { true }
+        }).collect();
+    if unavailable > 0 { lines.push("Some information is unavailable."); }
+    let as_of = card["asOf"].as_str().filter(|time| !time.is_empty()).map(|time| format!("As of {time}"));
+    if let Some(time) = &as_of { lines.push(time); }
+    lines.join("\n\n")
+}
+
+#[cfg(test)]
+#[test]
+fn display_card_groups_unavailable_rows() {
+    let card = serde_json::json!({"sections":[{"rows":[
+        {"text":"Running jobs: unavailable"}, {"text":"Tests: unavailable"},
+        {"text":"Workers: 1 running"}
+    ]}], "asOf":"3 PM"});
+    let body = display_card_body(&card);
+    assert_eq!(body.matches("unavailable").count(), 1);
+    assert!(body.contains("Workers: 1 running"));
+    assert!(body.contains("As of 3 PM"));
+}
+
 // Release 120 persisted the Claude adapter's JSON text, often shortened to
 // the document's inline output limit. Recover its readable prefix even when
 // the closing JSON and an escape sequence were cut off by that limit.
@@ -197,8 +227,8 @@ pub fn rows_for_entry(
                 ..
             } => {
                 let name = match call {
-                    mast_proto::ToolCall::Mcp { tool, .. } => Some(tool.as_str()),
-                    mast_proto::ToolCall::Unknown { name, .. } => Some(name.as_str()),
+                    mast_proto::ToolCall::Mcp { server, tool, .. } if matches!(server.as_str(), "mast-agent" | "mast") => Some(tool.as_str()),
+                    mast_proto::ToolCall::Unknown { name, .. } if name.starts_with("display_") => Some(name.as_str()),
                     _ => None,
                 };
                 if *resolved && !*is_error {
@@ -219,7 +249,7 @@ pub fn rows_for_entry(
                                 let card = serde_json::json!({"kind":tool,"state":"status","stateLine":state});
                                 rows.push(Row { id:key.clone().into(), version:fnv1a(text.as_bytes()), turn_start:false,
                                     entry_id:entry_id.clone(), timestamp:None, copy_text:Some(text.clone().into()),
-                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body) } });
+                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body), typed: None } });
                                 continue;
                             }
                         }
@@ -381,23 +411,22 @@ pub fn rows_for_entry(
                     MessagePart::Card { id: part_id, card, text } => {
                         let key = format!("{}#{}", entry.id, part_id);
                         let body = if card["version"] == 1 && card["sections"].is_array() {
-                            let mut lines: Vec<&str> = card["sections"].as_array().into_iter().flatten()
-                                .flat_map(|section| section["rows"].as_array().into_iter().flatten())
-                                .filter_map(|row| row["text"].as_str()).collect();
-                            let as_of = card["asOf"].as_str().filter(|time| !time.is_empty()).map(|time| format!("As of {time}"));
-                            if let Some(time) = &as_of { lines.push(time); }
-                            lines.join("\n\n")
+                            display_card_body(card)
                         } else {
                             text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n")
                         };
+                        let typed = if card["version"] == 2 {
+                            serde_json::from_value::<mast_proto::display_card::DisplayCard>(card.clone()).ok()
+                                .filter(|card| card.validate().is_ok()).map(Arc::new)
+                        } else { None };
                         rows.push(Row {
                             id: key.clone().into(),
-                            version: fnv1a(text.as_bytes()),
+                            version: fnv1a(&serde_json::to_vec(&(card, text)).unwrap_or_default()),
                             turn_start: false,
                             entry_id: entry_id.clone(),
                             timestamp: None,
                             copy_text: Some(text.clone().into()),
-                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body) },
+                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body), typed },
                         });
                     }
                     MessagePart::Image {

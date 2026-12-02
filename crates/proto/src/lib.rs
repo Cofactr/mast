@@ -10,6 +10,7 @@ pub mod chat_diff_target;
 pub mod code_ref;
 pub mod commit_provenance;
 pub mod diff_review;
+pub mod display_card;
 pub mod plan;
 pub mod plan_render;
 pub mod decision_sheet;

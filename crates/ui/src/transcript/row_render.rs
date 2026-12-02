@@ -1,5 +1,75 @@
 use super::*;
 
+fn render_typed_display_row(
+    row: &mast_proto::display_card::DisplayRow,
+    key: SharedString,
+    theme: &Theme,
+    link_ui: Option<render::LinkUi>,
+    expanded: bool,
+) -> AnyElement {
+    use mast_proto::display_card::{DisplayRow, DisplayState};
+    let line = || div().w_full().flex().items_center().gap(px(8.0));
+    let muted = |text: String| div().text_color(theme.text_muted).child(SharedString::from(text));
+    match row {
+        DisplayRow::Status { state, label, detail, link } => {
+            let color = match state {
+                DisplayState::Working => theme.accent,
+                DisplayState::Waiting => theme.warning,
+                DisplayState::Failed => theme.danger,
+                DisplayState::Done => theme.success,
+                DisplayState::Idle => theme.text_muted,
+                DisplayState::Neutral => theme.text_muted,
+            };
+            let mut result = line().child(div().size(px(8.0)).rounded_full().bg(color))
+                .child(SharedString::from(label.clone()));
+            if let Some(detail) = detail { result = result.child(muted(detail.clone())); }
+            if let Some(link) = link {
+                let target = render::LinkTarget::new(&link.title, &link.target);
+                result = result.child(div().id(key).cursor_pointer().text_color(theme.accent)
+                    .child(SharedString::from(link.title.clone()))
+                    .on_click(move |_, window, cx| render::activate_link(target.clone(), render::LinkAction::Primary, link_ui.as_ref(), window, cx)));
+            }
+            result.into_any_element()
+        }
+        DisplayRow::KeyValue { key, value } => line().child(muted(key.clone()).font_family(theme.font_mono.clone())).child(SharedString::from(value.clone())).into_any_element(),
+        DisplayRow::Progress { label, done, total, elapsed, eta } => {
+            let mut result = line().child(SharedString::from(label.clone()))
+                .child(crate::components::outline_metadata_chip(format!("{done} / {total}"), theme));
+            if let Some(elapsed) = elapsed { result = result.child(muted(elapsed.clone())); }
+            if let Some(eta) = eta { result = result.child(muted(format!("ETA {eta}"))); }
+            result.into_any_element()
+        }
+        DisplayRow::Table { columns, rows } => {
+            let mut table = div().w_full().flex().flex_col().gap(px(4.0));
+            let mut header = line();
+            for column in columns { header = header.child(div().flex_1().text_color(theme.text_muted).child(SharedString::from(column.clone()))); }
+            table = table.child(header);
+            for cells in rows.iter().take(if expanded { rows.len() } else { 6 }) {
+                let mut line = line();
+                for cell in cells { line = line.child(div().flex_1().child(SharedString::from(cell.clone()))); }
+                table = table.child(line);
+            }
+            table.into_any_element()
+        }
+        DisplayRow::Checklist { items } => {
+            let mut list = div().flex().flex_col().gap(px(4.0));
+            for item in items { list = list.child(line().child(if item.done { "✓" } else { "○" }).child(SharedString::from(item.label.clone()))); }
+            list.into_any_element()
+        }
+        DisplayRow::Compare { label, before, after, unit } => line().child(SharedString::from(label.clone()))
+            .child(muted(format!("{before} → {after} {unit}")))
+            .child(crate::components::outline_metadata_chip(format!("{:+} {unit}", after - before), theme)).into_any_element(),
+        DisplayRow::Options { question, options, recommended, .. } => {
+            let mut list = div().flex().flex_col().gap(px(4.0)).child(SharedString::from(question.clone()));
+            for option in options {
+                let label = if recommended.as_deref() == Some(&option.id) { format!("{} · Recommended", option.label) } else { option.label.clone() };
+                list = list.child(muted(label));
+            }
+            list.into_any_element()
+        }
+    }
+}
+
 fn display_snapshot_age(captured: i64, now: i64) -> String {
     let seconds = now.saturating_sub(captured).max(0) / 1000;
     if seconds < 60 { "just now".into() }
@@ -212,11 +282,12 @@ impl Transcript {
                 }
                 body.into_any_element()
             }
-            RowKind::DisplayCard { card, tree } => {
+            RowKind::DisplayCard { card, tree, typed } => {
                 let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(true);
                 let row_id = row.id.clone();
                 let label = card["state"].as_str().unwrap_or("status").to_owned();
-                let state_line = card["stateLine"].as_str().unwrap_or("Status unavailable").to_owned();
+                let state_line = card["stateLine"].as_str().unwrap_or("Status unavailable");
+                let state_line = if label == "partial" { state_line.replace(" (partial)", "").replace("; partial)", ")") } else { state_line.to_owned() };
                 let toggle = crate::components::conversation_message_expander(theme, &row.id, open, 20.0)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_fold(row_id.clone(), 0.0, true);
@@ -226,7 +297,7 @@ impl Transcript {
                     .child(div().flex().items_center().justify_between()
                         .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
                         .child(toggle))
-                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_metadata_chip("Local · not sent to the agent".into(), theme)));
+                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_muted_line("Local · not sent to the agent", theme)));
                 if open {
                     let options = RenderOptions {
                         tasks: None, media: None, row_key: row.id.clone(), veil: None,
@@ -235,14 +306,56 @@ impl Transcript {
                         link: self.link_ui(), workspace_root: workspace_root.clone(), code: None,
                         find: None, question: None,
                     };
-                    for (index, block) in tree.blocks.iter().enumerate() {
-                        body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                    if let Some(typed) = typed {
+                        let idle_key: SharedString = format!("{}-idle", row.id).into();
+                        let idle_open = self.folds.get(&idle_key).and_then(|fold| fold.open).unwrap_or(false);
+                        let mut idle_count = 0usize;
+                        for (index, item) in typed.rows.iter().enumerate() {
+                            if matches!(item, mast_proto::display_card::DisplayRow::Status { state: mast_proto::display_card::DisplayState::Idle, .. }) {
+                                idle_count += 1;
+                                continue;
+                            }
+                            let item_key: SharedString = format!("{}-typed-{index}", row.id).into();
+                            let expanded = self.folds.get(&item_key).and_then(|fold| fold.open).unwrap_or(false);
+                            body = body.child(render_typed_display_row(item, item_key.clone(), theme, self.link_ui(), expanded));
+                            if let mast_proto::display_card::DisplayRow::Table { rows, .. } = item {
+                                if rows.len() > 6 {
+                                    let label = if expanded { "Show fewer".to_owned() } else { format!("{} more ▸", rows.len() - 6) };
+                                    body = body.child(div().id(item_key.clone()).debug_selector({ let selector = item_key.to_string(); move || selector.clone() }).cursor_pointer().text_color(theme.accent).child(label)
+                                        .on_click(cx.listener(move |this, _, _, cx| { this.toggle_fold(item_key.clone(), 0.0, false); cx.notify(); })));
+                                }
+                            }
+                        }
+                        if idle_count > 0 {
+                            let label = if idle_open { format!("{idle_count} idle ▾") } else { format!("{idle_count} idle ▸") };
+                            body = body.child(div().id(idle_key.clone()).debug_selector({ let selector = idle_key.to_string(); move || selector.clone() }).cursor_pointer().text_color(theme.text_muted).child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| { this.toggle_fold(idle_key.clone(), 0.0, false); cx.notify(); })));
+                            if idle_open {
+                                for (index, item) in typed.rows.iter().enumerate() {
+                                    if matches!(item, mast_proto::display_card::DisplayRow::Status { state: mast_proto::display_card::DisplayState::Idle, .. }) {
+                                        body = body.child(render_typed_display_row(item, format!("{}-typed-{index}", row.id).into(), theme, self.link_ui(), true));
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for (index, block) in tree.blocks.iter().enumerate() {
+                            body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                        }
                     }
-                    if let Some(captured) = card["capturedAtMillis"].as_i64() {
+                    if typed.is_some() {
+                        if let Some(time) = card["asOf"].as_str().filter(|time| !time.is_empty()) {
+                            body = body.child(crate::components::outline_muted_line(time.to_owned(), theme));
+                        }
+                        if card["unavailableCount"].as_u64().unwrap_or(0) > 0 {
+                            body = body.child(crate::components::outline_muted_line("Some information is unavailable.", theme));
+                        }
+                    }
+                    if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {
                         body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
                     }
                 }
-                crate::components::section_card(theme).child(body).into_any_element()
+                crate::components::section_card(theme).font_family(theme.font_sans.clone()).p(px(12.0)).child(body).into_any_element()
             }
             RowKind::User {
                 source,

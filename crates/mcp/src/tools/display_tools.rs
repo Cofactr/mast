@@ -82,9 +82,9 @@ impl Tools {
         } else if outline["spaceScope"].as_bool().unwrap_or(false) {
             "this chat's workers; Needs-you covers this Space".to_owned()
         } else {
-            let item = outline["scopeTitle"].as_str().zip(outline["rootWorkItemId"].as_str())
+            let item = outline["scopeTitle"].as_str().filter(|title| !title.trim().is_empty()).zip(outline["rootWorkItemId"].as_str())
                 .map(|(title, id)| format!("[{}](mast-item:{}/{id})", title.replace(['[', ']'], ""), origin.space_id))
-                .unwrap_or_else(|| "unknown reference".into());
+                .unwrap_or_else(|| "current".into());
             format!("this chat's workers and the {item} item subtree")
         };
         let with_scope = |card: String| match card.split_once('\n') {
@@ -105,24 +105,22 @@ impl Tools {
             .filter_map(|request| {
                 let text = request["text"].as_str()?;
                 let origin = request["originChatId"].as_str().and_then(|id| {
-                    let title = titles.get(id).filter(|title| !title.trim().is_empty())?;
+                    titles.get(id).filter(|title| !title.trim().is_empty())?;
                     let locator = locator.as_deref()?;
-                    Some(format!("[{}](mast://open/chat/{id}?workspace={locator})", title.replace(['[', ']'], "")))
-                }).unwrap_or_else(|| "unknown reference".to_owned());
-                let item = request["workItemId"].as_str().zip(request["workItemTitle"].as_str().filter(|title| !title.trim().is_empty())).map(|(id, title)| {
-                    format!("[{}](mast-item:{space_id}/{id})", title.replace(['[', ']'], ""))
+                    Some(format!("mast://open/chat/{id}?workspace={locator}"))
                 });
-                let links = request["links"].as_array().into_iter().flatten().filter_map(|link| {
-                    let label = link["label"].as_str().filter(|label| !label.trim().is_empty())?.replace(['[', ']'], "");
+                let item = request["workItemId"].as_str().zip(request["workItemTitle"].as_str().filter(|title| !title.trim().is_empty()))
+                    .map(|(id, _)| format!("mast-item:{space_id}/{id}"));
+                let primary = request["links"].as_array().into_iter().flatten().find_map(|link| {
                     let target = &link["target"];
                     let url = match target["type"].as_str()? {
                         "artifact" => format!("mast-artifact:{}", target["id"].as_str()?),
                         "pr" | "url" => target["url"].as_str().filter(|url| url.starts_with("https://"))?.to_owned(),
                         _ => return None,
                     };
-                    Some(format!(" · [{label}]({url})"))
-                }).collect::<String>();
-                Some(format!("{text} · {origin}{}{links}", item.map(|item| format!(" · {item}")).unwrap_or_default()))
+                    Some(url)
+                }).or(item).or(origin);
+                Some(format!("{text}{}", primary.map(|url| format!(" · [Open]({url})")).unwrap_or_default()))
             }).collect();
         Ok(with_scope(crate::display_cards::status(
             &snapshot,
@@ -131,7 +129,7 @@ impl Tools {
         )))
     }
 
-    async fn display_workspace_locator(&self) -> anyhow::Result<Option<String>> {
+    pub(super) async fn display_workspace_locator(&self) -> anyhow::Result<Option<String>> {
         let value = self.zeron.engine_info().await?;
         let info: mast_proto::EngineInfo = serde_json::from_value(value)?;
         let identity = match info.workspace_scope {

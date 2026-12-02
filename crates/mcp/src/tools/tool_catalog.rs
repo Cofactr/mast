@@ -8,9 +8,36 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
         "properties":{"note":{"type":"string", "maxLength":140,
         "description":"Optional short context; Mast supplies the facts."}}});
     vec![
-        ToolDef { name: "display_status", description: "When asked for status, show this roll-up instead of writing a status answer. Mast fetches workers, open requests, unreleased work and known long jobs. Add at most a short note; do not restate the card.", input_schema: schema() },
-        ToolDef { name: "display_workers", description: "When asked about workers or their progress, show this worker card instead of describing their status. Mast fetches the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
-        ToolDef { name: "display_system", description: "When asked about disk space, system use or long jobs, show this system card instead of writing a status answer. Mast measures the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_status", description: "When asked for status, call this tool. Mast fetches workers, open requests and unreleased work. Add at most a short note; write at most one line and do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_workers", description: "When asked about workers or their progress, call this tool. Mast fetches the facts. Add at most a short note; write at most one line and do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_system", description: "When asked about disk space or system use, call this tool. Mast measures the facts. Add at most a short note; write at most one line and do not restate the card. For a specific running job, use display_job.", input_schema: schema() },
+        ToolDef { name: "display_job", description: "When asked whether a job or benchmark is still running, call this tool and write at most one line; do not restate the card. Mast checks the process and reads the bounded log tail. Exit status is unavailable unless Mast can verify it.", input_schema: json!({"type":"object","additionalProperties":false,"properties":{
+            "pid":{"type":"integer","minimum":1}, "processMatch":{"type":"string","maxLength":120},
+            "logPath":{"type":"string","description":"Log inside the workspace."}, "label":{"type":"string","maxLength":100},
+            "lines":{"type":"integer","minimum":1,"maximum":20}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "display_tests", description: "When reporting cargo or nextest results, call this tool and write at most one line; do not restate the card. Mast reads the log tail and classifies failures against a supplied baseline or known-failures list.", input_schema: json!({"type":"object","additionalProperties":false,"required":["logPath"],"properties":{
+            "logPath":{"type":"string","description":"Test log inside the workspace."}, "baselineLog":{"type":"string","description":"Optional baseline log inside the workspace."},
+            "knownFailures":{"type":"array","maxItems":100,"items":{"type":"string","maxLength":200}}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "display_release", description: "When reporting a release, call this tool and write at most one line; do not restate the card. Mast reads the commit, merge range, perf-gate stamp and test log. Backup, outcome, override and restart instructions are marked agent-supplied.", input_schema: json!({"type":"object","additionalProperties":false,"properties":{
+            "releaseNumber":{"type":"integer","minimum":1}, "commit":{"type":"string","description":"Hex commit id."}, "baseCommit":{"type":"string","description":"Previous release commit for the merge range."},
+            "repoPath":{"type":"string","description":"Repository inside the workspace."}, "releaseTestsLog":{"type":"string","description":"Log inside the workspace."},
+            "outcome":{"type":"string","enum":["released","failed","inProgress","unknown"]}, "backupPath":{"type":"string","maxLength":300},
+            "overrideReason":{"type":"string","maxLength":300}, "restart":{"type":"string","maxLength":300}, "tryNext":{"type":"string","maxLength":300}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "display_questions", description: "Show open decisions with options and a recommendation. Options are read-only for now; the user can reply in chat or use Required Actions. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"required":["questions"],"properties":{
+            "questions":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["question","options"],"properties":{
+                "question":{"type":"string","maxLength":300}, "options":{"type":"array","minItems":2,"maxItems":5,"items":{"type":"object","required":["id","label"],"properties":{"id":{"type":"string","maxLength":64},"label":{"type":"string","maxLength":200}}}},
+                "recommended":{"type":"string"}, "actionId":{"type":"string","description":"Optional linked Required Action id; the card remains read-only."}
+            }}}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "display_compare", description: "Show numeric before/after measurements; Mast computes the deltas. Values are agent-filled. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"required":["title","values"],"properties":{
+            "title":{"type":"string","maxLength":200}, "values":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["label","before","after","unit"],"properties":{"label":{"type":"string","maxLength":200},"before":{"type":"number"},"after":{"type":"number"},"unit":{"type":"string","maxLength":40}}}}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "display_worker_report", description: "Show a worker handoff from its chat or an open Required Action in the visible item scope. Mast reads chat metadata and the bounded handoff; report fields are marked worker-supplied. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"properties":{
+            "chatId":{"type":"string"}, "requiredActionId":{"type":"string","minLength":6,"maxLength":64}, "note":{"type":"string","maxLength":140}
+        }}) },
     ]
 }
 

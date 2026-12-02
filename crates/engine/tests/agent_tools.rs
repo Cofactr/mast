@@ -1402,11 +1402,15 @@ async fn agent_display_snapshot_reaches_the_streaming_transcript() {
     let Spawn::WithTools { tools, .. } = rig.harness.spawns.lock().unwrap()[0].clone() else { panic!("missing token") };
     let token = &tools.env["MAST_AGENT_TOKEN"];
     tool(&rig, token, "display_publish_snapshot", json!({"card":{"version":1,"kind":"display_status","stateLine":"Working"},"text":"Working"})).await.unwrap();
+    tool(&rig, token, "display_publish_snapshot", json!({"card":{"version":2,"kind":"display_compare","stateLine":"Disk","rows":[{"type":"compare","label":"Free","before":3,"after":5,"unit":"GiB"}]},"text":"Disk"})).await.unwrap();
+    assert!(tool(&rig, token, "display_publish_snapshot", json!({"card":{"version":2,"kind":"display_compare","stateLine":"Disk","rows":[{"type":"table","columns":["A"],"rows":[[]]}]},"text":"Invalid"})).await.is_err());
     rig.harness.release.notify_one();
     wait_for(|| rig.core.sessions.session_status(CHAT).is_some_and(|s| s.status == mast_proto::SessionStatus::Idle), "completed turn").await;
     let entries = rig.core.doc_host.open(CHAT).unwrap().doc().read_entries().unwrap();
     assert!(entries.iter().flat_map(|entry| &entry.parts).any(|part| matches!(part,
         mast_doc::MessagePart::Card { card, text, .. } if card["stateLine"] == "Working" && text == "Working")));
+    assert!(entries.iter().flat_map(|entry| &entry.parts).any(|part| matches!(part,
+        mast_doc::MessagePart::Card { card, text, .. } if card["kind"] == "display_compare" && card["version"] == 2 && text == "Disk")));
 }
 
 #[tokio::test(flavor = "multi_thread")]

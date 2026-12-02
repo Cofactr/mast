@@ -7,6 +7,7 @@ pub enum RowKind {
     DisplayCard {
         card: Arc<serde_json::Value>,
         tree: Arc<BlockTree>,
+        typed: Option<Arc<mast_proto::display_card::DisplayCard>>,
     },
     GeneratedImage {
         owner: String,

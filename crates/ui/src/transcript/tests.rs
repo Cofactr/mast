@@ -2258,6 +2258,18 @@ fn stored_display_card_replaces_its_successful_tool_chip() {
 }
 
 #[test]
+fn display_card_does_not_hide_another_servers_show_tool() {
+    let mut external = tool_part("external", "unused");
+    if let MessagePart::Tool { call, .. } = &mut external {
+        *call = ToolCall::Mcp { server: "other".into(), tool: "show".into(), input: None };
+    }
+    let card = MessagePart::Card { id:"card".into(), card:serde_json::json!({"version":2,"kind":"show"}), text:"Results".into() };
+    let rows = rows_for_entry(&assistant("message", MessageStatus::Complete, vec![external, card]), false, &mut parse);
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. })));
+}
+
+#[test]
 fn display_card_rows_use_the_stored_snapshot() {
     let card = MessagePart::Card { id:"card".into(),
         card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working","sections":[{"title":"Workers","rows":[{"text":"Snapshot wording"}]}],"asOf":"3:52 PM today"}),
@@ -2348,6 +2360,17 @@ fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) 
         state.transcript = vec![assistant("message", MessageStatus::Complete, vec![MessagePart::Card {
             id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status","state":"ok","stateLine":"1 worker: working"}),
             text: "1 worker: working\n\n[Worker](mast://open/chat/worker?workspace=test)\n\nAs of 3:52 PM today".into(),
+        }, MessagePart::Card {
+            id: "typed".into(), card: serde_json::json!({"version":2,"kind":"show","stateLine":"Results", "rows":[
+                {"type":"status","state":"working","label":"Build","detail":"Running","link":{"title":"Open","target":"https://example.com"}},
+                {"type":"keyValue","key":"Branch","value":"feature"},
+                {"type":"progress","label":"Tests","done":1,"total":2,"elapsed":"1 min","eta":"1 min"},
+                {"type":"table","columns":["Suite","Passed"],"rows":[["A","1"],["B","1"],["C","1"],["D","1"],["E","1"],["F","1"],["G","1"]]},
+                {"type":"checklist","items":[{"label":"Build","done":true}]},
+                {"type":"compare","label":"Time","before":3.0,"after":2.0,"unit":"s"},
+                {"type":"options","question":"Choose","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"recommended":"a"},
+                {"type":"status","state":"idle","label":"Idle worker"}
+            ]}), text:"Results\nDetails".into(),
         }])];
         state.transcript_revision += 1;
     });
@@ -2361,7 +2384,45 @@ fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) 
     }
     let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
     cx.run_until_parked();
-    transcript.read_with(cx, |this, _| assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. }))));
+    transcript.read_with(cx, |this, _| {
+        assert!(this.rows.iter().any(|row| matches!(&row.kind, RowKind::DisplayCard { typed: None, .. })));
+        assert!(this.rows.iter().any(|row| matches!(&row.kind, RowKind::DisplayCard { typed: Some(card), .. } if card.rows.len() == 8)));
+    });
+}
+
+#[gpui::test]
+fn display_card_expands_idle_and_table_rows(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        gpui_base::init(cx);
+        cx.set_global(Theme::dark());
+        crate::settings::init(crate::settings::UiSettings::default(), dir.path(), cx);
+    });
+    let state = cx.new(|_| AppState::new());
+    let transcript = cx.new(|cx| Transcript::new(state, cx));
+    let entry = assistant("message", MessageStatus::Complete, vec![MessagePart::Card {
+        id: "typed".into(), text: "Results".into(),
+        card: serde_json::json!({"version":2,"kind":"show","stateLine":"Results","rows":[
+            {"type":"table","columns":["Value"],"rows":[["1"],["2"],["3"],["4"],["5"],["6"],["7"]]},
+            {"type":"status","state":"idle","label":"Idle"}
+        ]}),
+    }]);
+    transcript.update(cx, |this, _| { this.rows = rows_for_entry(&entry, false, &mut parse); this.content_width = 600.0; });
+    struct Fixture(Entity<Transcript>);
+    impl Render for Fixture {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.0.update(cx, |this, cx| this.render_row(0, window, cx))
+        }
+    }
+    let (_, vcx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
+    vcx.run_until_parked();
+    let more = vcx.debug_bounds("message#typed-typed-0").unwrap().center();
+    vcx.simulate_click(more, gpui::Modifiers::default());
+    transcript.read_with(vcx, |this, _| assert_eq!(this.folds["message#typed-typed-0"].open, Some(true)));
+    vcx.run_until_parked();
+    let idle = vcx.debug_bounds("message#typed-idle").unwrap().center();
+    vcx.simulate_click(idle, gpui::Modifiers::default());
+    transcript.read_with(vcx, |this, _| assert_eq!(this.folds["message#typed-idle"].open, Some(true)));
 }
 
 #[gpui::test]
@@ -2404,7 +2465,7 @@ fn claude_display_status_snapshot_and_release_120_results_render_as_cards(cx: &m
     transcript.update(cx, |this, cx| this.sync(cx));
     cx.run_until_parked();
     transcript.read_with(cx, |this, _| {
-        let RowKind::DisplayCard { card, tree } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
+        let RowKind::DisplayCard { card, tree, .. } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
         assert_eq!(card["stateLine"], "8 workers: working (partial)");
         let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
         assert!(body.contains("Design"));

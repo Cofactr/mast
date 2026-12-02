@@ -9,6 +9,7 @@ publish.workspace = true
 mast-proto.workspace = true
 mast-doc.workspace = true
 mast-rpc.workspace = true
+mast-harness.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

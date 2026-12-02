@@ -2838,7 +2838,8 @@ impl RpcService for EngineRpc {
                 let chat_id = params["chatId"].as_str().ok_or_else(|| RpcError::BadParams("chatId is required".into()))?;
                 let mut card = params["card"].clone();
                 let text = params["text"].as_str().ok_or_else(|| RpcError::BadParams("text is required".into()))?;
-                if card["version"] != 1 || !matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")) || text.len() > 16384 || serde_json::to_vec(&card).map_or(true, |bytes| bytes.len() > 32768) {
+                let valid_version = card["version"] == 1 || (card["version"] == 2 && serde_json::from_value::<mast_proto::display_card::DisplayCard>(card.clone()).is_ok_and(|card| card.validate().is_ok()));
+                if !valid_version || !matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")) || text.len() > 16384 || serde_json::to_vec(&card).map_or(true, |bytes| bytes.len() > 32768) {
                     return Err(RpcError::BadParams("invalid display card".into()));
                 }
                 if self.workspace.chat(chat_id).map_err(|error| RpcError::Failed(error.to_string()))?.is_none() {

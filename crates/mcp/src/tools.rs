@@ -44,6 +44,7 @@ use crate::transcript::{RenderOptions, RenderedMessage, cap_messages, render_ent
 
 mod tool_catalog;
 mod display_tools;
+mod display_results;
 use tool_catalog::{
     DIFF_TARGET_TOOLS, artifact_catalog, catalog, diff_target_catalog, display_catalog, friction_catalog,
     work_outline_catalog,
@@ -75,6 +76,7 @@ pub struct Tools {
     zeron: Arc<Mast>,
     previous_disk: std::sync::Mutex<std::collections::HashMap<String, (String, chrono::DateTime<chrono::Utc>)>>,
     display_sizes: tokio::sync::Mutex<Option<crate::display_system::SizeCache>>,
+    process_snapshot: tokio::sync::Mutex<Option<display_results::ProcessSnapshot>>,
 }
 
 /// The admin-only workflow pack tools; none takes an idempotency key (apply
@@ -374,7 +376,7 @@ fn last_pending_input(messages: &[RenderedMessage]) -> Option<Value> {
 
 impl Tools {
     pub fn new(zeron: Arc<Mast>) -> Self {
-        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()), display_sizes: tokio::sync::Mutex::new(None) }
+        Self { zeron, previous_disk: std::sync::Mutex::new(std::collections::HashMap::new()), display_sizes: tokio::sync::Mutex::new(None), process_snapshot: tokio::sync::Mutex::new(None) }
     }
 
     /// Fetch and store a display snapshot for a composer command, without an agent run.
@@ -388,7 +390,7 @@ impl Tools {
             space_id:chat.space_id.clone().unwrap_or_default(),
             device_id:chat.device_id.clone(), admin_space_id:None };
         let text = self.display(name, &origin, json!({}), true).await?;
-        let card = crate::display_cards::card_payload(name, &text);
+        let card = crate::display_cards::typed_card_payload(name, &text).map_err(anyhow::Error::msg)?;
         self.zeron.call(methods::DISPLAY_CARD_LOCAL, json!({"chatId":chat_id, "card":card, "text":text})).await?;
         Ok(())
     }
@@ -470,10 +472,16 @@ impl Tools {
         }
         let origin = self.zeron.authenticate().await.map_err(|e| e.to_string())?;
         let origin = origin.as_ref();
+        if matches!(name, "display_job" | "display_tests" | "display_release" | "display_questions" | "display_compare" | "display_worker_report") {
+            let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
+            let (card, text) = match name { "display_job" => self.display_job(origin, args).await?, "display_tests" => self.display_tests(origin, args).await?, "display_release" => self.display_release(origin, args).await?, "display_questions" => self.display_questions(args)?, "display_compare" => self.display_compare(args)?, _ => self.display_worker_report(origin, args).await? };
+            self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
+            return Ok(json!({"card":card, "text":text}));
+        }
         if matches!(name, "display_status" | "display_workers" | "display_system") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
             let text = self.display(name, origin, args, false).await.map_err(|error| error.to_string())?;
-            let card = crate::display_cards::card_payload(name, &text);
+            let card = crate::display_cards::typed_card_payload(name, &text)?;
             self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
             return Ok(json!({"card":card, "text":text}));
         }

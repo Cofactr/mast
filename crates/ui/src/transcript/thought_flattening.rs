@@ -216,7 +216,7 @@ pub(super) fn row_accessible_text(kind: &RowKind) -> Option<SharedString> {
     #[cfg(test)]
     ACCESSIBLE_TEXT_BUILDS.with(|count| count.set(count.get() + 1));
     let text = match kind {
-        RowKind::DisplayCard { card, tree } => {
+        RowKind::DisplayCard { card, tree, .. } => {
             let mut text = card["stateLine"].as_str().unwrap_or_default().to_owned();
             for block in &tree.blocks {
                 text.push(' ');

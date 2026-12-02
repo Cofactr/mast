@@ -18,7 +18,7 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
             as_of = time;
             continue;
         }
-        if line.starts_with("Needs you:") || line.starts_with("Not yet released:") || line.starts_with("Running long jobs:") {
+        if line.starts_with("Needs you:") || line == "Workers:" || line.starts_with("Not yet released:") || line.starts_with("Running long jobs:") {
             if !rows.is_empty() {
                 sections.push(serde_json::json!({"title":title, "rows":rows}));
                 rows = Vec::new();
@@ -56,6 +56,67 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
         }
     }
     card
+}
+
+/// Convert the existing data-backed wording to typed rows while the fetchers
+/// move to native typed snapshots. The original text remains the fallback.
+pub(crate) fn typed_card_payload(name: &str, text: &str) -> Result<Value, String> {
+    use mast_proto::display_card::{DisplayCard, DisplayLink, DisplayRow, DisplayState};
+    fn clip(value: &str, max: usize) -> String {
+        value.chars().take(max).collect::<String>().trim().to_owned()
+    }
+    let legacy = card_payload(name, text);
+    let mut rows = Vec::new();
+    let mut unavailable = 0u64;
+    for section in legacy["sections"].as_array().into_iter().flatten() {
+        let section_title = section["title"].as_str().unwrap_or_default();
+        for row in section["rows"].as_array().into_iter().flatten() {
+            let Some(original) = row["text"].as_str() else { continue };
+            if original == "Workers:" { continue; }
+            if original.split_once(':').is_some_and(|(_, value)| value.trim() == "unavailable") {
+                unavailable += 1;
+                continue;
+            }
+            let mut label = original.trim_start_matches("- ").to_owned();
+            let link = row["links"].as_array().and_then(|links| links.first()).and_then(|link| {
+                let title = link["label"].as_str()?;
+                let target = link["target"].as_str()?;
+                let marker = format!("[{title}]({target})");
+                label = label.replace(&marker, if title == "Open" { "" } else { title });
+                Some(DisplayLink { title: "Open".into(), target: target.to_owned() })
+            });
+            label = label.trim().trim_end_matches('·').trim().to_owned();
+            if label.is_empty() { continue; }
+            let state = if section_title == "Needs you" && original.starts_with("- ") { Some(DisplayState::Waiting) }
+                else if label.contains(": idle") || label.contains(" · idle ·") { Some(DisplayState::Idle) }
+                else if label.contains(": waiting on you") || label.contains(" · waiting on you ·") { Some(DisplayState::Waiting) }
+                else if label.contains(": errored") || label.contains(" · errored ·") { Some(DisplayState::Failed) }
+                else if label.contains(": working") || label.contains(" · working ·") { Some(DisplayState::Working) }
+                else { None };
+            if state.is_some() || link.is_some() {
+                let state = state.unwrap_or(DisplayState::Neutral);
+                for suffix in [": idle", ": waiting on you", ": errored", ": working"] {
+                    label = label.replace(suffix, "");
+                }
+                for state in ["idle", "waiting on you", "errored", "working"] {
+                    label = label.replace(&format!(" · {state} ·"), " ·");
+                }
+                rows.push(DisplayRow::Status { state, label: clip(&label, 200), detail: None, link });
+            } else if let Some((key, value)) = label.split_once(':').filter(|(_, value)| !value.trim().is_empty()) {
+                rows.push(DisplayRow::KeyValue { key: clip(key, 100), value: clip(value, 300) });
+            } else {
+                rows.push(DisplayRow::KeyValue { key: "Detail".into(), value: clip(&label, 300) });
+            }
+        }
+    }
+    let card = DisplayCard { version: 2, kind: name.into(), state_line: clip(legacy["stateLine"].as_str().unwrap_or_default(), 200), rows };
+    card.validate()?;
+    let mut value = serde_json::to_value(card).map_err(|error| error.to_string())?;
+    for key in ["state", "asOf", "capturedAtMillis", "diskFreeLabel"] {
+        if let Some(field) = legacy.get(key) { value[key] = field.clone(); }
+    }
+    value["unavailableCount"] = serde_json::json!(unavailable);
+    Ok(value)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +252,14 @@ pub(crate) fn gather_workers(
         });
     }
     partial |= !ids.is_empty();
-    workers.sort_by(|a, b| a.title.cmp(&b.title));
+    let priority = |state| match state {
+        WorkerState::Waiting => 0,
+        WorkerState::Errored => 1,
+        WorkerState::Working => 2,
+        WorkerState::Stale => 3,
+        WorkerState::Idle => 4,
+    };
+    workers.sort_by(|a, b| priority(a.state).cmp(&priority(b.state)).then_with(|| a.title.cmp(&b.title)));
     WorkerSnapshot {
         workers,
         fetched_at,
@@ -208,7 +276,8 @@ fn reference(title: &str, url: Option<&str>) -> String {
         Some(url) if !title.trim().is_empty() => {
             format!("[{}]({url})", single_line(title).replace(['[', ']'], ""))
         }
-        _ => "unknown reference".into(),
+        _ if !title.trim().is_empty() && !title.chars().all(|c| c.is_ascii_hexdigit()) => single_line(title),
+        _ => "Worker".into(),
     }
 }
 
@@ -321,6 +390,14 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
         headline.push_str(" (partial)");
     }
     let mut lines = vec![headline];
+    lines.push(format!("Needs you: {} open", requests.len()));
+    for request in requests.iter().take(6) {
+        lines.push(format!("- {}", single_line(request)));
+    }
+    if requests.len() > 6 {
+        lines.push(format!("- {} more", requests.len() - 6));
+    }
+    lines.push("Workers:".into());
     for worker in snapshot.workers.iter().take(6) {
         let state = match worker.state {
             WorkerState::Working => "working",
@@ -336,13 +413,6 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
     }
     if snapshot.workers.len() > 6 {
         lines.push(format!("- {} more workers", snapshot.workers.len() - 6));
-    }
-    lines.push(format!("Needs you: {} open", requests.len()));
-    for request in requests.iter().take(6) {
-        lines.push(format!("- {}", single_line(request)));
-    }
-    if requests.len() > 6 {
-        lines.push(format!("- {} more", requests.len() - 6));
     }
     let ready = requests
         .iter()
@@ -432,6 +502,19 @@ mod tests {
     }
 
     #[test]
+    fn typed_snapshot_keeps_links_and_classifies_attention() {
+        let text = "2 workers: 1 working, 1 idle (partial)\nNeeds you: 1 open\n- Choose · [Open](mast-artifact:plan)\nWorkers:\n- [Build](mast://open/chat/build): working\n- [Review](mast://open/chat/review): idle\nRunning long jobs: unavailable\nAs of 3 PM";
+        let card = typed_card_payload("display_status", text).unwrap();
+        assert_eq!(card["version"], 2);
+        assert_eq!(card["unavailableCount"], 1);
+        let rows = card["rows"].as_array().unwrap();
+        assert!(rows.iter().any(|row| row["state"] == "waiting" && row["link"]["target"] == "mast-artifact:plan"));
+        assert!(rows.iter().any(|row| row["state"] == "working" && row["label"] == "Build"));
+        assert!(rows.iter().any(|row| row["state"] == "idle" && row["label"] == "Review"));
+        assert_eq!(card["asOf"], "3 PM");
+    }
+
+    #[test]
     fn worker_card_starts_with_counts_and_links_titles() {
         let now = Utc.with_ymd_and_hms(2026, 12, 1, 12, 0, 0).unwrap();
         let snapshot = WorkerSnapshot {
@@ -457,7 +540,21 @@ mod tests {
 
     #[test]
     fn unresolved_reference_does_not_reveal_a_hash() {
-        assert_eq!(reference("123456789abcdef", None), "unknown reference");
+        assert_eq!(reference("123456789abcdef", None), "Worker");
+        assert_eq!(reference("Build worker", None), "Build worker");
+    }
+
+    #[test]
+    fn workers_needing_attention_precede_idle_workers() {
+        let tree = serde_json::json!({"chats":[{"id":"idle"},{"id":"waiting"},{"id":"working"}],"children":[]});
+        let summaries = vec![
+            serde_json::json!({"id":"idle","title":"A idle","status":"idle"}),
+            serde_json::json!({"id":"working","title":"B working","status":"working"}),
+            serde_json::json!({"id":"waiting","title":"C waiting","status":"awaitingInput"}),
+        ];
+        let snapshot = gather_workers(&tree, &summaries, "self", true, None, Utc::now());
+        assert_eq!(snapshot.workers.iter().map(|worker| worker.state).collect::<Vec<_>>(),
+            [WorkerState::Waiting, WorkerState::Working, WorkerState::Idle]);
     }
 
     #[test]
@@ -525,6 +622,10 @@ mod tests {
         assert!(card.contains("(partial)"));
         assert!(card.contains("1 ready to merge"));
         assert!(card.contains("Running long jobs: unavailable"));
+        assert!(card.find("Needs you:").unwrap() < card.find("Workers:").unwrap());
+        let payload = card_payload("display_status", &card);
+        assert_eq!(payload["sections"][0]["title"], "Needs you");
+        assert_eq!(payload["sections"][1]["title"], "Workers");
         let gib = 1024 * 1024 * 1024;
         let card = system(Some(3 * gib), Some(("2.0 GiB".into(), now)), &[], now, None);
         assert!(card.starts_with("Disk: 3.0 GiB free (was 2.0 GiB at "));

@@ -26,7 +26,7 @@ const LATEST_PROTOCOL: &str = "2025-11-25";
 /// tool descriptions (`tools.rs`).
 const INSTRUCTIONS: &str = "\
 Mast runs coding agents in Space chats.\n\
-For status, workers or disk, call the matching display tool; do not restate its card.\n\
+For status, workers, jobs, tests, releases or decisions, call a display tool. Write at most one line; do not restate the card.\n\
 If you hit a bug, a failed tool call, or need a workaround, report it with `report_friction`.\n\
 \n\
 Worktrees: after `git worktree add` or resuming a worktree for \
@@ -188,7 +188,7 @@ pub async fn handle_request(tools: &Tools, id: Value, method: &str, params: Valu
                 .unwrap_or_else(|| json!({}));
             match tools.call_with_content(name, arguments).await {
                 Ok((value, extra)) => {
-                    let text = if matches!(name, "display_status" | "display_workers" | "display_system") {
+                    let text = if matches!(name, "display_status" | "display_workers" | "display_system" | "display_job" | "display_tests" | "display_release" | "display_questions" | "display_compare" | "display_worker_report") {
                         value.get("text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| pretty(&value))
                     } else {
                         pretty(&value)
@@ -280,6 +280,8 @@ mod instructions_tests {
             "artifact_get_plan",
             "artifact_render_check",
             "idempotency",
+            "at most one line",
+            "do not restate the card",
         ] {
             assert!(INSTRUCTIONS.contains(phrase), "missing `{phrase}`");
         }
