@@ -2742,7 +2742,10 @@ impl AgentToolsService {
     }
 
     fn publish_display(&self, context: &CallContext, arguments: &Value) -> Result<Value, AgentToolError> {
-        let card = arguments.get("card").filter(|card| card["version"] == 1 && matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system")))
+        let card = arguments.get("card").filter(|card| {
+            matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system"))
+                && (card["version"] == 1 || (card["version"] == 2 && serde_json::from_value::<mast_proto::display_card::DisplayCard>((*card).clone()).is_ok_and(|card| card.validate().is_ok())))
+        })
             .ok_or_else(|| AgentToolError::invalid("invalid display card"))?;
         let text = arguments["text"].as_str().ok_or_else(|| AgentToolError::invalid("display text is required"))?;
         if text.len() > 16384 || serde_json::to_vec(card).map_or(true, |bytes| bytes.len() > 32768) {

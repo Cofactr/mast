@@ -388,7 +388,7 @@ impl Tools {
             space_id:chat.space_id.clone().unwrap_or_default(),
             device_id:chat.device_id.clone(), admin_space_id:None };
         let text = self.display(name, &origin, json!({}), true).await?;
-        let card = crate::display_cards::card_payload(name, &text);
+        let card = crate::display_cards::typed_card_payload(name, &text).map_err(anyhow::Error::msg)?;
         self.zeron.call(methods::DISPLAY_CARD_LOCAL, json!({"chatId":chat_id, "card":card, "text":text})).await?;
         Ok(())
     }
@@ -473,7 +473,7 @@ impl Tools {
         if matches!(name, "display_status" | "display_workers" | "display_system") {
             let origin = origin.ok_or_else(|| "This tool requires a Mast chat.".to_owned())?;
             let text = self.display(name, origin, args, false).await.map_err(|error| error.to_string())?;
-            let card = crate::display_cards::card_payload(name, &text);
+            let card = crate::display_cards::typed_card_payload(name, &text)?;
             self.zeron.agent_tool(agent_tool_names::DISPLAY_PUBLISH, json!({"card":card, "text":text})).await.map_err(|error| error.to_string())?;
             return Ok(json!({"card":card, "text":text}));
         }

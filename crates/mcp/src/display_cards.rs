@@ -58,6 +58,67 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
     card
 }
 
+/// Convert the existing data-backed wording to typed rows while the fetchers
+/// move to native typed snapshots. The original text remains the fallback.
+pub(crate) fn typed_card_payload(name: &str, text: &str) -> Result<Value, String> {
+    use mast_proto::display_card::{DisplayCard, DisplayLink, DisplayRow, DisplayState};
+    fn clip(value: &str, max: usize) -> String {
+        value.chars().take(max).collect::<String>().trim().to_owned()
+    }
+    let legacy = card_payload(name, text);
+    let mut rows = Vec::new();
+    let mut unavailable = 0u64;
+    for section in legacy["sections"].as_array().into_iter().flatten() {
+        let section_title = section["title"].as_str().unwrap_or_default();
+        for row in section["rows"].as_array().into_iter().flatten() {
+            let Some(original) = row["text"].as_str() else { continue };
+            if original == "Workers:" { continue; }
+            if original.split_once(':').is_some_and(|(_, value)| value.trim() == "unavailable") {
+                unavailable += 1;
+                continue;
+            }
+            let mut label = original.trim_start_matches("- ").to_owned();
+            let link = row["links"].as_array().and_then(|links| links.first()).and_then(|link| {
+                let title = link["label"].as_str()?;
+                let target = link["target"].as_str()?;
+                let marker = format!("[{title}]({target})");
+                label = label.replace(&marker, if title == "Open" { "" } else { title });
+                Some(DisplayLink { title: "Open".into(), target: target.to_owned() })
+            });
+            label = label.trim().trim_end_matches('·').trim().to_owned();
+            if label.is_empty() { continue; }
+            let state = if section_title == "Needs you" && original.starts_with("- ") { Some(DisplayState::Waiting) }
+                else if label.contains(": idle") || label.contains(" · idle ·") { Some(DisplayState::Idle) }
+                else if label.contains(": waiting on you") || label.contains(" · waiting on you ·") { Some(DisplayState::Waiting) }
+                else if label.contains(": errored") || label.contains(" · errored ·") { Some(DisplayState::Failed) }
+                else if label.contains(": working") || label.contains(" · working ·") { Some(DisplayState::Working) }
+                else { None };
+            if state.is_some() || link.is_some() {
+                let state = state.unwrap_or(DisplayState::Neutral);
+                for suffix in [": idle", ": waiting on you", ": errored", ": working"] {
+                    label = label.replace(suffix, "");
+                }
+                for state in ["idle", "waiting on you", "errored", "working"] {
+                    label = label.replace(&format!(" · {state} ·"), " ·");
+                }
+                rows.push(DisplayRow::Status { state, label: clip(&label, 200), detail: None, link });
+            } else if let Some((key, value)) = label.split_once(':').filter(|(_, value)| !value.trim().is_empty()) {
+                rows.push(DisplayRow::KeyValue { key: clip(key, 100), value: clip(value, 300) });
+            } else {
+                rows.push(DisplayRow::KeyValue { key: "Detail".into(), value: clip(&label, 300) });
+            }
+        }
+    }
+    let card = DisplayCard { version: 2, kind: name.into(), state_line: clip(legacy["stateLine"].as_str().unwrap_or_default(), 200), rows };
+    card.validate()?;
+    let mut value = serde_json::to_value(card).map_err(|error| error.to_string())?;
+    for key in ["state", "asOf", "capturedAtMillis", "diskFreeLabel"] {
+        if let Some(field) = legacy.get(key) { value[key] = field.clone(); }
+    }
+    value["unavailableCount"] = serde_json::json!(unavailable);
+    Ok(value)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WorkerState {
     Working,
@@ -438,6 +499,19 @@ mod tests {
         assert_eq!(card["sections"][0]["title"], "Needs you");
         assert_eq!(card["sections"][0]["rows"][1]["links"][0]["target"], "mast-artifact:abc");
         assert_eq!(card["sections"][0]["rows"][1]["links"][1]["target"], "mast-item:space/item");
+    }
+
+    #[test]
+    fn typed_snapshot_keeps_links_and_classifies_attention() {
+        let text = "2 workers: 1 working, 1 idle (partial)\nNeeds you: 1 open\n- Choose · [Open](mast-artifact:plan)\nWorkers:\n- [Build](mast://open/chat/build): working\n- [Review](mast://open/chat/review): idle\nRunning long jobs: unavailable\nAs of 3 PM";
+        let card = typed_card_payload("display_status", text).unwrap();
+        assert_eq!(card["version"], 2);
+        assert_eq!(card["unavailableCount"], 1);
+        let rows = card["rows"].as_array().unwrap();
+        assert!(rows.iter().any(|row| row["state"] == "waiting" && row["link"]["target"] == "mast-artifact:plan"));
+        assert!(rows.iter().any(|row| row["state"] == "working" && row["label"] == "Build"));
+        assert!(rows.iter().any(|row| row["state"] == "idle" && row["label"] == "Review"));
+        assert_eq!(card["asOf"], "3 PM");
     }
 
     #[test]

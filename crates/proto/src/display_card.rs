@@ -179,6 +179,7 @@ pub enum DisplayState {
     Failed,
     Done,
     Idle,
+    Neutral,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

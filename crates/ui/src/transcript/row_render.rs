@@ -18,6 +18,7 @@ fn render_typed_display_row(
                 DisplayState::Failed => theme.danger,
                 DisplayState::Done => theme.success,
                 DisplayState::Idle => theme.text_muted,
+                DisplayState::Neutral => theme.text_muted,
             };
             let mut result = line().child(div().size(px(8.0)).rounded_full().bg(color))
                 .child(SharedString::from(label.clone()));
@@ -340,6 +341,14 @@ impl Transcript {
                     } else {
                         for (index, block) in tree.blocks.iter().enumerate() {
                             body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                        }
+                    }
+                    if typed.is_some() {
+                        if let Some(time) = card["asOf"].as_str().filter(|time| !time.is_empty()) {
+                            body = body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child(SharedString::from(time.to_owned())));
+                        }
+                        if card["unavailableCount"].as_u64().unwrap_or(0) > 0 {
+                            body = body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child("Some information is unavailable."));
                         }
                     }
                     if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {

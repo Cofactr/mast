@@ -317,12 +317,12 @@ async fn display_cards_fetch_engine_facts_and_validate_notes() {
     assert!(text.starts_with("1 worker: 0 working, 1 waiting on you"));
     assert!(text.contains("[Alpha](mast://open/chat/chat-alpha-1?workspace="));
     assert!(text.contains("Choose a target"));
-    assert_eq!(card["card"]["version"], 1);
-    assert!(card["card"]["sections"][0]["rows"].as_array().unwrap().iter().any(|row| row["links"][0]["label"] == "Alpha"));
+    assert_eq!(card["card"]["version"], 2);
+    assert!(card["card"]["rows"].as_array().unwrap().iter().any(|row| row["label"].as_str().is_some_and(|label| label.contains("Alpha")) && row["link"]["title"] == "Open"));
     assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_SCOPE).len(), 1);
     let response = crate::jsonrpc::handle_request(&server, json!(1), "tools/call", json!({"name":"display_workers", "arguments":{}})).await;
     assert!(response["result"]["content"][0]["text"].as_str().unwrap().starts_with("1 worker:"));
-    assert_eq!(response["result"]["structuredContent"]["card"]["version"], 1);
+    assert_eq!(response["result"]["structuredContent"]["card"]["version"], 2);
     let status = server.call("display_status", json!({"note":"context"})).await.unwrap();
     assert!(status["text"].as_str().unwrap().contains("Needs you: 1 open"));
     let text = status["text"].as_str().unwrap();
