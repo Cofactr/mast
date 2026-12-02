@@ -1221,9 +1221,41 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-02 early morning; coordinator 9ca67830)
+
+- **Installed: release 122** (897ef1ee8, 05:37); Mikey to restart. 121 backed up as
+  `~/zeron-dev-app-backups/mast-release121-c30de77e7`.
+  - Release tests vs 0076aa7fa: nextest 2859/2859, UI 2954/0. Stamped with no override.
+  - Soak vs 121: CPU 11.6 vs 11.7 %, steady 0.7 vs 0.7 %, footprint growth −134 MB. Average footprint is higher (708 vs
+    579 MB; peak 918 vs 752 MB), within the gate. Watch it in the post-restart perf check.
+  - **D6 agent display cards** (d6-agent-display-cards, Terra; a tested partial delivery):
+    - v2 typed card snapshots (crates/proto/src/display_card.rs) render beside v1.
+    - Polish: the interface font, status colours, one timestamp, quiet notes, attention ordering, idle folding and
+      expandable tables.
+    - New tools: display_job (pid or process match plus a bounded, redacted log tail), display_tests (cargo/nextest
+      summaries, known vs new failures), display_release (commit, merge range, perf stamp, test log), display_worker_report,
+      display_compare (computed deltas), and display_questions (read-only).
+    - Guidance in the MCP descriptions and injected instructions: call a card and write at most one line of prose.
+    - Deferred:
+      - generic `show`: the harness can persist unmasked input before card redaction, and display-tool arguments can be
+        recorded pre-redaction too. Needs an input-masking design.
+      - clickable question options
+      - job exit status and artifact globs
+      - nextest per-suite counts
+      - "N more" expansion on status/worker cards
+      - Needs-you kind and age, overflow for secondary links
+  - Installed dependency baseline: mast-mcp → mast-harness (internal).
+- **Overnight 2026-12-02 (coordinator)**:
+  - Audit pass 3 (mast-artifact:9ccfbe80): review publishing validates revisions in the chat's cwd despite a selected
+    checkout. That explains up to 63 of the later git failures. Request "Decide audit fixes 2–5" is open.
+  - Next-gen: view-model contract draft 2 (mast-artifact:293b4b2b); D5 app shell spec (mast-artifact:54d655eb) and mocks
+    (mast-artifact:aa6fead7) with 12 questions. The chat prototype now replays the real planner chat, with D6 cards and
+    the folded feed (Playwright on Chromium; headless WebKit mis-maps clicks on this Mac).
+  - The shell benchmark rerun didn't fit: builds would skew the numbers. Still pending.
+
 ## In flight (snapshot 2026-12-01 evening; coordinator 9ca67830)
 
-- **Installed: release 121** (c30de77e7); Mikey to restart. 120 backed up as
+- **Installed: release 121** (c30de77e7); superseded by 122. 120 backed up as
   `~/zeron-dev-app-backups/mast-release120-19067d80e`.
   - Release tests vs 012a5a036: nextest 2908/2908, UI 2951/0. Stamped with no override.
   - Soak vs 120 (real data, 180 s): CPU 11.8 vs 11.9 %, steady 0.7 vs 0.6 %, footprint 710 vs 608 MB, growth −21 MB.
