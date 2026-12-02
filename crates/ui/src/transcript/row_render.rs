@@ -5,6 +5,7 @@ fn render_typed_display_row(
     key: SharedString,
     theme: &Theme,
     link_ui: Option<render::LinkUi>,
+    expanded: bool,
 ) -> AnyElement {
     use mast_proto::display_card::{DisplayRow, DisplayState};
     let line = || div().w_full().flex().items_center().gap(px(8.0));
@@ -42,7 +43,7 @@ fn render_typed_display_row(
             let mut header = line();
             for column in columns { header = header.child(div().flex_1().text_color(theme.text_muted).child(SharedString::from(column.clone()))); }
             table = table.child(header);
-            for cells in rows {
+            for cells in rows.iter().take(if expanded { rows.len() } else { 6 }) {
                 let mut line = line();
                 for cell in cells { line = line.child(div().flex_1().child(SharedString::from(cell.clone()))); }
                 table = table.child(line);
@@ -305,8 +306,36 @@ impl Transcript {
                         find: None, question: None,
                     };
                     if let Some(typed) = typed {
+                        let idle_key: SharedString = format!("{}-idle", row.id).into();
+                        let idle_open = self.folds.get(&idle_key).and_then(|fold| fold.open).unwrap_or(false);
+                        let mut idle_count = 0usize;
                         for (index, item) in typed.rows.iter().enumerate() {
-                            body = body.child(render_typed_display_row(item, format!("{}-typed-{index}", row.id).into(), theme, self.link_ui()));
+                            if matches!(item, mast_proto::display_card::DisplayRow::Status { state: mast_proto::display_card::DisplayState::Idle, .. }) {
+                                idle_count += 1;
+                                continue;
+                            }
+                            let item_key: SharedString = format!("{}-typed-{index}", row.id).into();
+                            let expanded = self.folds.get(&item_key).and_then(|fold| fold.open).unwrap_or(false);
+                            body = body.child(render_typed_display_row(item, item_key.clone(), theme, self.link_ui(), expanded));
+                            if let mast_proto::display_card::DisplayRow::Table { rows, .. } = item {
+                                if rows.len() > 6 {
+                                    let label = if expanded { "Show fewer".to_owned() } else { format!("{} more ▸", rows.len() - 6) };
+                                    body = body.child(div().id(item_key.clone()).debug_selector({ let selector = item_key.to_string(); move || selector.clone() }).cursor_pointer().text_color(theme.accent).child(label)
+                                        .on_click(cx.listener(move |this, _, _, cx| { this.toggle_fold(item_key.clone(), 0.0, false); cx.notify(); })));
+                                }
+                            }
+                        }
+                        if idle_count > 0 {
+                            let label = if idle_open { format!("{idle_count} idle ▾") } else { format!("{idle_count} idle ▸") };
+                            body = body.child(div().id(idle_key.clone()).debug_selector({ let selector = idle_key.to_string(); move || selector.clone() }).cursor_pointer().text_color(theme.text_muted).child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| { this.toggle_fold(idle_key.clone(), 0.0, false); cx.notify(); })));
+                            if idle_open {
+                                for (index, item) in typed.rows.iter().enumerate() {
+                                    if matches!(item, mast_proto::display_card::DisplayRow::Status { state: mast_proto::display_card::DisplayState::Idle, .. }) {
+                                        body = body.child(render_typed_display_row(item, format!("{}-typed-{index}", row.id).into(), theme, self.link_ui(), true));
+                                    }
+                                }
+                            }
                         }
                     } else {
                         for (index, block) in tree.blocks.iter().enumerate() {

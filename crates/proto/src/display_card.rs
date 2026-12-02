@@ -163,6 +163,11 @@ mod tests {
             action_id: None,
         }];
         assert!(card.validate().unwrap_err().contains("duplicate"));
+        card.rows = vec![DisplayRow::Table {
+            columns: vec!["Column".into(); 7],
+            rows: vec![vec![String::new(); 7]; 172],
+        }];
+        assert!(card.validate().unwrap_err().contains("1200 table cells"));
     }
 }
 
@@ -208,6 +213,9 @@ impl DisplayCard {
             }
             Ok(())
         }
+        if serde_json::to_vec(self).map_or(true, |bytes| bytes.len() > 32768) {
+            return Err("/: card exceeds 32768 bytes".into());
+        }
         if self.version != 2 {
             return Err("/version: expected 2".into());
         }
@@ -216,6 +224,7 @@ impl DisplayCard {
         if self.rows.len() > 100 {
             return Err("/rows: maximum 100 rows".into());
         }
+        let mut table_cells = 0usize;
         for (index, row) in self.rows.iter().enumerate() {
             let path = format!("/rows/{index}");
             match row {
@@ -262,6 +271,10 @@ impl DisplayCard {
                     }
                 }
                 DisplayRow::Table { columns, rows } => {
+                    table_cells = table_cells.saturating_add(columns.len().saturating_mul(rows.len()));
+                    if table_cells > 1200 {
+                        return Err(format!("{path}: card allows at most 1200 table cells"));
+                    }
                     if columns.is_empty() || columns.len() > 12 || rows.len() > 200 {
                         return Err(format!(
                             "{path}: table allows 1 to 12 columns and at most 200 rows"
