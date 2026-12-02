@@ -297,7 +297,7 @@ impl Transcript {
                     .child(div().flex().items_center().justify_between()
                         .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
                         .child(toggle))
-                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child("Local · not sent to the agent")));
+                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_muted_line("Local · not sent to the agent", theme)));
                 if open {
                     let options = RenderOptions {
                         tasks: None, media: None, row_key: row.id.clone(), veil: None,
@@ -345,10 +345,10 @@ impl Transcript {
                     }
                     if typed.is_some() {
                         if let Some(time) = card["asOf"].as_str().filter(|time| !time.is_empty()) {
-                            body = body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child(SharedString::from(time.to_owned())));
+                            body = body.child(crate::components::outline_muted_line(time.to_owned(), theme));
                         }
                         if card["unavailableCount"].as_u64().unwrap_or(0) > 0 {
-                            body = body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child("Some information is unavailable."));
+                            body = body.child(crate::components::outline_muted_line("Some information is unavailable.", theme));
                         }
                     }
                     if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {

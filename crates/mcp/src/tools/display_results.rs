@@ -134,7 +134,17 @@ fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
     if !path.starts_with(&root) {
         return Err("Log must be inside the workspace".into());
     }
-    let mut file = std::fs::File::open(&path).map_err(|_| "Log is unavailable".to_owned())?;
+    let metadata = std::fs::metadata(&path).map_err(|_| "Log is unavailable".to_owned())?;
+    if !metadata.is_file() {
+        return Err("Log must be a regular file".into());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = options.open(&path).map_err(|_| "Log is unavailable".to_owned())?;
     let metadata = file
         .metadata()
         .map_err(|_| "Log is unavailable".to_owned())?;
@@ -459,6 +469,11 @@ mod tests {
             std::os::unix::fs::symlink(outside.path().join("log"), root.path().join("escape"))
                 .unwrap();
             assert!(read_tail(root.path(), "escape").is_err());
+            use std::os::unix::ffi::OsStrExt;
+            let fifo = root.path().join("fifo");
+            let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+            assert!(read_tail(root.path(), "fifo").is_err());
         }
     }
 
