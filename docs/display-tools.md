@@ -2,8 +2,7 @@
 
 When answering a status, worker, system, job, test, release, comparison or
 question request in a Mast chat, call the matching display tool. Write at most
-one line alongside the card and do not restate it. Use `show` for other
-structured information. Cards are snapshots in the conversation; the tool
+one line alongside the card and do not restate it. Cards are snapshots in the conversation; the tool
 response also includes a text fallback.
 
 - `display_status`, `display_workers` and `display_system` fetch Mast's own
@@ -35,10 +34,13 @@ response also includes a text fallback.
   It does not independently enumerate commits or files and cannot deep-link to
   a specific Required Action, so the card is partial.
 - `display_compare` accepts typed before and after numbers and units; Mast
-  computes the deltas. `show` accepts key-values, a checklist and a table.
-  Both are marked agent-filled. The current `show` supports inline cards up to
-  32 KiB, not file-backed blocks or sidecars; validation rejects oversized or
-  malformed input. Recognizable secrets are redacted before publication.
+  computes the deltas. It is marked agent-filled.
+
+The generic `show` tool is deferred: its arbitrary input needs masking before
+the harness records the tool call, including the journal, rather than only
+when the card is published. File-backed blocks and sidecars are also pending.
+Other display-tool arguments can likewise be recorded before card redaction;
+do not pass credentials in them.
 
 Type `/status`, `/workers`, or `/system` to show the same card without an agent
 turn. The local card is not sent to the agent. Completed turns fold routine

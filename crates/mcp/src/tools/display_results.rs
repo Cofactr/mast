@@ -118,6 +118,94 @@ fn card_fallback(card: &DisplayCard) -> String {
     format!("{text}\nDisplayed to the user; do not restate.")
 }
 
+fn redact_log(text: &str) -> String {
+    let text = mast_harness::redact::redact_secrets(text);
+    let first_begin = text.lines().position(|line| {
+        line.trim().starts_with("-----BEGIN ") && line.contains("PRIVATE KEY-----")
+    });
+    let first_end = text
+        .lines()
+        .position(|line| line.trim().starts_with("-----END ") && line.contains("PRIVATE KEY-----"));
+    let mut private_key = first_end.is_some_and(|end| first_begin.is_none_or(|begin| end < begin));
+    let mut lines = Vec::new();
+    if private_key {
+        lines.push("[REDACTED PRIVATE KEY]".to_owned());
+    }
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("-----BEGIN ") && trimmed.contains("PRIVATE KEY-----") {
+            private_key = true;
+            lines.push("[REDACTED PRIVATE KEY]".to_owned());
+            continue;
+        }
+        if private_key {
+            if trimmed.starts_with("-----END ") && trimmed.contains("PRIVATE KEY-----") {
+                private_key = false;
+            }
+            continue;
+        }
+        if trimmed.len() >= 64
+            && trimmed
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        {
+            lines.push("[REDACTED ENCODED DATA]".to_owned());
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if [
+            "\"x-api-key\"",
+            "\"authorization\"",
+            "\"cookie\"",
+            "\"set-cookie\"",
+            "\"password\"",
+            "\"token\"",
+            "\"secret\"",
+            "\"api_key\"",
+        ]
+        .iter()
+        .any(|key| {
+            lower
+                .find(key)
+                .is_some_and(|index| lower[index + key.len()..].trim_start().starts_with(':'))
+        }) {
+            lines.push("[REDACTED SENSITIVE FIELD]".to_owned());
+            continue;
+        }
+        if let Some((key, _)) = line.split_once(':') {
+            let name = key
+                .trim()
+                .trim_start_matches(['{', ',', ' '])
+                .trim()
+                .trim_matches('"')
+                .to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "authorization"
+                    | "proxy-authorization"
+                    | "cookie"
+                    | "set-cookie"
+                    | "password"
+                    | "token"
+                    | "secret"
+                    | "x-api-key"
+            ) || name.ends_with("-token")
+                || name.ends_with("-secret")
+                || name.ends_with("-key")
+            {
+                lines.push(format!("{key}: [REDACTED]"));
+                continue;
+            }
+        }
+        lines.push(line.to_owned());
+    }
+    let mut result = lines.join("\n");
+    if text.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
 fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
     let root = root
         .canonicalize()
@@ -140,11 +228,14 @@ fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)] {
+    #[cfg(unix)]
+    {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let mut file = options.open(&path).map_err(|_| "Log is unavailable".to_owned())?;
+    let mut file = options
+        .open(&path)
+        .map_err(|_| "Log is unavailable".to_owned())?;
     let metadata = file
         .metadata()
         .map_err(|_| "Log is unavailable".to_owned())?;
@@ -164,7 +255,7 @@ fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
     } else {
         &text
     };
-    Ok((mast_harness::redact::redact_secrets(text), truncated))
+    Ok((redact_log(text), truncated))
 }
 
 async fn process_snapshot() -> Result<ProcessSnapshot, String> {
@@ -175,6 +266,7 @@ async fn process_snapshot() -> Result<ProcessSnapshot, String> {
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| "Process list is unavailable".to_owned())?;
+    let query_pid = child.id();
     let stdout = child.stdout.take().ok_or("Process list is unavailable")?;
     let mut bytes = Vec::new();
     tokio::time::timeout(
@@ -208,7 +300,10 @@ async fn process_snapshot() -> Result<ProcessSnapshot, String> {
         let Some((elapsed, command)) = rest.split_once(char::is_whitespace) else {
             continue;
         };
-        if let Ok(pid) = pid.parse() {
+        if let Ok(pid) = pid.parse::<u32>() {
+            if Some(pid) == query_pid {
+                continue;
+            }
             processes.push(Process {
                 pid,
                 elapsed: elapsed.into(),
@@ -382,7 +477,12 @@ impl Tools {
         }
         if let Some(elapsed) = elapsed {
             rows.push(DisplayRow::KeyValue {
-                key: "Elapsed".into(),
+                key: if matching_count.is_some_and(|count| count > 1) {
+                    "Elapsed (first match)"
+                } else {
+                    "Elapsed"
+                }
+                .into(),
                 value: elapsed,
             });
         }
@@ -478,6 +578,21 @@ mod tests {
     }
 
     #[test]
+    fn log_redaction_masks_private_key_blocks_and_sensitive_headers() {
+        let text = "x-api-key: example-sensitive\n-----BEGIN PRIVATE KEY-----\nfake-key-material\n-----END PRIVATE KEY-----\nfinished\n";
+        let cleaned = redact_log(text);
+        assert!(!cleaned.contains("example-sensitive"));
+        assert!(!cleaned.contains("fake-key-material"));
+        assert!(cleaned.contains("finished"));
+        assert!(
+            !redact_log("{\"x-api-key\":\"example-sensitive\"}\n").contains("example-sensitive")
+        );
+        let partial = redact_log("short-tail\n-----END PRIVATE KEY-----\nfinished\n");
+        assert!(!partial.contains("short-tail"));
+        assert!(partial.contains("finished"));
+    }
+
+    #[test]
     fn current_process_is_alive_and_invalid_pid_is_rejected() {
         assert_eq!(process_alive(std::process::id()), Ok(true));
         assert!(process_alive(0).is_err());
@@ -498,6 +613,10 @@ mod tests {
             (1, 1, 2)
         );
         assert_eq!(results.failures, ["beta"]);
+        let incomplete = parse_test_log(
+            "Running suite A\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\nRunning suite B\n",
+        );
+        assert!(incomplete.incomplete);
     }
 
     #[test]
@@ -567,6 +686,7 @@ struct TestResults {
     suites: Vec<SuiteResult>,
     failures: Vec<String>,
     truncated: bool,
+    incomplete: bool,
 }
 
 fn add_failure(results: &mut TestResults, name: String) {
@@ -599,6 +719,11 @@ fn parse_test_log(text: &str) -> TestResults {
         if let Some(name) = trimmed.strip_prefix("Running ") {
             suite = short(name, 100);
             failures_section = false;
+            result.incomplete = true;
+        }
+        if let Some(name) = trimmed.strip_prefix("Doc-tests ") {
+            suite = format!("Doc-tests {}", short(name, 80));
+            result.incomplete = true;
         }
         if trimmed.starts_with("test result:") {
             if let (Some(passed), Some(failed), Some(skipped)) = (
@@ -618,6 +743,7 @@ fn parse_test_log(text: &str) -> TestResults {
                 }
             }
             failures_section = false;
+            result.incomplete = false;
         }
         if let Some(name) = trimmed
             .strip_prefix("test ")
@@ -654,6 +780,7 @@ fn parse_test_log(text: &str) -> TestResults {
                         skipped,
                     });
                 }
+                result.incomplete = false;
             }
         }
         if let Some(rest) = trimmed.strip_prefix("FAIL ") {
@@ -712,6 +839,7 @@ impl Tools {
         let baseline_partial = baseline.as_ref().is_some_and(|(_, truncated)| *truncated)
             || baseline_results.as_ref().is_some_and(|results| {
                 results.truncated
+                    || results.incomplete
                     || (results.suites.is_empty() && results.failures.is_empty())
                     || results.suites.iter().map(|suite| suite.failed).sum::<u64>()
                         > results.failures.len() as u64
@@ -724,6 +852,8 @@ impl Tools {
         let passed: u64 = results.suites.iter().map(|suite| suite.passed).sum();
         let state = if failed > 0 || !results.failures.is_empty() {
             "Failed"
+        } else if results.incomplete {
+            "Results incomplete"
         } else if results.suites.is_empty() {
             "Results unavailable"
         } else {
@@ -814,6 +944,7 @@ impl Tools {
         card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
         card["state"] = json!(if log.1
             || results.truncated
+            || results.incomplete
             || baseline_partial
             || state == "Results unavailable"
         {
@@ -985,6 +1116,9 @@ impl Tools {
             });
             let history = if let Some(base) = args.base_commit.as_deref() {
                 let base = commit_argument(base)?;
+                git_read(&repo, &["merge-base", "--is-ancestor", base, &full])
+                    .await
+                    .map_err(|_| "baseCommit must be an ancestor of commit".to_owned())?;
                 let range = format!("{base}..{full}");
                 git_read(
                     &repo,
@@ -1044,7 +1178,9 @@ impl Tools {
                             .then(|| serde_json::from_str::<Value>(&text).ok())
                             .flatten()
                     })
-            }).await.map_err(|_| "Perf stamp read failed".to_owned())?;
+            })
+            .await
+            .map_err(|_| "Perf stamp read failed".to_owned())?;
             if let Some(stamp) =
                 stamp.filter(|stamp| stamp["commit"].as_str() == Some(full.as_str()))
             {
@@ -1053,6 +1189,8 @@ impl Tools {
                         key: "Release tests".into(),
                         value: short(result, 100),
                     });
+                } else {
+                    partial = true;
                 }
                 if let Some(soak) = stamp["soak"].as_object() {
                     for (key, label, unit) in [
@@ -1080,6 +1218,8 @@ impl Tools {
                                     value: format!("{after} {unit}"),
                                 });
                             }
+                        } else {
+                            partial = true;
                         }
                     }
                     if let Some(pass) = soak.get("pass").and_then(Value::as_bool) {
@@ -1087,6 +1227,8 @@ impl Tools {
                             key: "Soak".into(),
                             value: if pass { "Passed" } else { "Failed" }.into(),
                         });
+                    } else {
+                        partial = true;
                     }
                 } else {
                     partial = true;
@@ -1103,7 +1245,7 @@ impl Tools {
                 .await
                 .map_err(|_| "Log read failed".to_owned())??;
             let results = parse_test_log(&text);
-            if results.suites.is_empty() || truncated || results.truncated {
+            if results.suites.is_empty() || truncated || results.truncated || results.incomplete {
                 partial = true;
             }
             if !results.suites.is_empty() {
@@ -1270,30 +1412,6 @@ struct CompareValue {
     after: f64,
     unit: String,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ShowArgs {
-    title: String,
-    #[serde(default)]
-    key_values: Vec<KeyValue>,
-    #[serde(default)]
-    checklist: Vec<mast_proto::display_card::ChecklistItem>,
-    table: Option<ShowTable>,
-    note: Option<String>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct KeyValue {
-    key: String,
-    value: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ShowTable {
-    columns: Vec<String>,
-    rows: Vec<Vec<String>>,
-}
-
 fn valid_note(note: &Option<String>) -> Result<(), String> {
     if note.as_ref().is_some_and(|note| {
         note.trim().is_empty() || note.chars().count() > 140 || note.contains(['\n', '\r'])
@@ -1356,65 +1474,6 @@ impl Tools {
         }
         publish_filled_card(
             "display_compare",
-            mast_harness::redact::redact_secrets(&args.title),
-            rows,
-        )
-    }
-
-    pub(super) fn display_show(&self, args: Value) -> Result<(Value, String), String> {
-        validate_input_size(&args)?;
-        let args: ShowArgs =
-            serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
-        valid_note(&args.note)?;
-        if args.key_values.is_empty() && args.checklist.is_empty() && args.table.is_none() {
-            return Err("Provide keyValues, checklist or table".into());
-        }
-        let mut rows: Vec<_> = args
-            .key_values
-            .into_iter()
-            .map(|pair| DisplayRow::KeyValue {
-                key: mast_harness::redact::redact_secrets(&pair.key),
-                value: mast_harness::redact::redact_secrets(&pair.value),
-            })
-            .collect();
-        if !args.checklist.is_empty() {
-            rows.push(DisplayRow::Checklist {
-                items: args
-                    .checklist
-                    .into_iter()
-                    .map(|item| mast_proto::display_card::ChecklistItem {
-                        label: mast_harness::redact::redact_secrets(&item.label),
-                        done: item.done,
-                    })
-                    .collect(),
-            });
-        }
-        if let Some(table) = args.table {
-            rows.push(DisplayRow::Table {
-                columns: table
-                    .columns
-                    .into_iter()
-                    .map(|value| mast_harness::redact::redact_secrets(&value))
-                    .collect(),
-                rows: table
-                    .rows
-                    .into_iter()
-                    .map(|row| {
-                        row.into_iter()
-                            .map(|value| mast_harness::redact::redact_secrets(&value))
-                            .collect()
-                    })
-                    .collect(),
-            });
-        }
-        if let Some(note) = args.note {
-            rows.push(DisplayRow::KeyValue {
-                key: "Note (agent)".into(),
-                value: mast_harness::redact::redact_secrets(&note),
-            });
-        }
-        publish_filled_card(
-            "show",
             mast_harness::redact::redact_secrets(&args.title),
             rows,
         )
