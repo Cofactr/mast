@@ -226,7 +226,7 @@ impl Transcript {
                     .child(div().flex().items_center().justify_between()
                         .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
                         .child(toggle))
-                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_metadata_chip("Local · not sent to the agent".into(), theme)));
+                    .when(card["local"].as_bool().unwrap_or(false), |body| body.child(div().text_size(crate::typography::ui_rems(12.0)).text_color(theme.text_muted).child("Local · not sent to the agent")));
                 if open {
                     let options = RenderOptions {
                         tasks: None, media: None, row_key: row.id.clone(), veil: None,
@@ -238,7 +238,7 @@ impl Transcript {
                     for (index, block) in tree.blocks.iter().enumerate() {
                         body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
                     }
-                    if let Some(captured) = card["capturedAtMillis"].as_i64() {
+                    if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {
                         body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
                     }
                 }

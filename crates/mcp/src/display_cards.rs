@@ -191,7 +191,14 @@ pub(crate) fn gather_workers(
         });
     }
     partial |= !ids.is_empty();
-    workers.sort_by(|a, b| a.title.cmp(&b.title));
+    let priority = |state| match state {
+        WorkerState::Waiting => 0,
+        WorkerState::Errored => 1,
+        WorkerState::Working => 2,
+        WorkerState::Stale => 3,
+        WorkerState::Idle => 4,
+    };
+    workers.sort_by(|a, b| priority(a.state).cmp(&priority(b.state)).then_with(|| a.title.cmp(&b.title)));
     WorkerSnapshot {
         workers,
         fetched_at,
@@ -208,7 +215,8 @@ fn reference(title: &str, url: Option<&str>) -> String {
         Some(url) if !title.trim().is_empty() => {
             format!("[{}]({url})", single_line(title).replace(['[', ']'], ""))
         }
-        _ => "unknown reference".into(),
+        _ if !title.trim().is_empty() && !title.chars().all(|c| c.is_ascii_hexdigit()) => single_line(title),
+        _ => "Worker".into(),
     }
 }
 
@@ -457,7 +465,21 @@ mod tests {
 
     #[test]
     fn unresolved_reference_does_not_reveal_a_hash() {
-        assert_eq!(reference("123456789abcdef", None), "unknown reference");
+        assert_eq!(reference("123456789abcdef", None), "Worker");
+        assert_eq!(reference("Build worker", None), "Build worker");
+    }
+
+    #[test]
+    fn workers_needing_attention_precede_idle_workers() {
+        let tree = serde_json::json!({"chats":[{"id":"idle"},{"id":"waiting"},{"id":"working"}],"children":[]});
+        let summaries = vec![
+            serde_json::json!({"id":"idle","title":"A idle","status":"idle"}),
+            serde_json::json!({"id":"working","title":"B working","status":"working"}),
+            serde_json::json!({"id":"waiting","title":"C waiting","status":"awaitingInput"}),
+        ];
+        let snapshot = gather_workers(&tree, &summaries, "self", true, None, Utc::now());
+        assert_eq!(snapshot.workers.iter().map(|worker| worker.state).collect::<Vec<_>>(),
+            [WorkerState::Waiting, WorkerState::Working, WorkerState::Idle]);
     }
 
     #[test]
