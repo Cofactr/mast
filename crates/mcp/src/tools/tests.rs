@@ -380,6 +380,19 @@ async fn display_release_marks_agent_fields_and_missing_sources() {
 }
 
 #[tokio::test]
+async fn display_release_reads_a_local_commit() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let output = mast_harness::git_command().args(["rev-parse", "--verify", "HEAD"]).current_dir(&root).output().unwrap();
+    assert!(output.status.success());
+    let commit = String::from_utf8(output.stdout).unwrap().trim().to_owned();
+    let world = Arc::new(World { space_path:Some(root.to_string_lossy().into_owned()), ..World::default() });
+    let server = tools(world, Some(BETA_TOKEN));
+    let result = server.call("display_release", json!({"commit":commit})).await.unwrap();
+    assert!(result["card"]["rows"].as_array().unwrap().iter().any(|row| row["key"] == "Commit" && row["value"] == &commit[..12]));
+    assert_eq!(result["card"]["state"], "partial");
+}
+
+#[tokio::test]
 async fn display_questions_publishes_read_only_options() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), Some(BETA_TOKEN));
