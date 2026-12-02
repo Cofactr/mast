@@ -8,7 +8,7 @@ fn render_typed_display_row(
     expanded: bool,
 ) -> AnyElement {
     use mast_proto::display_card::{DisplayRow, DisplayState};
-    let line = || div().w_full().flex().items_center().gap(px(8.0));
+    let line = || div().w_full().min_w_0().flex().flex_wrap().items_center().gap(px(8.0)).font_family(theme.font_sans.clone());
     let muted = |text: String| div().text_color(theme.text_muted).child(SharedString::from(text));
     match row {
         DisplayRow::Status { state, label, detail, link } => {
@@ -31,7 +31,7 @@ fn render_typed_display_row(
             }
             result.into_any_element()
         }
-        DisplayRow::KeyValue { key, value } => line().child(muted(key.clone()).font_family(theme.font_mono.clone())).child(SharedString::from(value.clone())).into_any_element(),
+        DisplayRow::KeyValue { key, value } => line().child(muted(key.trim_end_matches(" (agent)").to_owned())).child(SharedString::from(value.clone())).into_any_element(),
         DisplayRow::Progress { label, done, total, elapsed, eta } => {
             let mut result = line().child(SharedString::from(label.clone()))
                 .child(crate::components::outline_metadata_chip(format!("{done} / {total}"), theme));
@@ -241,7 +241,7 @@ impl Transcript {
                         this.last_source = None;
                         this.sync(cx);
                     }));
-                let mut body = div().w_full().flex().flex_col().gap(px(6.0))
+                let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(6.0)).font_family(theme.font_sans.clone())
                     .child(div().flex().items_center().justify_between().child(format!("Activity · {steps} steps")).child(toggle));
                 if let Some(chat_id) = self.chat_id.clone() {
                     let reset_id = chat_id.clone();
@@ -293,9 +293,9 @@ impl Transcript {
                         this.toggle_fold(row_id.clone(), 0.0, true);
                         cx.notify();
                     }));
-                let mut body = div().w_full().flex().flex_col().gap(px(6.0))
+                let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(6.0)).font_family(theme.font_sans.clone())
                     .child(div().flex().items_center().justify_between()
-                        .child(div().flex().items_center().gap(px(6.0)).child(crate::components::outline_metadata_chip(label, theme)).child(state_line))
+                        .child(div().min_w_0().flex().flex_wrap().items_center().gap(px(6.0)).when(label != "partial" && label != "agent-filled", |header| header.child(crate::components::outline_metadata_chip(label, theme))).child(state_line))
                         .child(toggle))
                     .when(card["local"].as_bool().unwrap_or(false), |body| body.child(crate::components::outline_muted_line("Local · not sent to the agent", theme)));
                 if open {
@@ -343,6 +343,17 @@ impl Transcript {
                             body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
                         }
                     }
+                    if let Some(typed) = typed {
+                        let fields: Vec<_> = typed.rows.iter().filter_map(|row| match row {
+                            mast_proto::display_card::DisplayRow::KeyValue { key, .. } => key.strip_suffix(" (agent)").map(|key| key.to_lowercase()),
+                            _ => None,
+                        }).collect();
+                        if !fields.is_empty() {
+                            body = body.child(crate::components::outline_muted_line(format!("Partly agent-filled: {}", fields.join(", ")), theme));
+                        } else if label == "agent-filled" {
+                            body = body.child(crate::components::outline_muted_line("Agent-filled", theme));
+                        }
+                    }
                     if typed.is_some() {
                         if let Some(time) = card["asOf"].as_str().filter(|time| !time.is_empty()) {
                             body = body.child(crate::components::outline_muted_line(time.to_owned(), theme));
@@ -352,7 +363,7 @@ impl Transcript {
                         }
                     }
                     if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {
-                        body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
+                        body = body.child(crate::components::outline_muted_line(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
                     }
                 }
                 crate::components::section_card(theme).font_family(theme.font_sans.clone()).p(px(12.0)).child(body).into_any_element()
