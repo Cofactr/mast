@@ -35,6 +35,7 @@ struct World {
     archive_info: Vec<(&'static str, Value)>,
     pending_questions: Option<Value>,
     relay_message: Option<&'static str>,
+    space_path: Option<String>,
 }
 
 fn stream(item: Value) -> RpcReply {
@@ -81,7 +82,7 @@ impl RpcService for World {
                 "lastSeenAt": null
             }])),
             methods::WATCH_SPACES => stream(json!([{
-                "id": "space-1", "deviceId": "dev-local", "path": "/repo/comet",
+                "id": "space-1", "deviceId": "dev-local", "path": self.space_path.as_deref().unwrap_or("/repo/comet"),
                 "gitDetected": true, "createdAt": "2026-09-01T00:00:00Z"
             }, {
                 "id": "space-2", "deviceId": "dev-local", "path": "/repo/nova",
@@ -344,6 +345,19 @@ async fn display_job_publishes_process_snapshot() {
     assert!(result["card"]["stateLine"].as_str().unwrap().starts_with("Running"));
     assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
     assert!(server.call("display_job", json!({"pid":std::process::id(),"processMatch":"cargo"})).await.is_err());
+}
+
+#[tokio::test]
+async fn display_tests_publishes_baseline_classification() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("tests.log"), "Running suite\ntest known ... FAILED\ntest fresh ... FAILED\ntest result: FAILED. 3 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out\n").unwrap();
+    let world = Arc::new(World { space_path: Some(root.path().to_string_lossy().into_owned()), ..World::default() });
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let result = server.call("display_tests", json!({"logPath":"tests.log","knownFailures":["known"]})).await.unwrap();
+    let rows = result["card"]["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["label"] == "known" && row["detail"] == "Known pre-existing"));
+    assert!(rows.iter().any(|row| row["label"] == "fresh" && row["detail"] == "New"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
 }
 
 #[tokio::test]

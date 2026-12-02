@@ -47,7 +47,7 @@ fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
 }
 
 async fn process_snapshot() -> Result<ProcessSnapshot, String> {
-    let mut child = tokio::process::Command::new("/bin/ps")
+    let mut child = mast_harness::command_async("/bin/ps")
         .args(["-axo", "pid=,etime=,command="])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
         .kill_on_drop(true).spawn().map_err(|_| "Process list is unavailable".to_owned())?;
@@ -161,5 +161,128 @@ mod tests {
     fn current_process_is_alive_and_invalid_pid_is_rejected() {
         assert_eq!(process_alive(std::process::id()), Ok(true));
         assert!(process_alive(0).is_err());
+    }
+
+    #[test]
+    fn parses_cargo_suites_and_failure_names() {
+        let results = parse_test_log("Running unittests src/lib.rs\ntest alpha ... ok\ntest beta ... FAILED\nfailures:\n    beta\ntest result: FAILED. 1 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out\nRunning tests/other.rs\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n");
+        assert_eq!(results.suites.len(), 2);
+        assert_eq!((results.suites[0].passed, results.suites[0].failed, results.suites[0].skipped), (1, 1, 2));
+        assert_eq!(results.failures, ["beta"]);
+    }
+
+    #[test]
+    fn parses_nextest_summary_and_failure() {
+        let results = parse_test_log("FAIL [ 0.123s] mast-engine test::broken\nSummary [ 2.00s] 10 tests run: 9 passed, 1 failed, 2 skipped\n");
+        assert_eq!((results.suites[0].passed, results.suites[0].failed, results.suites[0].skipped), (9, 1, 2));
+        assert_eq!(results.failures, ["mast-engine test::broken"]);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TestsArgs {
+    log_path: String,
+    known_failures: Option<Vec<String>>,
+    baseline_log: Option<String>,
+    note: Option<String>,
+}
+
+#[derive(Default, Debug)]
+struct SuiteResult { name: String, passed: u64, failed: u64, skipped: u64 }
+#[derive(Default, Debug)]
+struct TestResults { suites: Vec<SuiteResult>, failures: Vec<String>, truncated: bool }
+
+fn add_failure(results: &mut TestResults, name: String) {
+    if name.is_empty() || results.failures.contains(&name) { return; }
+    if results.failures.len() == 40 { results.truncated = true; } else { results.failures.push(name); }
+}
+
+fn parse_counts(line: &str, suffix: &str) -> Option<u64> {
+    let before = line.split_once(suffix)?.0;
+    before.split_whitespace().last()?.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok()
+}
+
+fn parse_test_log(text: &str) -> TestResults {
+    let mut result = TestResults::default();
+    let mut suite = "Tests".to_owned();
+    let mut failures_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix("Running ") {
+            suite = short(name, 100);
+            failures_section = false;
+        }
+        if trimmed.starts_with("test result:") {
+            if let (Some(passed), Some(failed), Some(skipped)) = (parse_counts(trimmed, " passed"), parse_counts(trimmed, " failed"), parse_counts(trimmed, " ignored")) {
+                if result.suites.len() < 30 { result.suites.push(SuiteResult { name: suite.clone(), passed, failed, skipped }); } else { result.truncated = true; }
+            }
+            failures_section = false;
+        }
+        if let Some(name) = trimmed.strip_prefix("test ").and_then(|line| line.strip_suffix(" ... FAILED")) {
+            let name = short(name, 200);
+            add_failure(&mut result, name);
+        }
+        if trimmed == "failures:" { failures_section = true; continue; }
+        if failures_section && line.starts_with("    ") && !trimmed.contains(' ') && !trimmed.is_empty() {
+            let name = short(trimmed, 200);
+            add_failure(&mut result, name);
+        } else if failures_section && !trimmed.is_empty() && !line.starts_with(' ') { failures_section = false; }
+        if trimmed.starts_with("Summary ") && trimmed.contains(" tests run:") {
+            if let (Some(run), Some(passed), Some(skipped)) = (parse_counts(trimmed, " tests run"), parse_counts(trimmed, " passed"), parse_counts(trimmed, " skipped")) {
+                if result.suites.is_empty() { result.suites.push(SuiteResult { name: "All suites".into(), passed, failed: run.saturating_sub(passed), skipped }); }
+            }
+        }
+        if let Some(rest) = trimmed.strip_prefix("FAIL ") {
+            let name = rest.rsplit_once(']').map(|(_, name)| name.trim()).unwrap_or(rest);
+            let name = short(name, 200);
+            add_failure(&mut result, name);
+        }
+    }
+    result
+}
+
+impl Tools {
+    pub(super) async fn display_tests(&self, origin: &AgentOrigin, args: Value) -> Result<(Value, String), String> {
+        let args: TestsArgs = serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
+        if args.note.as_ref().is_some_and(|note| note.trim().is_empty() || note.chars().count() > 140 || note.contains(['\n', '\r'])) { return Err("note must be 1 to 140 characters on one line".into()); }
+        if args.known_failures.as_ref().is_some_and(|list| list.len() > 100 || list.iter().any(|name| name.trim().is_empty() || name.chars().count() > 200 || name.contains(['\n', '\r']))) { return Err("knownFailures allows at most 100 names of 1 to 200 characters".into()); }
+        let root = self.display_workspace(origin).await?;
+        let path = args.log_path;
+        let baseline = args.baseline_log;
+        let (log, baseline) = tokio::task::spawn_blocking(move || {
+            let log = read_tail(&root, &path)?;
+            let baseline = baseline.map(|path| read_tail(&root, &path)).transpose()?;
+            Ok::<_, String>((log, baseline))
+        }).await.map_err(|_| "Log read failed".to_owned())??;
+        let results = parse_test_log(&log.0);
+        let list_supplied = args.known_failures.is_some();
+        let mut known: std::collections::HashSet<String> = args.known_failures.unwrap_or_default().into_iter().collect();
+        let classification_available = baseline.as_ref().is_some_and(|(_, truncated)| !truncated) || list_supplied;
+        if let Some((text, _)) = &baseline { known.extend(parse_test_log(text).failures); }
+        let failed: u64 = results.suites.iter().map(|suite| suite.failed).sum();
+        let passed: u64 = results.suites.iter().map(|suite| suite.passed).sum();
+        let state = if failed > 0 || !results.failures.is_empty() { "Failed" } else if results.suites.is_empty() { "Results unavailable" } else { "Passed" };
+        let mut rows = Vec::new();
+        if !results.suites.is_empty() {
+            rows.push(DisplayRow::Table { columns: vec!["Suite".into(), "Passed".into(), "Failed".into(), "Skipped".into()], rows: results.suites.iter().map(|suite| vec![suite.name.clone(), suite.passed.to_string(), suite.failed.to_string(), suite.skipped.to_string()]).collect() });
+        }
+        for failure in &results.failures {
+            let classification = if known.contains(failure) { "Known pre-existing" } else if classification_available { "New" } else { "Not classified" };
+            rows.push(DisplayRow::Status { state: mast_proto::display_card::DisplayState::Failed, label: failure.clone(), detail: Some(classification.into()), link: None });
+        }
+        if log.1 { rows.push(DisplayRow::KeyValue { key: "Log".into(), value: "Showing the end of the log; earlier results may be missing".into() }); }
+        if results.truncated { rows.push(DisplayRow::KeyValue { key: "Results".into(), value: "Some suites or failures are omitted".into() }); }
+        if baseline.as_ref().is_some_and(|(_, truncated)| *truncated) { rows.push(DisplayRow::KeyValue { key: "Baseline".into(), value: "Only the end of the baseline was read".into() }); }
+        if list_supplied { rows.push(DisplayRow::KeyValue { key: "Known failures".into(), value: "Agent-supplied list".into() }); }
+        if let Some(note) = args.note { rows.push(DisplayRow::KeyValue { key: "Note (agent)".into(), value: short(&note, 140) }); }
+        let state_line = if results.suites.is_empty() { state.to_owned() } else { format!("{state} · {passed} passed · {failed} failed") };
+        let card = DisplayCard { version:2, kind:"display_tests".into(), state_line, rows };
+        card.validate()?;
+        let mut card = serde_json::to_value(card).map_err(|error| error.to_string())?;
+        card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
+        card["state"] = json!(if log.1 || results.truncated || state == "Results unavailable" { "partial" } else { "ok" });
+        let summary = if results.suites.is_empty() { state.to_owned() } else { format!("{state}: {passed} passed, {failed} failed") };
+        Ok((card, format!("{summary}. Displayed to the user; do not restate.")))
     }
 }

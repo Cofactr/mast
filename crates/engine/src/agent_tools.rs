@@ -2743,7 +2743,7 @@ impl AgentToolsService {
 
     fn publish_display(&self, context: &CallContext, arguments: &Value) -> Result<Value, AgentToolError> {
         let card = arguments.get("card").filter(|card| {
-            matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system" | "display_job"))
+            matches!(card["kind"].as_str(), Some("display_status" | "display_workers" | "display_system" | "display_job" | "display_tests"))
                 && (card["version"] == 1 || (card["version"] == 2 && serde_json::from_value::<mast_proto::display_card::DisplayCard>((*card).clone()).is_ok_and(|card| card.validate().is_ok())))
         })
             .ok_or_else(|| AgentToolError::invalid("invalid display card"))?;

@@ -16,6 +16,10 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
             "logPath":{"type":"string","description":"Log inside the workspace."}, "label":{"type":"string","maxLength":100},
             "lines":{"type":"integer","minimum":1,"maximum":20}, "note":{"type":"string","maxLength":140}
         }}) },
+        ToolDef { name: "display_tests", description: "When reporting cargo or nextest results, call this tool and write at most one line; do not restate the card. Mast reads the log tail and classifies failures against a supplied baseline or known-failures list.", input_schema: json!({"type":"object","additionalProperties":false,"required":["logPath"],"properties":{
+            "logPath":{"type":"string","description":"Test log inside the workspace."}, "baselineLog":{"type":"string","description":"Optional baseline log inside the workspace."},
+            "knownFailures":{"type":"array","maxItems":100,"items":{"type":"string","maxLength":200}}, "note":{"type":"string","maxLength":140}
+        }}) },
     ]
 }
 
