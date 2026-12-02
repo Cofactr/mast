@@ -48,6 +48,8 @@ pub enum DisplayRow {
         before: f64,
         after: f64,
         unit: String,
+        #[serde(default)]
+        better: BetterDirection,
     },
     Options {
         question: String,
@@ -93,6 +95,7 @@ mod tests {
                     items: vec![ChecklistItem {
                         label: "Tests".into(),
                         done: true,
+                        detail: None,
                     }],
                 },
                 DisplayRow::Compare {
@@ -100,6 +103,7 @@ mod tests {
                     before: 3.0,
                     after: 2.0,
                     unit: "s".into(),
+                    better: BetterDirection::Neutral,
                 },
                 DisplayRow::Options {
                     question: "Choose".into(),
@@ -171,6 +175,15 @@ mod tests {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BetterDirection {
+    Lower,
+    Higher,
+    #[default]
+    Neutral,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DisplayState {
@@ -192,6 +205,8 @@ pub struct DisplayLink {
 pub struct ChecklistItem {
     pub label: String,
     pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -272,7 +287,8 @@ impl DisplayCard {
                     }
                 }
                 DisplayRow::Table { columns, rows } => {
-                    table_cells = table_cells.saturating_add(columns.len().saturating_mul(rows.len()));
+                    table_cells =
+                        table_cells.saturating_add(columns.len().saturating_mul(rows.len()));
                     if table_cells > 1200 {
                         return Err(format!("{path}: card allows at most 1200 table cells"));
                     }
@@ -301,6 +317,9 @@ impl DisplayCard {
                     }
                     for (i, item) in items.iter().enumerate() {
                         field(&item.label, &format!("{path}/items/{i}/label"), 200)?;
+                        if let Some(detail) = &item.detail {
+                            field(detail, &format!("{path}/items/{i}/detail"), 300)?;
+                        }
                     }
                 }
                 DisplayRow::Compare {
@@ -308,6 +327,7 @@ impl DisplayCard {
                     before,
                     after,
                     unit,
+                    ..
                 } => {
                     field(label, &format!("{path}/label"), 200)?;
                     if !unit.is_empty() {
