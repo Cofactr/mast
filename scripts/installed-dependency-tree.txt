@@ -2169,6 +2169,7 @@ mast v0.2.82 (<workspace>/apps/mast) []
 │   ├── futures v0.3.34 [alloc,async-await,default,executor,futures-executor,std] (*)
 │   ├── libc v0.2.189 [default,extra_traits,std]
 │   ├── mast-doc v0.2.82 (<workspace>/crates/doc) [] (*)
+│   ├── mast-harness v0.2.82 (<workspace>/crates/harness) [] (*)
 │   ├── mast-proto v0.2.82 (<workspace>/crates/proto) [] (*)
 │   ├── mast-rpc v0.2.82 (<workspace>/crates/rpc) [] (*)
 │   ├── serde v1.0.229 [alloc,default,derive,rc,serde_derive,std] (*)
