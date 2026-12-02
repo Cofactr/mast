@@ -1221,9 +1221,28 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-02 midday; coordinator 9ca67830)
+
+- **Installed: release 123** (48fd25e6b, 12:10); Mikey to restart. 122 backed up as
+  `~/zeron-dev-app-backups/mast-release122-897ef1ee8`. The 119 backup was removed; release backups older than 120 were
+  deleted on 2026-12-02 with Michael's OK.
+  - Release tests vs a74f35d03: nextest 2860/2860, UI 2959/0, no override. Soak vs 122: CPU 12.1 vs 12.2 %, footprint 767
+    vs 700 MB, growth −73 MB.
+  - **d6-card-fixes** (Terra, from Michael's screenshot of release 122 cards):
+    - interface font for card rows (code font only for hashes and paths), with tests per row type
+    - wrapping instead of truncation
+    - one "partly agent-filled" footnote instead of a per-row "(agent)"
+    - display_release reads perf stamps and target/release-logs/<commit>.log; run_release_tests.sh now writes that log
+    - display_compare has an optional `better` (lower/higher/neutral) for success/danger/neutral delta colours
+    - a quiet age footnote
+    - merge lists show branch names, five before expansion
+  - The shell benchmark was cancelled by Michael (2026-12-02): it hung and filled the disk three nights running. The
+    shell decision waits on him trying prototypes/next-gen/chat-proto. Request 4c868e49.
+  - zeron/target was cleaned again on 2026-12-02 to free space (release 123 built from a cache seeded from the worktree).
+
 ## In flight (snapshot 2026-12-02 early morning; coordinator 9ca67830)
 
-- **Installed: release 122** (897ef1ee8, 05:37); Mikey to restart. 121 backed up as
+- **Installed: release 122** (897ef1ee8, 05:37); superseded by 123. 121 backed up as
   `~/zeron-dev-app-backups/mast-release121-c30de77e7`.
   - Release tests vs 0076aa7fa: nextest 2859/2859, UI 2954/0. Stamped with no override.
   - Soak vs 121: CPU 11.6 vs 11.7 %, steady 0.7 vs 0.7 %, footprint growth −134 MB. Average footprint is higher (708 vs
