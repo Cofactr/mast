@@ -29,7 +29,7 @@ fn render_typed_display_row(
             }
             result.into_any_element()
         }
-        DisplayRow::KeyValue { key, value } => line().child(muted(key.clone())).child(SharedString::from(value.clone())).into_any_element(),
+        DisplayRow::KeyValue { key, value } => line().child(muted(key.clone()).font_family(theme.font_mono.clone())).child(SharedString::from(value.clone())).into_any_element(),
         DisplayRow::Progress { label, done, total, elapsed, eta } => {
             let mut result = line().child(SharedString::from(label.clone()))
                 .child(crate::components::outline_metadata_chip(format!("{done} / {total}"), theme));
@@ -317,7 +317,7 @@ impl Transcript {
                         body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
                     }
                 }
-                crate::components::section_card(theme).child(body).into_any_element()
+                crate::components::section_card(theme).font_family(theme.font_sans.clone()).p(px(12.0)).child(body).into_any_element()
             }
             RowKind::User {
                 source,
