@@ -249,7 +249,7 @@ pub fn rows_for_entry(
                                 let card = serde_json::json!({"kind":tool,"state":"status","stateLine":state});
                                 rows.push(Row { id:key.clone().into(), version:fnv1a(text.as_bytes()), turn_start:false,
                                     entry_id:entry_id.clone(), timestamp:None, copy_text:Some(text.clone().into()),
-                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body) } });
+                                    kind:RowKind::DisplayCard { card:Arc::new(card), tree:parse(&key, body), typed: None } });
                                 continue;
                             }
                         }
@@ -415,14 +415,18 @@ pub fn rows_for_entry(
                         } else {
                             text.split_once('\n').map_or("", |(_, body)| body).lines().collect::<Vec<_>>().join("\n\n")
                         };
+                        let typed = if card["version"] == 2 {
+                            serde_json::from_value::<mast_proto::display_card::DisplayCard>(card.clone()).ok()
+                                .filter(|card| card.validate().is_ok()).map(Arc::new)
+                        } else { None };
                         rows.push(Row {
                             id: key.clone().into(),
-                            version: fnv1a(text.as_bytes()),
+                            version: fnv1a(&serde_json::to_vec(&(card, text)).unwrap_or_default()),
                             turn_start: false,
                             entry_id: entry_id.clone(),
                             timestamp: None,
                             copy_text: Some(text.clone().into()),
-                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body) },
+                            kind: RowKind::DisplayCard { card: Arc::new(card.clone()), tree: parse(&key, &body), typed },
                         });
                     }
                     MessagePart::Image {

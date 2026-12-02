@@ -2348,6 +2348,16 @@ fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) 
         state.transcript = vec![assistant("message", MessageStatus::Complete, vec![MessagePart::Card {
             id: "card".into(), card: serde_json::json!({"version":1,"kind":"display_status","state":"ok","stateLine":"1 worker: working"}),
             text: "1 worker: working\n\n[Worker](mast://open/chat/worker?workspace=test)\n\nAs of 3:52 PM today".into(),
+        }, MessagePart::Card {
+            id: "typed".into(), card: serde_json::json!({"version":2,"kind":"show","stateLine":"Results", "rows":[
+                {"type":"status","state":"working","label":"Build","detail":"Running","link":{"title":"Open","target":"https://example.com"}},
+                {"type":"keyValue","key":"Branch","value":"feature"},
+                {"type":"progress","label":"Tests","done":1,"total":2,"elapsed":"1 min","eta":"1 min"},
+                {"type":"table","columns":["Suite","Passed"],"rows":[["Unit","10"]]},
+                {"type":"checklist","items":[{"label":"Build","done":true}]},
+                {"type":"compare","label":"Time","before":3.0,"after":2.0,"unit":"s"},
+                {"type":"options","question":"Choose","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"recommended":"a"}
+            ]}), text:"Results\nDetails".into(),
         }])];
         state.transcript_revision += 1;
     });
@@ -2361,7 +2371,10 @@ fn display_card_renders_in_a_headless_transcript(cx: &mut gpui::TestAppContext) 
     }
     let (_, cx) = cx.add_window_view(|_, _| Fixture(transcript.clone()));
     cx.run_until_parked();
-    transcript.read_with(cx, |this, _| assert!(this.rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. }))));
+    transcript.read_with(cx, |this, _| {
+        assert!(this.rows.iter().any(|row| matches!(&row.kind, RowKind::DisplayCard { typed: None, .. })));
+        assert!(this.rows.iter().any(|row| matches!(&row.kind, RowKind::DisplayCard { typed: Some(card), .. } if card.rows.len() == 7)));
+    });
 }
 
 #[gpui::test]
@@ -2404,7 +2417,7 @@ fn claude_display_status_snapshot_and_release_120_results_render_as_cards(cx: &m
     transcript.update(cx, |this, cx| this.sync(cx));
     cx.run_until_parked();
     transcript.read_with(cx, |this, _| {
-        let RowKind::DisplayCard { card, tree } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
+        let RowKind::DisplayCard { card, tree, .. } = &this.rows[0].kind else { panic!("legacy result did not render as a card") };
         assert_eq!(card["stateLine"], "8 workers: working (partial)");
         let body = tree.blocks.iter().map(|block| block_plain_text(&block.block)).collect::<Vec<_>>().join(" ");
         assert!(body.contains("Design"));

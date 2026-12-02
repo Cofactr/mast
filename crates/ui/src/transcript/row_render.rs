@@ -1,5 +1,73 @@
 use super::*;
 
+fn render_typed_display_row(
+    row: &mast_proto::display_card::DisplayRow,
+    key: SharedString,
+    theme: &Theme,
+    link_ui: Option<render::LinkUi>,
+) -> AnyElement {
+    use mast_proto::display_card::{DisplayRow, DisplayState};
+    let line = || div().w_full().flex().items_center().gap(px(8.0));
+    let muted = |text: String| div().text_color(theme.text_muted).child(SharedString::from(text));
+    match row {
+        DisplayRow::Status { state, label, detail, link } => {
+            let color = match state {
+                DisplayState::Working => theme.accent,
+                DisplayState::Waiting => theme.warning,
+                DisplayState::Failed => theme.danger,
+                DisplayState::Done => theme.success,
+                DisplayState::Idle => theme.text_muted,
+            };
+            let mut result = line().child(div().size(px(8.0)).rounded_full().bg(color))
+                .child(SharedString::from(label.clone()));
+            if let Some(detail) = detail { result = result.child(muted(detail.clone())); }
+            if let Some(link) = link {
+                let target = render::LinkTarget::new(&link.title, &link.target);
+                result = result.child(div().id(key).cursor_pointer().text_color(theme.accent)
+                    .child(SharedString::from(link.title.clone()))
+                    .on_click(move |_, window, cx| render::activate_link(target.clone(), render::LinkAction::Primary, link_ui.as_ref(), window, cx)));
+            }
+            result.into_any_element()
+        }
+        DisplayRow::KeyValue { key, value } => line().child(muted(key.clone())).child(SharedString::from(value.clone())).into_any_element(),
+        DisplayRow::Progress { label, done, total, elapsed, eta } => {
+            let mut result = line().child(SharedString::from(label.clone()))
+                .child(crate::components::outline_metadata_chip(format!("{done} / {total}"), theme));
+            if let Some(elapsed) = elapsed { result = result.child(muted(elapsed.clone())); }
+            if let Some(eta) = eta { result = result.child(muted(format!("ETA {eta}"))); }
+            result.into_any_element()
+        }
+        DisplayRow::Table { columns, rows } => {
+            let mut table = div().w_full().flex().flex_col().gap(px(4.0));
+            let mut header = line();
+            for column in columns { header = header.child(div().flex_1().text_color(theme.text_muted).child(SharedString::from(column.clone()))); }
+            table = table.child(header);
+            for cells in rows {
+                let mut line = line();
+                for cell in cells { line = line.child(div().flex_1().child(SharedString::from(cell.clone()))); }
+                table = table.child(line);
+            }
+            table.into_any_element()
+        }
+        DisplayRow::Checklist { items } => {
+            let mut list = div().flex().flex_col().gap(px(4.0));
+            for item in items { list = list.child(line().child(if item.done { "✓" } else { "○" }).child(SharedString::from(item.label.clone()))); }
+            list.into_any_element()
+        }
+        DisplayRow::Compare { label, before, after, unit } => line().child(SharedString::from(label.clone()))
+            .child(muted(format!("{before} → {after} {unit}")))
+            .child(crate::components::outline_metadata_chip(format!("{:+} {unit}", after - before), theme)).into_any_element(),
+        DisplayRow::Options { question, options, recommended, .. } => {
+            let mut list = div().flex().flex_col().gap(px(4.0)).child(SharedString::from(question.clone()));
+            for option in options {
+                let label = if recommended.as_deref() == Some(&option.id) { format!("{} · Recommended", option.label) } else { option.label.clone() };
+                list = list.child(muted(label));
+            }
+            list.into_any_element()
+        }
+    }
+}
+
 fn display_snapshot_age(captured: i64, now: i64) -> String {
     let seconds = now.saturating_sub(captured).max(0) / 1000;
     if seconds < 60 { "just now".into() }
@@ -212,7 +280,7 @@ impl Transcript {
                 }
                 body.into_any_element()
             }
-            RowKind::DisplayCard { card, tree } => {
+            RowKind::DisplayCard { card, tree, typed } => {
                 let open = self.folds.get(&row.id).and_then(|fold| fold.open).unwrap_or(true);
                 let row_id = row.id.clone();
                 let label = card["state"].as_str().unwrap_or("status").to_owned();
@@ -236,8 +304,14 @@ impl Transcript {
                         link: self.link_ui(), workspace_root: workspace_root.clone(), code: None,
                         find: None, question: None,
                     };
-                    for (index, block) in tree.blocks.iter().enumerate() {
-                        body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                    if let Some(typed) = typed {
+                        for (index, item) in typed.rows.iter().enumerate() {
+                            body = body.child(render_typed_display_row(item, format!("{}-typed-{index}", row.id).into(), theme, self.link_ui()));
+                        }
+                    } else {
+                        for (index, block) in tree.blocks.iter().enumerate() {
+                            body = body.child(render::render_block(&block.block, index, index, &options, theme, window, None));
+                        }
                     }
                     if let Some(captured) = card["capturedAtMillis"].as_i64().filter(|_| card["asOf"].as_str().is_none_or(str::is_empty)) {
                         body = body.child(crate::components::outline_metadata_chip(display_snapshot_age(captured, chrono::Utc::now().timestamp_millis()), theme));
