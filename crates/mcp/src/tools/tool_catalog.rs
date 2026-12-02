@@ -47,7 +47,7 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
             description: "When reporting a release, call this tool and write at most one line; do not restate the card. Mast reads the commit, merge range, perf-gate stamp and test log. Backup, outcome, override and restart instructions are marked agent-supplied.",
             input_schema: json!({"type":"object","additionalProperties":false,"properties":{
                 "releaseNumber":{"type":"integer","minimum":1}, "commit":{"type":"string","description":"Hex commit id."}, "baseCommit":{"type":"string","description":"Previous release commit for the merge range."},
-                "repoPath":{"type":"string","description":"Repository inside the workspace."}, "releaseTestsLog":{"type":"string","description":"Log inside the workspace."},
+                "repoPath":{"type":"string","description":"Repository inside the workspace."}, "releaseTestsLog":{"type":"string","description":"Log inside the workspace or system temporary directory; defaults to target/release-logs for the commit."},
                 "outcome":{"type":"string","enum":["released","failed","inProgress","unknown"]}, "backupPath":{"type":"string","maxLength":300},
                 "overrideReason":{"type":"string","maxLength":300}, "restart":{"type":"string","maxLength":300}, "tryNext":{"type":"string","maxLength":300}, "note":{"type":"string","maxLength":140}
             }}),

@@ -2404,7 +2404,8 @@ fn display_card_expands_idle_and_table_rows(cx: &mut gpui::TestAppContext) {
         id: "typed".into(), text: "Results".into(),
         card: serde_json::json!({"version":2,"kind":"show","stateLine":"Results","rows":[
             {"type":"table","columns":["Value"],"rows":[["1"],["2"],["3"],["4"],["5"],["6"],["7"]]},
-            {"type":"status","state":"idle","label":"Idle"}
+            {"type":"status","state":"idle","label":"Idle"},
+            {"type":"checklist","items":[{"label":"a","done":true},{"label":"b","done":true},{"label":"c","done":true},{"label":"d","done":true},{"label":"e","done":true},{"label":"f","done":true}]}
         ]}),
     }]);
     transcript.update(cx, |this, _| { this.rows = rows_for_entry(&entry, false, &mut parse); this.content_width = 600.0; });
@@ -2423,6 +2424,10 @@ fn display_card_expands_idle_and_table_rows(cx: &mut gpui::TestAppContext) {
     let idle = vcx.debug_bounds("message#typed-idle").unwrap().center();
     vcx.simulate_click(idle, gpui::Modifiers::default());
     transcript.read_with(vcx, |this, _| assert_eq!(this.folds["message#typed-idle"].open, Some(true)));
+    vcx.run_until_parked();
+    let checklist = vcx.debug_bounds("message#typed-typed-2").unwrap().center();
+    vcx.simulate_click(checklist, gpui::Modifiers::default());
+    transcript.read_with(vcx, |this, _| assert_eq!(this.folds["message#typed-typed-2"].open, Some(true)));
 }
 
 #[gpui::test]

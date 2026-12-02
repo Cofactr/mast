@@ -1,12 +1,36 @@
 use super::*;
 
+fn display_text_container(theme: &Theme) -> gpui::Div {
+    div()
+        .w_full()
+        .min_w_0()
+        .font_family(theme.font_sans.clone())
+        .whitespace_normal()
+}
+
+fn display_delta_color(
+    better: mast_proto::display_card::BetterDirection,
+    before: f64,
+    after: f64,
+    theme: &Theme,
+) -> gpui::Hsla {
+    use mast_proto::display_card::BetterDirection;
+    match (better, after.partial_cmp(&before)) {
+        (BetterDirection::Lower, Some(std::cmp::Ordering::Less))
+        | (BetterDirection::Higher, Some(std::cmp::Ordering::Greater)) => theme.success,
+        (BetterDirection::Lower, Some(std::cmp::Ordering::Greater))
+        | (BetterDirection::Higher, Some(std::cmp::Ordering::Less)) => theme.danger,
+        _ => theme.text_muted,
+    }
+}
+
 fn render_typed_display_row(
     row: &mast_proto::display_card::DisplayRow,
     key: SharedString,
     theme: &Theme,
     link_ui: Option<render::LinkUi>,
     expanded: bool,
-) -> AnyElement {
+) -> gpui::Div {
     use mast_proto::display_card::{DisplayRow, DisplayState};
     let line = || {
         div()
@@ -23,7 +47,7 @@ fn render_typed_display_row(
             .text_color(theme.text_muted)
             .child(SharedString::from(text))
     };
-    match row {
+    let content = match row {
         DisplayRow::Status {
             state,
             label,
@@ -40,7 +64,12 @@ fn render_typed_display_row(
             };
             let mut result = line()
                 .child(div().size(px(8.0)).rounded_full().bg(color))
-                .child(SharedString::from(label.clone()));
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(SharedString::from(label.clone())),
+                );
             if let Some(detail) = detail {
                 result = result.child(muted(detail.clone()));
             }
@@ -71,6 +100,13 @@ fn render_typed_display_row(
                 div()
                     .min_w_0()
                     .flex_1()
+                    .when(
+                        matches!(
+                            key.trim_end_matches(" (agent)"),
+                            "Commit" | "Backup" | "Path"
+                        ),
+                        |value| value.font_family(theme.font_mono.clone()),
+                    )
                     .child(SharedString::from(value.clone())),
             )
             .into_any_element(),
@@ -122,9 +158,12 @@ fn render_typed_display_row(
         DisplayRow::Checklist { items } => {
             let mut list = div().flex().flex_col().gap(px(4.0));
             for item in items.iter().take(if expanded { items.len() } else { 5 }) {
-                let mut entry = line()
-                    .child(if item.done { "✓" } else { "○" })
-                    .child(SharedString::from(item.label.clone()));
+                let mut entry = line().child(if item.done { "✓" } else { "○" }).child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(SharedString::from(item.label.clone())),
+                );
                 if expanded {
                     if let Some(detail) = &item.detail {
                         entry = entry.child(muted(detail.clone()));
@@ -141,32 +180,19 @@ fn render_typed_display_row(
             unit,
             better,
         } => line()
-            .child(SharedString::from(label.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .child(SharedString::from(label.clone())),
+            )
             .child(muted(format!("{before} → {after} {unit}")))
             .child(
                 crate::components::outline_metadata_chip(
                     format!("{:+} {unit}", after - before),
                     theme,
                 )
-                .text_color(match (better, after.partial_cmp(before)) {
-                    (
-                        mast_proto::display_card::BetterDirection::Lower,
-                        Some(std::cmp::Ordering::Less),
-                    )
-                    | (
-                        mast_proto::display_card::BetterDirection::Higher,
-                        Some(std::cmp::Ordering::Greater),
-                    ) => theme.success,
-                    (
-                        mast_proto::display_card::BetterDirection::Lower,
-                        Some(std::cmp::Ordering::Greater),
-                    )
-                    | (
-                        mast_proto::display_card::BetterDirection::Higher,
-                        Some(std::cmp::Ordering::Less),
-                    ) => theme.danger,
-                    _ => theme.text_muted,
-                }),
+                .text_color(display_delta_color(*better, *before, *after, theme)),
             )
             .into_any_element(),
         DisplayRow::Options {
@@ -190,7 +216,28 @@ fn render_typed_display_row(
             }
             list.into_any_element()
         }
+    };
+    display_text_container(theme).child(content)
+}
+
+fn display_agent_footnote(
+    card: &mast_proto::display_card::DisplayCard,
+    state: &str,
+) -> Option<String> {
+    if state == "agent-filled" {
+        return Some("Agent-filled".into());
     }
+    let fields: Vec<_> = card
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            mast_proto::display_card::DisplayRow::KeyValue { key, .. } => {
+                key.strip_suffix(" (agent)").map(str::to_lowercase)
+            }
+            _ => None,
+        })
+        .collect();
+    (!fields.is_empty()).then(|| format!("Partly agent-filled: {}", fields.join(", ")))
 }
 
 fn display_snapshot_age(captured: i64, now: i64) -> String {
@@ -209,6 +256,121 @@ fn display_snapshot_age(captured: i64, now: i64) -> String {
 #[cfg(test)]
 mod display_age_tests {
     use super::display_snapshot_age;
+    #[gpui::test]
+    fn display_rows_use_interface_font_and_wrap(cx: &mut gpui::TestAppContext) {
+        use super::*;
+        use gpui::Styled;
+        let theme = Theme::dark();
+        let rows = serde_json::json!([
+            {"type":"status","state":"working","label":"Build"},
+            {"type":"keyValue","key":"Outcome (agent)","value":"Done"},
+            {"type":"progress","label":"Tests","done":1,"total":2},
+            {"type":"table","columns":["Name"],"rows":[["Value"]]},
+            {"type":"checklist","items":[{"label":"Merged","done":true}]},
+            {"type":"compare","label":"Disk","before":1.0,"after":2.0,"unit":"GB"},
+            {"type":"options","question":"Choose","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}
+        ]);
+        for row in rows.as_array().unwrap() {
+            let row: mast_proto::display_card::DisplayRow =
+                serde_json::from_value(row.clone()).unwrap();
+            let mut element = render_typed_display_row(&row, "row".into(), &theme, None, false);
+            let style = element.style();
+            assert_eq!(style.text.font_family.as_ref(), Some(&theme.font_sans));
+            assert_eq!(style.text.white_space, Some(gpui::WhiteSpace::Normal));
+        }
+        cx.update(|_| {});
+    }
+
+    #[gpui::test]
+    fn display_delta_colors_follow_direction_in_both_themes(cx: &mut gpui::TestAppContext) {
+        use super::*;
+        use mast_proto::display_card::BetterDirection::*;
+        for theme in [Theme::light(), Theme::dark()] {
+            assert_eq!(display_delta_color(Higher, 1.0, 2.0, &theme), theme.success);
+            assert_eq!(display_delta_color(Lower, 2.0, 1.0, &theme), theme.success);
+            assert_eq!(display_delta_color(Higher, 2.0, 1.0, &theme), theme.danger);
+            assert_eq!(display_delta_color(Lower, 1.0, 2.0, &theme), theme.danger);
+            assert_eq!(
+                display_delta_color(Neutral, 1.0, 2.0, &theme),
+                theme.text_muted
+            );
+            assert_eq!(
+                display_delta_color(Lower, 1.0, 1.0, &theme),
+                theme.text_muted
+            );
+        }
+        cx.update(|_| {});
+    }
+
+    #[gpui::test]
+    fn display_rows_expand_for_wrapped_values(cx: &mut gpui::TestAppContext) {
+        use super::*;
+        struct Fixture;
+        impl Render for Fixture {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let theme = Theme::dark();
+                let short = mast_proto::display_card::DisplayRow::KeyValue {
+                    key: "Outcome".into(),
+                    value: "Done".into(),
+                };
+                let long = mast_proto::display_card::DisplayRow::KeyValue { key: "Outcome".into(), value: "A long release description with enough words to occupy several lines in the display card".into() };
+                div()
+                    .w(px(180.0))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        render_typed_display_row(&short, "short".into(), &theme, None, false)
+                            .debug_selector(|| "display-short".into()),
+                    )
+                    .child(
+                        render_typed_display_row(&long, "long".into(), &theme, None, false)
+                            .debug_selector(|| "display-long".into()),
+                    )
+            }
+        }
+        let (_, vcx) = cx.add_window_view(|_, _| Fixture);
+        vcx.run_until_parked();
+        let short = vcx.debug_bounds("display-short").unwrap();
+        let long = vcx.debug_bounds("display-long").unwrap();
+        assert!(
+            long.size.height > short.size.height,
+            "long values should wrap"
+        );
+    }
+
+    #[gpui::test]
+    fn display_agent_fields_share_one_footnote(cx: &mut gpui::TestAppContext) {
+        let card: mast_proto::display_card::DisplayCard =
+            serde_json::from_value(serde_json::json!({
+            "version":2,"kind":"display_release","stateLine":"Release", "rows":[
+                {"type":"keyValue","key":"Outcome (agent)","value":"Released"},
+                {"type":"keyValue","key":"Backup (agent)","value":"Backup"},
+                {"type":"keyValue","key":"Commit","value":"12345678"}
+            ]}))
+            .unwrap();
+        assert_eq!(
+            super::display_agent_footnote(&card, "partial").as_deref(),
+            Some("Partly agent-filled: outcome, backup")
+        );
+        assert_eq!(
+            super::display_agent_footnote(&card, "agent-filled").as_deref(),
+            Some("Agent-filled")
+        );
+        cx.update(|_| {});
+    }
+
+    #[gpui::test]
+    fn display_footnote_has_no_card_chrome(cx: &mut gpui::TestAppContext) {
+        use gpui::Styled;
+        let theme = super::Theme::dark();
+        let mut footnote = crate::components::outline_muted_line("1 min ago", &theme);
+        let style = footnote.style();
+        assert!(style.background.is_none());
+        assert!(style.border_widths.top.is_none());
+        assert_eq!(style.text.color, Some(theme.text_muted));
+        cx.update(|_| {});
+    }
+
     #[test]
     fn age_uses_elapsed_time_and_handles_clock_changes() {
         assert_eq!(display_snapshot_age(1_000, 2_000), "just now");
@@ -569,6 +731,7 @@ impl Transcript {
                     .flex_col()
                     .gap(px(6.0))
                     .font_family(theme.font_sans.clone())
+                    .whitespace_normal()
                     .child(
                         div()
                             .flex()
@@ -583,7 +746,8 @@ impl Transcript {
                                     .gap(px(6.0))
                                     .when(label != "partial" && label != "agent-filled", |header| {
                                         header.child(crate::components::outline_metadata_chip(
-                                            label.clone(), theme,
+                                            label.clone(),
+                                            theme,
                                         ))
                                     })
                                     .child(state_line),
@@ -658,6 +822,10 @@ impl Transcript {
                                     body = body.child(
                                         div()
                                             .id(item_key.clone())
+                                            .debug_selector({
+                                                let selector = item_key.to_string();
+                                                move || selector.clone()
+                                            })
                                             .cursor_pointer()
                                             .text_color(theme.accent)
                                             .child(label)
@@ -747,28 +915,11 @@ impl Transcript {
                             ));
                         }
                     }
-                    if let Some(typed) = typed {
-                        let fields: Vec<_> = typed
-                            .rows
-                            .iter()
-                            .filter_map(|row| match row {
-                                mast_proto::display_card::DisplayRow::KeyValue { key, .. } => {
-                                    key.strip_suffix(" (agent)").map(|key| key.to_lowercase())
-                                }
-                                _ => None,
-                            })
-                            .collect();
-                        if !fields.is_empty() {
-                            body = body.child(crate::components::outline_muted_line(
-                                format!("Partly agent-filled: {}", fields.join(", ")),
-                                theme,
-                            ));
-                        } else if label == "agent-filled" {
-                            body = body.child(crate::components::outline_muted_line(
-                                "Agent-filled",
-                                theme,
-                            ));
-                        }
+                    if let Some(footnote) = typed
+                        .as_ref()
+                        .and_then(|card| display_agent_footnote(card, &label))
+                    {
+                        body = body.child(crate::components::outline_muted_line(footnote, theme));
                     }
                     if typed.is_some() {
                         if let Some(time) = card["asOf"].as_str().filter(|time| !time.is_empty()) {
@@ -777,7 +928,8 @@ impl Transcript {
                                 theme,
                             ));
                         }
-                        if label == "partial" || card["unavailableCount"].as_u64().unwrap_or(0) > 0 {
+                        if label == "partial" || card["unavailableCount"].as_u64().unwrap_or(0) > 0
+                        {
                             body = body.child(crate::components::outline_muted_line(
                                 "Some information is unavailable.",
                                 theme,

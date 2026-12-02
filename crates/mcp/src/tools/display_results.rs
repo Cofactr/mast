@@ -1303,19 +1303,21 @@ impl Tools {
             let root = root.clone();
             let (text, truncated) = tokio::task::spawn_blocking(move || {
                 let requested = Path::new(&path);
-                let requested = if requested.is_absolute() { requested.to_owned() } else { root.join(requested) };
+                let requested = if requested.is_absolute() {
+                    requested.to_owned()
+                } else {
+                    root.join(requested)
+                };
                 let requested = requested
                     .canonicalize()
                     .map_err(|_| "Log is unavailable".to_owned())?;
-                let temp = std::env::temp_dir().canonicalize().ok();
-                if temp
-                    .as_ref()
-                    .is_some_and(|temp| requested.starts_with(temp))
-                {
-                    read_tail_bounded(temp.as_ref().unwrap(), &path, 8 * 1024 * 1024)
-                } else {
-                    read_tail_bounded(&root, &path, 8 * 1024 * 1024)
-                }
+                let temp_roots = [std::env::temp_dir(), PathBuf::from("/tmp")];
+                let temp_root = temp_roots
+                    .iter()
+                    .filter_map(|path| path.canonicalize().ok())
+                    .find(|path| requested.starts_with(path));
+                let allowed_root = temp_root.as_deref().unwrap_or(&root);
+                read_tail_bounded(allowed_root, &requested.to_string_lossy(), 8 * 1024 * 1024)
             })
             .await
             .map_err(|_| "Log read failed".to_owned())??;

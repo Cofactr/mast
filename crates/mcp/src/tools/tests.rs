@@ -570,12 +570,25 @@ async fn display_release_reads_stamp_and_log_from_fixture_repository() {
     std::fs::create_dir_all(root.path().join("target/release-logs")).unwrap();
     std::fs::write(root.path().join("target/perf-gate").join(format!("{commit}.json")), json!({"commit":commit,"release_tests":"pass","soak":{"pass":true,"cpu_pct":6.0,"steady_cpu_pct":1.0,"footprint_mb":500.0,"git_spawns_per_min":10.0,"baseline":{"cpu_pct":7.0,"steady_cpu_pct":2.0,"footprint_mb":550.0,"git_spawns_per_min":11.0}}}).to_string()).unwrap();
     std::fs::write(root.path().join("target/release-logs").join(format!("{commit}.log")), "Summary [ 1.0s] 100 tests run: 100 passed, 0 skipped\ntest result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n").unwrap();
+    std::fs::create_dir_all(root.path().join("docs/internal/plans/work-outline")).unwrap();
+    std::fs::write(
+        root.path()
+            .join("docs/internal/plans/work-outline/HANDOFF.md"),
+        format!("- **Installed: release 122** ({}, 05:37)\n", &commit[..9]),
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("docs/internal/perf-gate-overrides.md"),
+        format!("- 2026-12-02 {commit} approved\n"),
+    )
+    .unwrap();
     let world = Arc::new(World {
         space_path: Some(root.path().to_string_lossy().into_owned()),
         ..World::default()
     });
-    let result = tools(world, Some(BETA_TOKEN))
-        .call("display_release", json!({"commit":commit}))
+    let server = tools(world, Some(BETA_TOKEN));
+    let result = server
+        .call("display_release", json!({"releaseNumber":122}))
         .await
         .unwrap();
     let rows = result["card"]["rows"].as_array().unwrap();
@@ -585,11 +598,45 @@ async fn display_release_reads_stamp_and_log_from_fixture_repository() {
     );
     assert!(
         rows.iter()
+            .any(|row| row["key"] == "Commit" && row["value"] == &commit[..12])
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["key"] == "Perf gate override" && row["value"] == "Used")
+    );
+    assert!(
+        rows.iter().any(|row| row["label"] == "Footprint"
+            && row["before"] == 550.0
+            && row["after"] == 500.0)
+    );
+    assert!(
+        rows.iter()
             .any(|row| row["label"] == "Soak CPU" && row["before"] == 7.0 && row["after"] == 6.0)
     );
     assert!(
         rows.iter()
             .any(|row| row["type"] == "table" && row["rows"].as_array().unwrap().len() == 2)
+    );
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    let log = temp.path().join("release.log");
+    std::fs::write(
+        &log,
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+    )
+    .unwrap();
+    let external = server
+        .call(
+            "display_release",
+            json!({"commit":commit,"releaseTestsLog":log}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        external["card"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["type"] == "table" && row["rows"][0][1] == "7")
     );
 }
 
@@ -626,6 +673,10 @@ async fn display_compare_validates_typed_content() {
         .unwrap();
     assert_eq!(compare["card"]["rows"][0]["before"], 3.0);
     assert_eq!(compare["card"]["rows"][0]["after"], 5.0);
+    assert_eq!(compare["card"]["rows"][0]["better"], "neutral");
+    let higher = server.call("display_compare", json!({"title":"Disk","values":[{"label":"Free","before":3,"after":5,"unit":"GiB","better":"higher"}]})).await.unwrap();
+    assert_eq!(higher["card"]["rows"][0]["better"], "higher");
+    assert!(server.call("display_compare", json!({"title":"Disk","values":[{"label":"Free","before":3,"after":5,"unit":"GiB","better":"faster"}]})).await.is_err());
     assert!(compare["card"]["rows"][0].get("delta").is_none());
     assert!(compare["text"].as_str().unwrap().contains("+2 GiB"));
     assert!(!server.has("show"));
