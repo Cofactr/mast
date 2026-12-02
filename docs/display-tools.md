@@ -29,6 +29,11 @@ response also includes a text fallback.
 - `display_questions` shows agent-supplied options and recommendations. Options
   are read-only: reply in the chat or open Required Actions. Option
   buttons and direct resolution are not implemented yet.
+- `display_worker_report` reads a worker chat and a matching open handoff in
+  the caller's visible item scope. It shows the chat branch and the worker's
+  bounded reported facts and detail, with links to the chat and work item.
+  It does not independently enumerate commits or files and cannot deep-link to
+  a specific Required Action, so the card is partial.
 - `display_compare` accepts typed before and after numbers and units; Mast
   computes the deltas. `show` accepts key-values, a checklist and a table.
   Both are marked agent-filled. The current `show` supports inline cards up to
@@ -53,4 +58,4 @@ ids, so it reports long jobs as unavailable; use `display_job` for a known PID
 or process match. The unreleased section counts open “Ready to merge:” requests;
 other unreleased work is unavailable. Disk comparisons use the previous saved
 system card in the chat. Older cards without a measurement cannot supply a
-comparison. A dedicated worker-handoff tool is not available yet.
+comparison.

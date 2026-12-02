@@ -129,7 +129,7 @@ impl Tools {
         )))
     }
 
-    async fn display_workspace_locator(&self) -> anyhow::Result<Option<String>> {
+    pub(super) async fn display_workspace_locator(&self) -> anyhow::Result<Option<String>> {
         let value = self.zeron.engine_info().await?;
         let info: mast_proto::EngineInfo = serde_json::from_value(value)?;
         let identity = match info.workspace_scope {

@@ -36,6 +36,7 @@ struct World {
     pending_questions: Option<Value>,
     relay_message: Option<&'static str>,
     space_path: Option<String>,
+    worker_report: bool,
 }
 
 fn stream(item: Value) -> RpcReply {
@@ -175,6 +176,9 @@ impl RpcService for World {
                     .unwrap()
                     .push((method.to_owned(), params.clone()));
                 if params["tool"] == agent_tool_names::DISPLAY_SCOPE {
+                    if self.worker_report {
+                        return Ok(RpcReply::Value(json!({"truncated":false,"tree":{"id":"item-worker","title":"Worker item","children":[],"openUserActionRequests":[{"id":"request-123456","text":"Ready to merge: feature","originChatId":"chat-alpha-1","facts":[{"label":"Tests","value":"10 passed"}],"detail":"Changed two files","detailTruncated":false}]}})));
+                    }
                     return Ok(RpcReply::Value(json!({"truncated":false,"openRequests":[{"text":"Choose a target","originChatId":"chat-alpha-1","workItemId":"item-1","workItemTitle":"Feature","links":[{"label":"Plan","target":{"type":"artifact","id":"plan-1"}}]}],"tree":{
                         "chats":[{"id":"chat-alpha-1"},{"id":"chat-beta-2"}],
                         "openUserActionRequests":[{"originChatId":"chat-alpha-1","text":"Choose a target"}],
@@ -345,6 +349,8 @@ async fn display_job_publishes_process_snapshot() {
     assert!(result["card"]["stateLine"].as_str().unwrap().starts_with("Running"));
     assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
     assert!(server.call("display_job", json!({"pid":std::process::id(),"processMatch":"cargo"})).await.is_err());
+    let label_only = server.call("display_job", json!({"label":"Benchmark"})).await.unwrap();
+    assert!(label_only["card"]["stateLine"].as_str().unwrap().starts_with("State unavailable"));
 }
 
 #[tokio::test]
@@ -395,11 +401,24 @@ async fn display_compare_and_show_validate_typed_content() {
     assert_eq!(compare["card"]["rows"][0]["before"], 3.0);
     assert_eq!(compare["card"]["rows"][0]["after"], 5.0);
     assert!(compare["card"]["rows"][0].get("delta").is_none());
+    assert!(compare["text"].as_str().unwrap().contains("+2 GiB"));
     let shown = server.call("show", json!({"title":"Details","keyValues":[{"key":"Example","value":"password=secret-value"}],"table":{"columns":["A"],"rows":[["B"]]},"checklist":[{"label":"Done","done":true}]})).await.unwrap();
     assert!(!shown.to_string().contains("secret-value"));
     assert_eq!(shown["card"]["rows"].as_array().unwrap().len(), 3);
     assert!(server.call("show", json!({"title":"Invalid","table":{"columns":["A"],"rows":[[]]}})).await.is_err());
     assert!(server.call("display_compare", json!({"title":"Empty","values":[]})).await.is_err());
+}
+
+#[tokio::test]
+async fn display_worker_report_uses_scoped_handoff() {
+    let world = Arc::new(World { worker_report:true, project_chats:vec!["chat-alpha-1"], ..World::default() });
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let result = server.call("display_worker_report", json!({"requiredActionId":"request-123"})).await.unwrap();
+    assert_eq!(result["card"]["state"], "partial");
+    let rows = result["card"]["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["key"] == "Tests (worker)" && row["value"] == "10 passed"));
+    assert!(rows.iter().any(|row| row["label"] == "Ready to merge: feature"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
 }
 
 #[tokio::test]
