@@ -188,7 +188,7 @@ pub async fn handle_request(tools: &Tools, id: Value, method: &str, params: Valu
                 .unwrap_or_else(|| json!({}));
             match tools.call_with_content(name, arguments).await {
                 Ok((value, extra)) => {
-                    let text = if matches!(name, "display_status" | "display_workers" | "display_system" | "display_job" | "display_tests" | "display_release" | "display_questions") {
+                    let text = if matches!(name, "display_status" | "display_workers" | "display_system" | "display_job" | "display_tests" | "display_release" | "display_questions" | "display_compare" | "show") {
                         value.get("text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| pretty(&value))
                     } else {
                         pretty(&value)

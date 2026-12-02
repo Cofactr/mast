@@ -32,6 +32,14 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
                 "recommended":{"type":"string"}, "actionId":{"type":"string","description":"Optional linked Required Action id; the card remains read-only."}
             }}}, "note":{"type":"string","maxLength":140}
         }}) },
+        ToolDef { name: "display_compare", description: "Show numeric before/after measurements; Mast computes the deltas. Values are agent-filled. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"required":["title","values"],"properties":{
+            "title":{"type":"string","maxLength":200}, "values":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"object","additionalProperties":false,"required":["label","before","after","unit"],"properties":{"label":{"type":"string","maxLength":200},"before":{"type":"number"},"after":{"type":"number"},"unit":{"type":"string","maxLength":40}}}}, "note":{"type":"string","maxLength":140}
+        }}) },
+        ToolDef { name: "show", description: "Show an agent-filled table, checklist or key-values card when no specific display tool fits. Text is plain, validated and bounded. Write at most one line; do not restate the card.", input_schema: json!({"type":"object","additionalProperties":false,"required":["title"],"properties":{
+            "title":{"type":"string","maxLength":200}, "keyValues":{"type":"array","maxItems":100,"items":{"type":"object","required":["key","value"],"properties":{"key":{"type":"string","maxLength":100},"value":{"type":"string","maxLength":300}}}},
+            "checklist":{"type":"array","maxItems":100,"items":{"type":"object","required":["label","done"],"properties":{"label":{"type":"string","maxLength":200},"done":{"type":"boolean"}}}},
+            "table":{"type":"object","required":["columns","rows"],"properties":{"columns":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"string","maxLength":100}},"rows":{"type":"array","maxItems":200,"items":{"type":"array","items":{"type":"string","maxLength":300}}}}}, "note":{"type":"string","maxLength":140}
+        }}) },
     ]
 }
 

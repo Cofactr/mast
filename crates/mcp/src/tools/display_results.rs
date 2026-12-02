@@ -446,3 +446,56 @@ impl Tools {
         Ok((card, format!("{title}. Options are read-only. Displayed to the user; do not restate.")))
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CompareArgs { title: String, values: Vec<CompareValue>, note: Option<String> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompareValue { label: String, before: f64, after: f64, unit: String }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ShowArgs { title: String, #[serde(default)] key_values: Vec<KeyValue>, #[serde(default)] checklist: Vec<mast_proto::display_card::ChecklistItem>, table: Option<ShowTable>, note: Option<String> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyValue { key: String, value: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowTable { columns: Vec<String>, rows: Vec<Vec<String>> }
+
+fn valid_note(note: &Option<String>) -> Result<(), String> {
+    if note.as_ref().is_some_and(|note| note.trim().is_empty() || note.chars().count() > 140 || note.contains(['\n','\r'])) { Err("note must be 1 to 140 characters on one line".into()) } else { Ok(()) }
+}
+fn publish_filled_card(kind: &str, title: String, rows: Vec<DisplayRow>) -> Result<(Value, String), String> {
+    let card = DisplayCard { version:2, kind:kind.into(), state_line:title.clone(), rows };
+    card.validate()?;
+    let mut card = serde_json::to_value(card).map_err(|error| error.to_string())?;
+    card["capturedAtMillis"] = json!(chrono::Utc::now().timestamp_millis());
+    card["state"] = json!("agent-filled");
+    Ok((card, format!("{title}. Agent-filled card displayed to the user; do not restate.")))
+}
+
+impl Tools {
+    pub(super) fn display_compare(&self, args: Value) -> Result<(Value, String), String> {
+        let args: CompareArgs = serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
+        valid_note(&args.note)?;
+        if args.values.is_empty() || args.values.len() > 50 { return Err("values must contain 1 to 50 comparisons".into()); }
+        let mut rows = Vec::new();
+        for value in args.values {
+            rows.push(DisplayRow::Compare { label:mast_harness::redact::redact_secrets(&value.label), before:value.before, after:value.after, unit:mast_harness::redact::redact_secrets(&value.unit) });
+        }
+        if let Some(note) = args.note { rows.push(DisplayRow::KeyValue { key:"Note (agent)".into(), value:mast_harness::redact::redact_secrets(&note) }); }
+        publish_filled_card("display_compare", mast_harness::redact::redact_secrets(&args.title), rows)
+    }
+
+    pub(super) fn display_show(&self, args: Value) -> Result<(Value, String), String> {
+        let args: ShowArgs = serde_json::from_value(args).map_err(|error| format!("invalid arguments: {error}"))?;
+        valid_note(&args.note)?;
+        if args.key_values.is_empty() && args.checklist.is_empty() && args.table.is_none() { return Err("Provide keyValues, checklist or table".into()); }
+        let mut rows: Vec<_> = args.key_values.into_iter().map(|pair| DisplayRow::KeyValue { key:mast_harness::redact::redact_secrets(&pair.key), value:mast_harness::redact::redact_secrets(&pair.value) }).collect();
+        if !args.checklist.is_empty() { rows.push(DisplayRow::Checklist { items:args.checklist.into_iter().map(|item| mast_proto::display_card::ChecklistItem { label:mast_harness::redact::redact_secrets(&item.label), done:item.done }).collect() }); }
+        if let Some(table) = args.table { rows.push(DisplayRow::Table { columns:table.columns.into_iter().map(|value| mast_harness::redact::redact_secrets(&value)).collect(), rows:table.rows.into_iter().map(|row| row.into_iter().map(|value| mast_harness::redact::redact_secrets(&value)).collect()).collect() }); }
+        if let Some(note) = args.note { rows.push(DisplayRow::KeyValue { key:"Note (agent)".into(), value:mast_harness::redact::redact_secrets(&note) }); }
+        publish_filled_card("show", mast_harness::redact::redact_secrets(&args.title), rows)
+    }
+}

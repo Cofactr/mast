@@ -388,6 +388,21 @@ async fn display_questions_publishes_read_only_options() {
 }
 
 #[tokio::test]
+async fn display_compare_and_show_validate_typed_content() {
+    let world = Arc::new(World::default());
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let compare = server.call("display_compare", json!({"title":"Disk","values":[{"label":"Free","before":3,"after":5,"unit":"GiB"}]})).await.unwrap();
+    assert_eq!(compare["card"]["rows"][0]["before"], 3.0);
+    assert_eq!(compare["card"]["rows"][0]["after"], 5.0);
+    assert!(compare["card"]["rows"][0].get("delta").is_none());
+    let shown = server.call("show", json!({"title":"Details","keyValues":[{"key":"Example","value":"password=secret-value"}],"table":{"columns":["A"],"rows":[["B"]]},"checklist":[{"label":"Done","done":true}]})).await.unwrap();
+    assert!(!shown.to_string().contains("secret-value"));
+    assert_eq!(shown["card"]["rows"].as_array().unwrap().len(), 3);
+    assert!(server.call("show", json!({"title":"Invalid","table":{"columns":["A"],"rows":[[]]}})).await.is_err());
+    assert!(server.call("display_compare", json!({"title":"Empty","values":[]})).await.is_err());
+}
+
+#[tokio::test]
 async fn local_display_stores_a_card_without_an_agent_tool_call() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), None);
