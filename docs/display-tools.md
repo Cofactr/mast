@@ -21,8 +21,9 @@ response also includes a text fallback.
   unmatched failures are not classified.
 - `display_release` accepts a release number or commit. With a commit it checks
   the selected merge and its `target/perf-gate` stamp; pass `baseCommit` to
-  check a merge range and `releaseTestsLog` for test counts. A release number
-  alone does not resolve a commit. Outcome, backup, override, restart and
+  check a merge range. Test counts are read from `target/release-logs/<commit>.log`;
+  `releaseTestsLog` can also point inside the workspace or system temp directory.
+  A release number resolves through the installed entries in HANDOFF when available. Outcome, backup, override, restart and
   try-next fields are agent-supplied and labelled. Missing sources make the
   card partial.
 - `display_questions` shows agent-supplied options and recommendations. Options
@@ -34,7 +35,7 @@ response also includes a text fallback.
   It does not independently enumerate commits or files and cannot deep-link to
   a specific Required Action, so the card is partial.
 - `display_compare` accepts typed before and after numbers and units; Mast
-  computes the deltas. It is marked agent-filled.
+  computes the deltas. Set `better` to `lower`, `higher`, or `neutral` (the default) to colour each delta. It is marked agent-filled.
 
 The generic `show` tool is deferred: its arbitrary input needs masking before
 the harness records the tool call, including the journal, rather than only

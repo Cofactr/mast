@@ -95,6 +95,7 @@ fn card_fallback(card: &DisplayCard) -> String {
                 before,
                 after,
                 unit,
+                ..
             } => format!(
                 "{label}: {before} → {after} {unit} ({:+} {unit})",
                 after - before
@@ -207,6 +208,10 @@ fn redact_log(text: &str) -> String {
 }
 
 fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
+    read_tail_bounded(root, path, LOG_LIMIT)
+}
+
+fn read_tail_bounded(root: &Path, path: &str, limit: u64) -> Result<(String, bool), String> {
     let root = root
         .canonicalize()
         .map_err(|_| "Workspace is unavailable".to_owned())?;
@@ -242,11 +247,11 @@ fn read_tail(root: &Path, path: &str) -> Result<(String, bool), String> {
     if !metadata.is_file() {
         return Err("Log must be a regular file".into());
     }
-    let truncated = metadata.len() > LOG_LIMIT;
-    file.seek(SeekFrom::End(-(metadata.len().min(LOG_LIMIT) as i64)))
+    let truncated = metadata.len() > limit;
+    file.seek(SeekFrom::End(-(metadata.len().min(limit) as i64)))
         .map_err(|_| "Cannot read log".to_owned())?;
     let mut bytes = Vec::new();
-    file.take(LOG_LIMIT)
+    file.take(limit)
         .read_to_end(&mut bytes)
         .map_err(|_| "Cannot read log".to_owned())?;
     let text = String::from_utf8_lossy(&bytes);
@@ -976,7 +981,14 @@ fn release_directory(root: &Path, requested: Option<&str>) -> Result<PathBuf, St
     let root = root
         .canonicalize()
         .map_err(|_| "Workspace is unavailable".to_owned())?;
-    let path = requested.map(PathBuf::from).unwrap_or_else(|| root.clone());
+    let path = requested.map(PathBuf::from).unwrap_or_else(|| {
+        let nested = root.join("zeron");
+        if nested.join(".git").exists() {
+            nested
+        } else {
+            root.clone()
+        }
+    });
     let path = if path.is_absolute() {
         path
     } else {
@@ -996,6 +1008,18 @@ fn commit_argument(value: &str) -> Result<&str, String> {
         return Err("commit must be a hexadecimal commit id".into());
     }
     Ok(value)
+}
+
+fn merge_branch(subject: &str) -> &str {
+    let name = subject.strip_prefix("Merge ").unwrap_or(subject);
+    let name = name
+        .strip_prefix("branch ")
+        .unwrap_or(name)
+        .trim_start_matches('\'');
+    name.split([':', '\'', ' '])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(subject)
 }
 
 fn selected_merge_subject(selected: &str) -> &str {
@@ -1099,7 +1123,24 @@ impl Tools {
                 value: number.to_string(),
             });
         }
-        if let Some(commit) = args.commit.as_deref() {
+        let resolved_commit = args.release_number.and_then(|number| {
+            let path = repo.join("docs/internal/plans/work-outline/HANDOFF.md");
+            let text = std::fs::read_to_string(path).ok()?;
+            if text.len() > 2_000_000 {
+                return None;
+            }
+            let marker = format!("Installed: release {number}** (");
+            let candidate = text.lines().find_map(|line| {
+                line.split_once(&marker).map(|(_, rest)| {
+                    rest.split(|c: char| !c.is_ascii_hexdigit())
+                        .next()
+                        .unwrap_or("")
+                })
+            })?;
+            commit_argument(candidate).ok().map(str::to_owned)
+        });
+        let mut automatic_log = None;
+        if let Some(commit) = args.commit.as_deref().or(resolved_commit.as_deref()) {
             let commit = commit_argument(commit)?;
             let object = format!("{commit}^{{commit}}");
             let full = git_read(
@@ -1154,8 +1195,9 @@ impl Tools {
                     items: merges
                         .iter()
                         .map(|label| mast_proto::display_card::ChecklistItem {
-                            label: label.clone(),
+                            label: merge_branch(label).to_owned(),
                             done: true,
+                            detail: Some(label.clone()),
                         })
                         .collect(),
                 });
@@ -1168,6 +1210,19 @@ impl Tools {
                         .into(),
                 });
             }
+            let overrides = repo.join("docs/internal/perf-gate-overrides.md");
+            if let Ok(text) = std::fs::read_to_string(overrides) {
+                if text.len() <= 1_000_000 {
+                    let used = text
+                        .lines()
+                        .any(|line| line.split_whitespace().any(|word| word == full));
+                    rows.push(DisplayRow::KeyValue {
+                        key: "Perf gate override".into(),
+                        value: if used { "Used" } else { "None recorded" }.into(),
+                    });
+                }
+            }
+            automatic_log = Some(repo.join("target/release-logs").join(format!("{full}.log")));
             let stamp_path = repo.join("target/perf-gate").join(format!("{full}.json"));
             let stamp_root = root.clone();
             let stamp = tokio::task::spawn_blocking(move || {
@@ -1210,6 +1265,7 @@ impl Tools {
                                     before,
                                     after,
                                     unit: unit.into(),
+                                    better: mast_proto::display_card::BetterDirection::Lower,
                                 });
                             } else {
                                 partial = true;
@@ -1239,11 +1295,30 @@ impl Tools {
         } else {
             partial = true;
         }
-        if let Some(path) = args.release_tests_log {
+        if let Some(path) = args.release_tests_log.or_else(|| {
+            automatic_log
+                .filter(|path| path.is_file())
+                .map(|path| path.to_string_lossy().into_owned())
+        }) {
             let root = root.clone();
-            let (text, truncated) = tokio::task::spawn_blocking(move || read_tail(&root, &path))
-                .await
-                .map_err(|_| "Log read failed".to_owned())??;
+            let (text, truncated) = tokio::task::spawn_blocking(move || {
+                let requested = Path::new(&path);
+                let requested = if requested.is_absolute() { requested.to_owned() } else { root.join(requested) };
+                let requested = requested
+                    .canonicalize()
+                    .map_err(|_| "Log is unavailable".to_owned())?;
+                let temp = std::env::temp_dir().canonicalize().ok();
+                if temp
+                    .as_ref()
+                    .is_some_and(|temp| requested.starts_with(temp))
+                {
+                    read_tail_bounded(temp.as_ref().unwrap(), &path, 8 * 1024 * 1024)
+                } else {
+                    read_tail_bounded(&root, &path, 8 * 1024 * 1024)
+                }
+            })
+            .await
+            .map_err(|_| "Log read failed".to_owned())??;
             let results = parse_test_log(&text);
             if results.suites.is_empty() || truncated || results.truncated || results.incomplete {
                 partial = true;
@@ -1411,6 +1486,8 @@ struct CompareValue {
     before: f64,
     after: f64,
     unit: String,
+    #[serde(default)]
+    better: mast_proto::display_card::BetterDirection,
 }
 fn valid_note(note: &Option<String>) -> Result<(), String> {
     if note.as_ref().is_some_and(|note| {
@@ -1464,6 +1541,7 @@ impl Tools {
                 before: value.before,
                 after: value.after,
                 unit: mast_harness::redact::redact_secrets(&value.unit),
+                better: value.better,
             });
         }
         if let Some(note) = args.note {

@@ -100,6 +100,10 @@ case " $selection " in *" all "*|*" mast-ui-driver "*) run_scenarios=1 ;; esac
 echo "nextest packages: ${non_ui_packages[*]:-<none>}   ui suite: $run_ui   installed build: $run_build"
 [ "$dry_run" = 1 ] && exit 0
 
+mkdir -p target/release-logs
+release_log="target/release-logs/$(git rev-parse HEAD).log"
+exec > >(tee "$release_log") 2>&1
+
 with_time_limit() { perl -e 'alarm shift; exec @ARGV' "$suite_timeout" "$@"; }
 status=0; build_pid=""
 if [ "$run_build" = 1 ]; then
