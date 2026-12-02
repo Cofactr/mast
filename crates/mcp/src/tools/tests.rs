@@ -336,6 +336,17 @@ async fn display_cards_fetch_engine_facts_and_validate_notes() {
 }
 
 #[tokio::test]
+async fn display_job_publishes_process_snapshot() {
+    let world = Arc::new(World::default());
+    let server = tools(world.clone(), Some(BETA_TOKEN));
+    let result = server.call("display_job", json!({"pid":std::process::id(), "label":"Tests"})).await.unwrap();
+    assert_eq!(result["card"]["version"], 2);
+    assert!(result["card"]["stateLine"].as_str().unwrap().starts_with("Running"));
+    assert_eq!(world.agent_calls(agent_tool_names::DISPLAY_PUBLISH).len(), 1);
+    assert!(server.call("display_job", json!({"pid":std::process::id(),"processMatch":"cargo"})).await.is_err());
+}
+
+#[tokio::test]
 async fn local_display_stores_a_card_without_an_agent_tool_call() {
     let world = Arc::new(World::default());
     let server = tools(world.clone(), None);
