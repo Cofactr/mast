@@ -2258,6 +2258,18 @@ fn stored_display_card_replaces_its_successful_tool_chip() {
 }
 
 #[test]
+fn display_card_does_not_hide_another_servers_show_tool() {
+    let mut external = tool_part("external", "unused");
+    if let MessagePart::Tool { call, .. } = &mut external {
+        *call = ToolCall::Mcp { server: "other".into(), tool: "show".into(), input: None };
+    }
+    let card = MessagePart::Card { id:"card".into(), card:serde_json::json!({"version":2,"kind":"show"}), text:"Results".into() };
+    let rows = rows_for_entry(&assistant("message", MessageStatus::Complete, vec![external, card]), false, &mut parse);
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::ToolGroup { .. })));
+    assert!(rows.iter().any(|row| matches!(row.kind, RowKind::DisplayCard { .. })));
+}
+
+#[test]
 fn display_card_rows_use_the_stored_snapshot() {
     let card = MessagePart::Card { id:"card".into(),
         card:serde_json::json!({"version":1,"kind":"display_status","stateLine":"Working","sections":[{"title":"Workers","rows":[{"text":"Snapshot wording"}]}],"asOf":"3:52 PM today"}),

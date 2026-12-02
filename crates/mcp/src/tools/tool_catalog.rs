@@ -8,9 +8,9 @@ pub(super) fn display_catalog() -> Vec<ToolDef> {
         "properties":{"note":{"type":"string", "maxLength":140,
         "description":"Optional short context; Mast supplies the facts."}}});
     vec![
-        ToolDef { name: "display_status", description: "When asked for status, show this roll-up instead of writing a status answer. Mast fetches workers, open requests, unreleased work and known long jobs. Add at most a short note; do not restate the card.", input_schema: schema() },
-        ToolDef { name: "display_workers", description: "When asked about workers or their progress, show this worker card instead of describing their status. Mast fetches the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
-        ToolDef { name: "display_system", description: "When asked about disk space, system use or long jobs, show this system card instead of writing a status answer. Mast measures the facts. Add at most a short note; do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_status", description: "When asked for status, call this tool. Mast fetches workers, open requests and unreleased work. Add at most a short note; write at most one line and do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_workers", description: "When asked about workers or their progress, call this tool. Mast fetches the facts. Add at most a short note; write at most one line and do not restate the card.", input_schema: schema() },
+        ToolDef { name: "display_system", description: "When asked about disk space or system use, call this tool. Mast measures the facts. Add at most a short note; write at most one line and do not restate the card. For a specific running job, use display_job.", input_schema: schema() },
         ToolDef { name: "display_job", description: "When asked whether a job or benchmark is still running, call this tool and write at most one line; do not restate the card. Mast checks the process and reads the bounded log tail. Exit status is unavailable unless Mast can verify it.", input_schema: json!({"type":"object","additionalProperties":false,"properties":{
             "pid":{"type":"integer","minimum":1}, "processMatch":{"type":"string","maxLength":120},
             "logPath":{"type":"string","description":"Log inside the workspace."}, "label":{"type":"string","maxLength":100},

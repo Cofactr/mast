@@ -227,8 +227,8 @@ pub fn rows_for_entry(
                 ..
             } => {
                 let name = match call {
-                    mast_proto::ToolCall::Mcp { tool, .. } => Some(tool.as_str()),
-                    mast_proto::ToolCall::Unknown { name, .. } => Some(name.as_str()),
+                    mast_proto::ToolCall::Mcp { server, tool, .. } if matches!(server.as_str(), "mast-agent" | "mast") => Some(tool.as_str()),
+                    mast_proto::ToolCall::Unknown { name, .. } if name.starts_with("display_") => Some(name.as_str()),
                     _ => None,
                 };
                 if *resolved && !*is_error {
