@@ -18,7 +18,7 @@ pub(crate) fn card_payload(name: &str, text: &str) -> Value {
             as_of = time;
             continue;
         }
-        if line.starts_with("Needs you:") || line.starts_with("Not yet released:") || line.starts_with("Running long jobs:") {
+        if line.starts_with("Needs you:") || line == "Workers:" || line.starts_with("Not yet released:") || line.starts_with("Running long jobs:") {
             if !rows.is_empty() {
                 sections.push(serde_json::json!({"title":title, "rows":rows}));
                 rows = Vec::new();
@@ -329,6 +329,14 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
         headline.push_str(" (partial)");
     }
     let mut lines = vec![headline];
+    lines.push(format!("Needs you: {} open", requests.len()));
+    for request in requests.iter().take(6) {
+        lines.push(format!("- {}", single_line(request)));
+    }
+    if requests.len() > 6 {
+        lines.push(format!("- {} more", requests.len() - 6));
+    }
+    lines.push("Workers:".into());
     for worker in snapshot.workers.iter().take(6) {
         let state = match worker.state {
             WorkerState::Working => "working",
@@ -344,13 +352,6 @@ pub(crate) fn status(snapshot: &WorkerSnapshot, requests: &[String], note: Optio
     }
     if snapshot.workers.len() > 6 {
         lines.push(format!("- {} more workers", snapshot.workers.len() - 6));
-    }
-    lines.push(format!("Needs you: {} open", requests.len()));
-    for request in requests.iter().take(6) {
-        lines.push(format!("- {}", single_line(request)));
-    }
-    if requests.len() > 6 {
-        lines.push(format!("- {} more", requests.len() - 6));
     }
     let ready = requests
         .iter()
@@ -547,6 +548,10 @@ mod tests {
         assert!(card.contains("(partial)"));
         assert!(card.contains("1 ready to merge"));
         assert!(card.contains("Running long jobs: unavailable"));
+        assert!(card.find("Needs you:").unwrap() < card.find("Workers:").unwrap());
+        let payload = card_payload("display_status", &card);
+        assert_eq!(payload["sections"][0]["title"], "Needs you");
+        assert_eq!(payload["sections"][1]["title"], "Workers");
         let gib = 1024 * 1024 * 1024;
         let card = system(Some(3 * gib), Some(("2.0 GiB".into(), now)), &[], now, None);
         assert!(card.starts_with("Disk: 3.0 GiB free (was 2.0 GiB at "));
