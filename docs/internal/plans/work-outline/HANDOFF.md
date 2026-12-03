@@ -1221,6 +1221,36 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-03 afternoon; coordinator a5ce7a34, took over from 9ca67830)
+
+- **Direction: Mast Next (concept F) is the chosen app.** Michael is honing it in the prototype
+  (`prototypes/next-gen/chat-proto`, local-only repo, branch main). Worker chat 6f190e42 (Sonnet) does the prototype work.
+  Dev server http://127.0.0.1:5174/?concept=next; a LAN copy runs on :5175 from this coordinator's shell.
+- Decisions made today in the prototype:
+  - **Project views:** watch a project as **Board** (default) or **Graph**. Graph opens view-only, with tools behind Edit.
+    Moments and Tree are deleted. Setup options (Tree / Form / Prose) are still undecided.
+  - **Cofactr project graph:** follows the real instructions on the Warehouse dashboard item tree:
+    - the orchestrator is a hub, not a step
+    - Planning has a Human Doc answer loop, and the planner itself creates the tickets
+    - ticket lanes run in parallel; Design applies only to UI tickets
+    - the gates are: approve plan, choose design, row ask, Open PR?, review, merge
+  - **Tabs:** Map and Inbox are fixed. Chats, projects and workflow files open on demand, and can be pinned; pins
+    persist. Tabs are attached, classic-browser style.
+  - **Vitals:**
+    - agents working/waiting/idle
+    - per-account usage bars, with a combined line chart in the popover
+    - disk shown as GB free; CPU/mem
+    - the questions chip, the benchmark chip and the next-run chip were removed
+    - the map's wired "Board view" layer was removed
+  - **Visual language:** light by default, calm, nearly monochrome (orange dot = waiting, black = primary action).
+    No AI-looking patterns: no side-border accents, eyebrow labels, chips for metadata, tinted cards, glows or
+    flavour copy. References are in `prototypes/next-gen/inspiration/2026-12-03-*`.
+  - **Copy:** all F UI text follows talk-to-me. Prototype briefs must say so.
+- In progress: a guided walkthrough of a full day's usage (11 chapters), with the mock scaled to Michael's real
+  Cofactr load: about 8 projects, 30–45 items and 100–200 decisions per big project.
+- After the walkthrough: planner chat a818f204 scopes the first everyday-usable Tauri build for Michael's approval.
+- Parked: the interrupted flowchart revision is on chat-proto branch `wf-flowchart-revision`.
+
 ## In flight (snapshot 2026-12-02 midday; coordinator 9ca67830)
 
 - **Installed: release 123** (48fd25e6b, 12:10); Mikey to restart. 122 backed up as
