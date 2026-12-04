@@ -639,3 +639,11 @@ button.mn-live-card:hover {
   gap: 14px;
   align-items: center;
 }
+.mn a.mn-link.mn-quiet,
+.mn .mn-link.mn-quiet {
+  color: var(--mn-ink-2) !important;
+  text-decoration: none;
+}
+.mn .mn-link.mn-quiet:hover {
+  text-decoration: underline;
+}

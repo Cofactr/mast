@@ -364,7 +364,7 @@ export function Vitals() {
         pop={<WorkersPopover onClose={() => setOpen(null)} onInbox={() => (setOpen(null), tabs.open("inbox"))} />}
       >
         <Dots pattern="equalizer" cols={5} rows={5} h={13} hue={working ? "clover" : "silicon"} live={working > 0} />
-        <b data-testid="v-working">{working}</b> agents working · {decisions > 0 && <i className="mn-wdot" />}
+        <b data-testid="v-working">{working}</b> {working === 1 ? "agent" : "agents"} working · {decisions > 0 && <i className="mn-wdot" />}
         <b data-testid="v-waiting">{decisions}</b> decisions
       </Item>
       <Item id="tokens" open={open === "tokens"} onToggle={() => toggle("tokens")} pop={<UsageCard accounts={accounts} />}>

@@ -333,4 +333,14 @@ test.describe("contract only", () => {
     expect(lastIsPending).toBe(true);
     await expect(pending).not.toContainText("http");
   });
+
+  test("quiet verbs are grey, never blue", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    const rgb = await page
+      .locator("[data-testid=inbox-tab] a.mn-quiet")
+      .first()
+      .evaluate((e) => getComputedStyle(e).color.match(/\d+/g)!.map(Number));
+    expect(rgb[2] - Math.max(rgb[0], rgb[1])).toBeLessThan(20);
+  });
 });
