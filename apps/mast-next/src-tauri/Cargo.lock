@@ -3510,6 +3510,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-next-runner"
+version = "0.2.82"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "mast-next-core",
+ "mast-next-runtime",
+ "mast-proto",
+ "mast-workflow",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "mast-next-runtime"
 version = "0.2.82"
 dependencies = [
@@ -3535,6 +3552,7 @@ dependencies = [
  "dirs",
  "futures",
  "mast-next-core",
+ "mast-next-runner",
  "mast-next-runtime",
  "mast-proto",
  "serde",

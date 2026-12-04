@@ -32,6 +32,21 @@ fn composer_request(chat:mast_proto::Chat,text:&str)->Result<mast_proto::RunRequ
     let prompt=text.trim().to_owned();if prompt.is_empty(){return Err("Message is empty.".into())}
     Ok(mast_proto::RunRequest {prompt,harness:Some(config.harness),model:config.model,reasoning:config.reasoning,model_options:config.model_options,cwd,sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:config.auto_approve,resume:None,attachments:vec![],worktree:None,instructions:None})
 }
+/// Runner dispatch stays injectable so guard and recovery tests use a fake runtime.
+pub trait RunExecutor:Send+Sync {
+    fn start_run<'a>(&'a self,operation_id:&'a str,run:Run)->RuntimeFuture<'a>;
+    fn resume_all(&self)->RuntimeFuture<'_>;
+}
+pub struct RunnerAdapter(pub Arc<mast_next_runner::runner::Runner>);
+impl RunExecutor for RunnerAdapter {
+    fn start_run<'a>(&'a self,operation_id:&'a str,run:Run)->RuntimeFuture<'a> {Box::pin(async move {self.0.start_run(operation_id,run).await.map_err(|e|e.to_string())})}
+    fn resume_all(&self)->RuntimeFuture<'_> {Box::pin(async move {self.0.resume_all().await.map_err(|e|e.to_string())})}
+}
+pub struct UnavailableRunner;
+impl RunExecutor for UnavailableRunner {
+    fn start_run<'a>(&'a self,_:&'a str,_:Run)->RuntimeFuture<'a>{Box::pin(async {Err("The workflow runner is not available yet.".into())})}
+    fn resume_all(&self)->RuntimeFuture<'_>{Box::pin(async {Ok(())})}
+}
 pub struct UnavailableRuntime;
 impl Runtime for UnavailableRuntime {
     fn send_message<'a>(&'a self,_:&'a SendMessage)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
@@ -59,18 +74,28 @@ pub struct CommandError {pub code:&'static str,pub message:String}
 fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
 fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:message.into()}}
 
-pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,directory:PathBuf}
+pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
     pub fn open(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>)->Result<Self,String>{
+        Self::open_with_runner(directory,runtime,Arc::new(UnavailableRunner))
+    }
+    pub fn open_with_runner(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
         let store=Store::open(&directory).map_err(|e|e.to_string())?;
-        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,directory})
+        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory})
+    }
+    pub async fn open_with_recovery(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
+        let bridge=Self::open_with_runner(directory,runtime,runner)?;
+        bridge.runner.resume_all().await?;
+        Ok(bridge)
     }
     pub async fn start_embedded(directory:impl AsRef<Path>)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
         let port=std::env::var("MAST_NEXT_RUNTIME_PORT").ok().map(|value|value.parse::<u16>().map_err(|_|"Invalid Mast Next runtime port.".to_string())).transpose()?.unwrap_or(mast_next_runtime::embedded::NEXT_PORT);
-        let runtime=mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await.map_err(|e|e.to_string())?;
-        Self::open(directory,Arc::new(EmbeddedAdapter(Arc::new(runtime))))
+        let runtime=Arc::new(mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await.map_err(|e|e.to_string())?);
+        let store=Store::open(&directory).map_err(|e|e.to_string())?;
+        let runner=Arc::new(RunnerAdapter(mast_next_runner::runner::Runner::new(Arc::new(mast_next_runner::store::CoreStore::new(store)),runtime.clone())));
+        Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await
     }
     pub async fn open_default()->Result<Self,String>{Self::start_embedded(mast_next_core::data_dir().map_err(|e|e.to_string())?).await}
     /// Pin the run to its persisted workflow and project execution root.
@@ -107,7 +132,7 @@ impl NextBridge {
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
-            Command::StartRun(v)=>{let _=self.prepare_run(v.run.clone()).map_err(failed)?;return Err(failed("The workflow runner is not available yet."))},
+            Command::StartRun(v)=>{let run=self.prepare_run(v.run.clone()).map_err(failed)?;self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
         }

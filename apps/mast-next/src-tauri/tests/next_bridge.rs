@@ -99,3 +99,26 @@ async fn destructive_ask_requires_confirmation_even_for_an_unmarked_option() {
     assert_eq!(bridge.execute(command()).await.unwrap()["status"],"confirmationRequired");
     assert_eq!(bridge.execute(command()).await.unwrap()["status"],"done");
 }
+
+#[derive(Default)]
+struct FakeRunner {resumes:Mutex<usize>,starts:Mutex<Vec<(String,mast_next_core::Run)>>}
+impl mast_next_shell::next_bridge::RunExecutor for FakeRunner {
+    fn start_run<'a>(&'a self,id:&'a str,run:mast_next_core::Run)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.starts.lock().unwrap().push((id.into(),run));Ok(())})}
+    fn resume_all(&self)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'_>> {Box::pin(async move {*self.resumes.lock().unwrap()+=1;Ok(())})}
+}
+#[tokio::test]
+async fn startup_recovers_and_guarded_start_dispatches_pinned_run() {
+    let directory=tempfile::tempdir().unwrap();let mut store=mast_next_core::Store::open(directory.path()).unwrap();
+    let root=directory.path().to_string_lossy().to_string();
+    let project=serde_json::from_value(json!({"id":"project-a","name":"Example","workflowId":"workflow-a","executionRoot":root})).unwrap();
+    let workflow=Workflow{id:"workflow-a".into(),name:"Example".into()};
+    let version:WorkflowVersion=serde_json::from_value(json!({"id":"version-a","workflowId":"workflow-a","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"finish","nodes":{"finish":{"kind":"end","title":"Finish"}},"edges":[]},"layout":null})).unwrap();
+    store.create_project("create",project,workflow,version).unwrap();drop(store);
+    let runner=Arc::new(FakeRunner::default());let bridge=NextBridge::open_with_recovery(directory.path(),Arc::new(FakeRuntime::default()),runner.clone()).await.unwrap();
+    assert_eq!(*runner.resumes.lock().unwrap(),1);
+    let run:mast_next_core::Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":"wrong","cwd":"/wrong"})).unwrap();
+    let command=||Command::StartRun(mast_next_shell::next_bridge::StartRun{run:run.clone(),operation_id:"operation-a".into()});
+    assert_eq!(bridge.execute(command()).await.unwrap_err().code,"readOnly");assert!(runner.starts.lock().unwrap().is_empty());
+    bridge.set_read_only(false).await.unwrap();assert_eq!(bridge.execute(command()).await.unwrap()["status"],"done");
+    let calls=runner.starts.lock().unwrap();assert_eq!(calls.len(),1);assert_eq!(calls[0].0,"operation-a");assert_eq!(calls[0].1.current_node.as_deref(),Some("finish"));assert_eq!(calls[0].1.cwd.as_deref(),Some(root.as_str()));assert_eq!(calls[0].1.state,mast_next_core::RunState::Running);
+}
