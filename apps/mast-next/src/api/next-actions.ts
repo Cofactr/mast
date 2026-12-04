@@ -38,7 +38,10 @@ export function nextActions(
   return {
     sendMessage: async (chatId, text, attachments = []) => {
       const imageIds = JSON.stringify(attachments.map(({ uploadId, fileName, data }) => [uploadId, fileName, data.length]));
-      await once(`send\n${chatId}\n${text}\n${imageIds}`, (operationId) => ({ type: "sendMessage", input: { chatId, text, operationId, attachments } }));
+      await once(`send\n${chatId}\n${text}\n${imageIds}`, (operationId) => ({
+        type: "sendMessage",
+        input: { chatId, text, operationId, attachments },
+      }));
       return { status: "sent" };
     },
     stopChat: async (chatId) => {
@@ -76,12 +79,18 @@ export function nextActions(
             panels: [],
           },
           operationId,
+          // the agent, model and reasoning picked in the dialog apply to the run
+          config: {
+            harness: req.config.harness || null,
+            model: req.config.model,
+            reasoning: req.config.reasoning,
+            modelOptions: req.config.modelOptions,
+          },
         },
       }));
       return { chatId: id };
     },
-    // the runtime's own lists; a run does not take the choice yet, so the dialog says so
-    ignoresConfig: true,
+    // the runtime's own lists
     harnesses: async () =>
       catalog
         ? (await catalog.listHarnesses()).filter((h) => h.installed && h.enabled !== false).map((h) => ({ id: h.id, label: h.name }))

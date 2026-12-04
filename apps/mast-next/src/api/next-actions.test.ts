@@ -59,6 +59,8 @@ test("starting a chat on a project or ticket starts a run of the project's workf
     worktree: "new",
   });
   assert.equal(sent[0].type, "startRun");
+  // the picked agent and model go with the run
+  assert.deepEqual((sent[0].input as { config: unknown }).config, { harness: "x", model: null, reasoning: null, modelOptions: {} });
   const run = (
     sent[0].input as { run: { projectId: string; ticketId: string | null; workflowVersionId: string; title: string; state: string } }
   ).run;
@@ -156,7 +158,6 @@ test("the agent and model lists come from the runtime's catalogue: only installe
   const m = await a.models("codex");
   assert.equal(m[0].id, "codex-m");
   assert.deepEqual(m[0].options[0].choices, [{ id: "1m", label: "1M" }]);
-  assert.equal(a.ignoresConfig, true);
 });
 
 test("retry, resume and dismiss are commands with one operation id each; the interrupted list is the runtime's", async () => {
