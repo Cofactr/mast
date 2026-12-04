@@ -1,4 +1,4 @@
-import { LiveChat } from "../../live/LiveChat";
+import { ChatView } from "../../acting/ChatView";
 import { bridge } from "../../api/bridge";
 import { useMemo } from "react";
 import { type Domain, projectOf, useDomain } from "../../api/domain";
@@ -83,7 +83,7 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
       { id: -1, who: "agent", text: `${a.verb}${a.sub ? ` · ${a.sub}` : ""}`, cards, log: recent.length ? recent : ["read agent state"] },
     ];
   }, [id, a?.state, a?.verb, a?.ask, w.standIn.decisions.length, w.standIn.events.length]); // eslint-disable-line
-  if (a?.bare) return <LiveChat id={id} />;
+  if (w.source === "next") return <ChatView id={id} />;
   if (!info)
     return (
       <div className="mn-empty" data-testid="chat-missing">

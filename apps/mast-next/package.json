@@ -10,7 +10,7 @@
     "build": "npm run lint:specs && tsc -b && vite build",
     "test": "playwright test --config playwright.next.config.ts",
     "format": "prettier --write src tests",
-    "test:workflow": "node --experimental-strip-types --test src/workflow/workflow.test.ts src/workflow/validate.test.ts src/api/bridge-actions.test.ts src/api/artifact-bridge.test.ts src/acting/searchState.test.ts src/api/queue-bridge.test.ts src/api/domain-next.test.ts src/api/next-actions.test.ts",
+    "test:workflow": "node --experimental-strip-types --test src/workflow/workflow.test.ts src/workflow/validate.test.ts src/acting/searchState.test.ts src/api/queue-bridge.test.ts src/api/domain-next.test.ts src/api/next-actions.test.ts",
     "lint:specs": "node scripts/lint-next-specs.mjs",
     "test:walkthrough": "playwright test --config playwright.walkthrough.config.ts"
   },

@@ -1,0 +1,84 @@
+import { useDomain } from "../api/domain";
+import { tabs } from "../concepts/next/tabs";
+import { Composer } from "./Composer";
+import { DecisionActions } from "./DecisionActions";
+import { InterruptedNote } from "./interrupted";
+import { QueuePanel } from "./QueuePanel";
+import "./live.css";
+
+const STATE: Record<string, string> = {
+  working: "working",
+  waiting: "waiting on you",
+  needs: "needs you",
+  idle: "idle",
+  error: "stopped with an error",
+};
+
+/**
+ * A chat of Mast Next's own store: who it is, what it is for, what it waits on, and the queue and message box. The conversation itself
+ * is not served by the bridge yet, so the page says so instead of showing an empty transcript.
+ */
+export function ChatView({ id }: { id: string }) {
+  const w = useDomain();
+  const chat = w.core.global.chats.find((c) => c.id === id);
+  if (!chat)
+    return (
+      <div className="mn-empty" data-testid="chat-missing">
+        This chat is no longer available.
+      </div>
+    );
+  const snap = chat.projectId ? w.core.projects[chat.projectId] : undefined;
+  const ticket = snap?.tickets.find((t) => t.id === chat.ticketId);
+  const asks = (snap?.asks ?? []).filter((a) => !a.resolution && (a.id === chat.waitingOnAskId || a.ownerChatId === chat.id));
+  const exec = snap?.nodeExecutions.find((e) => e.chat?.chatId === chat.id);
+  const run = snap?.runs.find((r) => r.id === exec?.runId);
+  const line = [STATE[chat.state] ?? chat.state, chat.role, chat.model, chat.harness].filter(Boolean).join(" · ");
+  return (
+    <section className="mn-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
+      <header className="mn-chath">
+        <i className={`mn-sd mn-sd-${chat.state === "working" ? "working" : chat.state === "idle" ? "idle" : "waiting"}`} />
+        <b>{chat.name}</b>
+        <span className="mut" data-testid="chat-line">
+          {line}
+        </span>
+      </header>
+      <InterruptedNote chatId={id} />
+      <div className="mn-live-links-row">
+        {snap && (
+          <span>
+            Project{" "}
+            <button className="mn-link" onClick={() => tabs.open(`project:${snap.project.id}`)}>
+              {snap.project.name}
+            </button>
+          </span>
+        )}
+        {ticket && <span data-testid="chat-ticket">Ticket {ticket.title}</span>}
+        {run && exec && (
+          <span data-testid="chat-step">
+            Step {exec.nodeId} · {exec.state}
+          </span>
+        )}
+      </div>
+      {asks.length > 0 && (
+        <div className="mn-pending" data-testid="pending-asks">
+          {asks.map((a) => (
+            <section key={a.id} className="mn-pending-card" data-testid={`pending-${a.id}`}>
+              <b>{a.title}</b>
+              <div className="mn-pending-actions">
+                <DecisionActions askId={a.id} linkClass="btn sm primary" />
+                <button className="mn-link" onClick={() => tabs.open(`evidence:${a.id}`)}>
+                  Evidence
+                </button>
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+      <p className="mut mn-live-note" data-testid="chat-transcript-note">
+        The conversation is not available in Mast Next yet.
+      </p>
+      <QueuePanel chatId={id} />
+      <Composer chat={{ id, status: chat.state } as never} />
+    </section>
+  );
+}

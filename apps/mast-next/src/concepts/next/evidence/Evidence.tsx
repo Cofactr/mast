@@ -1,4 +1,3 @@
-import { LiveEvidence } from "../../../live/LiveEvidence";
 import { useState, type ReactNode } from "react";
 import { MetricCard } from "../../../cards2";
 import { DecideLink } from "../../../decide";
@@ -10,8 +9,6 @@ import { tabs } from "../tabs";
 import { evKind, EV_TAB, type EvKind } from "./data";
 import { Review } from "../review/Review";
 import { DockMockA, DockMockB, MOCKS } from "./mocks";
-import { LinkedArtifacts } from "./LinkedArtifacts";
-import { LinkedReview } from "../review/LinkedReview";
 
 export const evTabId = (id: string) => `evidence:${id}`;
 export function evTitle(w: Domain, id: string): string | null {
@@ -71,14 +68,6 @@ export function EvidencePane({ id }: { id: string }) {
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? [];
   const has = (k: string) => inp.includes(k);
-  if (a?.bare)
-    return (
-      <>
-        <LiveEvidence id={id} />
-        <LinkedReview decisionId={id} />
-        <LinkedArtifacts decisionId={id} />
-      </>
-    );
   if (!a)
     return (
       <div className="mn-empty" data-testid="evidence-missing">
