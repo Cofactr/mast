@@ -178,15 +178,21 @@ async fn measures_snapshot_and_update_at_real_scale() {
     assert_eq!(snapshot["projects"].as_array().unwrap().len(),25);
     assert_eq!(snapshot["items"].as_array().unwrap().len(),500);
     assert_eq!(snapshot["decisions"].as_array().unwrap().len(),150);
+    let mut patches=mast_next_shell::bridge::deltas::UpdateStream::new(bridge.clone(),true).await;
+    let initial=patches.next().await.unwrap();
+    assert_eq!(initial["type"],"snapshot");
+    let initial_seq=initial["seq"].as_u64().unwrap();
     while updates.try_recv().is_ok() {}
     change.notify_one();
     let event=tokio::time::timeout(std::time::Duration::from_secs(10),async {loop {
-        let event=updates.recv().await.unwrap();
-        if event["snapshot"]["decisions"].as_array().unwrap().iter().any(|d|d["text"]=="Review the updated change") {break event}
+        let event=patches.next().await.unwrap();
+        if event["type"]=="patch" && event["upserts"]["decisions"].as_array().unwrap().iter().any(|d|d["text"]=="Review the updated change") {break event}
     }}).await.unwrap();
     let delta_size=serde_json::to_vec(&event).unwrap().len();
+    assert!(event["seq"].as_u64().unwrap()>initial_seq);
+    assert_eq!(event["upserts"]["decisions"].as_array().unwrap().len(),1);
     println!("snapshot_build_ms={:.2} snapshot_bytes={size} update_bytes={delta_size}",elapsed.as_secs_f64()*1000.0);
-    assert!(size<2_000_000 && delta_size<2_000_000);
+    assert!(size<2_000_000 && delta_size<5_000);
 }
 #[async_trait]
 impl RpcService for FakeEngine {

@@ -61,10 +61,11 @@ async fn transcript_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String
 }
 async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
-    let rx = bridge.updates();
-    let stream = stream::unfold((rx,bridge,true), |(mut rx,bridge,first)| async move {
-        let value = if first {serde_json::json!({"snapshot":bridge.snapshot().await})} else {loop {match rx.recv().await {Ok(value)=>break value,Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>break serde_json::json!({"snapshot":bridge.snapshot().await}),Err(_)=>return None}}};
-        Some((Ok::<_,Infallible>(Event::default().data(value.to_string())),(rx,bridge,false)))
+    let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+    let updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
+    let stream = stream::unfold(updates, |mut updates| async move {
+        let value=updates.next().await?;
+        Some((Ok::<_,Infallible>(Event::default().data(value.to_string())),updates))
     });
     let mut response = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
     response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin(&headers).unwrap());

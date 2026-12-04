@@ -44,15 +44,15 @@ async fn stop_transcript(state: State<'_, BridgeState>, watch_id:u64) -> Result<
 async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, BridgeState>) -> Result<(),String> {
     let bridge = state.bridge().await?;
     if !state.forwarding.swap(true, Ordering::SeqCst) {
-        let mut rx = bridge.updates();
         tauri::async_runtime::spawn(async move {
-            let _ = app.emit("mast-snapshot", serde_json::json!({"snapshot":bridge.snapshot().await}));
-            loop { match rx.recv().await {
-                Ok(value) => { let _ = app.emit("mast-snapshot", value); },
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => { let _ = app.emit("mast-snapshot", serde_json::json!({"snapshot":bridge.snapshot().await})); },
-                Err(_) => break,
-            }}
+            let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+            let mut updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
+            while let Some(value)=updates.next().await {let _=app.emit("mast-snapshot",value);}
         });
+    } else {
+        let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+        let mut updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
+        if let Some(value)=updates.next().await {let _=app.emit("mast-snapshot",value);}
     }
     Ok(())
 }

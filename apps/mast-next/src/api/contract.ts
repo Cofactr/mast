@@ -118,6 +118,43 @@ export interface DecisionActions {
 export interface SnapshotDelta {
   snapshot: Snapshot;
 }
+/** Opt in with MAST_NEXT_DELTA_MODE=patch. A new stream starts with a full snapshot. */
+export interface SnapshotMessage {
+  contractVersion: 1;
+  type: "snapshot";
+  seq: number;
+  snapshot: Snapshot;
+}
+export interface EntityUpserts {
+  projects: Project[];
+  items: Item[];
+  decisions: Decision[];
+  chats: Chat[];
+  accounts: Account[];
+}
+export interface EntityRemoves {
+  projects: string[];
+  items: string[];
+  decisions: string[];
+  chats: string[];
+  accounts: string[];
+}
+export interface SnapshotMetadata {
+  connection: ConnectionStatus;
+  ready: boolean;
+  readOnly: boolean;
+  loading: string[];
+  spaces: Space[];
+}
+/** Apply only when seq is the previous seq plus one; reconnect to recover a gap. */
+export interface PatchMessage {
+  contractVersion: 1;
+  type: "patch";
+  seq: number;
+  upserts: EntityUpserts;
+  removes: EntityRemoves;
+  metadata: SnapshotMetadata;
+}
 export interface Transcript {
   chatId: string;
   messages: unknown[];

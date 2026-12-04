@@ -28,6 +28,13 @@ fn serialized_records_match_typescript_fields() {
     let snapshot=json!({"connection":"connected","ready":false,"readOnly":true,"loading":["spaces"],"spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
     check::<contract::Snapshot>("Snapshot",snapshot.clone());
     check::<contract::SnapshotDelta>("SnapshotDelta",json!({"snapshot":snapshot}));
+    check::<contract::SnapshotMessage>("SnapshotMessage",json!({"contractVersion":1,"type":"snapshot","seq":1,"snapshot":snapshot}));
+    let empty=json!({"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
+    let metadata=json!({"connection":"connected","ready":false,"readOnly":true,"loading":[],"spaces":[]});
+    check::<contract::EntityUpserts>("EntityUpserts",empty.clone());
+    check::<contract::EntityRemoves>("EntityRemoves",empty.clone());
+    check::<contract::SnapshotMetadata>("SnapshotMetadata",metadata.clone());
+    check::<contract::PatchMessage>("PatchMessage",json!({"contractVersion":1,"type":"patch","seq":2,"upserts":empty,"removes":empty,"metadata":metadata}));
     check::<contract::Transcript>("Transcript",json!({"chatId":"c","messages":[],"historyPending":false}));
     check::<contract::Vitals>("Vitals",json!({"working":0,"waiting":0,"idle":0,"cpuPercent":null,"memoryUsedBytes":null,"memoryTotalBytes":null,"diskFreeBytes":null,"accounts":[]}));
 }

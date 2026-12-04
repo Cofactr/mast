@@ -12,6 +12,7 @@ pub mod contract;
 pub mod links;
 pub mod actions;
 pub mod chat_titles;
+pub mod deltas;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -87,6 +88,7 @@ pub struct Bridge {
     engine_url: String,
     policy: Mutex<actions::WritePolicy>,
     title_reads: Arc<Semaphore>,
+    published: Mutex<deltas::Published>,
 }
 
 impl Bridge {
@@ -116,7 +118,7 @@ impl Bridge {
         let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), title_reads:Arc::new(Semaphore::new(2)), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), title_reads:Arc::new(Semaphore::new(2)), published:Mutex::new(deltas::Published::default()), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let bridge = bridge.clone();
             tokio::spawn(async move {
@@ -284,7 +286,13 @@ impl Bridge {
         serde_json::json!({"working":count("working"),"waiting":count("waiting"),"idle":count("idle"),"cpuPercent":system.global_cpu_usage(),"memoryUsedBytes":system.used_memory(),"memoryTotalBytes":system.total_memory(),"diskFreeBytes":free,"accounts":snapshot["accounts"]})
     }
 
-    async fn publish(&self) { let _ = self.updates.send(serde_json::json!({"snapshot":self.snapshot().await})); }
+    async fn publish(&self) {
+        let mut published=self.published.lock().await;
+        let snapshot=self.snapshot().await;
+        published.seq+=1;
+        published.snapshot=Some(snapshot.clone());
+        let _ = self.updates.send(serde_json::json!({"seq":published.seq,"snapshot":snapshot}));
+    }
 
     async fn load_prompt_title(self:Arc<Self>, id:String, last_message_at:Option<i64>) {
         let Ok(_permit)=self.title_reads.acquire().await else {return};
