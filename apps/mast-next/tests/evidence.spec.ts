@@ -163,4 +163,12 @@ test.describe("flows", () => {
     await page.getByTestId("region-title-depot").click();
     await expect(page.getByTestId("project-hub")).toBeVisible();
   });
+
+  test("the Details of a plain question do not repeat the card text", async ({ page }) => {
+    await open(page);
+    const detail = (await page.locator("[data-id=q-preview] .ix-s").first().innerText()).trim().slice(0, 40);
+    await page.getByTestId("evidence-q-preview").first().click();
+    await expect(page.getByTestId("evidence-body")).not.toContainText(detail);
+    await expect(page.getByTestId("ev-options")).toBeVisible();
+  });
 });

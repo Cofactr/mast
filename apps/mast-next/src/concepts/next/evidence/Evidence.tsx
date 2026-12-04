@@ -321,9 +321,22 @@ export function EvidencePane({ id }: { id: string }) {
         )}
         {inp.length === 0 && a && (
           <>
-            <Sec title="The question" id="ev-question">
-              <blockquote>{a.detail}</blockquote>
-            </Sec>
+            {a.options.length > 0 && (
+              <Sec title="What it can do" id="ev-options">
+                <ul className="mn-evlist">
+                  {a.options.map((o) => (
+                    <li key={o.key}>{o.label}</li>
+                  ))}
+                </ul>
+              </Sec>
+            )}
+            {(w.agents.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).length > 0 && (
+              <Sec title="Latest from the chat" id="ev-chat">
+                {(w.agents.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).slice(-2).map((line, i) => (
+                  <p key={i}>{line}</p>
+                ))}
+              </Sec>
+            )}
             <Sec title="Recent activity" id="ev-activity">
               <ul className="mn-evlist">
                 {w.events
