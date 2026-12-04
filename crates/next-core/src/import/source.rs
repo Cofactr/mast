@@ -58,6 +58,7 @@ fn read_registry_with_home(backup: &Path, home: &Path) -> Result<Registry> {
         Value::Null => false,
         Value::Array(values) => !values.is_empty(),
         Value::Object(values) => !values.is_empty(),
+        Value::Bool(value) => *value,
         _ => true,
     };
     if registry.v != 1 || pending {
