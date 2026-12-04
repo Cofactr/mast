@@ -368,6 +368,7 @@ impl Store {
                 .get(&run.project_id)
                 .ok_or_else(|| Error::Invalid("project not found".into()))?;
             if run.id.is_empty()
+                || run.checkout.is_some()
                 || run.generation != 0
                 || s.runs.contains_key(&run.id)
                 || s.versions
@@ -631,7 +632,12 @@ impl State {
             .runs
             .get(&updated.id)
             .ok_or_else(|| Error::Invalid("run not found".into()))?;
-        if previous.generation != expected {
+        if previous.generation != expected
+            || previous
+                .checkout
+                .as_ref()
+                .is_some_and(|checkout| updated.checkout.as_ref() != Some(checkout))
+        {
             return Err(Error::RunnerConflict);
         }
         if updated.generation
@@ -698,6 +704,7 @@ impl State {
                 || child.project_id != project_id
                 || child.workflow_version_id != updated.workflow_version_id
                 || child.generation != 0
+                || child.checkout.is_some()
                 || child.ticket_id.as_ref().is_some_and(|id| {
                     self.tickets
                         .get(id)

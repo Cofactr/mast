@@ -137,6 +137,9 @@ pub struct Run {
     pub state: RunState,
     pub current_node: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
+    pub checkout: Option<RunCheckout>,
+    #[serde(default)]
     pub cwd: Option<String>,
     #[serde(default)]
     pub parent_run_id: Option<String>,
@@ -155,6 +158,12 @@ pub struct Run {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub panels: Vec<RunPanel>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunCheckout {
+    pub path: String,
+    pub branch: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]

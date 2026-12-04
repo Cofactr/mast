@@ -262,6 +262,7 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: None,
+        checkout: None,
         cwd: None,
         parent_run_id: None,
         parent_execution_id: None,
@@ -440,6 +441,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: Some("ask-pr".into()),
+        checkout: None,
         cwd: Some("/workspace".into()),
         parent_run_id: None,
         parent_execution_id: None,
@@ -599,6 +601,7 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
         title: "Run".into(),
         state: RunState::Waiting,
         current_node: Some("ask-pr".into()),
+        checkout: None,
         cwd: Some("/workspace".into()),
         parent_run_id: None,
         parent_execution_id: None,
@@ -719,4 +722,94 @@ fn ticket_flags_and_gate_details_persist_on_add_and_update() {
             .tickets,
         vec![item]
     );
+}
+
+#[test]
+fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let run = Run {
+        id: "checkout-run".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        workflow_version_id: "v1".into(),
+        title: "Build".into(),
+        state: RunState::Running,
+        current_node: None,
+        checkout: None,
+        cwd: Some("/project".into()),
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    store.start_run("checkout-start", run.clone()).unwrap();
+    let checkout = RunCheckout {
+        path: "/worktrees/feature".into(),
+        branch: "feature".into(),
+    };
+    let mut updated = run;
+    updated.generation = 1;
+    updated.checkout = Some(checkout.clone());
+    let transition = RunnerTransition {
+        run: updated.clone(),
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        chats: vec![],
+        tickets: vec![],
+    };
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-set", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-set", 0, transition)
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    let mut changed = updated.clone();
+    changed.generation = 2;
+    changed.checkout.as_mut().unwrap().branch = "other".into();
+    let mut next = RunnerTransition {
+        run: changed,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        chats: vec![],
+        tickets: vec![],
+    };
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-change", 1, next.clone())
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    next.run.checkout = None;
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-clear", 1, next.clone())
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    next.run.checkout = Some(checkout.clone());
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-retain", 1, next)
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    drop(store);
+    let restored = Store::open(dir.path())
+        .unwrap()
+        .runner_snapshot("checkout-run")
+        .unwrap();
+    assert_eq!(restored.run.checkout, Some(checkout));
+    assert_eq!(restored.run.generation, 2);
 }
