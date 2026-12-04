@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { Icon } from "../../ui";
+import { DecideLink } from "../../decide";
 import { VerbPill } from "../../dots";
 import { resolveAsk, usePlayer } from "../../player";
 import type { WEdge, WNode } from "../../workflows";
@@ -789,25 +790,12 @@ function AgentChip({ a, verbs }: { a: import("../../world").Agent; verbs?: strin
     </div>
   );
 }
-function GateBtns({ askId, armed, onPress }: { askId: string; armed: string | null; onPress: (id: string, key: string) => void }) {
+function GateBtns({ askId }: { askId: string; armed?: string | null; onPress?: (id: string, key: string) => void }) {
   const a = useWorld().asks.find((x) => x.id === askId) as Ask | undefined;
   if (!a || a.res) return null;
   return (
     <span className="gb">
-      {a.options.slice(0, 2).map((o, i) => (
-        <button
-          key={o.key}
-          className={`btn sm${o.primary ? " primary" : ""}${o.danger ? " danger" : ""}${armed === `${a.id}:${o.key}` ? " armed" : ""}`}
-          data-testid={`gate-${o.key}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onPress(a.id, o.key);
-          }}
-        >
-          {armed === `${a.id}:${o.key}` ? "Press again" : o.label}
-          <kbd className="ckbd">{o.primary ? "A" : i + 1}</kbd>
-        </button>
-      ))}
+      <DecideLink askId={a.id} />
     </span>
   );
 }

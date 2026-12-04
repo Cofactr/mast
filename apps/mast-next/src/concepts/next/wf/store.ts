@@ -146,6 +146,12 @@ const uniq = (base: string) => {
 };
 
 export const wf = {
+  /** Replace all workflow files with the ones the API served. */
+  hydrate(files: Record<string, WfFile>) {
+    const docs: S["docs"] = {};
+    for (const [name, f] of Object.entries(files)) docs[name] = { name, text: serialize(f), layout: autoLayout(f), good: f, history: [] };
+    set({ docs, order: [], active: null, sel: null });
+  },
   /** Copy a preset into the project as .mast/workflows/<name>.json. */
   create(presetId: string, name?: string) {
     const p = PRESETS.find((x) => x.id === presetId) ?? PRESETS[PRESETS.length - 1];

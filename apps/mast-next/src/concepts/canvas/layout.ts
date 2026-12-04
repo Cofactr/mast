@@ -390,7 +390,7 @@ function spaciousRegions(): { regions: RegionDef[]; RW: number; RH: number; WORL
     return { r, wfs, w: Math.max(...wfs.map((x) => x.x + spDefs[x.id].w + 40)), h: y };
   });
   const cell = (f: { r: RegionDef }) => ({ c: f.r.col ?? (f.r.x ? 1 : 0), r: f.r.row ?? (f.r.y ? 1 : 0) });
-  const cols = [0, 1, 2, 3].map((c) => Math.max(0, ...flow.filter((f) => cell(f).c === c).map((f) => f.w))),
+  const cols = [0, 1, 2, 3].map((c) => Math.max(1000, ...flow.filter((f) => cell(f).c === c).map((f) => f.w))),
     rows = [0, 1].map((r) => Math.max(0, ...flow.filter((f) => cell(f).r === r).map((f) => f.h)));
   const xs = [0, cols[0] + gx, cols[0] + cols[1] + gx * 2, cols[0] + cols[1] + cols[2] + gx * 3],
     ys = [0, rows[0] + gy];

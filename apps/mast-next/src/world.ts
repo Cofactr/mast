@@ -465,7 +465,7 @@ export const store = {
   reset(fn?: (w: World) => void) {
     const n = initialWorld();
     fn?.(n);
-    if (seedHook) seedHook(n);
+
     state = n;
     emit();
   },
@@ -475,13 +475,6 @@ export const store = {
     emit();
   },
 };
-/** Mast Next adds a larger mock world after every reset. Other concepts never set it. */
-let seedHook: ((w: World) => void) | null = null;
-export const setSeedHook = (f: ((w: World) => void) | null) => {
-  seedHook = f;
-};
-/** Called after an ask is answered, by a person or a rule. */
-export const resolveHooks: ((id: string, key: string, by: string) => void)[] = [];
 export const useWorld = () => useSyncExternalStore(store.subscribe, store.get);
 if (typeof window !== "undefined") (window as unknown as { __world: typeof store }).__world = store;
 

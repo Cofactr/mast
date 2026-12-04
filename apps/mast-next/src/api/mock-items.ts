@@ -1,0 +1,80 @@
+import type { ItemSeed } from "../concepts/next/proj/sim";
+import type { Flags } from "../concepts/next/proj/model";
+
+/** Invented items for the mock projects. */
+const m = (id: string, title: string, flags?: Flags, pr?: number): ItemSeed => ({ id, title, at: "merged", flags, pr });
+export const DEPOT_ITEMS: ItemSeed[] = [
+  m("DEP-4086", "Bin label printer settings"),
+  m("DEP-4087", "Cycle count export"),
+  m("DEP-4088", "Receiving dock scan flow", { ui: true }),
+  m("DEP-4089", "Pick list sorting"),
+  m("DEP-4090", "Putaway suggestions"),
+  m("DEP-4091", "Lot expiry badges", { ui: true }),
+  m("DEP-4092", "Kit shortage banner", { ui: true }),
+  m("DEP-4093", "Shipping label retry"),
+  m("DEP-4094", "Pallet builder"),
+  m("DEP-4095", "Returns inspection form", { ui: true }),
+  m("DEP-4096", "Scanner timeout fix"),
+  m("DEP-4097", "Location search"),
+  m("DEP-4098", "Carrier cutoff timer"),
+  m("DEP-4099", "Dashboard data feed", undefined, 479),
+  { id: "DEP-4101", title: "Critical alerts tile", at: "ask-pr", flags: { ui: true }, pr: 482 },
+  { id: "DEP-4102", title: "Stock-out banner", at: "ask-row", flags: { ui: true }, q: "show stock-out as cases or each?" },
+  { id: "DEP-4103", title: "Dock schedule widget", at: "choose-design", flags: { ui: true }, pr: 483 },
+  { id: "DEP-4104", title: "Low-stock list", at: "queued", dep: "DEP-4101" },
+  { id: "DEP-4105", title: "Overdue pick alert", at: "ask-pr", flags: { ui: true }, pr: 484 },
+  { id: "DEP-4106", title: "Backorder summary", at: "ask-pr", pr: 485 },
+  { id: "DEP-4107", title: "Zone capacity gauge", at: "ask-pr", flags: { ui: true }, pr: 486 },
+  { id: "DEP-4108", title: "Hold reason column", at: "ask-pr", pr: 487 },
+  { id: "DEP-4109", title: "Printer offline tile", at: "review", flags: { ui: true }, pr: 488 },
+  { id: "DEP-4110", title: "Shift handoff note", at: "review", pr: 489 },
+  { id: "DEP-4111", title: "Cycle count variance", at: "ready", pr: 490 },
+  { id: "DEP-4112", title: "Carrier delay chip", at: "ready", flags: { ui: true }, pr: 491 },
+  {
+    id: "DEP-4113",
+    title: "Dock door status",
+    at: "ask-row",
+    flags: { ui: true },
+    q: "which door numbering does the sheet use?",
+    opts: [
+      { key: "one", label: "Starts at 1" },
+      { key: "zero", label: "Starts at 0" },
+    ],
+  },
+  { id: "DEP-4114", title: "Receiving queue age", at: "implement" },
+  { id: "DEP-4115", title: "Dashboard layout presets", at: "queued", dep: "DEP-4101" },
+  { id: "DEP-4116", title: "Mobile view", at: "queued", dep: "DEP-4103" },
+];
+export const QUOTES_ITEMS: ItemSeed[] = [
+  { id: "QTE-11", title: "Quote email parser", at: "implement" },
+  { id: "QTE-12", title: "Supplier match rules", at: "implement" },
+  { id: "QTE-13", title: "Price break table", at: "implement", flags: { ui: true } },
+  { id: "QTE-14", title: "Duplicate quote check", at: "queued", dep: "QTE-11" },
+  { id: "QTE-15", title: "Quote review screen", at: "queued", dep: "QTE-13", flags: { ui: true } },
+  { id: "QTE-16", title: "Weekly import report", at: "queued", dep: "QTE-12" },
+];
+export const PORTAL_ITEMS: ItemSeed[] = [
+  m("#204", "Add supplier contact form", undefined, 81),
+  m("#205", "Fix quote export header", undefined, 82),
+  m("#206", "Paginate supplier list", undefined, 83),
+  m("#207", "Escape CSV fields", undefined, 84),
+  m("#208", "Show last login", undefined, 85),
+  { id: "#209", title: "Quote status filter", at: "ci", pr: 86 },
+  { id: "#210", title: "Bulk archive suppliers", at: "ci", pr: 87 },
+  { id: "#211", title: "Supplier notes field", at: "review-branch" },
+  { id: "#212", title: "Currency on quote lines", at: "review-branch" },
+  { id: "#213", title: "Quote PDF preview", at: "review-branch" },
+  { id: "#214", title: "Rate limit login", at: "ready", pr: 91 },
+  { id: "#215", title: "Audit log export", at: "implement" },
+  { id: "#216", title: "Dark mode table", at: "implement" },
+  { id: "#217", title: "Email digest", at: "queued", dep: "#214" },
+];
+export const MAST_ITEMS: ItemSeed[] = [
+  { id: "card-polish", title: "Card polish", at: "work" },
+  { id: "docs-sweep", title: "Docs sweep", at: "ready", ask: { ready: "q-merge-docs" } },
+  { id: "fix-slash-focus", title: "Fix slash focus", at: "ready", ask: { ready: "q-mast-merge-2" } },
+  m("status-line-copy", "Status line copy"),
+  m("tabs-pin", "Pinned tabs"),
+  m("map-spacing", "Map spacing"),
+  m("inbox-groups", "Inbox groups"),
+];

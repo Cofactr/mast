@@ -1,10 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { store, type Ask } from "../../../world";
-import { ixGroups } from "../inboxui";
-import { modelOf, setBodyOrder, isGate } from "../proj/model";
+import { modelOf, setBodyOrder } from "../proj/model";
 import { PROJECTS } from "../proj/sim";
-import { extraHooks, later } from "../scale/seed";
-import { outcomesOf, PRESETS, serialize, type WfFile } from "../wf/schema";
+import { PRESETS, serialize, type WfFile } from "../wf/schema";
 import { getWf, wf } from "../wf/store";
 
 /** The workflow library of a space: the workflows, their versions, which projects use them, triggers, and the small per-project changes against a workflow. Synthetic data. */
@@ -170,35 +167,14 @@ export interface Trigger {
   on: boolean;
   title: string;
 }
-export interface Run {
-  id: string;
-  wf: string;
-  title: string;
-}
-export interface Dialog {
-  open: boolean;
-  source: string;
-  wf: string;
-  title: string;
-}
 export interface LibState {
   links: Record<string, { wf: string; v: number }>;
   latest: Record<string, number>;
   files: Record<string, Record<number, WfFile>>;
   triggers: Trigger[];
-  runs: Run[];
-  dialog: Dialog;
-  /** A project whose workflow was just changed in the editor: ask "Just this project / Save to the workflow". */ prompt: string | null;
-  /** The library workflow being saved: ask "New work only / also upgrade running projects". */ savePrompt: string | null;
-  upgrade: string | null;
-  toast: string | null;
+  /** Which project's changes popover is open. */
+  open: string | null;
 }
-export const SOURCES: { id: string; label: string; wf: string; title: string }[] = [
-  { id: "linear-project", label: "A Linear project", wf: "project", title: "Returns inspection" },
-  { id: "linear-ticket", label: "A Linear ticket", wf: "one-off-ticket", title: "DEP-4150 Dock door label overlap" },
-  { id: "github-pr", label: "A GitHub pull request", wf: "review-pr", title: "PR #320 Add retry to label printer (marcus)" },
-  { id: "question", label: "A question I type", wf: "question", title: "Which carriers need a cutoff timer?" },
-];
 const initial = (): LibState => ({
   links: {
     depot: { wf: "project", v: 3 },
@@ -219,12 +195,7 @@ const initial = (): LibState => ({
     { id: "weekly", wf: "weekly-update", text: "Every Friday at 15:00, start Weekly update", on: false, title: "Weekly update, week 49" },
     { id: "bug", wf: "bug", text: "When a Linear bug gets the label “agent”, start Bug", on: false, title: "DEP-4162 Scanner beeps twice" },
   ],
-  runs: [],
-  dialog: { open: false, source: "linear-ticket", wf: "one-off-ticket", title: SOURCES[1].title },
-  prompt: null,
-  savePrompt: null,
-  upgrade: null,
-  toast: null,
+  open: null,
 });
 let st: LibState = initial();
 const subs = new Set<() => void>();
@@ -248,20 +219,8 @@ export const lib = {
     st = initial();
     subs.forEach((f) => f());
   },
-  setDialog(d: Partial<Dialog>) {
-    set({ dialog: { ...st.dialog, ...d } });
-  },
-  setPrompt(pid: string | null) {
-    set({ prompt: pid });
-  },
-  setSavePrompt(id: string | null) {
-    set({ savePrompt: id });
-  },
-  setUpgrade(pid: string | null) {
-    set({ upgrade: pid });
-  },
-  clearToast() {
-    set({ toast: null });
+  setOpen(pid: string | null) {
+    set({ open: pid });
   },
 };
 if (typeof window !== "undefined") (window as unknown as { __lib: unknown }).__lib = lib;
@@ -344,42 +303,6 @@ export const projectLabel = (pid: string) => {
   const l = st.links[pid];
   return l ? libOf(l.wf).label : "";
 };
-const project = (pid: string) => PROJECTS[pid];
-export function upgradeProject(pid: string) {
-  const l = st.links[pid];
-  if (!l) return;
-  const to = st.latest[l.wf];
-  if (to === l.v) return;
-  const cur = getWf().docs[project(pid).doc]?.good;
-  const old = st.files[l.wf][l.v];
-  const next = st.files[l.wf][to];
-  const file = cur ? reapply(old, cur, next) : structuredClone(next);
-  file.name = project(pid).doc;
-  wf.setText(project(pid).doc, serialize(file));
-  set({
-    links: { ...st.links, [pid]: { wf: l.wf, v: to } },
-    upgrade: null,
-    toast: `${project(pid).name.replace(/ display critical info$/, "")} is now on ${libOf(l.wf).label} v${to}.`,
-  });
-}
-/** Save a changed workflow as the next version. `alsoUpgrade` moves running projects to it. */
-export function saveVersion(wfId: string, file: WfFile, alsoUpgrade: boolean, only?: string) {
-  const v = st.latest[wfId] + 1;
-  const f = structuredClone(file);
-  f.name = libOf(wfId).preset;
-  set({
-    files: { ...st.files, [wfId]: { ...st.files[wfId], [v]: f } },
-    latest: { ...st.latest, [wfId]: v },
-    savePrompt: null,
-    prompt: null,
-    toast: `Saved as ${libOf(wfId).label} v${v}.`,
-  });
-  if (only) {
-    const old = st.links[only];
-    set({ links: { ...st.links, [only]: { wf: old.wf, v } } });
-  }
-  if (alsoUpgrade) for (const [pid, l] of Object.entries(st.links)) if (l.wf === wfId && l.v !== v && pid !== only) upgradeProject(pid);
-}
 export const libDocName = (id: string) => `lib-${id}`;
 /** The editable copy of a library workflow (its latest version), created on first use. */
 export function ensureLibDoc(id: string): string {
@@ -392,101 +315,3 @@ export function ensureLibDoc(id: string): string {
   }
   return nmd;
 }
-
-/* ---------- runs, triggers, and starting new work ---------- */
-const flow = (f: WfFile): string[] => {
-  const out: string[] = [];
-  let cur: string | undefined = f.start;
-  while (cur && f.nodes[cur] && f.nodes[cur].kind !== "end" && !out.includes(cur)) {
-    out.push(cur);
-    const from: string = cur;
-    const on: string = outcomesOf(f.nodes[from])[0];
-    cur = f.edges.find((e) => e.from === from && e.on === on && !e.loop)?.to;
-  }
-  return out;
-};
-function runAsk(run: Run, f: WfFile, stepId: string, n: number): Ask {
-  const nd = f.nodes[stepId];
-  const tp = nd.tp ?? "approve";
-  const idw = run.title.split(" ")[0];
-  const hasPr = flow(f)
-    .slice(0, flow(f).indexOf(stepId))
-    .some((x) => f.nodes[x].makes);
-  const inputs = (nd.inputs ?? []).map((i) => (i === "work" ? (hasPr ? "pr" : "branch") : i));
-  const noun = run.title.startsWith("PR #")
-    ? run.title.split(" ").slice(0, 2).join(" ")
-    : hasPr
-      ? `PR for ${idw}`
-      : `the branch for ${idw}`;
-  const title = (nd.ask?.text ?? nd.title).split(". ")[0].replace("<ID>", idw).replace("<PR>", noun);
-  const options =
-    stepId === "pick-findings"
-      ? [{ key: "post", label: "Post 2 findings", primary: true }]
-      : tp === "review"
-        ? [
-            { key: "approve", label: "Approve", primary: true },
-            { key: "changes", label: "Request changes" },
-          ]
-        : [
-            { key: "approve", label: nd.act ?? "Approve", primary: true },
-            ...(tp === "handoff" && stepId !== "approve" ? [{ key: "hold", label: "Hold" }] : []),
-          ];
-  return {
-    id: `q-${run.id}-${stepId}`,
-    kind: tp === "handoff" ? "Ready to merge" : "Approval",
-    title,
-    detail: `A run of “${libOf(run.wf).name}”.`,
-    owner: run.title,
-    age: "now",
-    options,
-    project: "runs",
-    ticket: idw,
-    cat: tp,
-    step: stepId,
-    inputs,
-    round: 1,
-    ...(n ? {} : {}),
-  };
-}
-export function startRun(wfId: string, title: string) {
-  const l = libOf(wfId);
-  const f = st.files[wfId][st.latest[wfId]];
-  const run: Run = { id: `run-${st.runs.length + 1}`, wf: wfId, title };
-  const gate = flow(f).find((id) => isGate(f.nodes[id]));
-  set({ runs: [...st.runs, run], toast: `Started ${l.label}: ${title}.` });
-  if (gate) {
-    const a = runAsk(run, f, gate, 0);
-    store.mutate((w) => {
-      if (!w.asks.some((x) => x.id === a.id)) w.asks.unshift(a);
-    });
-    ixGroups.set("runs", true);
-  }
-  return run;
-}
-export function fireTrigger(id: string) {
-  const t = st.triggers.find((x) => x.id === id);
-  if (!t) return;
-  if (!t.on) {
-    set({ toast: "That trigger is off. Switch it on to start the workflow." });
-    return;
-  }
-  startRun(t.wf, t.title);
-}
-export const setTrigger = (id: string, on: boolean) => set({ triggers: st.triggers.map((t) => (t.id === id ? { ...t, on } : t)) });
-/** After a run's gate is answered, the run goes on to its next gate. */
-extraHooks.push((id, key) => {
-  const a = store.get().asks.find((x) => x.id === id);
-  if (a?.project !== "runs" || !a.step || key === "hold" || key === "changes") return;
-  const run = st.runs.find((r) => id.startsWith(`q-${r.id}-`));
-  if (!run) return;
-  const f = st.files[run.wf][st.latest[run.wf]];
-  const path = flow(f);
-  const next = path.slice(path.indexOf(a.step) + 1).find((x) => isGate(f.nodes[x]));
-  if (next)
-    later(2500, () => {
-      const n = runAsk(run, f, next, 0);
-      store.mutate((w) => {
-        if (!w.asks.some((x) => x.id === n.id)) w.asks.unshift(n);
-      });
-    });
-});

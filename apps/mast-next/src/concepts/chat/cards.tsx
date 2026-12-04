@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { Dots, VerbPill } from "../../dots";
 import { Icon } from "../../ui";
+import { DecideLink } from "../../decide";
 import { MetricCard, Deck } from "../../cards2";
-import { resolveAsk } from "../../player";
 import { summary, type World } from "../../world";
 import { BEFORE_AFTER, PLAN_STEPS } from "../common/data";
 
@@ -117,7 +116,6 @@ function WorkersCard({ w }: { w: World }) {
   );
 }
 function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => void }) {
-  const [armed, setArmed] = useState<string | null>(null);
   return (
     <section className="cx-card" data-testid="card-questions">
       <header>
@@ -143,31 +141,7 @@ function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => voi
               </div>
             ) : (
               <div className="cx-opts">
-                {a.options.map((o, n) => {
-                  const d = !!o.danger || o.key === "reject";
-                  const k = `${id}:${o.key}`;
-                  return (
-                    <button
-                      key={o.key}
-                      data-testid={`opt-${id}-${o.key}`}
-                      className={`cx-o${o.primary ? " p" : ""}${d ? " d" : ""}${armed === k ? " armed" : ""}`}
-                      onClick={() => {
-                        if (o.key === "diff") return walk?.();
-                        if (d && armed !== k) return setArmed(k);
-                        resolveAsk(id, o.key);
-                      }}
-                    >
-                      {armed === k ? "Press again to confirm" : o.label}
-                      <kbd className="cc-kbd">{n + 1}</kbd>
-                    </button>
-                  );
-                })}
-                {walk && (
-                  <button className="cx-o w" data-testid="open-walk" onClick={walk}>
-                    <Icon n="tree" />
-                    Walk through the diff
-                  </button>
-                )}
+                <DecideLink askId={id} className="cx-o p" testid={`opt-${id}`} />
               </div>
             )}
           </div>

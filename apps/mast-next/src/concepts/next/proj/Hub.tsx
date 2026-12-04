@@ -1,8 +1,4 @@
-import { useEffect } from "react";
-import { ensureDefs } from "./defs";
 import { ProjectPrompts, VersionLine } from "../lib/LibraryUi";
-import { changesOf, lib } from "../lib/library";
-import { hubEdit } from "./editstate";
 import { go, useSearch } from "../../nav";
 import { WfEditor } from "../wf/Editor";
 import { useWf } from "../wf/store";
@@ -38,11 +34,7 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
   const setup = setupOf(setupParam);
   const { p } = useProject(pid);
   const W = useWf();
-  const edit = hubEdit.use();
-  const setEdit = hubEdit.set;
-  useEffect(() => {
-    ensureDefs();
-  }, [pid]);
+  const edit = false;
   return (
     <div className="pj" data-testid="project-hub" data-mode={mode} data-view={mode === "watch" ? view : setup}>
       <header className="pj-head">
@@ -95,19 +87,6 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
           ))}
         </div>
         <span className="grow" />
-        {mode === "watch" && view === "graph" && (
-          <button
-            className="pj-edit"
-            data-testid="wf-edit-toggle"
-            aria-pressed={edit}
-            onClick={() => {
-              if (edit && changesOf(pid).length) lib.setPrompt(pid);
-              setEdit(!edit);
-            }}
-          >
-            {edit ? "Done editing" : "Edit"}
-          </button>
-        )}
       </div>
       <ProjectPrompts pid={pid} />
       <div className="pj-body">

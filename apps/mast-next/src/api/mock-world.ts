@@ -1,7 +1,6 @@
-import { resolveAsk } from "../../../player";
-import { store, type Agent, type Ask, type World } from "../../../world";
-import { askForRound, dependentsOf, itemOf, missingAsks, modelFor, nextGateAsk, PROJECTS, stateOf, WAREHOUSE } from "../proj/sim";
-import { isGate } from "../proj/model";
+import type { Agent, Ask, World } from "../world";
+import { missingAsks } from "../concepts/next/proj/sim";
+import { DEPOT_ITEMS } from "./mock-items";
 
 /** Mast Next's larger mock world: about 6 projects, a Depot project with 30 tickets, about 27 open items and about 50 chats. Made-up names in Northwind's style. */
 export const SEEDED = "next-scale";
@@ -176,7 +175,7 @@ export function seedScale(w: World) {
     ["s-ops2", "ops-bot", "waiting", "Waiting for the token window"],
   ];
   const ags = names.map(([id, n, st, v]) => agent(id, n, st, v, { sub: "worker on a project item" }));
-  const old = WAREHOUSE.filter((t) => t.at === "merged")
+  const old = DEPOT_ITEMS.filter((t) => t.at === "merged")
     .flatMap((t) => [
       agent(`s-old-${t.id}`, `${t.id} build`, "idle", "Idle", { old: true, started: "yesterday", sub: `merged · ${t.title}` }),
       agent(`s-oldr-${t.id}`, `${t.id} review notes`, "idle", "Idle", { old: true, started: "2 days ago", sub: `merged · ${t.title}` }),
@@ -184,93 +183,4 @@ export function seedScale(w: World) {
     .slice(0, 28);
   const known = new Set(w.agents.map((a) => a.id));
   for (const a of [...ags, ...old]) if (!known.has(a.id)) w.agents.push(a);
-}
-/** Undo the seed when Mast Next closes, so other concepts see their own small world. */
-export function unseedScale(w: World) {
-  if (!w.proj) return;
-  w.asks = w.asks.filter((a) => !a.project);
-  w.agents = w.agents.filter((a) => !a.id.startsWith("s-"));
-  delete w.proj;
-  delete w.rules;
-}
-
-/* ---------- what happens after an ask is answered ---------- */
-/** More reactions, added by the walkthrough module (kept apart to avoid an import cycle). */
-export const extraHooks: ((id: string, key: string) => void)[] = [];
-export const simFlags = { fast: false };
-const speed = () => Number(new URLSearchParams(location.search).get("showspeed")) || 1;
-/** Run later, or right now when the walkthrough is replaying earlier steps. */
-export const later = (ms: number, f: () => void) => {
-  if (simFlags.fast) f();
-  else setTimeout(f, ms / speed());
-};
-export function onAnswered(id: string, key: string) {
-  for (const h of extraHooks) h(id, key);
-  const w0 = store.get();
-  const a = w0.asks.find((x) => x.id === id);
-  if (!a?.project || !a.step || !a.ticket || !PROJECTS[a.project]) return;
-  const pid = a.project;
-  const seed = itemOf(w0, pid, a.ticket);
-  if (!seed) return;
-  const M = modelFor(pid);
-  const add = (n: ReturnType<typeof nextGateAsk>) => {
-    if (n)
-      store.mutate((w) => {
-        if (!w.asks.some((q) => q.id === n.id)) w.asks.unshift(n);
-      });
-  };
-  if (a.cat === "review" && key === "changes") {
-    later(4200, () =>
-      add(
-        askForRound(
-          store.get(),
-          store.get().asks.find((q) => q.id === id)!,
-          (a.round ?? 1) + 1,
-        ),
-      ),
-    );
-    return;
-  }
-  if (key === "hold") return;
-  const st = stateOf(w0, pid, M, seed);
-  if (st.merged) {
-    for (const d of dependentsOf(w0, a)) later(4200, () => add(nextGateAsk(store.get(), pid, d)));
-    return;
-  }
-  if (st.cur && isGate(st.cur.node))
-    store.mutate((w) => {
-      for (const n of missingAsks(w)) w.asks.unshift(n);
-    });
-  else later(a.cat === "ask" ? 2500 : 3500, () => add(nextGateAsk(store.get(), pid, seed)));
-}
-/** "Always approve docs-only merges": this item is merged, the other open docs-only merges are approved by the rule, and the next one that arrives is approved on sight. */
-export function addDocsRule(id: string) {
-  store.mutate((w) => {
-    if (!w.rules) w.rules = [];
-    if (!w.rules.some((r) => r.id === "allow-docs-only"))
-      w.rules.push({ id: "allow-docs-only", text: "Approve merges that only change files under docs/" });
-  });
-  resolveAsk(id, "approve", "you");
-  for (const a of store.get().asks.filter((x) => !x.res && x.cat === "docs")) resolveAsk(a.id, "approve", "rule:allow-docs-only");
-  later(1200, () => {
-    store.mutate((w) => {
-      if (!w.asks.some((x) => x.id === "q-ops-docs-3"))
-        w.asks.unshift(
-          ask(
-            "q-ops-docs-3",
-            "Ready to merge: changelog-wording",
-            "1 file, under docs/ · tests 2860/2860",
-            "changelog-wording",
-            "Ready to merge",
-            [
-              { key: "approve", label: "Merge", primary: true },
-              { key: "hold", label: "Hold" },
-            ],
-            "ops",
-            { cat: "docs" },
-          ),
-        );
-    });
-    resolveAsk("q-ops-docs-3", "approve", "rule:allow-docs-only");
-  });
 }

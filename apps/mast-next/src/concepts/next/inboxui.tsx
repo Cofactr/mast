@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { resolveAsk } from "../../player";
-import { addDocsRule } from "./scale/seed";
+import { mastLink } from "../../decide";
 import { evKind, EV_LABEL } from "./evidence/data";
 import { evTabId } from "./evidence/Evidence";
 import { tabs } from "./tabs";
@@ -115,9 +114,6 @@ export function InboxView({
   );
   const cur = rows[Math.min(sel, rows.length - 1)];
   const toggleGroup = (p: string) => ixGroups.toggle(p);
-  const batch = (g: Grp, label: string) => {
-    for (const it of g.items) if (!it.res && it.ask?.batch === label) resolveAsk(it.id, "approve", "you");
-  };
   useEffect(() => {
     setSel((s) => Math.min(s, Math.max(0, rows.length - 1)));
   }, [rows.length]);
@@ -208,17 +204,17 @@ export function InboxView({
                 <span>{g.need}</span>
               </button>
               {batches.map((b) => (
-                <button
+                <a
                   key={b.label}
                   className="nx-batch"
+                  href={mastLink(g.items.find((i) => !i.res && i.ask?.batch === b.label)!.id)}
                   data-testid={`batch-${b.label
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, "-")
                     .replace(/-$/, "")}-${g.project}`}
-                  onClick={() => batch(g, b.label)}
                 >
-                  Approve all {b.n} {b.label}
-                </button>
+                  Approve all {b.n} {b.label} in Mast
+                </a>
               ))}
             </header>
             {isOpen &&
@@ -260,16 +256,14 @@ export function InboxView({
                                   {EV_LABEL[k]}
                                 </button>
                                 {it.ask?.cat === "docs" && (
-                                  <button
+                                  <a
                                     className="nx-rule"
                                     data-testid={`rule-${it.id}`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      addDocsRule(it.id);
-                                    }}
+                                    href={mastLink(it.id)}
+                                    onClick={(e) => e.stopPropagation()}
                                   >
-                                    Always approve docs-only merges
-                                  </button>
+                                    Add a rule for docs-only merges in Mast
+                                  </a>
                                 )}
                               </div>
                             ) : undefined

@@ -480,10 +480,15 @@ export function WorkflowViews({
           ))}
         </div>
       )}
-      {view === "tree" && <SetupTree name={name} />}
-      {view === "form" && <SetupForm name={name} />}
-      {view === "prose" && <SetupProse name={name} />}
-      {view === "graph" && <WfEditor name={name} onOpenAsk={onOpenAsk} />}
+      <p className="mut nx-wvro" data-testid="readonly-note">
+        Read-only in this version. Change the workflow in Mast.
+      </p>
+      <fieldset disabled className="nx-ro">
+        {view === "tree" && <SetupTree name={name} />}
+        {view === "form" && <SetupForm name={name} />}
+        {view === "prose" && <SetupProse name={name} />}
+      </fieldset>
+      {view === "graph" && <WfEditor name={name} viewOnly onOpenAsk={onOpenAsk} />}
     </div>
   );
 }

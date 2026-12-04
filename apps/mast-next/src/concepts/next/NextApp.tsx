@@ -1,11 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../ui";
 import { design } from "../../design";
-import { useWorld, summary, store, setSeedHook, resolveHooks, type World } from "../../world";
-import { onAnswered, seedScale, unseedScale } from "./scale/seed";
-import { ensureDefs } from "./proj/defs";
-import { missingAsks, refreshedAsks } from "./proj/sim";
-import { subscribeWf } from "./wf/store";
+import { useWorld, summary, type World } from "../../world";
 import { CanvasMap } from "../canvas/CanvasConcept";
 import { askHome } from "../canvas/layout";
 import { useItems, type Item } from "../inbox/store";
@@ -24,11 +20,10 @@ import { orderOf, tabs, useTabs } from "./tabs";
 import { REGIONS } from "../canvas/layout";
 import { inboxFocus } from "./focus";
 import { EvidencePane, evTitle } from "./evidence/Evidence";
-import { LibBanner, LibEditorViews, LibraryPage, NewWorkDialog } from "./lib/LibraryUi";
-import { lib, libOf, SPACE_NAME, type Space } from "./lib/library";
+import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
+import { libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
-import { NewWorkflowDialog, Palette, type Cmd } from "./wf/Dialogs";
-import { PRESETS } from "./wf/schema";
+import { Palette, type Cmd } from "./wf/Dialogs";
 import { useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
@@ -107,34 +102,6 @@ export default function NextApp() {
     document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "light";
     return () => {
       document.documentElement.dataset.theme = prev;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    ensureDefs();
-    setSeedHook(seedScale);
-    store.mutate(seedScale);
-    resolveHooks.push(onAnswered);
-    const un = subscribeWf(() => {
-      const m = missingAsks(store.get());
-      const r = refreshedAsks(store.get());
-      if (m.length || r.length)
-        store.mutate((w) => {
-          for (const a of m) if (!w.asks.some((x) => x.id === a.id)) w.asks.unshift(a);
-          for (const p of r) {
-            const t = w.asks.find((x) => x.id === p.id);
-            if (t) {
-              t.title = p.title;
-              t.inputs = p.inputs;
-            }
-          }
-        });
-    });
-    return () => {
-      un();
-      setSeedHook(null);
-      const i = resolveHooks.indexOf(onAnswered);
-      if (i >= 0) resolveHooks.splice(i, 1);
-      store.mutate(unseedScale);
     };
   }, []);
   const w = useWorld();
@@ -216,8 +183,7 @@ export default function NextApp() {
     else if (k === "c") {
       tabs.open("chat:a-coord");
       setTimeout(() => coordTa.current?.focus(), 50);
-    } else if (k === "n") wf.dialog(true);
-    else used = false;
+    } else used = false;
     if (used) e.preventDefault();
   };
   const keyRef = useRef(onKey);
@@ -228,35 +194,11 @@ export default function NextApp() {
     return () => window.removeEventListener("keydown", f);
   }, []);
   const cmds: Cmd[] = [
-    {
-      id: "new-work",
-      label: "New…",
-      hint: "start work from a Linear project, a ticket, a GitHub PR or a question",
-      run: () => lib.setDialog({ open: true }),
-    },
     ...(["northwind", "mast"] as Space[]).map((sp) => ({
       id: `lib-${sp}`,
       label: `Workflows: ${SPACE_NAME[sp]}`,
       hint: `the ${SPACE_NAME[sp]} workflow library`,
       run: () => tabs.open(`library:${sp}`),
-    })),
-    { id: "new", label: "New workflow…", hint: "pick a template or start empty", run: () => wf.dialog(true) },
-    ...PRESETS.map((p) => ({
-      id: `new-${p.id}`,
-      label: `New workflow from template: ${p.name}`,
-      hint: p.blurb,
-      run: () => {
-        const nm = wf.create(p.id);
-        setTab(`wf:${nm}`);
-      },
-    })),
-    ...W.order.map((n) => ({
-      id: `open-${n}`,
-      label: `Open workflow: ${n}.json`,
-      run: () => {
-        wf.open(n);
-        setTab(`wf:${n}`);
-      },
     })),
     ...[...ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name })), ...w.agents.map((a) => ({ id: a.id, name: a.name }))]
       .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
@@ -323,8 +265,8 @@ export default function NextApp() {
           <span className="nx-name" data-testid="concept-name">
             Next
           </span>
-          <span className="nx-syn" title="Everything on screen is made-up data">
-            Synthetic data
+          <span className="nx-syn" title="Decisions and edits are made in Mast. This window only shows them.">
+            Read-only
           </span>
           <span className="nx-sr" data-testid="concept-pitch">
             {PITCH}
@@ -371,14 +313,11 @@ export default function NextApp() {
                       className="nx-space"
                       data-testid="space-name"
                       title="The workflows of this space"
-                      style={{ position: "absolute", right: 136, top: 14, zIndex: 5 }}
+                      style={{ position: "absolute", right: 22, top: 14, zIndex: 5 }}
                       onClick={() => tabs.open("library:northwind")}
                     >
                       Northwind · Workflows
-                    </button>
-                    <button className="nx-newwf" data-testid="new-workflow" title="New workflow (N)" onClick={() => wf.dialog(true)}>
-                      New workflow
-                    </button>
+                    </button>{" "}
                   </>
                 }
                 showNeeds={false}
@@ -394,7 +333,7 @@ export default function NextApp() {
             )}
             {tab === "chat:a-coord" && (
               <div className="nx-pane" data-testid="pane-chat">
-                <CoordChat composerRef={coordTa} />
+                <CoordChat />
               </div>
             )}
             {tab.startsWith("chat:") && tab !== "chat:a-coord" && (
@@ -450,8 +389,6 @@ export default function NextApp() {
             <span>J / K Next / previous file</span>
             <span>N / P Next / previous comment</span>
             <span>C Comment</span>
-            <span>A Approve</span>
-            <span>R Request changes</span>
           </>
         ) : (
           <>
@@ -462,17 +399,11 @@ export default function NextApp() {
               <kbd className="cc-kbd">L</kbd> Layers
             </span>
             <span>
-              <kbd className="cc-kbd">N</kbd> New workflow
-            </span>
-            <span>
               <kbd className="cc-kbd">C</kbd> Mast Dev chat
             </span>
             <span>
               <kbd className="cc-kbd">J</kbd>
               <kbd className="cc-kbd">K</kbd> Move in the inbox
-            </span>
-            <span>
-              <kbd className="cc-kbd">A</kbd> Approve
             </span>
             <span className="grow" />
             <span>
@@ -482,8 +413,6 @@ export default function NextApp() {
           </>
         )}
       </footer>
-      <NewWorkflowDialog />
-      <NewWorkDialog />
       {pal !== false && <Palette cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
       <span className="nx-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>

@@ -4,4 +4,7 @@ import { createRoot } from "react-dom/client";
 import NextApp from "./concepts/next";
 import "./styles.css";
 
-createRoot(document.getElementById("root")!).render(<NextApp />);
+import { connect } from "./api/hydrate";
+import { createMockApi } from "./api/mock";
+
+connect(createMockApi()).then(() => createRoot(document.getElementById("root")!).render(<NextApp />));

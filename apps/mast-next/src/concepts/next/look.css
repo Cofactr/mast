@@ -2635,3 +2635,23 @@ body:has(.nx) .cmenu {
   display: block;
   margin: 0 0 4px;
 }
+
+.nx .nx-ro {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.nx .nx-ro:disabled input,
+.nx .nx-ro:disabled textarea,
+.nx .nx-ro:disabled select {
+  opacity: 1;
+  color: var(--nx-ink-2);
+  cursor: default;
+}
+.nx .nx-wvro {
+  margin: 0 26px 10px;
+}
+
+/* links styled as buttons */
+.nx a.btn, .nx a.ix-b, .nx a.cx-o, .nx a.nx-batch, .nx a.nx-cr-primary { text-decoration: none; display: inline-flex; align-items: center; }
