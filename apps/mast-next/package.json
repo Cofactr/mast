@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5180 --strictPort",
     "dev:real": "node src-tauri/dev-real.mjs",
+    "bridge:fixture": "node src-tauri/bridge-fixture.mjs",
     "build": "tsc -b && vite build",
     "test": "playwright test",
     "format": "prettier --write src tests",
