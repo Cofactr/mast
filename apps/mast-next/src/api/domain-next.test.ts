@@ -57,7 +57,7 @@ const apiOf = (snaps: Record<string, ProjectSnapshot>): NextApi & { pushed: stri
       watchers.set(id, cb);
       return () => void watchers.delete(id);
     },
-    command: async (c) => void pushed.push(JSON.stringify(c)),
+    command: async (c) => (pushed.push(JSON.stringify(c)), { status: "done" as const }),
   };
 };
 
@@ -91,8 +91,11 @@ test("answering an ask sends the typed command and nothing else", async () => {
   const d = createNextDomain(api);
   await d.start();
   d.actions.resolveDecision("ask-00001", "yes", "you");
-  assert.deepEqual(
-    api.pushed.map((x) => JSON.parse(x)),
-    [{ type: "answerAsk", input: { askId: "ask-00001", optionKey: "yes", by: "you" } }],
-  );
+  const sent = api.pushed.map((x) => JSON.parse(x));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "answerAsk");
+  assert.equal(sent[0].input.askId, "ask-00001");
+  assert.equal(sent[0].input.resolution.key, "yes");
+  assert.equal(sent[0].input.resolution.by, "you");
+  assert.ok(sent[0].input.operationId);
 });

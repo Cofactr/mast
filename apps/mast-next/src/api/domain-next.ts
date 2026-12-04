@@ -3,6 +3,7 @@ import type { GlobalSnapshot } from "./generated/GlobalSnapshot";
 import type { ProjectSnapshot } from "./generated/ProjectSnapshot";
 import type { Ask } from "./generated/Ask";
 import type { Domain, DomainStore, StandIn } from "./domain.ts";
+import type { NextCommand, NextCommandResult } from "./engine.ts";
 
 /** The bridge's reads and commands for Mast Next's own store. */
 export interface NextApi {
@@ -10,9 +11,10 @@ export interface NextApi {
   getProject(projectId: string): Promise<ProjectSnapshot>;
   watchGlobal(callback: (snapshot: GlobalSnapshot) => void): () => void;
   watchProject(projectId: string, callback: (snapshot: ProjectSnapshot) => void): () => void;
-  command(command: { type: "answerAsk" | "startRun" | "sendMessage" | "interrupt"; input: unknown }): Promise<unknown>;
+  command(command: NextCommand): Promise<NextCommandResult>;
 }
 type Core = Domain["core"];
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /**
  * What the screens still read beyond the model, made from the model alone. A field the model does not have is left empty, never guessed:
@@ -108,7 +110,13 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       return () => void listeners.delete(f);
     },
     actions: {
-      resolveDecision: (id, optionKey, by) => void api.command({ type: "answerAsk", input: { askId: id, optionKey, by } }),
+      resolveDecision: (id, optionKey, by) => {
+        const ask = Object.values(core.projects)
+          .flatMap((p) => p.asks)
+          .find((a) => a.id === id);
+        const label = ask?.options.find((o) => o.key === optionKey)?.label ?? optionKey;
+        void api.command({ type: "answerAsk", input: { askId: id, resolution: { key: optionKey, label, by }, operationId: newId() } });
+      },
       startProject: () => {},
       planProject: () => {},
     },
