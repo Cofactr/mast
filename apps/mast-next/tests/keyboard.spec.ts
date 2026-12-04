@@ -118,4 +118,40 @@ test.describe("keyboard", () => {
     await page.keyboard.press("j");
     expect(await page.locator("[data-board-item]").evaluateAll((els) => els.indexOf(document.activeElement as HTMLElement))).toBe(1);
   });
+
+  test("T puts focus on the first Inbox card, J/K move real focus, V opens evidence and Esc comes back to the same card", async ({
+    page,
+  }) => {
+    await page.goto("/?bare=1");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("t");
+    const activeId = () => page.evaluate(() => document.activeElement?.getAttribute("data-id") ?? null);
+    await expect.poll(activeId).not.toBeNull();
+    const first = await activeId();
+    await expect(page.getByTestId("card-keys")).toHaveCount(1);
+    await page.keyboard.press("j");
+    await expect.poll(activeId).not.toBe(first);
+    const second = await activeId();
+    // one current indicator: the focused card is the selected one
+    await expect(page.locator(`[data-testid=inbox-tab] [data-id="${second}"]`)).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("v");
+    await expect(page.locator('[role=tab][aria-selected=true][id^="tabbtn-evidence:"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tab", { name: /^Inbox/ })).toHaveAttribute("aria-selected", "true");
+    await expect.poll(activeId).toBe(second);
+    // clicking the Inbox tab does the same
+    await page.getByTestId("tab-map").getByRole("tab").click();
+    await page.getByTestId("tab-inbox").getByRole("tab").click();
+    await expect.poll(activeId).not.toBeNull();
+    // the footer lists the keys
+    for (const key of ["T", "H", "P"]) await expect(page.getByTestId("shortcuts")).toContainText(key);
+  });
+
+  test("P pins the active tab even when the tab itself has no focus", async ({ page }) => {
+    await open(page);
+    await palette(page, "docs-sweep");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("p");
+    await expect(page.getByTestId("tab-chat:a-docs")).toHaveAttribute("data-pinned", "true");
+  });
 });

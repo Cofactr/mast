@@ -36,7 +36,7 @@ export function NextTabs({
 }: {
   tabs: NTab[];
   active: string;
-  onPick: (id: string) => void;
+  onPick: (id: string, viaKeyboard?: boolean) => void;
   onClose: (id: string) => void;
   onTogglePin: (id: string) => void;
   onNew?: () => void;
@@ -63,7 +63,7 @@ export function NextTabs({
     const i = tabs.findIndex((x) => x.id === t.id);
     const go = (n: number) => {
       const next = tabs[(n + tabs.length) % tabs.length];
-      onPick(next.id);
+      onPick(next.id, true);
       document.getElementById(`tabbtn-${next.id}`)?.focus();
     };
     if (e.key === "ArrowRight") go(i + 1);

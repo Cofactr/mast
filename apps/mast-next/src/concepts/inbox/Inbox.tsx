@@ -186,6 +186,7 @@ function CardImpl({
       ref={ref}
       className={`ix-card t-${K.tone}${sel ? " sel" : ""}${it.res ? " leaving" : ""}${it.res?.rule ? " auto" : ""}`}
       data-testid="inbox-item"
+      tabIndex={-1}
       data-bare={it.ask?.bare ? "true" : undefined}
       data-id={it.id}
       data-kind={it.kind}
@@ -206,6 +207,11 @@ function CardImpl({
               {it.title}
             </h3>
           </div>
+          {sel && !it.res && (
+            <div className="mn-keys" data-testid="card-keys" aria-hidden="true">
+              <kbd className="cc-kbd">v</kbd> evidence <kbd className="cc-kbd">o</kbd> chat <kbd className="cc-kbd">e</kbd> more
+            </div>
+          )}
           {[it.owner, it.age].filter(Boolean).length > 0 && (
             <div className="ix-src" data-testid="ix-src">
               {[it.owner, it.age].filter(Boolean).join(" · ")}

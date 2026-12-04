@@ -24,9 +24,9 @@ import { RegionProject } from "./proj/RegionProject";
 import { HAS_PROJECT, ORCHESTRATORS, PROJECT_TABS } from "./proj/mock";
 import { AgentChat, chatForOwner, chatInfo } from "./agentchat";
 import { NextTabs, type NTab } from "./NextTabs";
-import { orderOf, tabs, useTabs } from "./tabs";
+import { isFixed, orderOf, tabs, useTabs } from "./tabs";
 import { REGIONS } from "../canvas/layout";
-import { inboxFocus } from "./focus";
+import { inboxFocus, inboxNav, returnTo } from "./focus";
 import { EvidencePane, evTitle } from "./evidence/Evidence";
 import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
 import { libOf, SPACE_NAME, type Space } from "./lib/library";
@@ -223,6 +223,21 @@ export default function NextApp() {
       setPal((v) => (v === false ? "" : false));
       return;
     }
+    if (
+      e.key === "Escape" &&
+      !e.defaultPrevented &&
+      tab.startsWith("evidence:") &&
+      returnTo.tab &&
+      !(e.target as HTMLElement).matches?.("input,textarea,select")
+    ) {
+      // back to the card the evidence was opened from
+      const { tab: back, id, variant } = returnTo;
+      inboxNav.clearReturn();
+      tabs.activate(back);
+      inboxNav.request(variant, id);
+      e.preventDefault();
+      return;
+    }
     if (e.defaultPrevented || (tab.startsWith("evidence:") && w.asks.find((a) => a.id === tab.slice(9))?.cat === "review")) return;
     const t = e.target as HTMLElement;
     if (t.matches?.("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -231,7 +246,10 @@ export default function NextApp() {
     if (k === "i") togglePanel();
     else if (k === "l") setMenu((v) => !v);
     else if (k === "h") setTab("map");
-    else if (k === "t") setTab("inbox");
+    else if (k === "t") {
+      setTab("inbox");
+      inboxNav.request("tab");
+    } else if (k === "p" && !isFixed(tab)) tabs.toggle(tab);
     else if (k === "c") {
       tabs.open("chat:a-coord");
       setTimeout(() => coordTa.current?.focus(), 50);
@@ -419,7 +437,17 @@ export default function NextApp() {
       </header>
       <div className="mn-body">
         <div className="mn-col">
-          <NextTabs tabs={ntabs} active={tab} onPick={setTab} onClose={closeTab} onTogglePin={tabs.toggle} onNew={() => setPal("Open")} />
+          <NextTabs
+            tabs={ntabs}
+            active={tab}
+            onPick={(id, viaKeyboard) => {
+              setTab(id);
+              if (id === "inbox" && !viaKeyboard) inboxNav.request("tab");
+            }}
+            onClose={closeTab}
+            onTogglePin={tabs.toggle}
+            onNew={() => setPal("Open")}
+          />
           <main className="mn-main">
             <div
               className={`mn-pane${tab === "map" ? "" : " off"}`}
@@ -523,7 +551,13 @@ export default function NextApp() {
               <kbd className="cc-kbd">L</kbd> Layers
             </span>
             <span>
-              <kbd className="cc-kbd">C</kbd> Mast Dev chat
+              <kbd className="cc-kbd">T</kbd> Inbox
+            </span>
+            <span>
+              <kbd className="cc-kbd">H</kbd> Map
+            </span>
+            <span>
+              <kbd className="cc-kbd">P</kbd> Pin tab
             </span>
             <span>
               <kbd className="cc-kbd">J</kbd>

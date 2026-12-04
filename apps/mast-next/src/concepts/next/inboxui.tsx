@@ -14,7 +14,7 @@ import { HISTORY, RULES } from "../common/data";
 import { Card } from "../inbox/Inbox";
 import { useItems, type Item } from "../inbox/store";
 import { askHome } from "../canvas/layout";
-import { useFocusReq } from "./focus";
+import { inboxNav, useFocusReq, useNavReq } from "./focus";
 
 /** The Decision Inbox, used twice: a side panel next to the map and a pinned tab. Both read the same world, so acting in one updates the other. */
 /** Projects in the order the inbox lists them, and their plain names. */
@@ -157,6 +157,25 @@ export function InboxView({
       setWant(null);
     }
   }, [rows, want]);
+  // T, a click on the Inbox tab and Esc from evidence put focus on a card; J and K then move real focus
+  const nav = useNavReq();
+  const focusId = useRef<string | null>(null);
+  const handledNav = useRef(0);
+  useEffect(() => {
+    if (!nav || nav.variant !== variant || handledNav.current === nav.n || Date.now() - nav.at > 1500) return;
+    handledNav.current = nav.n;
+    const i = nav.id ? rows.findIndex((x) => x.id === nav.id) : 0;
+    setSel(Math.max(0, i));
+    focusId.current = rows[Math.max(0, i)]?.id ?? null;
+  }, [nav?.n, rows]); // eslint-disable-line
+  useEffect(() => {
+    if (!focusId.current) return;
+    const el = root.current?.querySelector<HTMLElement>(`[data-id="${focusId.current}"]`);
+    if (el) {
+      focusId.current = null;
+      el.focus();
+    }
+  }); // after every render until the card exists
   const fr = useFocusReq();
   useEffect(() => {
     if (!fr) return;
@@ -190,10 +209,17 @@ export function InboxView({
       if (k === "Escape") setView("inbox");
       return;
     }
-    if (k === "j" || k === "ArrowDown") setSel((s) => Math.min(rows.length - 1, s + 1));
-    else if (k === "k" || k === "ArrowUp") setSel((s) => Math.max(0, s - 1));
-    else if (!cur) return;
-    else if (k === "e") setExp(exp === cur.id ? null : cur.id);
+    if (k === "j" || k === "ArrowDown" || k === "k" || k === "ArrowUp") {
+      const at = Math.min(sel, rows.length - 1);
+      const n = k === "j" || k === "ArrowDown" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+      focusId.current = rows[n]?.id ?? null;
+      setSel(n);
+    } else if (!cur) return;
+    else if (k === "v" || (k === " " && t.matches("article"))) {
+      // evidence in the preview tab; Esc there comes back to this card
+      inboxNav.rememberReturn(tabs.get().active, cur.id, variant);
+      tabs.open(evTabId(cur.id));
+    } else if (k === "e") setExp(exp === cur.id ? null : cur.id);
     else if (k === "o" || k === "Enter") onLocate(cur);
     else if (k === "Escape") {
       if (exp || armed) {
@@ -369,8 +395,8 @@ export function InboxView({
         )}
         <span className="hint">
           <kbd className="cc-kbd">j</kbd>
-          <kbd className="cc-kbd">k</kbd> move <kbd className="cc-kbd">a</kbd> approve <kbd className="cc-kbd">r</kbd> reject{" "}
-          <kbd className="cc-kbd">e</kbd> expand <kbd className="cc-kbd">o</kbd> show on map
+          <kbd className="cc-kbd">k</kbd> move <kbd className="cc-kbd">v</kbd> evidence <kbd className="cc-kbd">e</kbd> more{" "}
+          <kbd className="cc-kbd">o</kbd> open
         </span>
         {variant === "panel" && (
           <button className="mn-ib" aria-label="Hide inbox panel" data-testid="panel-hide" onClick={onHide}>

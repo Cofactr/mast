@@ -539,3 +539,12 @@ button.mn-live-card:hover {
   font: 12px var(--mono);
   color: var(--mn-ink-2);
 }
+.mn-keys {
+  color: var(--mn-ink-3);
+  font: 12px var(--font);
+  margin: 2px 0 4px;
+}
+.ix-card:focus {
+  outline: 2px solid var(--mn-ink);
+  outline-offset: -2px;
+}

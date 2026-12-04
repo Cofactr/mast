@@ -18,3 +18,35 @@ export const useFocusReq = () =>
     },
     () => req,
   );
+
+/** "Put focus on a card of the Inbox list": T, a click on the Inbox tab, and Esc from evidence ask; the matching list focuses the card. */
+let nav: { n: number; variant: "tab" | "panel"; id: string | null; at: number } | null = null;
+const navSubs = new Set<() => void>();
+/** Where Esc from an evidence view goes back to: the tab and card you opened it from. */
+export const returnTo: { tab: string; id: string; variant: "tab" | "panel" } | { tab: null; id: null; variant: "tab" } = {
+  tab: null,
+  id: null,
+  variant: "tab",
+};
+export const inboxNav = {
+  request(variant: "tab" | "panel", id: string | null = null) {
+    nav = { n: (nav?.n ?? 0) + 1, variant, id, at: Date.now() };
+    navSubs.forEach((f) => f());
+  },
+  rememberReturn(tab: string, id: string, variant: "tab" | "panel") {
+    Object.assign(returnTo, { tab, id, variant });
+  },
+  clearReturn() {
+    Object.assign(returnTo, { tab: null, id: null, variant: "tab" });
+  },
+};
+export const useNavReq = () =>
+  useSyncExternalStore(
+    (f) => {
+      navSubs.add(f);
+      return () => {
+        navSubs.delete(f);
+      };
+    },
+    () => nav,
+  );
