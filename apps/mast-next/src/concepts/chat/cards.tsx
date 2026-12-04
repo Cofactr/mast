@@ -1,5 +1,6 @@
 import { Dots, VerbPill } from "../../dots";
 import { Icon } from "../../ui";
+import { tabs } from "../next/tabs";
 import { DecideLink } from "../../decide";
 import { MetricCard, Deck } from "../../cards2";
 import { summary, type World } from "../../world";
@@ -120,9 +121,9 @@ function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => voi
     <section className="cx-card" data-testid="card-questions">
       <header>
         <b>{walk ? "Review" : "Needs you"}</b>
-        {chip(`${ids.filter((i) => w.asks.find((a) => a.id === i && !a.res)).length} open`, "gate")}
+        <small>{ids.filter((i) => w.asks.find((a) => a.id === i && !a.res)).length} open</small>
       </header>
-      {ids.map((id) => {
+      {ids.slice(0, 3).map((id) => {
         const a = w.asks.find((x) => x.id === id);
         if (!a) return null;
         return (
@@ -147,6 +148,11 @@ function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => voi
           </div>
         );
       })}
+      {ids.length > 3 && (
+        <button className="mn-link" data-testid="questions-more" onClick={() => tabs.open("inbox")}>
+          and {ids.length - 3} more in the Inbox
+        </button>
+      )}
     </section>
   );
 }

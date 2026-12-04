@@ -417,3 +417,18 @@ button.mn-live-card:hover {
 .pj-open:hover {
   text-decoration: underline;
 }
+.mn-orch1 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  padding: 10px 0 4px;
+  font: 13px var(--font);
+  color: var(--mn-ink-2);
+}
+.mn .cx-chip {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--mn-ink-3);
+}

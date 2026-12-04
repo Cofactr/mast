@@ -34,43 +34,19 @@ function OrchStatus({ w, pid, onOpenAsk }: { w: World; pid: string; onOpenAsk: (
   const needs = w.asks.filter((a) => !a.res && a.project === pid);
   const planned = pid === "depot" || !!w.proj?.[pid]?.planned;
   const started = pid === "depot" || !!w.proj?.[pid]?.started;
-  const building = p.tickets.filter((t) => t.group === "build" && t.cells.build.state === "working");
   return (
-    <section className="cx-card mn-orch" data-testid="orch-status">
-      <header>
-        <b>Status</b>
-        <span className="cx-chip run">{started ? "watching" : "not started"}</span>
-        <span className="grow" />
-        <small>never approves or answers for you</small>
-      </header>
-      <ul>
-        <li>
-          <i className={`mn-sd mn-sd-${planned ? "done" : started ? "working" : "idle"}`} />
-          Planning
-          <span>
-            {planned ? "plan approved · 12 of 12 sheet rows decided" : started ? "working on the Human Doc questions" : "waiting to start"}
-          </span>
-        </li>
-        <li>
-          <i className={`mn-sd mn-sd-${planned ? "working" : "idle"}`} />
-          Design<span>{planned ? `${p.designDone} of ${p.designTotal} done` : "—"}</span>
-        </li>
-        <li>
-          <i className={`mn-sd mn-sd-${planned ? "working" : "idle"}`} />
-          Tickets
-          <span>{planned ? `${p.merged} of ${p.total} merged · ${building.length} being built · ${needs.length} need you` : "—"}</span>
-        </li>
-      </ul>
+    <section className="mn-orch1" data-testid="orch-status">
+      <span>{started ? "watching" : "not started"}</span>
+      {planned && (
+        <span>
+          {p.merged} of {p.total} merged
+        </span>
+      )}
+      <span>{needs.length > 0 ? `${needs.length} need you` : "nothing needs you"}</span>
       {needs.length > 0 && (
-        <div className="mn-orch-needs" data-testid="orch-needs">
-          <b>Needs you:</b>
-          {needs.slice(0, 4).map((a) => (
-            <button key={a.id} className="mn-chip" onClick={() => onOpenAsk(a.id)}>
-              <i className="mn-wdot" /> {a.title}
-            </button>
-          ))}
-          {needs.length > 4 && <span className="mut">and {needs.length - 4} more in the inbox</span>}
-        </div>
+        <button className="mn-link" data-testid="orch-inbox" onClick={() => onOpenAsk(needs[0].id)}>
+          View in the Inbox
+        </button>
       )}
     </section>
   );

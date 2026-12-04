@@ -128,4 +128,15 @@ test.describe("frame, tabs and vitals", () => {
     await expect(page.getByTestId("since")).toHaveCount(0);
     await expect(page.getByTestId("new-dot")).toHaveCount(0);
   });
+
+  test("a coordinator chat has a one-line status, no chips, and shows three decisions with the rest counted", async ({ page }) => {
+    await open(page);
+    await palette(page, "Depot dashboard coordinator");
+    const status = page.getByTestId("orch-status");
+    await expect(status).toContainText("need you");
+    expect((await status.boundingBox())!.height).toBeLessThan(60);
+    await expect(page.locator(".mn-chip")).toHaveCount(0);
+    expect(await page.locator("[data-testid^=ask-]").count()).toBeLessThanOrEqual(3);
+    await expect(page.getByTestId("questions-more")).toContainText("more in the Inbox");
+  });
 });
