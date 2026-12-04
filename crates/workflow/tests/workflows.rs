@@ -48,7 +48,12 @@ fn validation_reports_graph_problems() {
 #[test]
 fn request_keys_are_bounded_and_parseable() {
     let key = request_key(&"a".repeat(200), "node:one", "item");
-    assert_eq!(key, "wf:5e49e11f8fafe002989:5e5cc658440f0f78234:item");
+    assert_eq!(key, "wf:h5e49e11f8fafe00298:h5e5cc658440f0f7823:item");
+    let hashed_part = parse_request_key(&key).unwrap().0;
+    assert_ne!(
+        request_key(&"a".repeat(200), "node", "item"),
+        request_key(hashed_part, "node", "item")
+    );
     assert!(key.len() <= 64);
     assert!(parse_request_key(&key).is_some());
     assert!(parse_request_key("wf:a:b:c:d").is_none());
@@ -135,7 +140,7 @@ fn patches_support_root_and_json_pointer_escapes() {
         {"op":"add", "path":"/a~1b", "value":{"~key":1}},
         {"op":"replace", "path":"/a~1b/~0key", "value":2},
         {"op":"add", "path":"/edges/-", "value":{"from":"item-end","on":"none","to":"end"}},
-        {"op":"remove", "path":"/edges/5"}
+        {"op":"remove", "path":format!("/edges/{}", d.edges.len())}
     ]))
     .unwrap();
     let result = apply_patch(&d, &operations).unwrap();
@@ -162,4 +167,29 @@ fn rejects_unknown_values_and_duplicate_edges() {
     ] {
         assert!(codes.iter().any(|c| c == code));
     }
+}
+
+#[test]
+fn loop_exits_and_body_entries_are_reachable() {
+    let mut d = fixture("issues");
+    assert!(validate(&d).is_empty(), "{:?}", validate(&d));
+    d.edges
+        .iter_mut()
+        .find(|e| e.from == "ci" && e.on == "failed")
+        .unwrap()
+        .loop_rule = None;
+    assert!(validate(&d).iter().any(|p| p.code == "uncapped_cycle"));
+    assert!(
+        validate(&d)
+            .iter()
+            .any(|p| p.code == "unreachable" && p.node.as_deref() == Some("escalate"))
+    );
+}
+
+#[test]
+fn duplicate_id_is_a_structured_parse_problem() {
+    let text = r#"{"version":1,"name":"sample","title":"Sample","trigger":{"kind":"none"},"start":"a","nodes":{"a":{"kind":"end","title":"First"},"a":{"kind":"end","title":"Second"}},"edges":[]}"#;
+    let problem = parse_definition(text).unwrap_err();
+    assert_eq!(problem.code, "duplicate_id");
+    assert_eq!(problem.node.as_deref(), Some("a"));
 }

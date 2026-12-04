@@ -5,12 +5,22 @@ export interface Node {
   kind: NodeKind; title: string; outcomes?: string[]; tp?: GateType; body?: { entry: string };
   board?: { col: string; group?: string; done?: string; need?: string; work?: string }; makes?: string;
   inputs?: Input[]; reviewer?: { type: 'human' | 'agent' | 'agent-then-human'; harness?: string; model?: string; skill?: string };
+  note?: string; prompt?: string; harness?: string; model?: string; perm?: 'safe' | 'auto' | 'manual'; workspace?: string; stayOpen?: boolean;
+  ask?: { kind: string; text: string; options?: { id: string; label: string }[]; priority?: string };
+  approve?: { by: string; destructive?: boolean }; when?: { flag: string; text: string };
+  over?: string; as?: string; concurrency?: number; target?: string; result?: string;
+  short?: string; sub?: string; side?: boolean; act?: string; stateIn?: string[]; stateOut?: string[];
+  timeout?: { after: string; outcome: string }; open?: string[]; done?: string; assist?: { harness: string; model: string };
+  join?: unknown; until?: unknown; retry?: unknown; records?: string;
   [key: string]: unknown;
 }
 export interface Edge { from: string; on: string; to: string; loop?: { cap?: number; onCap?: string; open?: boolean } }
 export interface Definition {
-  version: 1; name: string; title: string; trigger: { kind: 'linear' | 'github' | 'list' | 'none' | 'schedule' | 'webhook' | 'manual' | 'ticket' | 'queue'; [key: string]: unknown };
+  version: 1; name: string; title: string; trigger: { kind: 'linear' | 'github' | 'list' | 'none' | 'schedule' | 'webhook' | 'manual' | 'ticket' | 'queue'; source?: string; cron?: string; into?: string; maxParallel?: number; label?: string; [key: string]: unknown };
   start: string; nodes: Record<string, Node>; edges: Edge[]; [key: string]: unknown;
+  template?: string; orchestrator?: string; limits?: Record<string, number>;
+  state?: Record<string, { type: string; merge: string; scope?: string }>;
+  docs?: { id: string; title: string; note: string; step: string; mode: 'read' | 'write' | 'both'; art?: boolean }[];
 }
 export interface Layout { positions: Record<string, { x: number; y: number }> }
 export function reviewPosition(d: Definition, id: string): 'beforePr' | 'afterPr' | 'ambiguous' {
@@ -62,9 +72,9 @@ export function renderProse(d: Definition): string {
 export function managedInstructions(d: Definition): string { return `<!-- BEGIN MAST WORKFLOW -->\n${renderProse(d)}<!-- END MAST WORKFLOW -->\n`; }
 export async function requestKey(workflow: string, node: string, item: string): Promise<string> {
   async function part(value: string, role: string): Promise<string> {
-    if (/^[A-Za-z0-9_.-]{1,19}$/.test(value)) return value;
+    if (/^[A-Za-z0-9_.-]{1,19}$/.test(value) && !/^h[0-9a-f]{18}$/.test(value)) return value;
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${value}\0${role}`));
-    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 19);
+    return 'h' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 18);
   } return `wf:${await part(workflow, 'workflow')}:${await part(node, 'node')}:${await part(item, 'item')}`;
 }
 export function parseRequestKey(key: string): [string, string, string] | null {

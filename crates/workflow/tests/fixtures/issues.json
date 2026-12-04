@@ -55,7 +55,8 @@
         "col": "Checks"
       },
       "outcomes": [
-        "passed"
+        "passed",
+        "failed"
       ]
     },
     "merge": {
@@ -76,6 +77,14 @@
     "end": {
       "kind": "end",
       "title": "All issues complete"
+    },
+    "escalate": {
+      "kind": "gate",
+      "title": "Decide how to proceed",
+      "tp": "ask",
+      "outcomes": [
+        "answered"
+      ]
     }
   },
   "edges": [
@@ -108,6 +117,20 @@
       "on": "done",
       "to": "item-end",
       "from": "merge"
+    },
+    {
+      "from": "ci",
+      "on": "failed",
+      "to": "build",
+      "loop": {
+        "cap": 3,
+        "onCap": "escalate"
+      }
+    },
+    {
+      "from": "escalate",
+      "on": "answered",
+      "to": "item-end"
     }
   ]
 }

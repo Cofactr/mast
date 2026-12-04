@@ -15,8 +15,36 @@ pub struct Definition {
     #[serde(deserialize_with = "deserialize_nodes")]
     pub nodes: BTreeMap<String, Node>,
     pub edges: Vec<Edge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs: Option<Vec<Document>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<BTreeMap<String, StateField>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<BTreeMap<String, u32>>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Document {
+    pub id: String,
+    pub title: String,
+    pub note: String,
+    pub step: String,
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<bool>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct StateField {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub merge: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 fn deserialize_nodes<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -111,8 +139,46 @@ pub struct Node {
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_in: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_out: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<Timeout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assist: Option<Assistant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Timeout {
+    pub after: String,
+    pub outcome: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Assistant {
+    pub harness: String,
+    pub model: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Condition {
@@ -157,6 +223,14 @@ pub struct Body {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Board {
     pub col: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub need: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -540,8 +614,14 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
 /// Hash unsafe or long parts using the same SHA-256 and NUL separator as Mast's derive_id.
 pub fn request_key(workflow: &str, node: &str, item: &str) -> String {
     fn part(value: &str, role: &str) -> String {
+        let reserved = value.len() == 19
+            && value.starts_with('h')
+            && value[1..]
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
         if !value.is_empty()
             && value.len() <= 19
+            && !reserved
             && value
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
@@ -552,7 +632,7 @@ pub fn request_key(workflow: &str, node: &str, item: &str) -> String {
             hash.update(value.as_bytes());
             hash.update([0]);
             hash.update(role.as_bytes());
-            format!("{:x}", hash.finalize())[..19].to_owned()
+            format!("h{}", &format!("{:x}", hash.finalize())[..18])
         }
     }
     format!(

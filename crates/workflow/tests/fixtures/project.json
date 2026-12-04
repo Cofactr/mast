@@ -24,11 +24,9 @@
         "flag": "ui",
         "text": "Interface items"
       },
-      "board": {
-        "col": "Design"
-      },
       "outcomes": [
-        "done"
+        "designed",
+        "no_ui"
       ]
     },
     "build": {
@@ -59,7 +57,8 @@
         "col": "Review"
       },
       "outcomes": [
-        "approved"
+        "approved",
+        "changes_requested"
       ]
     },
     "item-end": {
@@ -69,6 +68,24 @@
     "end": {
       "kind": "end",
       "title": "Project complete"
+    },
+    "choose": {
+      "kind": "gate",
+      "title": "Choose a design",
+      "tp": "choose",
+      "inputs": [
+        "options"
+      ],
+      "outcomes": [
+        "chosen"
+      ],
+      "ask": {
+        "kind": "choose",
+        "text": "Choose a design."
+      },
+      "board": {
+        "col": "Design"
+      }
     }
   },
   "edges": [
@@ -76,11 +93,6 @@
       "on": "done",
       "to": "end",
       "from": "items"
-    },
-    {
-      "on": "done",
-      "to": "build",
-      "from": "design"
     },
     {
       "on": "done",
@@ -96,6 +108,29 @@
       "on": "approved",
       "to": "item-end",
       "from": "review"
+    },
+    {
+      "from": "design",
+      "on": "designed",
+      "to": "choose"
+    },
+    {
+      "from": "design",
+      "on": "no_ui",
+      "to": "build"
+    },
+    {
+      "from": "choose",
+      "on": "chosen",
+      "to": "build"
+    },
+    {
+      "from": "review",
+      "on": "changes_requested",
+      "to": "build",
+      "loop": {
+        "open": true
+      }
     }
   ]
 }
