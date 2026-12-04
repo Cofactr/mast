@@ -111,9 +111,15 @@ function Row({
           {row.gate?.kind === "contextReset" && <p className="mut">The agent needs a fresh session for this one. Use Mast to confirm.</p>}
           {writable && (
             <span className="mn-composer-row">
-              <button className="btn sm" data-testid={`queue-edit-btn-${row.id}`} disabled={hold} onClick={() => void begin()}>
-                {row.gate?.kind === "reviewRequired" ? "Review" : "Edit"}
-              </button>
+              {q.canEdit === false ? (
+                <span className="mut mn-hint" data-testid={`queue-edit-mast-${row.id}`}>
+                  Edit in Mast
+                </span>
+              ) : (
+                <button className="btn sm" data-testid={`queue-edit-btn-${row.id}`} disabled={hold} onClick={() => void begin()}>
+                  {row.gate?.kind === "reviewRequired" ? "Review" : "Edit"}
+                </button>
+              )}
               <button
                 className="btn sm"
                 aria-label="Move up"
@@ -158,9 +164,15 @@ function Row({
               <button
                 className="btn sm"
                 data-testid={`queue-remove-${row.id}`}
-                onClick={() => {
-                  if (!armedDel) return arm(setArmedDel);
-                  void run.go(() => q.remove(chatId, row.id), "Removed.");
+                onClick={async () => {
+                  const r = await run.go(
+                    () => q.remove(chatId, row.id),
+                    (x) => (x.status === "done" ? "Removed." : ""),
+                  );
+                  if (r.ok && r.value.status === "confirmationRequired") {
+                    run.reset();
+                    arm(setArmedDel);
+                  } else setArmedDel(false);
                 }}
               >
                 {armedDel ? "Press again to remove" : "Remove"}

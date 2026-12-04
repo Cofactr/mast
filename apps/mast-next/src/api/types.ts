@@ -6,7 +6,7 @@ import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { ActionsApi } from "./actions";
 import type { QueueApi } from "./queue";
-import type { QueueSnapshot } from "./contract";
+import type { QueueActionResult, QueueSnapshot } from "./contract";
 import type { ArtifactsApi } from "./artifacts";
 import type { WorkspaceSearchEvent, WorkspaceSearchRequest } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactDrift, ArtifactsSnapshot, ParsedArtifactContent } from "./contract-artifacts";
@@ -43,6 +43,10 @@ export interface MastApi {
   queue?: QueueApi;
   /** The bridge's queue read, with Read-only on or off. */
   watchQueue?(chatId: string, callback: (queue: QueueSnapshot) => void): () => void;
+  moveQueuedMessage?(chatId: string, id: string, toIndex: number): Promise<QueueActionResult>;
+  removeQueuedMessage?(chatId: string, id: string): Promise<QueueActionResult>;
+  sendQueuedMessageNow?(chatId: string, id: string): Promise<QueueActionResult>;
+  steerQueuedMessageNow?(chatId: string, id: string): Promise<QueueActionResult>;
   /** Decision sheets, plans and option pages, with their writes. Absent until the bridge serves them; the views then say "Use Mast". */
   artifacts?: ArtifactsApi;
   /** The bridge's artifact reads: parsed content, drift, and a per-space stream with comments. */

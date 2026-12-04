@@ -66,3 +66,22 @@ test("the queue reads through the bridge and says Use Mast for changes", async (
   assert.equal(q.canWrite, false);
   await assert.rejects(q.remove("c", "m"), /Use Mast/);
 });
+
+test("remove and send now pass the bridge's two-step answers through; an unapplied move says the queue changed", async () => {
+  let n = 0;
+  const q = queueFromBridge({
+    watchQueue: () => () => {},
+    moveQueuedMessage: async () => ({ status: "done", applied: false }),
+    removeQueuedMessage: async () => ({ status: ++n === 1 ? "confirmationRequired" : "done", applied: true }),
+    sendQueuedMessageNow: async () => ({ status: "confirmationRequired" }),
+    steerQueuedMessageNow: async () => ({ status: "done", applied: true }),
+  });
+  assert.equal(q.canWrite, true);
+  assert.equal(q.canEdit, false);
+  assert.deepEqual(await q.remove("c", "m"), { status: "confirmationRequired" });
+  assert.deepEqual(await q.remove("c", "m"), { status: "done" });
+  assert.deepEqual(await q.sendNow("c", "m"), { status: "confirmationRequired" });
+  await assert.rejects(q.move("c", "m", 0), /queue changed/);
+  await q.steer("c", "m");
+  await assert.rejects(q.beginEdit("c", "m"), /Use Mast/);
+});

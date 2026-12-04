@@ -33,6 +33,8 @@ export interface QueueState {
 export interface QueueApi {
   /** False while the bridge can only read the queue: the views list it and say "Use Mast" for changes. */
   canWrite?: boolean;
+  /** False while the bridge has no edit lease: Edit says "Use Mast" and the rest works. */
+  canEdit?: boolean;
   /** Calls back with the whole queue now and whenever it changes; works with Read-only on. Returns a function that stops. */
   watch(chatId: string, callback: (state: QueueState) => void): () => void;
   /** Take the edit lease on a row. The row will not be sent while it is held. */
@@ -42,7 +44,8 @@ export interface QueueApi {
   /** Release the lease without a change. */
   cancelEdit(chatId: string, id: string, leaseId: string): Promise<void>;
   move(chatId: string, id: string, toIndex: number): Promise<void>;
-  remove(chatId: string, id: string): Promise<void>;
+  /** The first call asks; the same call again removes the row. */
+  remove(chatId: string, id: string): Promise<{ status: "confirmationRequired" | "done" }>;
   /** Stop the running turn and send this now. The first call asks; the same call again goes ahead. */
   sendNow(chatId: string, id: string): Promise<{ status: "confirmationRequired" | "sent" }>;
   /** Add this to the running turn. */

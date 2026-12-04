@@ -104,10 +104,18 @@ export function createMockQueue(deps: Deps) {
     remove: async (chatId, id) => {
       await wait(60);
       find(chatId, id);
+      const key = `rm:${chatId}:${id}`;
+      const first = asked.get(key);
+      if (first === undefined || Date.now() - first > 5000) {
+        asked.set(key, Date.now());
+        return { status: "confirmationRequired" };
+      }
+      asked.delete(key);
       set(
         chatId,
         get(chatId).filter((x) => x.id !== id),
       );
+      return { status: "done" };
     },
     sendNow: async (chatId, id) => {
       await wait();
