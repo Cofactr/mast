@@ -177,11 +177,43 @@ pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessag
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
+/// Definite refusals are replayed; an unknown engine outcome fails closed.
+pub(crate) enum GuardError {Definite(String),OutcomeUnknown(String)}
+impl From<String> for GuardError {fn from(value:String)->Self {Self::Definite(value)}}
+impl From<&str> for GuardError {fn from(value:&str)->Self {Self::Definite(value.to_owned())}}
 fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
 fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:message.into()}}
 
-pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
+pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
+    /// Guard one extension command. `command_kind` must identify the immutable
+    /// command and its input; use a deterministic digest when inputs vary.
+    /// A pending record fails closed if dispatch succeeded but the process died
+    /// before it could persist the result.
+    pub(crate) async fn guarded<'a,F>(&'a self,command_kind:&str,operation_id:&str,dangerous:bool,action:F)->Result<serde_json::Value,CommandError>
+    where F:FnOnce(&'a Self)->Pin<Box<dyn Future<Output=Result<serde_json::Value,GuardError>>+Send+'a>> {
+        self.guarded_with_mode(command_kind,operation_id,dangerous,false,action).await
+    }
+    /// The store owns operation replay; no bridge-side pending record is used.
+    pub(crate) async fn guarded_store<'a,F>(&'a self,command_kind:&str,operation_id:&str,dangerous:bool,action:F)->Result<serde_json::Value,CommandError>
+    where F:FnOnce(&'a Self)->Pin<Box<dyn Future<Output=Result<serde_json::Value,GuardError>>+Send+'a>> {
+        self.guarded_with_mode(command_kind,operation_id,dangerous,true,action).await
+    }
+    async fn guarded_with_mode<'a,F>(&'a self,command_kind:&str,operation_id:&str,dangerous:bool,idempotent_store:bool,action:F)->Result<serde_json::Value,CommandError>
+    where F:FnOnce(&'a Self)->Pin<Box<dyn Future<Output=Result<serde_json::Value,GuardError>>+Send+'a>> {
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
+        let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
+        policy.require_writable().map_err(refused)?;
+        if command_kind.is_empty() || operation_id.is_empty() || operation_id.len()>64 {return Err(failed("Invalid command or operation ID."))}
+        if !idempotent_store {match policy.extension_status(operation_id,command_kind).map_err(failed)? {Some(Some(value))=>{if let Some(message)=value.get("error").and_then(serde_json::Value::as_str){return Err(failed(message))}return value.get("ok").cloned().ok_or_else(||failed("Invalid stored command result."))},Some(None)=>return Err(failed("The previous attempt has an unknown outcome; inspect the result before trying again.")),None=>{}}}
+        if !policy.confirm(command_kind,operation_id,dangerous) {return Ok(json!({"status":"confirmationRequired"}))}
+        policy.audit(&json!({"event":"commandAttempt","command":command_kind,"operationId":operation_id})).map_err(failed)?;
+        if !idempotent_store {policy.record_extension(operation_id,command_kind,None).map_err(failed)?;}
+        let result=match action(self).await {Ok(value)=>value,Err(GuardError::Definite(error))=>{if !idempotent_store {policy.record_extension(operation_id,command_kind,Some(json!({"error":error}))).map_err(failed)?;}return Err(failed(error))},Err(GuardError::OutcomeUnknown(error))=>return Err(failed(error))};
+        if !idempotent_store {policy.record_extension(operation_id,command_kind,Some(json!({"ok":result}))).map_err(failed)?;}
+        policy.audit(&json!({"event":"commandCompleted","command":command_kind,"operationId":operation_id})).map_err(failed)?;
+        Ok(result)
+    }
     pub async fn watch_queue(&self,chat_id:String)->Result<tokio::sync::mpsc::Receiver<QueueSnapshot>,String> {
         let mut source=self.runtime.watch_queue(&chat_id).await?;let (sender,receiver)=tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {while let Some(mut value)=source.recv().await {if let Some(object)=value.as_object_mut() {object.insert("chatId".into(),json!(chat_id));}if let Ok(frame)=serde_json::from_value(value) {if sender.send(frame).await.is_err(){break}}}});Ok(receiver)
