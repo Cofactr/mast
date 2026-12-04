@@ -76,6 +76,26 @@ impl Bridge {
 
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }
 
+    pub async fn transcript(&self, chat_id: &str) -> Result<Value, RpcError> {
+        let mut stream = subscribe(&self.client, methods::WATCH_DOC_MESSAGES, serde_json::json!({"chatId":chat_id})).await?;
+        let first = stream.recv().await.ok_or(RpcError::Closed)?;
+        let messages = first.get("reset").and_then(Value::as_array).cloned().ok_or_else(|| RpcError::Failed("transcript did not begin with a reset".into()))?;
+        Ok(serde_json::json!({"chatId":chat_id,"messages":messages,"historyPending":false}))
+    }
+
+    pub async fn vitals(&self) -> Value {
+        let snapshot = self.snapshot().await;
+        let chats = snapshot["chats"].as_array().cloned().unwrap_or_default();
+        let count = |status: &str| chats.iter().filter(|c|c["status"] == status).count();
+        let mut system = sysinfo::System::new_all();
+        system.refresh_memory(); system.refresh_cpu_usage();
+        tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
+        system.refresh_cpu_usage();
+        let disks = sysinfo::Disks::new_with_refreshed_list();
+        let free = disks.list().iter().find(|d|d.mount_point() == std::path::Path::new("/")).map(|d|d.available_space());
+        serde_json::json!({"working":count("working"),"waiting":count("waiting"),"idle":count("idle"),"cpuPercent":system.global_cpu_usage(),"memoryUsedBytes":system.used_memory(),"memoryTotalBytes":system.total_memory(),"diskFreeBytes":free,"accounts":snapshot["accounts"]})
+    }
+
     async fn publish(&self) { let _ = self.updates.send(serde_json::json!({"snapshot":self.snapshot().await})); }
 
     async fn watch(self: Arc<Self>, method: &'static str, mut stream: RpcSubscription) {

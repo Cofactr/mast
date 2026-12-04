@@ -47,4 +47,6 @@ async fn fake_engine_publishes_snapshot_delta() {
         }
     }).await.unwrap();
     assert_eq!(bridge.snapshot().await["decisions"].as_array().unwrap().len(), 1);
+    let vitals = bridge.vitals().await;
+    for key in ["working","waiting","idle","cpuPercent","memoryUsedBytes","memoryTotalBytes","diskFreeBytes","accounts"] { assert!(!vitals.get(key).is_none(), "{key}"); }
 }
