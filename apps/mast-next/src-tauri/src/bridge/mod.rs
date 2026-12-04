@@ -52,6 +52,23 @@ pub async fn call(client: &RpcClient, method: &str, params: Value) -> Result<Val
     client.call(method, params).await
 }
 
+/// Work Outline retries transient transport failures with the same parameters
+/// (crates/ui/src/work_outline/actions.rs `call_with_retry`).
+async fn call_outline(client:&RpcClient,method:&str,params:Value) -> Result<Value,RpcError> {
+    call_outline_with(params,|params|client.call(method,params)).await
+}
+async fn call_outline_with<F,Fut>(params:Value,mut call:F) -> Result<Value,RpcError>
+where F:FnMut(Value)->Fut,Fut:std::future::Future<Output=Result<Value,RpcError>> {
+    for attempt in 0..4 {
+        if attempt>0 {tokio::time::sleep(std::time::Duration::from_millis(250u64 << (attempt-1))).await;}
+        match call(params.clone()).await {
+            Err(error @ (RpcError::Transport(_) | RpcError::Closed)) if attempt<3 => {let _=error;},
+            result=>return result,
+        }
+    }
+    unreachable!()
+}
+
 fn validate_read_params(method: &str, params: &Value) -> Result<(), RpcError> {
     // Without this flag the engine may persist inherited branch marks for a PR.
     if method == methods::GET_DIFF_REVIEW_STATE && params.get("readOnly").and_then(Value::as_bool) != Some(true) {
@@ -94,6 +111,7 @@ struct State {
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
     interrupting:HashSet<String>,
     answered_inputs:HashMap<String,std::time::Instant>,
+    completion_conflicts:HashMap<String,String>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
     recent:Vec<Value>,
     workflow_frames:HashMap<String,Value>,
@@ -318,12 +336,12 @@ impl Bridge {
         let worktree=match worktree {Some(mast_proto::WorktreeChoice::CreateNew {name})=>{let name=name.trim();if name.is_empty(){return Err("Name the new worktree".into())}Some(mast_proto::WorktreeChoice::CreateNew {name:name.into()})},other=>other};
         let client=self.client.read().await.clone();
         let validation=mast_proto::ValidateExecutionConfigurationParams {scope:Some(mast_proto::ExecutionScope::WorkItem {work_item_id:item_id.into()}),..Default::default()};
-        let value=call(&client,methods::VALIDATE_EXECUTION_CONFIGURATION,serde_json::to_value(validation).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
+        let value=call_outline(&client,methods::VALIDATE_EXECUTION_CONFIGURATION,serde_json::to_value(validation).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
         let validation:mast_proto::ValidateExecutionConfigurationReply=serde_json::from_value(value).map_err(|e|e.to_string())?;
         if !validation.ok {return Err("Fix the execution configuration first.".into())}
         let params=mast_proto::CreateChatForWorkItemParams {work_item_id:item_id.into(),initial_prompt:mast_proto::WorkItemPrompt {text:prompt.into(),attachments:vec![]},config:Some(config),execution_override:None,worktree_choice:worktree,operation_id:operation_id.into(),parent_chat_id:None,target_device_id:None,account_id};
         policy.audit(&serde_json::json!({"event":"startChatAttempt","itemId":item_id,"operationId":operation_id})).map_err(|e|e.to_string())?;
-        let reply=client.call(actions::write_method(actions::WriteOperation::StartChat,false),serde_json::to_value(params).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
+        let reply=call_outline(&client,actions::write_method(actions::WriteOperation::StartChat,false),serde_json::to_value(params).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
         let decoded:mast_proto::CreateChatForWorkItemReply=serde_json::from_value(reply).map_err(|e|e.to_string())?;
         policy.audit(&serde_json::json!({"event":"startChatResult","itemId":item_id,"operationId":operation_id,"chatId":decoded.chat_id,"state":decoded.state})).map_err(|e|format!("Chat was created but audit failed: {e}"))?;
         serde_json::to_value(decoded).map_err(|e|e.to_string())
@@ -351,14 +369,16 @@ impl Bridge {
         if operation_id.is_empty() || operation_id.len()>64 {return Err("Invalid operation ID.".into())}
         let item={let state=self.state.read().await;state.outlines.values().flat_map(|o|&o.items).find(|item|item.id==*item_id && item.archived_at.is_none()).cloned().ok_or("Work item is unavailable.")?};
         let operation_id=operation_id.clone();
+        let conflict=self.state.read().await.completion_conflicts.get(&item.id).is_some_and(|id|id==&operation_id);
         let clean_title=|title:&str| -> Result<String,String> {let value:String=title.trim().chars().take(mast_proto::limits::MAX_TITLE_CHARS).collect();if value.is_empty(){Err("Enter a title.".into())}else{Ok(value)}};
         let mutation=match command {
             ItemCommand::SetStatus {status,operation_id,..}=>{
                 let status=match status {actions::ItemStatus::Active=>mast_proto::WorkItemStatus::Active,actions::ItemStatus::Completed=>mast_proto::WorkItemStatus::Completed};
                 let has_open=item.rollup.unresolved_user_action_count>0;
-                if item.status==status && !(has_open && status==mast_proto::WorkItemStatus::Completed) {return Ok(serde_json::json!({"status":"done"}))}
-                let resolve_open_requests=has_open && status==mast_proto::WorkItemStatus::Completed;
+                if item.status==status && !((has_open || conflict) && status==mast_proto::WorkItemStatus::Completed) {return Ok(serde_json::json!({"status":"done"}))}
+                let resolve_open_requests=(has_open || conflict) && status==mast_proto::WorkItemStatus::Completed;
                 if resolve_open_requests && !policy.confirm(&format!("complete:{}",item.id),&operation_id,true) {return Ok(serde_json::json!({"status":"confirmationRequired"}))}
+                let operation_id=if conflict {mast_proto::derive_id(&operation_id,"complete-confirm")} else {operation_id};
                 mast_proto::WorkOutlineMutation::UpdateWorkItem(mast_proto::UpdateWorkItemParams {work_item_id:item.id.clone(),changes:mast_proto::WorkItemChanges {status:Some(status),resolve_open_requests,..Default::default()},operation_id})
             },
             ItemCommand::CreateChild {title,operation_id,..}=>mast_proto::WorkOutlineMutation::CreateWorkItem(mast_proto::CreateWorkItemParams {space_id:item.space_id.clone(),parent_work_item_id:Some(item.id.clone()),placement:mast_proto::WorkOutlinePlacement::Last,title:clean_title(&title)?,description:None,status:None,operation_id}),
@@ -367,7 +387,17 @@ impl Bridge {
         };
         let params=serde_json::to_value(mutation).map_err(|e|e.to_string())?;
         policy.audit(&serde_json::json!({"event":"itemActionAttempt","itemId":item.id,"operationId":operation_id})).map_err(|e|e.to_string())?;
-        let reply=client.call(actions::write_method(actions::WriteOperation::WorkItem,false),params).await.map_err(|e|e.to_string())?;
+        let completing=params["op"]=="updateWorkItem" && params["changes"]["status"]=="completed" && params["changes"]["resolveOpenRequests"]!=true;
+        let reply=match call_outline(&client,actions::write_method(actions::WriteOperation::WorkItem,false),params).await {
+            Ok(reply)=>reply,
+            Err(RpcError::Failed(message)) if completing && mast_proto::WorkOutlineError::from_wire_message(&message).is_some_and(|error|error.code==mast_proto::WorkOutlineErrorCode::OpenUserActionRequests)=>{
+                self.state.write().await.completion_conflicts.insert(item.id.clone(),operation_id.clone());
+                policy.confirm(&format!("complete:{}",item.id),&operation_id,true);
+                return Ok(serde_json::json!({"status":"confirmationRequired"}));
+            },
+            Err(error)=>return Err(error.to_string()),
+        };
+        self.state.write().await.completion_conflicts.remove(&item.id);
         policy.audit(&serde_json::json!({"event":"itemActionSent","itemId":item.id,"operationId":operation_id})).map_err(|e|format!("Item was changed but audit failed: {e}"))?;
         Ok(serde_json::json!({"status":"done","itemId":reply.get("workItemId")}))
     }
@@ -605,6 +635,15 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn outline_transport_retries_preserve_params() {
+        let calls=std::sync::Mutex::new(Vec::new());
+        let result=call_outline_with(serde_json::json!({"operationId":"op-a"}),|params| {
+            let mut calls=calls.lock().unwrap();calls.push(params);let attempt=calls.len();
+            async move {if attempt==1 {Err(RpcError::Transport("offline".into()))} else {Ok(serde_json::json!({}))}}
+        }).await.unwrap();
+        assert_eq!(result,serde_json::json!({}));let calls=calls.lock().unwrap();assert_eq!(calls.len(),2);assert_eq!(calls[0],calls[1]);
+    }
     #[test]
     fn denies_mutation_and_unknown_methods() {
         for method in [methods::MUTATE, methods::WORK_OUTLINE_MUTATE, methods::STOP_ENGINE, "Unknown"] {
