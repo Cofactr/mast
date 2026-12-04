@@ -221,6 +221,9 @@ test.describe("item actions", () => {
     await page.getByTestId("act-submit").click();
     await expect(page.getByTestId("live-board")).toContainText("Check the printer queue");
     await page.getByTestId("actions-btn-DEP-4105").click();
+    // the card has a request open, so Mast asks first
+    await page.getByTestId("act-done").click();
+    await expect(page.getByTestId("act-done")).toContainText("Press again to mark done");
     await page.getByTestId("act-done").click();
     await expect(card).toHaveCount(0);
     await page.getByTestId("live-show-done").click();

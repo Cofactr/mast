@@ -1,6 +1,7 @@
 import type { ActionsApi } from "./actions.ts";
 import type {
   HarnessDescriptor,
+  ItemActionResult,
   Item,
   HarnessId,
   InterruptChatResult,
@@ -21,6 +22,10 @@ export interface BridgeWrites {
   harnesses?(): Promise<HarnessDescriptor[]>;
   models?(harness: HarnessId): Promise<ModelDescriptor[]>;
   startChat?(input: StartChatInput): Promise<StartChatResult>;
+  setItemStatus?(itemId: string, status: "active" | "completed", operationId: string): Promise<ItemActionResult>;
+  createChildItem?(parentId: string, title: string, operationId: string): Promise<ItemActionResult>;
+  renameItem?(itemId: string, title: string, operationId: string): Promise<ItemActionResult>;
+  archiveChat?(chatId: string): Promise<ItemActionResult>;
   respondToInput?(input: RespondToInput): Promise<RespondToInputResult>;
   interruptChat?(chatId: string): Promise<InterruptChatResult>;
 }
@@ -44,6 +49,14 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `m-${Date.now()}-${Math
 /** Adapt the real bridge to ActionsApi. A message keeps one id across retries of the same text, so Mast never sends it twice. */
 export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => []): ActionsApi {
   const ids = new Map<string, string>();
+  /** Run an item action under one operation id per action and arguments: a confirmation or a retry resends the same id, and a finished action starts fresh. */
+  const once = async (key: string, call: (operationId: string) => Promise<ItemActionResult>): Promise<ItemActionResult> => {
+    const operationId = ids.get(key) ?? newId();
+    ids.set(key, operationId);
+    const r = await call(operationId);
+    if (r.status === "done") ids.delete(key);
+    return r;
+  };
   return {
     sendMessage: async (chatId, text) => {
       if (!writes.sendMessage) return notYet();
@@ -90,10 +103,19 @@ export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => 
       ids.delete(key);
       return { chatId: r.chatId };
     },
-    setItemDone: notYet,
-    addChildItem: notYet,
-    renameItem: notYet,
-    archiveChat: notYet,
+    setItemDone: (itemId, done) =>
+      writes.setItemStatus
+        ? once(`status\n${itemId}\n${done}`, (op) => writes.setItemStatus!(itemId, done ? "completed" : "active", op))
+        : notYet(),
+    addChildItem: (parent, title) => {
+      const parentId = itemFor(parent, items());
+      if (!writes.createChildItem) return notYet();
+      if (!parentId) throw new Error("This project has no item to add to. Use Mast.");
+      return once(`child\n${parentId}\n${title}`, (op) => writes.createChildItem!(parentId, title, op));
+    },
+    renameItem: (itemId, title) =>
+      writes.renameItem ? once(`rename\n${itemId}\n${title}`, (op) => writes.renameItem!(itemId, title, op)) : notYet(),
+    archiveChat: (chatId) => (writes.archiveChat ? writes.archiveChat(chatId) : notYet()),
   };
 }
 /** The API with its writes adapted. It is the same object, not a copy: views compare transport.api with engineApi to know they run on the real bridge. The mock brings its own actions. */

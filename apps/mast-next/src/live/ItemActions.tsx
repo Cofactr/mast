@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useActions } from "../api/actions";
 import { useBridge } from "../api/bridge";
 import { useEscapeLayer } from "../escape";
-import { ReadOnlyHint, RunLine, useRun, useTwoPress } from "./act";
+import type { ActionResult } from "../api/actions";
+import { ReadOnlyHint, RunLine, useRun } from "./act";
 import { startChat } from "./StartChat";
 import "./act.css";
 
@@ -34,7 +35,8 @@ export function ItemActions({
   const [mode, setMode] = useState<Mode>("menu");
   const [text, setText] = useState("");
   const run = useRun(3000);
-  const two = useTwoPress();
+  // set when Mast asked for a confirmation: the next press of that same button goes ahead
+  const [ask, setAsk] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEscapeLayer(() => close(), shown);
   useEffect(() => {
@@ -47,16 +49,21 @@ export function ItemActions({
     setShown(false);
     setMode("menu");
     setText("");
-    two.disarm();
+    setAsk(null);
   };
   if (!item && !project && !chat) return null;
   const done = item ? DONE.test(item.status) : false;
   const target = item ? ({ kind: "item", id: item.id } as const) : project ? ({ kind: "project", id: project } as const) : null;
   const name = item?.title ?? chat?.title ?? "";
-  const doIt = async <T,>(fn: () => Promise<T>, text: string) => {
-    const r = await run.go(fn, text);
-    if (r.ok) close();
-    return r;
+  /** Run an action. When Mast asks for confirmation the button changes to "Press again…" for five seconds; pressing it sends the same action again. */
+  const doIt = async (key: string, fn: () => Promise<ActionResult>, text: string) => {
+    const r = await run.go(fn, (x) => (x.status === "done" ? text : ""));
+    if (!r.ok) return;
+    if (r.value.status === "confirmationRequired") {
+      run.reset();
+      setAsk(key);
+      setTimeout(() => setAsk((cur) => (cur === key ? null : cur)), 5000);
+    } else close();
   };
   return (
     <div className="mn-iactions" ref={box} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -92,9 +99,9 @@ export function ItemActions({
                 <button
                   role="menuitem"
                   data-testid="act-done"
-                  onClick={() => void doIt(() => api.setItemDone(item.id, !done), done ? "Marked active." : "Marked done.")}
+                  onClick={() => void doIt("done", () => api.setItemDone(item.id, !done), done ? "Marked active." : "Marked done.")}
                 >
-                  {done ? "Mark active" : "Mark done"}
+                  {ask === "done" ? "It has open requests. Press again to mark done" : done ? "Mark active" : "Mark done"}
                 </button>
               )}
               {target && (
@@ -118,9 +125,9 @@ export function ItemActions({
                 <button
                   role="menuitem"
                   data-testid="act-archive"
-                  onClick={() => two.press(() => void doIt(() => api.archiveChat(chat.id), "Archived."))}
+                  onClick={() => void doIt("archive", () => api.archiveChat(chat.id), "Archived.")}
                 >
-                  {two.armed ? "Press again to archive" : "Archive chat"}
+                  {ask === "archive" ? "Press again to archive" : "Archive chat"}
                 </button>
               )}
             </>
@@ -131,8 +138,8 @@ export function ItemActions({
                 e.preventDefault();
                 const t = text.trim();
                 if (!t || !target) return;
-                if (mode === "rename" && item) void doIt(() => api.renameItem(item.id, t), "Renamed.");
-                else void doIt(() => api.addChildItem(target, t), "Added.");
+                if (mode === "rename" && item) void doIt("rename", () => api.renameItem(item.id, t), "Renamed.");
+                else void doIt("child", () => api.addChildItem(target, t), "Added.");
               }}
             >
               <input

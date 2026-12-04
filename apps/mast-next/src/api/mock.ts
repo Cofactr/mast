@@ -300,7 +300,7 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
           }
         : p;
   // the engine recorded a step for some quote items; the rest have none
-  const step = (nodeId: string) => ({ nodeId, updatedAt: NOW - 3_600_000, setBy: "worker" });
+  const step = (nodeId: string) => ({ nodeId, updatedAt: NOW - 3_600_000, setBy: { kind: "agent" as const, deviceId: "mock" } });
   const stepped = extra.items.map((i) =>
     i.id === "QTE-11" ? { ...i, workflowStep: step("implement") } : i.id === "QTE-12" ? { ...i, workflowStep: step("review") } : i,
   );
@@ -456,6 +456,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       );
       watchers.get(chatId)?.forEach((f) => f());
     },
+    hasOpenRequests: (itemId) => decisions.some((d) => d.itemId === itemId),
     changed: () => {
       const now = new Set(chats.map((c) => c.id));
       const removedChats = [...knownChats].filter((id) => !now.has(id));

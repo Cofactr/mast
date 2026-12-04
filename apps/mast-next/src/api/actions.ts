@@ -42,6 +42,10 @@ export interface StartChatRequest {
   /** "new" starts the chat in its own worktree; "shared" works in the project's own checkout. */
   worktree: "new" | "shared";
 }
+export interface ActionResult {
+  status: "done" | "confirmationRequired";
+  itemId?: string | null;
+}
 /**
  * What Mast Next can ask Mast to do. Defined here, not in the contract: the bridge's write functions are adapted to this interface in one
  * place, so the views do not change when they land. Every call happens only with Read-only off. A rejected promise carries a message in
@@ -58,10 +62,11 @@ export interface ActionsApi {
   /** The harnesses that are installed and on. */
   harnesses(): Promise<HarnessOption[]>;
   models(harness: string): Promise<ModelChoice[]>;
-  setItemDone(itemId: string, done: boolean): Promise<void>;
-  addChildItem(parent: WorkTarget, title: string): Promise<{ itemId: string }>;
-  renameItem(itemId: string, title: string): Promise<void>;
-  archiveChat(chatId: string): Promise<void>;
+  /** "confirmationRequired": ask, then call again the same way to go ahead (finishing an item with open requests, archiving a chat). */
+  setItemDone(itemId: string, done: boolean): Promise<ActionResult>;
+  addChildItem(parent: WorkTarget, title: string): Promise<ActionResult>;
+  renameItem(itemId: string, title: string): Promise<ActionResult>;
+  archiveChat(chatId: string): Promise<ActionResult>;
 }
 
 /** The text shown wherever an action waits for Read-only to go off. */

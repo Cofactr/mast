@@ -42,12 +42,24 @@ export interface MockHost {
   /** Mark that prompt resolved. False when no such open prompt exists. */
   resolveInput(chatId: string, requestId: string): boolean;
   settle(chatId: string, messageId: string): void;
+  /** Whether the item has requests waiting on someone. */
+  hasOpenRequests(itemId: string): boolean;
   changed(): void;
 }
 const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 const busy = (c: Chat) => /work|run/i.test(c.status);
 let seq = 0;
 const asked = new Map<string, number>();
+/** The first call of a risky action asks; the same call again within five seconds goes ahead. */
+const confirmed = (key: string) => {
+  const first = asked.get(key);
+  if (first === undefined || Date.now() - first > 5000) {
+    asked.set(key, Date.now());
+    return false;
+  }
+  asked.delete(key);
+  return true;
+};
 
 /** The mock's actions: they change the mock's own state and tell subscribers, like the bridge will. A prompt or title starting "fail" is refused, for the failure paths. */
 export function createMockActions(host: MockHost): ActionsApi {
@@ -134,7 +146,9 @@ export function createMockActions(host: MockHost): ActionsApi {
     },
     setItemDone: async (itemId, done) => {
       await wait();
+      if (done && host.hasOpenRequests(itemId) && !confirmed(`done:${itemId}`)) return { status: "confirmationRequired" };
       update(itemId, { status: done ? "done" : "active", statusLabel: done ? "Done" : "Active", completedAt: done ? Date.now() : null });
+      return { status: "done" };
     },
     addChildItem: async (parent, title) => {
       await wait();
@@ -161,19 +175,22 @@ export function createMockActions(host: MockHost): ActionsApi {
       };
       host.setItems([...host.items(), item]);
       host.changed();
-      return { itemId: id };
+      return { status: "done", itemId: id };
     },
     renameItem: async (itemId, title) => {
       await wait();
       if (/^fail/i.test(title)) throw new Error("Mast could not rename that. Try again.");
       update(itemId, { title });
+      return { status: "done" };
     },
     archiveChat: async (chatId) => {
       await wait();
       chatOf(chatId);
+      if (!confirmed(`archive:${chatId}`)) return { status: "confirmationRequired" };
       host.setChats(host.chats().filter((c) => c.id !== chatId));
       host.setItems(host.items().map((i) => ({ ...i, chatIds: i.chatIds.filter((x) => x !== chatId) })));
       host.changed();
+      return { status: "done" };
     },
   };
 }

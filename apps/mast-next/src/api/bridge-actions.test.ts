@@ -76,3 +76,21 @@ test("a project launch starts on its top item with a stable operation id; a reje
   assert.equal(sent[0].operationId, sent[1].operationId);
   assert.notEqual(sent[1].operationId, sent[2].operationId);
 });
+test("a confirmation resends the same operation id; a finished action starts a new one", async () => {
+  const ops: string[] = [];
+  let answer: "confirmationRequired" | "done" = "confirmationRequired";
+  const a = bridgeActions({ setItemStatus: async (_i, _s, op) => (ops.push(op), { status: answer }) });
+  assert.equal((await a.setItemDone("i1", true)).status, "confirmationRequired");
+  answer = "done";
+  assert.equal((await a.setItemDone("i1", true)).status, "done");
+  await a.setItemDone("i1", true);
+  assert.equal(ops[0], ops[1]);
+  assert.notEqual(ops[1], ops[2]);
+});
+test("a child on a project goes under the project's top item", async () => {
+  let parent = "";
+  const items = [{ id: "root", projectId: "p", isProject: true, parentId: null }] as never;
+  const a = bridgeActions({ createChildItem: async (p) => ((parent = p), { status: "done", itemId: "n" }) }, () => items);
+  await a.addChildItem({ kind: "project", id: "p" }, "Check it");
+  assert.equal(parent, "root");
+});
