@@ -5,6 +5,7 @@ members = [
     "crates/theme",
     "crates/workflow",
     "crates/next-core",
+    "crates/next-runner",
     "crates/proto",
     "crates/preview",
     "crates/doc",

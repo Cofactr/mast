@@ -1,0 +1,23 @@
+[package]
+name = "mast-next-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mast-workflow = { path = "../workflow" }
+mast-next-core = { path = "../next-core" }
+mast-next-runtime = { path = "../next-runtime" }
+mast-proto.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+mast-doc.workspace = true

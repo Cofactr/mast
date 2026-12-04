@@ -1,0 +1,99 @@
+//! Storage boundary for durable runner transitions.
+
+use async_trait::async_trait;
+pub use mast_next_core::{Run, RunnerSnapshot, RunnerTransition, TransitionResult};
+
+/// Each mutation is atomic with its operation ledger entry. In particular,
+/// timeout and a human answer compete in the same transaction.
+#[async_trait]
+pub trait RunnerStore: Send + Sync {
+    async fn project_snapshot(
+        &self,
+        project_id: &str,
+    ) -> Result<mast_next_core::ProjectSnapshot, String>;
+    async fn snapshot(&self, run_id: &str) -> Result<RunnerSnapshot, String>;
+    async fn resumable_runs(&self) -> Result<Vec<Run>, String>;
+    async fn start_run(&self, operation_id: &str, run: Run) -> Result<(), String>;
+    async fn transition(
+        &self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult, String>;
+    async fn expire_ask(
+        &self,
+        operation_id: &str,
+        ask_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult, String>;
+}
+
+/// Serializes access to the product store's SQLite connection.
+pub struct CoreStore(pub std::sync::Mutex<mast_next_core::Store>);
+
+impl CoreStore {
+    pub fn new(store: mast_next_core::Store) -> Self {
+        Self(std::sync::Mutex::new(store))
+    }
+}
+
+#[async_trait]
+impl RunnerStore for CoreStore {
+    async fn project_snapshot(
+        &self,
+        project_id: &str,
+    ) -> Result<mast_next_core::ProjectSnapshot, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .project_snapshot(project_id)
+            .map_err(|e| e.to_string())
+    }
+    async fn snapshot(&self, run_id: &str) -> Result<RunnerSnapshot, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .runner_snapshot(run_id)
+            .map_err(|e| e.to_string())
+    }
+    async fn resumable_runs(&self) -> Result<Vec<Run>, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .resumable_runs()
+            .map_err(|e| e.to_string())
+    }
+    async fn start_run(&self, operation_id: &str, run: Run) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .start_run(operation_id, run)
+            .map_err(|e| e.to_string())
+    }
+    async fn transition(
+        &self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .apply_runner_transition(operation_id, expected_generation, transition)
+            .map_err(|e| e.to_string())
+    }
+    async fn expire_ask(
+        &self,
+        operation_id: &str,
+        ask_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .expire_ask_and_transition(operation_id, ask_id, expected_generation, transition)
+            .map_err(|e| e.to_string())
+    }
+}

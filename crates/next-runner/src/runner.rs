@@ -1,0 +1,1659 @@
+//! Workflow execution against a durable store and an agent runtime.
+
+use crate::{routing, store::RunnerStore};
+use mast_next_core::{
+    Ask, AskKind, AskOption, Chat as StoredChat, ChatRef, ChatState, NodeExecution, NodeState, Run,
+    RunPanel, RunState, RunnerSnapshot, RunnerTransition, TicketStatus, TransitionResult,
+};
+use mast_next_runtime::runtime::{ChatId, Runtime};
+use mast_proto::{AgentEvent, ChatConfig, DoneStatus, HarnessId, RunRequest, SandboxLevel};
+use mast_workflow::{Definition, Node};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RunnerError {
+    #[error("store: {0}")]
+    Store(String),
+    #[error("runtime: {0}")]
+    Runtime(String),
+    #[error("workflow: {0}")]
+    Workflow(String),
+}
+
+fn stable_id(parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    let hash = hash.finalize();
+    let mut result = String::from("next-");
+    for byte in &hash[..24] {
+        use std::fmt::Write;
+        let _ = write!(result, "{byte:02x}");
+    }
+    result
+}
+
+fn duration_ms(value: &str) -> Option<i64> {
+    let value = value.trim();
+    let split = value.find(|c: char| !c.is_ascii_digit())?;
+    let number: i64 = value[..split].parse().ok()?;
+    let multiplier = match value[split..].trim() {
+        "ms" => 1,
+        "s" | "sec" | "seconds" => 1_000,
+        "m" | "min" | "minutes" => 60_000,
+        "h" | "hours" => 3_600_000,
+        "d" | "days" => 86_400_000,
+        _ => return None,
+    };
+    number.checked_mul(multiplier).filter(|n| *n > 0)
+}
+
+fn empty_transition(snapshot: &RunnerSnapshot) -> RunnerTransition {
+    let mut run = snapshot.run.clone();
+    run.generation += 1;
+    if run.started_at.is_none() {
+        run.started_at = Some(chrono::Utc::now().to_rfc3339());
+    }
+    RunnerTransition {
+        run,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        chats: vec![],
+        tickets: vec![],
+    }
+}
+
+fn elapsed_ms(started_at: Option<&str>) -> Option<u64> {
+    let start = chrono::DateTime::parse_from_rfc3339(started_at?).ok()?;
+    u64::try_from(
+        chrono::Utc::now()
+            .signed_duration_since(start)
+            .num_milliseconds(),
+    )
+    .ok()
+}
+
+fn outcomes(node: &Node) -> &[String] {
+    node.outcomes.as_deref().unwrap_or(&[])
+}
+
+fn selected_outcome(node: &Node, result: Option<&str>) -> Option<String> {
+    let choices = outcomes(node);
+    if choices.len() == 1 {
+        return Some(choices[0].clone());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(result?).ok()?;
+    let selected = parsed.get("outcome")?.as_str()?;
+    choices
+        .iter()
+        .find(|value| value.as_str() == selected)
+        .cloned()
+}
+
+fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
+    let harness = match node.harness.as_deref() {
+        None | Some("claude") | Some("claude-code") => HarnessId::ClaudeCode,
+        Some("codex") => HarnessId::Codex,
+        Some("mock") => HarnessId::Mock,
+        Some(other) => serde_json::from_value(serde_json::Value::String(other.into()))
+            .map_err(|_| RunnerError::Workflow(format!("unsupported harness {other}")))?,
+    };
+    let reasoning = node
+        .extra
+        .get("reasoning")
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|error| RunnerError::Workflow(format!("invalid reasoning: {error}")))
+        })
+        .transpose()?;
+    let model_options = node
+        .extra
+        .get("modelOptions")
+        .map(|value| {
+            value
+                .as_object()
+                .cloned()
+                .ok_or_else(|| RunnerError::Workflow("modelOptions must be an object".into()))
+        })
+        .transpose()?
+        .unwrap_or_default();
+    Ok(ChatConfig {
+        harness,
+        model: mast_proto::resolve_model(harness, node.model.as_deref()),
+        reasoning,
+        model_options,
+        sandbox: SandboxLevel::WorkspaceWrite,
+        auto_approve: node.perm.as_deref() == Some("auto"),
+    })
+}
+
+fn stored_chat(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    node: &Node,
+    state: ChatState,
+) -> Result<StoredChat, RunnerError> {
+    let config = agent_config(node)?;
+    let harness = serde_json::to_value(config.harness)
+        .map_err(|error| RunnerError::Workflow(error.to_string()))?;
+    let reasoning = config
+        .reasoning
+        .map(|value| {
+            serde_json::to_value(value)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+        })
+        .flatten();
+    Ok(StoredChat {
+        id: execution
+            .chat
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("agent execution missing chat".into()))?
+            .chat_id
+            .clone(),
+        project_id: Some(snapshot.run.project_id.clone()),
+        ticket_id: snapshot.run.ticket_id.clone(),
+        role: Some("agent".into()),
+        name: node.title.clone(),
+        harness: harness.as_str().map(str::to_owned),
+        model: config.model,
+        reasoning,
+        model_options: config.model_options.into_iter().collect(),
+        state,
+        started_at: execution.started_at.clone(),
+        waiting_on_ask_id: None,
+    })
+}
+
+fn make_ask(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    node: &Node,
+    outcome_question: bool,
+) -> Ask {
+    let choices: Vec<(String, String)> = if outcome_question {
+        outcomes(node)
+            .iter()
+            .map(|value| (value.clone(), value.clone()))
+            .collect()
+    } else if let Some(options) = node.ask.as_ref().and_then(|ask| ask.options.as_ref()) {
+        options
+            .iter()
+            .map(|option| (option.id.clone(), option.label.clone()))
+            .collect()
+    } else {
+        outcomes(node)
+            .iter()
+            .map(|value| (value.clone(), value.clone()))
+            .collect()
+    };
+    Ask {
+        id: stable_id(&[
+            "ask",
+            &execution.id,
+            if outcome_question { "outcome" } else { "gate" },
+        ]),
+        project_id: snapshot.run.project_id.clone(),
+        ticket_id: snapshot.run.ticket_id.clone(),
+        run_id: Some(snapshot.run.id.clone()),
+        node_id: Some(execution.node_id.clone()),
+        kind: if outcome_question {
+            AskKind::Question
+        } else {
+            match node
+                .ask
+                .as_ref()
+                .map(|ask| ask.kind.as_str())
+                .unwrap_or(node.kind.as_str())
+            {
+                "approve" | "review" => AskKind::Approval,
+                "handoff" => AskKind::ReadyToMerge,
+                _ => AskKind::Question,
+            }
+        },
+        title: if outcome_question {
+            "Which outcome?".into()
+        } else {
+            node.title.clone()
+        },
+        detail: if outcome_question {
+            "The agent did not select a declared outcome.".into()
+        } else {
+            node.ask
+                .as_ref()
+                .map(|ask| ask.text.clone())
+                .unwrap_or_else(|| node.title.clone())
+        },
+        options: choices
+            .into_iter()
+            .map(|(key, label)| AskOption {
+                key,
+                label,
+                danger: false,
+                primary: false,
+            })
+            .collect(),
+        owner_chat_id: None,
+        owner_role: None,
+        raised_at: None,
+        category: None,
+        destructive: node
+            .approve
+            .as_ref()
+            .and_then(|approval| approval.destructive)
+            .unwrap_or(false),
+        round: None,
+        inputs: node.inputs.clone().unwrap_or_default(),
+        batch_label: None,
+        resolution: None,
+    }
+}
+
+fn execution(snapshot: &RunnerSnapshot, node_id: &str) -> NodeExecution {
+    let visit = snapshot
+        .executions
+        .iter()
+        .filter(|entry| entry.node_id == node_id)
+        .map(|entry| entry.visit)
+        .max()
+        .map_or(0, |v| v + 1);
+    let id = stable_id(&["execution", &snapshot.run.id, node_id, &visit.to_string()]);
+    NodeExecution {
+        id,
+        run_id: snapshot.run.id.clone(),
+        node_id: node_id.into(),
+        state: NodeState::Planned,
+        chat: None,
+        visit,
+        command_id: None,
+        outcome: None,
+        started_at: Some(chrono::Utc::now().to_rfc3339()),
+        deadline_ms: None,
+        child_run_ids: vec![],
+        elapsed_ms: None,
+        panels: vec![],
+    }
+}
+
+fn complete(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    outcome: &str,
+) -> Result<RunnerTransition, RunnerError> {
+    let mut transition = empty_transition(snapshot);
+    let target = routing::route(
+        &snapshot.definition.definition,
+        &execution.node_id,
+        outcome,
+        &mut transition.run.loop_counts,
+    )
+    .map_err(|error| RunnerError::Workflow(error.to_string()))?;
+    let mut done = execution.clone();
+    done.state = NodeState::Completed;
+    done.outcome = Some(outcome.into());
+    done.elapsed_ms = elapsed_ms(done.started_at.as_deref());
+    transition.executions.push(done);
+    transition.run.current_node = Some(target);
+    transition.run.state = RunState::Running;
+    Ok(transition)
+}
+
+fn update_ticket(snapshot: &RunnerSnapshot, transition: &mut RunnerTransition) {
+    if let Some(ticket_id) = &transition.run.ticket_id {
+        if let Some(ticket) = snapshot
+            .tickets
+            .iter()
+            .find(|ticket| &ticket.id == ticket_id)
+        {
+            let mut ticket = ticket.clone();
+            ticket.node_id = transition.run.current_node.clone();
+            ticket.status = match transition.run.state {
+                RunState::Queued => TicketStatus::Queued,
+                RunState::Waiting => TicketStatus::Waiting,
+                RunState::Done | RunState::Completed => TicketStatus::Done,
+                RunState::Failed => TicketStatus::Failed,
+                RunState::Stopped => TicketStatus::Stopped,
+                RunState::Running => TicketStatus::Running,
+            };
+            if let Some(node) = ticket
+                .node_id
+                .as_ref()
+                .and_then(|id| snapshot.definition.definition.nodes.get(id))
+            {
+                ticket.group = node
+                    .board
+                    .as_ref()
+                    .and_then(|board| board.group.clone())
+                    .unwrap_or_else(|| node.title.clone());
+            }
+            ticket.updated_at = chrono::Utc::now().to_rfc3339();
+            transition.tickets.push(ticket);
+        }
+    }
+}
+
+/// A runner owns no authoritative progress: all claims, deadlines and routes
+/// are persisted before dispatch, so another instance can resume them.
+pub struct Runner {
+    store: Arc<dyn RunnerStore>,
+    runtime: Arc<dyn Runtime>,
+    active: Mutex<HashSet<String>>,
+}
+
+impl Runner {
+    pub fn new(store: Arc<dyn RunnerStore>, runtime: Arc<dyn Runtime>) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            runtime,
+            active: Mutex::new(HashSet::new()),
+        })
+    }
+
+    pub async fn start_run(
+        self: &Arc<Self>,
+        operation_id: &str,
+        run: Run,
+    ) -> Result<(), RunnerError> {
+        if operation_id.is_empty() {
+            return Err(RunnerError::Workflow("operation id is empty".into()));
+        }
+        let project = self
+            .store
+            .project_snapshot(&run.project_id)
+            .await
+            .map_err(RunnerError::Store)?;
+        let version = project
+            .workflow_versions
+            .iter()
+            .find(|version| {
+                version.id == run.workflow_version_id
+                    && version.workflow_id == project.project.workflow_id
+            })
+            .ok_or_else(|| {
+                RunnerError::Workflow("workflow version does not belong to project".into())
+            })?;
+        let definition = &version.definition;
+        self.validate(definition)?;
+        let start = run
+            .current_node
+            .as_deref()
+            .ok_or_else(|| RunnerError::Workflow("run has no start node".into()))?;
+        let valid_start = start == definition.start
+            || (run.ticket_id.is_some()
+                && definition.nodes.values().any(|node| {
+                    node.kind == "fanout"
+                        && node.body.as_ref().is_some_and(|body| body.entry == start)
+                }));
+        if !valid_start {
+            return Err(RunnerError::Workflow("invalid start node".into()));
+        }
+        let cwd = run
+            .cwd
+            .as_deref()
+            .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
+        let cwd = std::path::Path::new(cwd);
+        if !cwd.is_absolute()
+            || cwd
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(RunnerError::Workflow(
+                "cwd must be an absolute directory without parent components".into(),
+            ));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            if cwd.starts_with(PathBuf::from(home).join(".zeron")) {
+                return Err(RunnerError::Workflow(
+                    "cwd must not use Mast.app's data directory".into(),
+                ));
+            }
+        }
+        let mut component_path = PathBuf::new();
+        for component in cwd.components() {
+            component_path.push(component);
+            let metadata = std::fs::symlink_metadata(&component_path)
+                .map_err(|_| RunnerError::Workflow("cwd is not a directory".into()))?;
+            if metadata.file_type().is_symlink() {
+                return Err(RunnerError::Workflow(
+                    "cwd must not contain symbolic links".into(),
+                ));
+            }
+        }
+        if !cwd.is_dir() {
+            return Err(RunnerError::Workflow("cwd is not a directory".into()));
+        }
+        if run.generation != 0 || !matches!(run.state, RunState::Queued | RunState::Running) {
+            return Err(RunnerError::Workflow(
+                "new run must be queued or running at generation zero".into(),
+            ));
+        }
+        if project
+            .tickets
+            .iter()
+            .any(|ticket| ticket.flags.iter().any(|flag| flag.trim().is_empty()))
+        {
+            return Err(RunnerError::Workflow("ticket has an empty flag".into()));
+        }
+        if let Some(ticket_id) = &run.ticket_id {
+            let ticket = project
+                .tickets
+                .iter()
+                .find(|ticket| &ticket.id == ticket_id)
+                .ok_or_else(|| RunnerError::Workflow("ticket does not belong to project".into()))?;
+            if ticket.flags.iter().any(|flag| flag.trim().is_empty()) {
+                return Err(RunnerError::Workflow("ticket has an empty flag".into()));
+            }
+        }
+        for node in definition.nodes.values() {
+            if node
+                .when
+                .as_ref()
+                .is_some_and(|condition| condition.flag.trim().is_empty())
+            {
+                return Err(RunnerError::Workflow(
+                    "conditional node has an empty flag".into(),
+                ));
+            }
+            if node.kind == "agent" {
+                agent_config(node)?;
+            }
+        }
+        self.store
+            .start_run(&stable_id(&["start", operation_id]), run.clone())
+            .await
+            .map_err(RunnerError::Store)?;
+        self.schedule(run.id);
+        Ok(())
+    }
+
+    pub async fn resume_all(self: &Arc<Self>) -> Result<(), RunnerError> {
+        for run in self
+            .store
+            .resumable_runs()
+            .await
+            .map_err(RunnerError::Store)?
+        {
+            self.schedule(run.id);
+        }
+        Ok(())
+    }
+
+    fn validate(&self, definition: &Definition) -> Result<(), RunnerError> {
+        let problems = mast_workflow::validate(definition);
+        if !problems.is_empty() {
+            return Err(RunnerError::Workflow(format!(
+                "invalid definition: {problems:?}"
+            )));
+        }
+        routing::validate_loops(definition)
+            .map_err(|error| RunnerError::Workflow(error.to_string()))
+    }
+
+    fn schedule(self: &Arc<Self>, id: String) {
+        if !self
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone())
+        {
+            return;
+        }
+        let runner = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match runner.advance(&id).await {
+                    Ok(Advance::Finished) => break,
+                    Ok(Advance::Continue(children)) => {
+                        for child in children {
+                            runner.schedule(child);
+                        }
+                    }
+                    Err(_) => {
+                        if let Ok(snapshot) = runner.store.snapshot(&id).await {
+                            let mut transition = empty_transition(&snapshot);
+                            transition.run.state = RunState::Failed;
+                            let _ = runner.commit(&snapshot, transition).await;
+                        }
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            runner
+                .active
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+        });
+    }
+
+    async fn commit(
+        &self,
+        snapshot: &RunnerSnapshot,
+        mut transition: RunnerTransition,
+    ) -> Result<(), RunnerError> {
+        update_ticket(snapshot, &mut transition);
+        let payload = serde_json::to_string(&transition)
+            .map_err(|error| RunnerError::Store(error.to_string()))?;
+        let op = stable_id(&[
+            "transition",
+            &snapshot.run.id,
+            &snapshot.run.generation.to_string(),
+            &payload,
+        ]);
+        match self
+            .store
+            .transition(&op, snapshot.run.generation, transition)
+            .await
+            .map_err(RunnerError::Store)?
+        {
+            TransitionResult::Applied | TransitionResult::Replayed | TransitionResult::Conflict => {
+                Ok(())
+            }
+        }
+    }
+
+    /// Advance one durable step; useful for deterministic drivers and tests.
+    pub async fn advance(&self, run_id: &str) -> Result<Advance, RunnerError> {
+        let snapshot = self
+            .store
+            .snapshot(run_id)
+            .await
+            .map_err(RunnerError::Store)?;
+        if matches!(
+            snapshot.run.state,
+            RunState::Done | RunState::Completed | RunState::Failed | RunState::Stopped
+        ) {
+            return Ok(Advance::Finished);
+        }
+        self.validate(&snapshot.definition.definition)?;
+        let node_id = snapshot
+            .run
+            .current_node
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("run has no current node".into()))?;
+        let node = snapshot
+            .definition
+            .definition
+            .nodes
+            .get(node_id)
+            .ok_or_else(|| RunnerError::Workflow(format!("missing node {node_id}")))?;
+        let current = snapshot
+            .executions
+            .iter()
+            .filter(|entry| &entry.node_id == node_id && entry.state != NodeState::Completed)
+            .max_by_key(|entry| entry.visit);
+        let Some(current) = current else {
+            let mut transition = empty_transition(&snapshot);
+            transition.executions.push(execution(&snapshot, node_id));
+            self.commit(&snapshot, transition).await?;
+            return Ok(Advance::Continue(vec![]));
+        };
+        if current.state == NodeState::Planned {
+            if let Some(condition) = &node.when {
+                let ticket = snapshot
+                    .run
+                    .ticket_id
+                    .as_ref()
+                    .and_then(|id| snapshot.tickets.iter().find(|ticket| &ticket.id == id))
+                    .ok_or_else(|| {
+                        RunnerError::Workflow("conditional node requires a ticket".into())
+                    })?;
+                if !ticket.flags.contains(&condition.flag) {
+                    let outcome = format!("no_{}", condition.flag);
+                    self.commit(&snapshot, complete(&snapshot, current, &outcome)?)
+                        .await?;
+                    return Ok(Advance::Continue(vec![]));
+                }
+            }
+        }
+        match node.kind.as_str() {
+            "agent" => self.agent(&snapshot, current, node).await?,
+            "gate" | "review" | "ask" => self.gate(&snapshot, current, node).await?,
+            "fanout" => return self.fanout(&snapshot, current, node).await,
+            "end" => {
+                let mut transition = empty_transition(&snapshot);
+                let mut done = current.clone();
+                done.state = NodeState::Completed;
+                done.outcome = node.result.clone();
+                done.elapsed_ms = elapsed_ms(done.started_at.as_deref());
+                transition.executions.push(done);
+                transition.run.state = if node.result.as_deref() == Some("failure") {
+                    RunState::Failed
+                } else {
+                    RunState::Completed
+                };
+                transition.run.elapsed_ms = elapsed_ms(transition.run.started_at.as_deref());
+                self.commit(&snapshot, transition).await?;
+                return Ok(Advance::Continue(vec![]));
+            }
+            other => {
+                return Err(RunnerError::Workflow(format!(
+                    "unsupported node kind {other}"
+                )));
+            }
+        }
+        Ok(Advance::Continue(vec![]))
+    }
+
+    async fn agent(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+    ) -> Result<(), RunnerError> {
+        if current.state == NodeState::Planned {
+            let mut transition = empty_transition(snapshot);
+            let mut next = current.clone();
+            next.state = NodeState::Running;
+            next.chat = Some(ChatRef {
+                chat_id: stable_id(&["chat", &current.id]),
+            });
+            next.command_id = Some(stable_id(&["command", &current.id]));
+            transition
+                .chats
+                .push(stored_chat(snapshot, &next, node, ChatState::Working)?);
+            transition.run.panels.push(RunPanel::Agent {
+                id: stable_id(&["panel", &current.id]),
+                node_id: current.node_id.clone(),
+                title: node.title.clone(),
+                summary: None,
+                verbs: vec![],
+                state: None,
+                progress: None,
+            });
+            transition.executions.push(next);
+            return self.commit(snapshot, transition).await;
+        }
+        if current.state == NodeState::Waiting {
+            return self.resolve_ask(snapshot, current, node, true).await;
+        }
+        let chat_id = ChatId(
+            current
+                .chat
+                .as_ref()
+                .ok_or_else(|| RunnerError::Workflow("agent execution missing chat".into()))?
+                .chat_id
+                .clone(),
+        );
+        let command = current
+            .command_id
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("agent execution missing command".into()))?;
+        let cwd = snapshot
+            .run
+            .cwd
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
+        if node.workspace.as_deref() == Some("worktree") {
+            return Err(RunnerError::Workflow("worktree execution is unavailable until the checkout can be persisted".into()));
+        }
+        let config = agent_config(node)?;
+        self.runtime
+            .create_chat(&chat_id, PathBuf::from(cwd), Some(config.clone()))
+            .await
+            .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        let mut events = self
+            .runtime
+            .watch_events(&chat_id, 0)
+            .await
+            .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        let choices = outcomes(node).join(", ");
+        let prompt = format!(
+            "{}\n\nFinish with a JSON object containing an outcome field. Choose exactly one of: {}.",
+            node.prompt.as_deref().unwrap_or(""),
+            choices
+        );
+        let request = RunRequest {
+            prompt,
+            harness: Some(config.harness),
+            model: config.model,
+            reasoning: config.reasoning,
+            model_options: config.model_options,
+            cwd: cwd.clone(),
+            sandbox: config.sandbox,
+            auto_approve: config.auto_approve,
+            attachments: vec![],
+            worktree: None,
+            resume: None,
+            instructions: None,
+        };
+        self.runtime
+            .run(
+                &chat_id,
+                command,
+                request,
+                stable_id(&["message", &current.id]),
+            )
+            .await
+            .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
+            let event = event.map_err(|error| RunnerError::Runtime(error.to_string()))?;
+            if let AgentEvent::Done { status, result, .. } = event.event {
+                if status != DoneStatus::Completed {
+                    let mut transition = empty_transition(snapshot);
+                    let mut failed = current.clone();
+                    failed.state = NodeState::Failed;
+                    transition
+                        .chats
+                        .push(stored_chat(snapshot, current, node, ChatState::Error)?);
+                    transition.executions.push(failed);
+                    transition.run.state = RunState::Failed;
+                    return self.commit(snapshot, transition).await;
+                }
+                if let Some(outcome) = selected_outcome(node, result.as_deref()) {
+                    let mut transition = complete(snapshot, current, &outcome)?;
+                    transition
+                        .chats
+                        .push(stored_chat(snapshot, current, node, ChatState::Idle)?);
+                    return self.commit(snapshot, transition).await;
+                }
+                let mut transition = empty_transition(snapshot);
+                let mut waiting = current.clone();
+                waiting.state = NodeState::Waiting;
+                let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
+                chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
+                transition.chats.push(chat);
+                transition.executions.push(waiting);
+                transition
+                    .asks
+                    .push(make_ask(snapshot, current, node, true));
+                transition.run.state = RunState::Waiting;
+                return self.commit(snapshot, transition).await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn gate(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+    ) -> Result<(), RunnerError> {
+        if current.state == NodeState::Planned {
+            let mut transition = empty_transition(snapshot);
+            let mut waiting = current.clone();
+            waiting.state = NodeState::Waiting;
+            if let Some(timeout) = &node.timeout {
+                let duration = duration_ms(&timeout.after).ok_or_else(|| {
+                    RunnerError::Workflow(format!("invalid timeout {}", timeout.after))
+                })?;
+                waiting.deadline_ms = Some(
+                    chrono::Utc::now()
+                        .timestamp_millis()
+                        .checked_add(duration)
+                        .ok_or_else(|| RunnerError::Workflow("timeout overflow".into()))?,
+                );
+            }
+            transition.executions.push(waiting);
+            transition
+                .asks
+                .push(make_ask(snapshot, current, node, false));
+            if let Some(ask) = transition.asks.last() {
+                transition.run.panels.push(RunPanel::Gate {
+                    id: stable_id(&["panel", &current.id]),
+                    node_id: current.node_id.clone(),
+                    ask_id: ask.id.clone(),
+                    title: ask.title.clone(),
+                    detail: ask.detail.clone(),
+                });
+            }
+            transition.run.state = RunState::Waiting;
+            return self.commit(snapshot, transition).await;
+        }
+        self.resolve_ask(snapshot, current, node, false).await
+    }
+
+    async fn resolve_ask(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+        outcome_question: bool,
+    ) -> Result<(), RunnerError> {
+        let ask_id = make_ask(snapshot, current, node, outcome_question).id;
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.id == ask_id)
+            .ok_or_else(|| RunnerError::Workflow("waiting execution has no ask".into()))?;
+        if let Some(answer) = &ask.resolution {
+            let outcome = if outcomes(node).len() == 1 {
+                &outcomes(node)[0]
+            } else {
+                &answer.key
+            };
+            let mut transition = complete(snapshot, current, outcome)?;
+            if outcome_question {
+                transition
+                    .chats
+                    .push(stored_chat(snapshot, current, node, ChatState::Idle)?);
+            }
+            return self.commit(snapshot, transition).await;
+        }
+        if let (Some(deadline), Some(timeout)) = (current.deadline_ms, node.timeout.as_ref()) {
+            if chrono::Utc::now().timestamp_millis() >= deadline {
+                let mut transition = complete(snapshot, current, &timeout.outcome)?;
+                update_ticket(snapshot, &mut transition);
+                let op = stable_id(&["expire", &snapshot.run.id, &current.id]);
+                self.store
+                    .expire_ask(&op, &ask_id, snapshot.run.generation, transition)
+                    .await
+                    .map_err(RunnerError::Store)?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn fanout(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+    ) -> Result<Advance, RunnerError> {
+        let entry = node
+            .body
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("fan-out missing body entry".into()))?
+            .entry
+            .clone();
+        if current.state == NodeState::Planned {
+            let mut transition = empty_transition(snapshot);
+            let mut waiting = current.clone();
+            waiting.state = NodeState::Waiting;
+            waiting.child_run_ids = snapshot
+                .tickets
+                .iter()
+                .map(|ticket| stable_id(&["child", &current.id, &ticket.id]))
+                .collect();
+            transition.executions.push(waiting);
+            transition.run.state = RunState::Waiting;
+            self.commit(snapshot, transition).await?;
+            return Ok(Advance::Continue(vec![]));
+        }
+        if snapshot.child_runs.iter().any(|run| {
+            current.child_run_ids.contains(&run.id)
+                && matches!(run.state, RunState::Failed | RunState::Stopped)
+        }) {
+            let mut transition = empty_transition(snapshot);
+            transition.run.state = RunState::Failed;
+            self.commit(snapshot, transition).await?;
+            return Ok(Advance::Continue(vec![]));
+        }
+        let completed: HashSet<&str> = snapshot
+            .child_runs
+            .iter()
+            .filter(|run| matches!(run.state, RunState::Completed | RunState::Done))
+            .filter_map(|run| run.ticket_id.as_deref())
+            .collect();
+        let active = snapshot
+            .child_runs
+            .iter()
+            .filter(|run| {
+                current.child_run_ids.contains(&run.id)
+                    && !matches!(
+                        run.state,
+                        RunState::Completed | RunState::Done | RunState::Failed | RunState::Stopped
+                    )
+            })
+            .count();
+        if current.child_run_ids.iter().all(|id| {
+            snapshot.child_runs.iter().any(|run| {
+                &run.id == id && matches!(run.state, RunState::Completed | RunState::Done)
+            })
+        }) {
+            let outcome = outcomes(node)
+                .first()
+                .ok_or_else(|| RunnerError::Workflow("fan-out missing outcome".into()))?;
+            self.commit(snapshot, complete(snapshot, current, outcome)?)
+                .await?;
+            return Ok(Advance::Continue(vec![]));
+        }
+        let slots = node.concurrency.unwrap_or(1).max(1) as usize;
+        let mut transition = empty_transition(snapshot);
+        for ticket in &snapshot.tickets {
+            if transition.child_runs.len() + active >= slots {
+                break;
+            }
+            let child_id = stable_id(&["child", &current.id, &ticket.id]);
+            if !current.child_run_ids.contains(&child_id)
+                || snapshot.child_runs.iter().any(|run| run.id == child_id)
+            {
+                continue;
+            }
+            if snapshot.dependencies.iter().any(|dependency| {
+                dependency.ticket_id == ticket.id
+                    && !completed.contains(dependency.depends_on_ticket_id.as_str())
+            }) {
+                continue;
+            }
+            let mut child = snapshot.run.clone();
+            child.id = child_id;
+            child.ticket_id = Some(ticket.id.clone());
+            child.parent_run_id = Some(snapshot.run.id.clone());
+            child.parent_execution_id = Some(current.id.clone());
+            child.current_node = Some(entry.clone());
+            child.state = RunState::Running;
+            child.generation = 0;
+            child.loop_counts = BTreeMap::new();
+            transition.child_runs.push(child);
+        }
+        let children: Vec<String> = transition
+            .child_runs
+            .iter()
+            .map(|run| run.id.clone())
+            .collect();
+        if children.is_empty() && active == 0 {
+            return Err(RunnerError::Workflow(
+                "fan-out dependencies cannot make progress".into(),
+            ));
+        }
+        if !children.is_empty() {
+            self.commit(snapshot, transition).await?;
+        }
+        Ok(Advance::Continue(children))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Advance {
+    Continue(Vec<String>),
+    Finished,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::CoreStore;
+    use async_trait::async_trait;
+    use mast_next_core::{AskResolution, Project, Store, Workflow, WorkflowVersion};
+    use mast_next_runtime::runtime::{RuntimeError, RuntimeEvent, SendOutcome};
+    use mast_proto::{Chat, ChatConfig, Session};
+    use std::collections::{HashMap, HashSet};
+    use tokio::sync::mpsc;
+
+    #[derive(Default)]
+    struct FakeRuntime {
+        commands: Mutex<HashSet<String>>,
+        events: Mutex<HashMap<String, Vec<RuntimeEvent>>>,
+        watchers: Mutex<HashMap<String, Vec<mpsc::Sender<Result<RuntimeEvent, RuntimeError>>>>>,
+        configs: Mutex<HashMap<String, ChatConfig>>,
+        invalid_result: std::sync::atomic::AtomicBool,
+    }
+    #[async_trait]
+    impl Runtime for FakeRuntime {
+        async fn shutdown(&self) {}
+        async fn create_chat(
+            &self,
+            id: &ChatId,
+            _: PathBuf,
+            config: Option<ChatConfig>,
+        ) -> Result<(), RuntimeError> {
+            self.configs.lock().unwrap().insert(
+                id.0.clone(),
+                config.ok_or_else(|| RuntimeError::Engine("missing chat config".into()))?,
+            );
+            Ok(())
+        }
+        async fn send_message(
+            &self,
+            id: &ChatId,
+            operation_id: &str,
+            request: RunRequest,
+            message_id: String,
+        ) -> Result<SendOutcome, RuntimeError> {
+            self.command(
+                id,
+                operation_id,
+                mast_doc::SessionCommandPayload::Run {
+                    request,
+                    message_id,
+                },
+            )
+            .await?;
+            Ok(SendOutcome::Started)
+        }
+        async fn command(
+            &self,
+            id: &ChatId,
+            operation_id: &str,
+            command: mast_doc::SessionCommandPayload,
+        ) -> Result<String, RuntimeError> {
+            if self.commands.lock().unwrap().insert(operation_id.into()) {
+                let outcome = match command {
+                    mast_doc::SessionCommandPayload::Run { request, .. } => request
+                        .prompt
+                        .rsplit_once("Choose exactly one of: ")
+                        .and_then(|(_, choices)| choices.trim_end_matches('.').split(", ").next())
+                        .unwrap_or("ready")
+                        .to_string(),
+                    _ => "ready".into(),
+                };
+                let result = if self
+                    .invalid_result
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    None
+                } else {
+                    Some(serde_json::json!({"outcome":outcome}).to_string())
+                };
+                let event = RuntimeEvent {
+                    sequence: 1,
+                    event: AgentEvent::Done {
+                        status: DoneStatus::Completed,
+                        result,
+                        error: None,
+                        session_id: None,
+                    },
+                };
+                self.events
+                    .lock()
+                    .unwrap()
+                    .entry(id.0.clone())
+                    .or_default()
+                    .push(event.clone());
+                if let Some(watchers) = self.watchers.lock().unwrap().get(&id.0) {
+                    for watcher in watchers {
+                        let _ = watcher.try_send(Ok(event.clone()));
+                    }
+                }
+            }
+            Ok(operation_id.into())
+        }
+        async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError> {
+            Ok(mpsc::channel(1).1)
+        }
+        async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError> {
+            Ok(mpsc::channel(1).1)
+        }
+        async fn watch_transcript(
+            &self,
+            _: &ChatId,
+        ) -> Result<mpsc::Receiver<serde_json::Value>, RuntimeError> {
+            Ok(mpsc::channel(1).1)
+        }
+        async fn watch_events(
+            &self,
+            id: &ChatId,
+            after: u64,
+        ) -> Result<mpsc::Receiver<Result<RuntimeEvent, RuntimeError>>, RuntimeError> {
+            let (tx, rx) = mpsc::channel(16);
+            for event in self
+                .events
+                .lock()
+                .unwrap()
+                .get(&id.0)
+                .into_iter()
+                .flatten()
+                .filter(|event| event.sequence > after)
+            {
+                let _ = tx.try_send(Ok(event.clone()));
+            }
+            self.watchers
+                .lock()
+                .unwrap()
+                .entry(id.0.clone())
+                .or_default()
+                .push(tx);
+            Ok(rx)
+        }
+    }
+
+    fn definition() -> Definition {
+        mast_workflow::parse_definition(r#"{"version":1,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"agent","nodes":{"agent":{"kind":"agent","title":"Agent","harness":"mock","model":"mock-1","reasoning":"high","modelOptions":{"context":"test"},"prompt":"Plan","outcomes":["ready"]},"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"agent","on":"ready","to":"gate"},{"from":"gate","on":"approved","to":"done"}]}"#).unwrap()
+    }
+
+    fn setup_workflow(directory: &std::path::Path, definition: Definition) -> Arc<CoreStore> {
+        let mut store = Store::open(directory).unwrap();
+        let project: Project = serde_json::from_value(
+            serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"}),
+        )
+        .unwrap();
+        let start = definition.start.clone();
+        store
+            .create_project(
+                "project",
+                project,
+                Workflow {
+                    id: "workflow".into(),
+                    name: "Workflow".into(),
+                },
+                WorkflowVersion {
+                    id: "version".into(),
+                    workflow_id: "workflow".into(),
+                    definition,
+                    layout: None,
+                },
+            )
+            .unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":start,"cwd":directory.to_str().unwrap()})).unwrap();
+        store.start_run("start", run).unwrap();
+        Arc::new(CoreStore::new(store))
+    }
+
+    #[tokio::test]
+    async fn invalid_start_is_rejected_before_persisting_a_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let store = setup_workflow(&root, definition());
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "invalid".into();
+        run.current_node = Some("missing".into());
+        assert!(runner.start_run("bad-start", run.clone()).await.is_err());
+        run.current_node = Some("agent".into());
+        run.cwd = Some("relative".into());
+        assert!(runner.start_run("bad-cwd", run).await.is_err());
+        assert!(
+            store
+                .0
+                .lock()
+                .unwrap()
+                .project_snapshot("project")
+                .unwrap()
+                .runs
+                .iter()
+                .all(|run| run.id != "invalid")
+        );
+    }
+
+    #[tokio::test]
+    async fn start_and_resume_schedule_persisted_runs() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let store = setup_workflow(&root, definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "second".into();
+        runner.start_run("start-second", run).await.unwrap();
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .run
+                    .current_node
+                    .as_deref()
+                    == Some("gate")
+                    && store
+                        .snapshot("second")
+                        .await
+                        .unwrap()
+                        .run
+                        .current_node
+                        .as_deref()
+                        == Some("gate")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn timeout_routes_and_records_system_resolution() {
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"timeout","title":"Timeout","trigger":{"kind":"manual"},"start":"gate","nodes":{"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved","expired"],"timeout":{"after":"1ms","outcome":"expired"}},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"gate","on":"approved","to":"done"},{"from":"gate","on":"expired","to":"done"}]}"#).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let resolution = snapshot.asks[0].resolution.as_ref().unwrap();
+        assert_eq!((&*resolution.key, &*resolution.by), ("expired", "system"));
+        assert_eq!(snapshot.run.current_node.as_deref(), Some("done"));
+    }
+
+    #[tokio::test]
+    async fn review_loop_routes_to_cap_after_two_retries() {
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"review","title":"Review","trigger":{"kind":"manual"},"start":"review","nodes":{"review":{"kind":"review","title":"Review","reviewer":{"type":"human"},"outcomes":["approved","changes_requested"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"review","on":"approved","to":"done"},{"from":"review","on":"changes_requested","to":"review","loop":{"cap":2,"onCap":"done"}}]}"#).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        for _ in 0..16 {
+            runner.advance("run").await.unwrap();
+            let snapshot = store.snapshot("run").await.unwrap();
+            for ask in snapshot.asks.iter().filter(|ask| ask.resolution.is_none()) {
+                let option = ask
+                    .options
+                    .iter()
+                    .find(|option| option.key == "changes_requested")
+                    .unwrap();
+                store
+                    .0
+                    .lock()
+                    .unwrap()
+                    .resolve_ask(
+                        &format!("answer-{}", ask.id),
+                        &ask.id,
+                        AskResolution {
+                            key: option.key.clone(),
+                            label: option.label.clone(),
+                            by: "test".into(),
+                        },
+                    )
+                    .unwrap();
+            }
+            if snapshot.run.state == RunState::Completed {
+                break;
+            }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert_eq!(snapshot.asks.len(), 3);
+        assert_eq!(
+            snapshot
+                .run
+                .loop_counts
+                .values()
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_agent_outcome_raises_a_choice() {
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"choice","title":"Choice","trigger":{"kind":"manual"},"start":"agent","nodes":{"agent":{"kind":"agent","title":"Agent","harness":"mock","outcomes":["yes","no"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"agent","on":"yes","to":"done"},{"from":"agent","on":"no","to":"done"}]}"#).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .invalid_result
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime);
+        for _ in 0..3 {
+            runner.advance("run").await.unwrap();
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.asks[0].title, "Which outcome?");
+        assert_eq!(
+            snapshot.asks[0]
+                .options
+                .iter()
+                .map(|option| option.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["yes", "no"]
+        );
+        assert_eq!(snapshot.run.state, RunState::Waiting);
+    }
+
+    #[tokio::test]
+    async fn mock_harness_runs_through_embedded_runtime() {
+        assert_eq!(
+            std::env::var("MAST_NO_LOGIN_SHELL").as_deref(),
+            Ok("1"),
+            "disable login-shell discovery for this isolated test"
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let runtime = Arc::new(
+            mast_next_runtime::embedded::EmbeddedRuntime::start(root.join("engine"), port)
+                .await
+                .unwrap(),
+        );
+        let store = setup_workflow(&root.join("store"), definition());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..80 {
+            runner.advance("run").await.unwrap();
+            if store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref()
+                == Some("gate")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.current_node.as_deref(), Some("gate"));
+        let execution = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        assert_eq!(execution.outcome.as_deref(), Some("ready"));
+        println!("mock harness through embedded runtime: completed, outcome=ready");
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn restart_after_each_step_preserves_agent_and_gate() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let project: Project = serde_json::from_value(
+            serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"}),
+        )
+        .unwrap();
+        store
+            .create_project(
+                "project",
+                project,
+                Workflow {
+                    id: "workflow".into(),
+                    name: "Workflow".into(),
+                },
+                WorkflowVersion {
+                    id: "version".into(),
+                    workflow_id: "workflow".into(),
+                    definition: definition(),
+                    layout: None,
+                },
+            )
+            .unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"agent","cwd":directory.path().to_str().unwrap()})).unwrap();
+        store.start_run("start", run).unwrap();
+        let store = Arc::new(CoreStore::new(store));
+        let runtime = Arc::new(FakeRuntime::default());
+        for _ in 0..16 {
+            let runner = Runner::new(store.clone(), runtime.clone());
+            let result = runner.advance("run").await.unwrap();
+            let snapshot = store.snapshot("run").await.unwrap();
+            if let Some(ask) = snapshot.asks.iter().find(|ask| ask.resolution.is_none()) {
+                let choice = &ask.options[0];
+                store
+                    .0
+                    .lock()
+                    .unwrap()
+                    .resolve_ask(
+                        "answer",
+                        &ask.id,
+                        AskResolution {
+                            key: choice.key.clone(),
+                            label: choice.label.clone(),
+                            by: "test".into(),
+                        },
+                    )
+                    .unwrap();
+            }
+            if result == Advance::Finished {
+                break;
+            }
+        }
+        assert_eq!(
+            store.snapshot("run").await.unwrap().run.state,
+            RunState::Completed
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+        let configs = runtime.configs.lock().unwrap();
+        let config = configs.values().next().unwrap();
+        assert_eq!(config.harness, HarnessId::Mock);
+        assert_eq!(config.model.as_deref(), Some("mock-1"));
+        assert_eq!(config.reasoning, Some(mast_proto::ReasoningLevel::High));
+        assert_eq!(config.model_options["context"], "test");
+        let snapshot = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        let chat = &snapshot.chats[0];
+        assert_eq!(chat.harness.as_deref(), Some("mock"));
+        assert_eq!(chat.model.as_deref(), Some("mock-1"));
+        assert_eq!(chat.reasoning.as_deref(), Some("high"));
+        assert_eq!(chat.model_options["context"], "test");
+    }
+
+    #[tokio::test]
+    async fn cofactr_fanout_runs_tickets_and_waits_for_humans() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let project: Project = serde_json::from_value(
+            serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"}),
+        )
+        .unwrap();
+        let definition = mast_workflow::parse_definition(include_str!(
+            "../../workflow/tests/fixtures/cofactr-project.json"
+        ))
+        .unwrap();
+        store
+            .create_project(
+                "project",
+                project,
+                Workflow {
+                    id: "workflow".into(),
+                    name: "Workflow".into(),
+                },
+                WorkflowVersion {
+                    id: "version".into(),
+                    workflow_id: "workflow".into(),
+                    definition,
+                    layout: None,
+                },
+            )
+            .unwrap();
+        for index in 0..6 {
+            let ticket = serde_json::from_value(serde_json::json!({"id":format!("ticket-{index}"),"projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            store
+                .add_ticket(&format!("ticket-{index}"), ticket, vec![])
+                .unwrap();
+        }
+        store
+            .add_dependency(
+                "dependency",
+                mast_next_core::TicketDependency {
+                    ticket_id: "ticket-1".into(),
+                    depends_on_ticket_id: "ticket-0".into(),
+                },
+            )
+            .unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"planning","cwd":directory.path().to_str().unwrap()})).unwrap();
+        store.start_run("start", run).unwrap();
+        let store = Arc::new(CoreStore::new(store));
+        let runtime = Arc::new(FakeRuntime::default());
+        let mut review_requested_changes = false;
+        for _ in 0..80 {
+            // Constructing a runner for each pass exercises recovery without
+            // retaining in-memory execution state.
+            let runner = Runner::new(store.clone(), runtime.clone());
+            for active in store.resumable_runs().await.unwrap() {
+                runner.advance(&active.id).await.unwrap();
+            }
+            let snapshot = store.0.lock().unwrap().project_snapshot("project").unwrap();
+            for ask in snapshot.asks.iter().filter(|ask| ask.resolution.is_none()) {
+                let option = if !review_requested_changes
+                    && ask.node_id.as_deref() == Some("review")
+                    && ask.ticket_id.as_deref() == Some("ticket-0")
+                {
+                    review_requested_changes = true;
+                    ask.options
+                        .iter()
+                        .find(|option| option.key == "changes_requested")
+                        .unwrap()
+                } else {
+                    &ask.options[0]
+                };
+                store
+                    .0
+                    .lock()
+                    .unwrap()
+                    .resolve_ask(
+                        &format!("answer-{}", ask.id),
+                        &ask.id,
+                        AskResolution {
+                            key: option.key.clone(),
+                            label: option.label.clone(),
+                            by: "test".into(),
+                        },
+                    )
+                    .unwrap();
+            }
+            let parent = store.snapshot("run").await.unwrap();
+            assert!(
+                parent
+                    .child_runs
+                    .iter()
+                    .filter(|run| !matches!(
+                        run.state,
+                        RunState::Completed | RunState::Done | RunState::Failed | RunState::Stopped
+                    ))
+                    .count()
+                    <= 4
+            );
+            if parent
+                .child_runs
+                .iter()
+                .any(|run| run.ticket_id.as_deref() == Some("ticket-1"))
+            {
+                assert!(
+                    parent
+                        .child_runs
+                        .iter()
+                        .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
+                            && run.state == RunState::Completed)
+                );
+            }
+            if parent.run.state == RunState::Completed {
+                break;
+            }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert_eq!(snapshot.child_runs.len(), 6);
+        assert!(
+            snapshot
+                .child_runs
+                .iter()
+                .all(|run| run.state == RunState::Completed)
+        );
+        assert!(review_requested_changes);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 15);
+    }
+
+    #[tokio::test]
+    #[ignore = "fixture-scale timing run; no performance threshold"]
+    async fn fixture_scale_run_records_timing() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../next-core/tests/fixtures/real/fixture.json"
+        ))
+        .unwrap();
+        let projects = fixture["projects"].as_array().unwrap();
+        let source_tickets = fixture["tickets"].as_array().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let definition = mast_workflow::parse_definition(include_str!(
+            "../../workflow/tests/fixtures/cofactr-project.json"
+        ))
+        .unwrap();
+        let started = std::time::Instant::now();
+        let mut root_ids = Vec::new();
+        let mut ticket_total = 0;
+        for (index, value) in projects.iter().enumerate() {
+            let project: Project = serde_json::from_value(value.clone()).unwrap();
+            let version = format!("version-{index}");
+            store
+                .create_project(
+                    &format!("project-{index}"),
+                    project.clone(),
+                    Workflow {
+                        id: project.workflow_id.clone(),
+                        name: "Workflow".into(),
+                    },
+                    WorkflowVersion {
+                        id: version.clone(),
+                        workflow_id: project.workflow_id.clone(),
+                        definition: definition.clone(),
+                        layout: None,
+                    },
+                )
+                .unwrap();
+            for item in 0..(30 + index) {
+                let mut ticket = source_tickets[(index * 45 + item) % source_tickets.len()].clone();
+                let id = format!("scale-{index}-{item}");
+                ticket["id"] = id.clone().into();
+                ticket["projectId"] = project.id.clone().into();
+                ticket["status"] = "queued".into();
+                ticket["nodeId"] = serde_json::Value::Null;
+                ticket["flags"] = serde_json::json!([]);
+                store
+                    .add_ticket(
+                        &format!("add-{id}"),
+                        serde_json::from_value(ticket).unwrap(),
+                        vec![],
+                    )
+                    .unwrap();
+                ticket_total += 1;
+            }
+            let id = format!("root-{index}");
+            let run: Run = serde_json::from_value(serde_json::json!({"id":id,"projectId":project.id,"workflowVersionId":version,"title":"Scale run","state":"running","currentNode":"planning","cwd":directory.path().to_str().unwrap()})).unwrap();
+            store
+                .start_run(&format!("start-{index}"), run.clone())
+                .unwrap();
+            root_ids.push(run.id);
+        }
+        let setup_elapsed = started.elapsed();
+        let store = Arc::new(CoreStore::new(store));
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        let execute_started = std::time::Instant::now();
+        for _ in 0..500 {
+            for run in store.resumable_runs().await.unwrap() {
+                runner.advance(&run.id).await.unwrap();
+            }
+            for project in projects {
+                let project_id = project["id"].as_str().unwrap();
+                let snapshot = store
+                    .0
+                    .lock()
+                    .unwrap()
+                    .project_snapshot(project_id)
+                    .unwrap();
+                for ask in snapshot.asks.iter().filter(|ask| ask.resolution.is_none()) {
+                    let option = &ask.options[0];
+                    store
+                        .0
+                        .lock()
+                        .unwrap()
+                        .resolve_ask(
+                            &format!("answer-{}", ask.id),
+                            &ask.id,
+                            AskResolution {
+                                key: option.key.clone(),
+                                label: option.label.clone(),
+                                by: "test".into(),
+                            },
+                        )
+                        .unwrap();
+                }
+            }
+            if store.resumable_runs().await.unwrap().is_empty() {
+                break;
+            }
+        }
+        for id in root_ids {
+            assert_eq!(
+                store.snapshot(&id).await.unwrap().run.state,
+                RunState::Completed
+            );
+        }
+        println!(
+            "fixture scale: {} projects, {ticket_total} tickets, setup {:?}, execution {:?}, mock commands {}",
+            projects.len(),
+            setup_elapsed,
+            execute_started.elapsed(),
+            runtime.commands.lock().unwrap().len()
+        );
+    }
+}

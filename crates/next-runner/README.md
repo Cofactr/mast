@@ -1,0 +1,31 @@
+# Mast Next workflow runner
+
+`Runner::start_run` validates and persists a caller-supplied run, then schedules
+it. `Runner::resume_all` reschedules unfinished runs. `CoreStore` adapts the
+Mast Next store; `RunnerStore` is the transaction boundary. The caller supplies
+a stable start operation ID, a pinned workflow version, a start node and an
+absolute execution directory. Agent turns use deterministic chat and command
+IDs so dispatch can be retried after a restart.
+
+Agent prompts request a JSON `outcome` selected from the node's declared
+outcomes. A node with one outcome routes there automatically; an absent or
+invalid result on a multi-outcome node raises an Ask. A `when.flag` condition
+looks at the ticket flags and follows `no_<flag>` when false. Fan-out freezes
+the ticket set at entry, respects dependencies and limits concurrent children.
+Open loops require a human node on every cycle; capped loops route to `onCap`.
+Gate deadlines and timeout resolutions are stored and race human answers
+through a single store transaction.
+
+The fixture-scale test is ignored by default and runs with:
+
+```sh
+CARGO_INCREMENTAL=0 MAST_NO_LOGIN_SHELL=1 cargo test -p mast-next-runner --lib fixture_scale_run_records_timing -- --ignored --nocapture --test-threads=1
+```
+
+On this host, the scrubbed T6 ticket shapes were redistributed to eight projects
+with 30–37 tickets each: 268 tickets, 544 mock commands, 0.62 s setup and
+194.46 s execution. Existing fixture asks and dependencies were not replayed;
+the separate Cofactr test covers a ticket dependency and concurrency limit.
+This measurement predates the final chat-panel and start validation changes; no
+performance threshold was applied. The embedded-engine
+test uses the mock harness. A real harness step remains unverified.
