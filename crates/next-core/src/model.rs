@@ -421,6 +421,12 @@ pub struct Chat {
     pub name: String,
     pub harness: Option<String>,
     pub model: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub reasoning: Option<String>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub model_options: BTreeMap<String, serde_json::Value>,
     pub state: ChatState,
     pub started_at: Option<String>,
     pub waiting_on_ask_id: Option<String>,
@@ -559,6 +565,9 @@ pub struct RunnerTransition {
     pub executions: Vec<NodeExecution>,
     pub asks: Vec<Ask>,
     pub child_runs: Vec<Run>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub chats: Vec<Chat>,
     #[serde(default)]
     pub tickets: Vec<Ticket>,
 }

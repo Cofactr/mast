@@ -707,6 +707,28 @@ impl State {
                 return Err(Error::Invalid("invalid or duplicate child run".into()));
             }
         }
+        let mut chat_ids = std::collections::HashSet::new();
+        for chat in &transition.chats {
+            let ticket_project = chat.ticket_id.as_ref().map(|id| {
+                self.tickets
+                    .get(id)
+                    .map(|ticket| ticket.project_id.as_str())
+            });
+            if chat.id.is_empty()
+                || !chat_ids.insert(&chat.id)
+                || chat
+                    .project_id
+                    .as_deref()
+                    .is_some_and(|id| id != project_id)
+                || ticket_project.is_some_and(|project| project != Some(project_id.as_str()))
+                || (chat.project_id.is_none() && chat.ticket_id.is_none())
+                || self.chats.get(&chat.id).is_some_and(|old| {
+                    old.project_id != chat.project_id || old.ticket_id != chat.ticket_id
+                })
+            {
+                return Err(Error::Invalid("invalid or duplicate runner chat".into()));
+            }
+        }
         let mut ticket_ids = std::collections::HashSet::new();
         for ticket in &transition.tickets {
             let old = self
@@ -767,6 +789,9 @@ impl State {
         }
         for ticket in &transition.tickets {
             self.tickets.insert(ticket.id.clone(), ticket.clone());
+        }
+        for chat in &transition.chats {
+            self.chats.insert(chat.id.clone(), chat.clone());
         }
         Ok(project_id)
     }

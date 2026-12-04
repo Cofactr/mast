@@ -371,6 +371,8 @@ fn chats_and_map_layout_persist_and_notify_subscribers() {
         name: "Implementer".into(),
         harness: Some("codex".into()),
         model: None,
+        reasoning: None,
+        model_options: Default::default(),
         state: ChatState::Working,
         started_at: None,
         waiting_on_ask_id: None,
@@ -471,11 +473,26 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
     let mut board_ticket = ticket();
     board_ticket.node_id = Some("ask-pr".into());
     board_ticket.status = TicketStatus::Waiting;
+    let runner_chat = Chat {
+        id: "runner-chat".into(),
+        project_id: Some("p".into()),
+        ticket_id: Some("ENG-1".into()),
+        role: None,
+        name: "Worker".into(),
+        harness: Some("codex".into()),
+        model: None,
+        reasoning: Some("high".into()),
+        model_options: [("temperature".into(), serde_json::json!(0.2))].into(),
+        state: ChatState::Working,
+        started_at: None,
+        waiting_on_ask_id: None,
+    };
     let transition = RunnerTransition {
         run: waiting.clone(),
         executions: vec![execution],
         asks: vec![raised],
         child_runs: vec![],
+        chats: vec![runner_chat.clone()],
         tickets: vec![board_ticket],
     };
     assert_eq!(
@@ -499,6 +516,10 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
     let snapshot = store.runner_snapshot("runner").unwrap();
     assert_eq!(snapshot.executions.len(), 1);
     assert_eq!(snapshot.asks.len(), 1);
+    assert_eq!(
+        store.project_snapshot("p").unwrap().chats,
+        vec![runner_chat]
+    );
     assert_eq!(snapshot.tickets[0].node_id.as_deref(), Some("ask-pr"));
     assert_eq!(snapshot.tickets[0].status, TicketStatus::Waiting);
     assert_eq!(snapshot.run.generation, 1);
@@ -521,6 +542,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         executions: vec![],
         asks: vec![],
         child_runs: vec![],
+        chats: vec![],
         tickets: vec![],
     };
     assert_eq!(
@@ -599,6 +621,7 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
         executions: vec![],
         asks: vec![],
         child_runs: vec![],
+        chats: vec![],
         tickets: vec![],
     };
     assert_eq!(
