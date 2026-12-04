@@ -167,7 +167,7 @@ pub enum QueueEditKind {Begin,Renew,Commit,Cancel,Discard}
 pub struct QueueEdit {pub chat_id:String,pub id:String,pub action:QueueEditKind,pub editor_instance_id:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
-pub struct QueueEditResult {pub status:String,pub outcome:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,#[ts(type="number | null")] pub expires_at_ms:Option<i64>}
+pub struct QueueEditResult {pub status:String,pub outcome:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,pub current_text:Option<String>,#[ts(type="number | null")] pub expires_at_ms:Option<i64>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
