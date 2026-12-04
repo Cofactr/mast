@@ -327,7 +327,10 @@ export function createSyntheticDomain(): DomainStore {
       };
     },
     actions: {
-      resolveDecision: (id, key, by) => store.mutate((w) => applyResolve(w, id, key, by)),
+      resolveDecision: async (id, key, by) => {
+        store.mutate((w) => applyResolve(w, id, key, by));
+        return { status: "done" as const };
+      },
       startProject: (id) =>
         store.mutate((w) => {
           w.proj = { ...w.proj, [id]: { ...w.proj?.[id], started: true } };

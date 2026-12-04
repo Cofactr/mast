@@ -103,3 +103,25 @@ test("answering an ask sends the typed command and nothing else", async () => {
   assert.equal(sent[0].input.resolution.by, "you");
   assert.ok(sent[0].input.operationId);
 });
+test("a destructive ask is sent twice with the same operation id; the id is dropped once it succeeds", async () => {
+  const snaps = snapshots();
+  const api = apiOf(snaps);
+  let first = true;
+  const sent: string[] = [];
+  api.command = async (c) => {
+    sent.push((c as { input: { operationId: string } }).input.operationId);
+    const status = first ? ("confirmationRequired" as const) : ("done" as const);
+    first = false;
+    return { status };
+  };
+  const d = createNextDomain(api);
+  await d.start();
+  const ask = Object.values(snaps).flatMap((s) => s.asks)[0];
+  const key = ask.options[0].key;
+  assert.deepEqual(await d.actions.resolveDecision(ask.id, key, "you"), { status: "confirmationRequired" });
+  assert.deepEqual(await d.actions.resolveDecision(ask.id, key, "you"), { status: "done" });
+  assert.equal(sent[0], sent[1]);
+  await d.actions.resolveDecision(ask.id, key, "you");
+  assert.notEqual(sent[2], sent[1]);
+  await assert.rejects(d.actions.resolveDecision("no-such-ask", "x", "you"), /no longer available/);
+});

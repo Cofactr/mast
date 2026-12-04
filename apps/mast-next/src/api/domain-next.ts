@@ -264,6 +264,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   let domain = domainFromCore(core);
   const listeners = new Set<() => void>();
   const watches = new Map<string, () => void>();
+  const ops = new Map<string, string>();
   let stopGlobal: (() => void) | null = null;
   const publish = (next: Core) => {
     core = next;
@@ -288,12 +289,19 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       return () => void listeners.delete(f);
     },
     actions: {
-      resolveDecision: (id, optionKey, by) => {
+      resolveDecision: async (id, optionKey, by) => {
         const ask = Object.values(core.projects)
           .flatMap((p) => p.asks)
           .find((a) => a.id === id);
-        const label = ask?.options.find((o) => o.key === optionKey)?.label ?? optionKey;
-        void api.command({ type: "answerAsk", input: { askId: id, resolution: { key: optionKey, label, by }, operationId: newId() } });
+        if (!ask) throw new Error("This request is no longer available.");
+        const label = ask.options.find((o) => o.key === optionKey)?.label ?? optionKey;
+        // one operation id per ask and option until it succeeds: a destructive ask asks for the same press twice
+        const key = `${id}\n${optionKey}`;
+        const operationId = ops.get(key) ?? newId();
+        ops.set(key, operationId);
+        const r = await api.command({ type: "answerAsk", input: { askId: id, resolution: { key: optionKey, label, by }, operationId } });
+        if (r.status === "done") ops.delete(key);
+        return { status: r.status };
       },
       startProject: () => {},
       planProject: () => {},

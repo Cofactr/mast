@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { bridge, resolvedLocal, transport, useBridge } from "../api/bridge";
+import { domainActions, useDomain } from "../api/domain";
 import { DecideLink, mastLink, verbFor } from "../decide";
 import { store, type Ask } from "../world";
 import "./live.css";
@@ -21,13 +22,20 @@ export function DecisionActions({
   focused?: boolean;
 }) {
   const { snapshot } = useBridge();
-  const d = snapshot.decisions.find((x) => x.id === askId);
+  const dom = useDomain();
+  // on Mast Next's own store the decision is the domain's ask; with the walkthrough it is the contract's
+  const own = dom.source === "next" ? dom.standIn.decisions.find((x) => x.id === askId) : undefined;
+  const d = own
+    ? { id: own.id, options: own.options.map((o) => ({ id: o.key, label: o.label, detail: null as string | null })) }
+    : dom.source === "next"
+      ? undefined
+      : snapshot.decisions.find((x) => x.id === askId);
   const [phase, setPhase] = useState<Phase>({ t: "idle" });
   const [note, setNote] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const api = transport.api;
-  if (snapshot.readOnly || !d || d.options.length === 0 || !api?.resolveDecision)
+  if (snapshot.readOnly || !d || d.options.length === 0 || (!own && !api?.resolveDecision))
     return <DecideLink askId={askId} className={linkClass} testid={linkTestId} full={linkClass.includes("primary")} />;
   const withNote = d.options.some((o) => o.id === "answered");
   const press = async (optionId: string) => {
@@ -35,10 +43,17 @@ export function DecisionActions({
     const ask0 = store.get().asks.find((a) => a.id === askId);
     setPhase({ t: "sending" });
     try {
-      const r = await api.resolveDecision!(askId, optionId, optionId === "answered" ? note : undefined);
+      const r = own
+        ? await domainActions().resolveDecision(askId, optionId, "you")
+        : await api!.resolveDecision!(askId, optionId, optionId === "answered" ? note : undefined);
       if (r.status === "confirmationRequired") {
         setPhase({ t: "confirm", option: optionId });
         timer.current = setTimeout(() => setPhase({ t: "idle" }), CONFIRM_MS);
+        return;
+      }
+      // on Mast Next's own store the ask's update arrives from the bridge: nothing is kept locally
+      if (own) {
+        setPhase({ t: "idle" });
         return;
       }
       const label = d.options.find((o) => o.id === optionId)?.label ?? optionId;
@@ -56,7 +71,8 @@ export function DecisionActions({
         snapshot: { ...bridge.get().snapshot, decisions: bridge.get().snapshot.decisions.filter((x) => x.id !== askId) },
       });
     } catch (e) {
-      setPhase({ t: "error", message: e instanceof Error ? e.message : "Mast could not take that." });
+      const message = (e as { message?: unknown } | null)?.message;
+      setPhase({ t: "error", message: typeof message === "string" && message ? message : "Mast could not take that." });
     }
   };
   if (phase.t === "sending")
