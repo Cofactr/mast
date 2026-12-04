@@ -139,7 +139,12 @@ impl Bridge {
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }
 
     pub async fn set_read_only(&self, value:bool) -> Result<(),String> {
-        self.policy.lock().await.set_read_only(value).map_err(|e|e.to_string())?;
+        let mut policy=self.policy.lock().await;
+        let directory=policy.directory().map(std::path::Path::to_owned);
+        let _lock=match directory {Some(directory)=>Some(tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?),None=>None};
+        policy.set_read_only(value).map_err(|e|e.to_string())?;
+        drop(policy);
+        drop(_lock);
         self.publish().await;
         Ok(())
     }
@@ -148,8 +153,12 @@ impl Bridge {
     pub async fn resolve_decision(&self, decision_id:&str, option_id:&str, note:Option<&str>, revision:&str) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
         policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
         let operation=actions::decision_operation_id(decision_id,revision,option_id,note).map_err(|e|e.to_string())?;
         if policy.has_event("decisionResolved",&operation).map_err(|e|e.to_string())? {return Ok(serde_json::json!({"status":"resolved"}))}
+        if policy.pending_reply(decision_id).map_err(|e|e.to_string())?.is_some_and(|pending|pending!=operation) {return Err("A previous decision reply was sent or may have been sent. Retry that decision or check the chat in Mast.".into())}
         let (space_id,chat_status,chat_available) = {
             let state=self.state.read().await;
             let (space,request)=state.outlines.iter().find_map(|(space,outline)|outline.user_action_requests.iter().find(|r|r.id==decision_id).map(|r|(space,r))).ok_or("Request is unavailable.")?;

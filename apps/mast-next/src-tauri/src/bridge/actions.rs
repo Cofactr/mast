@@ -137,6 +137,22 @@ impl WritePolicy {
         }
         Ok(false)
     }
+    pub fn pending_reply(&self, request_id:&str) -> io::Result<Option<String>> {
+        let directory=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
+        let data=match fs::read_to_string(directory.join("actions.jsonl")) {Ok(data)=>data,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)};
+        let mut pending=None;
+        for line in data.lines() {
+            let value:serde_json::Value=serde_json::from_str(line).map_err(|_|io::Error::other("Invalid audit record"))?;
+            if value["requestId"]!=request_id {continue}
+            let Some(operation)=value["operationId"].as_str() else {continue};
+            match value["event"].as_str() {
+                Some("queueSending"|"replySent")=>pending=Some(operation.to_owned()),
+                Some("decisionResolved") if pending.as_deref()==Some(operation)=>pending=None,
+                _=>{},
+            }
+        }
+        Ok(pending)
+    }
     pub fn audit(&self, entry:&serde_json::Value) -> io::Result<()> {
         let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
         fs::create_dir_all(directory)?;
@@ -152,6 +168,12 @@ impl WritePolicy {
         file.sync_all()
     }
     pub fn directory(&self) -> Option<&Path> {self.directory.as_deref()}
+    pub fn lock_directory(directory:&Path) -> io::Result<fs::File> {
+        fs::create_dir_all(directory)?;
+        let file=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(directory.join("write-policy.lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
 }
 
 #[cfg(test)]

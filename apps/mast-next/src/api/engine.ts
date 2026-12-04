@@ -8,6 +8,7 @@ interface TauriApi {
 const tauri = () => (window as Window & { __TAURI__?: TauriApi }).__TAURI__;
 const base = "http://127.0.0.1:5181";
 let latestSnapshot: Snapshot | undefined;
+const decisionAttempts = new Map<string, { optionId: string; note: string | null; revision: string; at: number }>();
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(base + path);
   if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
@@ -30,8 +31,17 @@ export const engineApi = {
   },
   resolveDecision: async (decisionId: string, optionId: string, note?: string): Promise<DecisionResult> => {
     const decision = latestSnapshot?.decisions.find(item => item.id === decisionId);
-    if (!decision) throw new Error('The request is no longer available.');
-    const input = { decisionId, optionId, note: note ?? null, revision: decision.revision };
+    const noteValue = note ?? null;
+    const previous = decisionAttempts.get(decisionId);
+    const retry = previous && Date.now() - previous.at < 600_000 && previous.optionId === optionId && previous.note === noteValue ? previous : undefined;
+    if (retry && decision && retry.revision !== decision.revision) {
+      decisionAttempts.delete(decisionId);
+      throw new Error('The request changed. Refresh and review it again.');
+    }
+    const revision = retry?.revision ?? decision?.revision;
+    if (!revision) throw new Error('The request is no longer available.');
+    decisionAttempts.set(decisionId, { optionId, note: noteValue, revision, at: Date.now() });
+    const input = { decisionId, optionId, note: noteValue, revision };
     const native = tauri();
     if (native) return native.core.invoke<DecisionResult>('resolve_decision', input);
     const response = await fetch(`${base}/decisions/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
