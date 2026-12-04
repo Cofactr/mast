@@ -9,6 +9,7 @@ import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Chat, Item, Snapshot, Vitals } from "./contract";
+import { createMockSearch } from "./mock-search";
 import { createMockArtifacts } from "./mock-artifacts";
 import { createMockActions, type MockHost } from "./mock-actions";
 import type { StreamMessage } from "./stream";
@@ -500,6 +501,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   return {
     actions,
     artifacts,
+    watchWorkspaceSearch: createMockSearch(),
     getParsedArtifactContent: artifacts.reads.getParsedArtifactContent,
     getArtifactDrift: artifacts.reads.getArtifactDrift,
     watchArtifacts: artifacts.reads.watchArtifacts,

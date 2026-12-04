@@ -6,6 +6,7 @@ import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { ActionsApi } from "./actions";
 import type { ArtifactsApi } from "./artifacts";
+import type { WorkspaceSearchEvent, WorkspaceSearchRequest } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactDrift, ArtifactsSnapshot, ParsedArtifactContent } from "./contract-artifacts";
 import type { StreamMessage } from "./stream";
 
@@ -40,6 +41,12 @@ export interface MastApi {
   artifacts?: ArtifactsApi;
   /** The bridge's artifact reads: parsed content, drift, and a per-space stream with comments. */
   getParsedArtifactContent?(artifactId: string): Promise<ParsedArtifactContent>;
+  /** Search a chat's checkout. Each call is one search stream; the returned function stops it. The bridge applies the debounce. */
+  watchWorkspaceSearch?(
+    request: WorkspaceSearchRequest,
+    onEvent: (event: WorkspaceSearchEvent) => void,
+    onError: (error: string) => void,
+  ): () => void;
   getArtifactDrift?(artifactId: string): Promise<ArtifactDrift>;
   artifactAction?(action: ArtifactAction): Promise<ArtifactActionResult>;
   watchArtifacts?(spaceId: string, callback: (snapshot: ArtifactsSnapshot) => void): () => void;

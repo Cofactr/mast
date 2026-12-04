@@ -32,6 +32,7 @@ import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
 import { libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
 import { Palette, type Cmd } from "./wf/Dialogs";
+import { SearchSections } from "../../live/SearchSections";
 import { StartChatDialog, startChat } from "../../live/StartChat";
 import { useWf, wf } from "./wf/store";
 import "../common/common.css";
@@ -596,7 +597,15 @@ export default function NextApp() {
         )}
       </footer>
       {live && <StartChatDialog />}
-      {pal !== false && <Palette key={pal} cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
+      {pal !== false && (
+        <Palette
+          key={pal}
+          cmds={cmds}
+          initial={pal}
+          onClose={() => setPal(false)}
+          extra={live ? (q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} /> : undefined}
+        />
+      )}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
   );

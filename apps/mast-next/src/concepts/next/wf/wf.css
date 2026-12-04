@@ -921,7 +921,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pal li.none {
+.pal li.none,
+.pal p.none {
   color: var(--ink-3);
 }
 

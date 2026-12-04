@@ -108,7 +108,18 @@ export interface Cmd {
 /** ⌘K command palette. */
 const GROUPS = ["Waiting", "Recent", "Everything else"];
 const rank = (c: Cmd) => GROUPS.indexOf(c.group ?? "Everything else");
-export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose: () => void; initial?: string }) {
+export function Palette({
+  cmds,
+  onClose,
+  initial = "",
+  extra,
+}: {
+  cmds: Cmd[];
+  onClose: () => void;
+  initial?: string;
+  /** Rows under the commands that depend on what is typed, such as workspace search. */
+  extra?: (query: string) => React.ReactNode;
+}) {
   const [q, setQ] = useState(initial);
   const [i, setI] = useState(0);
   useEscapeLayer(onClose);
@@ -139,9 +150,9 @@ export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose:
           value={q}
           placeholder="Type a command…"
           data-testid="palette-input"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="pal-list"
+          role={list.length ? "combobox" : undefined}
+          aria-expanded={list.length ? true : undefined}
+          aria-controls={list.length ? "pal-list" : undefined}
           aria-activedescendant={list.length ? `pal-${i}` : undefined}
           aria-label="Search commands, chats and projects"
           onChange={(e) => {
@@ -166,38 +177,45 @@ export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose:
             } else if (e.key === "Enter") go(list[i]);
           }}
         />
-        <ul role="listbox" aria-label="Commands" id="pal-list" tabIndex={0}>
-          {list.map((c, n) => (
-            <Fragment key={c.id}>
-              {(n === 0 || (list[n - 1].group ?? "Everything else") !== (c.group ?? "Everything else")) && (
+        {list.length > 0 && (
+          <ul role="listbox" aria-label="Commands" id="pal-list" tabIndex={0}>
+            {list.map((c, n) => (
+              <Fragment key={c.id}>
+                {(n === 0 || (list[n - 1].group ?? "Everything else") !== (c.group ?? "Everything else")) && (
+                  <li
+                    className="grp"
+                    role="presentation"
+                    aria-hidden="true"
+                    data-testid={`group-${(c.group ?? "Everything else").replace(/\s+/g, "-")}`}
+                  >
+                    {c.group ?? "Everything else"}
+                  </li>
+                )}
                 <li
-                  className="grp"
-                  role="presentation"
-                  aria-hidden="true"
-                  data-testid={`group-${(c.group ?? "Everything else").replace(/\s+/g, "-")}`}
+                  role="option"
+                  id={`pal-${n}`}
+                  aria-selected={n === i}
+                  className={n === i ? "on" : ""}
+                  data-testid={`cmd-${c.id}`}
+                  onMouseEnter={() => setI(n)}
+                  onClick={() => go(c)}
                 >
-                  {c.group ?? "Everything else"}
+                  {c.dot && <i className={`mn-pd ${c.dot}`} />}
+                  <span>{c.label}</span>
+                  {c.meta && <small>{c.meta}</small>}
+                  {c.hint && <small>{c.hint}</small>}
+                  {c.age && <em>{c.age}</em>}
                 </li>
-              )}
-              <li
-                role="option"
-                id={`pal-${n}`}
-                aria-selected={n === i}
-                className={n === i ? "on" : ""}
-                data-testid={`cmd-${c.id}`}
-                onMouseEnter={() => setI(n)}
-                onClick={() => go(c)}
-              >
-                {c.dot && <i className={`mn-pd ${c.dot}`} />}
-                <span>{c.label}</span>
-                {c.meta && <small>{c.meta}</small>}
-                {c.hint && <small>{c.hint}</small>}
-                {c.age && <em>{c.age}</em>}
-              </li>
-            </Fragment>
-          ))}
-          {list.length === 0 && <li className="none">No match</li>}
-        </ul>
+              </Fragment>
+            ))}
+          </ul>
+        )}
+        {list.length === 0 && (
+          <p className="none" role="status">
+            {extra ? "No matching commands" : "No match"}
+          </p>
+        )}
+        {extra?.(q)}
       </div>
     </div>
   );
