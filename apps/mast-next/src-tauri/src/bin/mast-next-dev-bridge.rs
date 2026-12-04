@@ -20,6 +20,20 @@ async fn artifact_content(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.artifact_content(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReviewRequest { chat_id:String, reference:String, since:bool }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReviewFileRequest { chat_id:String, reference:String, path:String, checksum:String }
+async fn review(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<ReviewRequest>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.review(&input.chat_id,&input.reference,input.since).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error.to_string()}));*reply.status_mut()=StatusCode::BAD_GATEWAY;reply}}
+}
+async fn review_file(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<ReviewFileRequest>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.review_file(&input.chat_id,&input.reference,&input.path,&input.checksum).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error.to_string()}));*reply.status_mut()=StatusCode::BAD_GATEWAY;reply}}
+}
 async fn transcript(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.transcript(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
@@ -80,7 +94,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

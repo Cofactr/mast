@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useBridge } from "../../../api/bridge";
+import { transport, useBridge } from "../../../api/bridge";
 import { engineApi } from "../../../api/engine";
 import type { ArtifactContent } from "../../../api/contract";
 import { Markdown } from "../../../live/Markdown";
@@ -25,6 +25,7 @@ function Artifact({ id, label }: { id: string; label: string }) {
 export function LinkedArtifacts({ decisionId }: { decisionId: string }) {
   const { snapshot } = useBridge();
   const links = snapshot.decisions.find(decision => decision.id === decisionId)?.links ?? [];
+  if (transport.api !== engineApi) return null;
   return <>{links.flatMap((link, index) => link.target.type === "artifact"
     ? [<Artifact key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} />] : [])}</>;
 }

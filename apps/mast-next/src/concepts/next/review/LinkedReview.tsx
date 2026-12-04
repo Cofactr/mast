@@ -1,0 +1,72 @@
+import { useEffect, useMemo, useState } from "react";
+import { engineApi } from "../../../api/engine";
+import { transport, useBridge } from "../../../api/bridge";
+import type { ReviewEvidence, ReviewFile } from "../../../api/contract";
+
+type Line = { old?: string; next?: string; kind: "same" | "added" | "removed" };
+function compare(oldText: string, newText: string): Line[] {
+  const a = oldText.split("\n"), b = newText.split("\n");
+  if (a.length * b.length > 1_000_000) return [...a.map(old => ({ old, kind: "removed" as const })), ...b.map(next => ({ next, kind: "added" as const }))];
+  const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const lines: Line[] = []; let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { lines.push({ old: a[i++], next: b[j++], kind: "same" }); }
+    else if (j < b.length && (i === a.length || table[i][j + 1] >= table[i + 1][j])) lines.push({ next: b[j++], kind: "added" });
+    else lines.push({ old: a[i++], kind: "removed" });
+  }
+  return lines;
+}
+
+function ReviewContent({ chatId, reference }: { chatId: string; reference: string }) {
+  const [review, setReview] = useState<ReviewEvidence | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [since, setSince] = useState(false);
+  const [path, setPath] = useState<string | null>(null);
+  const [file, setFile] = useState<ReviewFile | null>(null);
+  const [split, setSplit] = useState(false);
+  useEffect(() => {
+    let active = true; setReview(null); setError(null); setPath(null); setFile(null);
+    engineApi.getReview(chatId, reference, since).then(value => { if (active) setReview(value); }, reason => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [chatId, reference, since]);
+  useEffect(() => {
+    if (!path || !review || since) return;
+    let active = true; setFile(null);
+    engineApi.getReviewFile(chatId, reference, path, review.diff.checksum).then(value => { if (active) setFile(value); }, reason => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [chatId, reference, path, review, since]);
+  const lines = useMemo(() => file && !file.stale && !file.binary ? compare(file.oldText ?? "", file.newText ?? "") : [], [file]);
+  return <section className="mn-evs" data-testid="linked-review">
+    <h4>Code review</h4>
+    {error && <p role="alert">{error}</p>}
+    {!review && !error && <p>Loading review…</p>}
+    {review && <>
+      <p>{review.target.label} · {review.target.baseBranch} ← {review.target.headBranch}</p>
+      {review.pr && <p>PR: {review.pr.state} · CI: {review.pr.ciStatus} · Review: {review.pr.reviewDecision ?? review.pr.myReviewState}</p>}
+      {review.threads === null && review.target.prUrl && <p>Review comments are unavailable.</p>}
+      {review.threads?.map(thread => <div key={thread.id}><b>{thread.path}{thread.line ? `:${thread.line}` : ""}{thread.resolved ? " · resolved" : ""}{thread.outdated ? " · outdated" : ""}</b>{thread.comments.map(comment => <p key={comment.id}>{comment.author}: {comment.body}</p>)}</div>)}
+      {review.drafts?.map(draft => <p key={draft.id}>Draft · {draft.anchor.file}:{draft.anchor.endLine}: {draft.body}</p>)}
+      {review.state?.reviewedHead && <p>Last reviewed: {review.state.reviewedHead.slice(0, 7)}</p>}
+      {review.state?.reviewedHead && <button onClick={() => setSince(!since)}>{since ? "All changes" : "Changes since your last review"}</button>}
+      {review.diff.truncated && <p>Diff is incomplete.</p>}
+      <ul>{review.diff.files.map(item => <li key={item.path}><button onClick={() => setPath(item.path)}>{item.path}</button> +{item.additions} −{item.deletions}{review.state?.viewedFiles.includes(item.path) ? " · viewed" : ""}</li>)}</ul>
+      {path && since && <p>Open Mast to view file contents for changes since your last review.</p>}
+      {path && !since && <><h4>{path}</h4>{!file ? <p>Loading file…</p> : file.stale ? <p>The diff changed. Reopen this review.</p> : file.binary ? <p>Binary file.</p> : <>
+        {file.truncated && <p>File contents are truncated.</p>}
+        <button onClick={() => setSplit(!split)}>{split ? "Unified" : "Split"}</button>
+        {split ? <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", overflow: "auto" }}>{lines.map((line, index) => <div key={index} style={{ display: "contents" }}><pre>{line.old ?? ""}</pre><pre>{line.next ?? ""}</pre></div>)}</div> : <pre>{lines.map((line, index) => <span key={index}>{line.kind === "same" ? " " : line.kind === "added" ? "+" : "-"}{line.next ?? line.old}{"\n"}</span>)}</pre>}
+      </>}</>}
+    </>}
+  </section>;
+}
+
+export function LinkedReview({ decisionId }: { decisionId: string }) {
+  const { snapshot } = useBridge();
+  const decision = snapshot.decisions.find(item => item.id === decisionId);
+  const item = snapshot.items.find(item => item.id === decision?.itemId);
+  const link = decision?.links.find(link => link.target.type === "pr" || link.target.type === "diff");
+  const reference = (link?.target.type === "pr" ? link.target.url : link?.target.type === "diff" ? link.target.branch : undefined) ?? item?.externalReferences.find(ref => ref.kind === "pr")?.url;
+  if (transport.api !== engineApi || !decision?.chatId || !reference) return null;
+  return <ReviewContent key={`${decision.chatId}:${reference}`} chatId={decision.chatId} reference={reference} />;
+}
