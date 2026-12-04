@@ -46,29 +46,35 @@ function CardView({ c }: { c: Card }) {
         ))}
         {link && (
           <a className="mn-link" href={link}>
-            Open in Mast
+            Open item in Mast
           </a>
         )}
       </div>
-      {decisions.map((d) => (
-        <div key={d.id} className="mn-live-decision">
-          <span>{d.text}</span>
+      {decisions.map((d, i) => (
+        <div key={d.id} className={`mn-live-decision${i === 0 ? " first" : ""}`} data-testid={`board-decision-${d.id}`}>
+          <i className="mn-wdot" />
           <button
-            className="mn-link"
+            className="mn-decision-text"
+            data-testid={`board-details-${d.id}`}
             onClick={(e) => {
               e.stopPropagation();
               tabs.open(`evidence:${d.id}`);
             }}
           >
-            Details
+            {decisionLabel(d.text)}
           </button>
-          <DecisionActions askId={d.id} />
+          <DecisionActions askId={d.id} linkClass="mn-link mn-quiet" />
         </div>
       ))}
     </article>
   );
 }
 
+/** An umbrella request ("Decide 7 open rows in …") is one row: "7 questions". */
+const decisionLabel = (text: string) => {
+  const m = text.match(/^Decide (\d+) open rows?\b/i);
+  return m ? `${m[1]} ${m[1] === "1" ? "question" : "questions"}` : text;
+};
 /** A project when the bridge serves only the contract: the leaf work items as cards, in rows by section and columns by state. Graph and the workflow views wait for definitions. */
 export function LiveProject({ pid }: { pid: string }) {
   const { snapshot } = useBridge();

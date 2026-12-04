@@ -142,7 +142,7 @@ function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => voi
               </div>
             ) : (
               <div className="cx-opts">
-                <DecideLink askId={id} className="cx-o p" testid={`opt-${id}`} />
+                <DecideLink askId={id} className="mn-link mn-quiet" testid={`opt-${id}`} />
               </div>
             )}
           </div>

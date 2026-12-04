@@ -21,11 +21,11 @@ test.describe("contract only", () => {
     await expect(page.getByTestId("state-depot")).toHaveText(/\d+ decisions?/);
     await page.getByTestId("open-project-depot").click();
     // "Open in Mast" on a ticket card uses its chat's link, else an ancestor's, else nothing
-    await expect(page.getByTestId("live-item-DEP-4101").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
+    await expect(page.getByTestId("live-item-DEP-4101").getByRole("link", { name: "Open item in Mast" })).toHaveAttribute(
       "href",
       /^mast:\/\/open\/chat\//,
     );
-    await expect(page.getByTestId("live-item-DEP-4105").getByRole("link", { name: "Open in Mast" })).toHaveCount(0);
+    await expect(page.getByTestId("live-item-DEP-4105").getByRole("link", { name: "Open item in Mast" })).toHaveCount(0);
     // the whole card opens its latest chat; several chats are labelled by role
     await page.getByTestId("live-item-DEP-4101").click();
     await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
@@ -36,7 +36,7 @@ test.describe("contract only", () => {
     await expect(page.getByTestId("live-item-depot-root")).toHaveCount(0);
     await expect(page.getByTestId("live-cell-depot-tickets-needs").getByTestId("live-item-DEP-4101")).toBeVisible();
     await expect(page.getByTestId("live-board")).not.toContainText("userActionRequired");
-    await page.locator("[data-testid^=live-item-] button", { hasText: "Details" }).first().click();
+    await page.locator("[data-testid^=board-details-]").first().click();
     await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "live");
     await expect(page.getByTestId("ev-decide")).toHaveAttribute("href", /^mast:\/\/open\//);
     await expect(page.getByTestId("tab-library:northwind")).toHaveCount(0);
@@ -229,5 +229,31 @@ test.describe("contract only", () => {
     await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
     await expect(page.locator("[data-testid^=chat-][data-chat] .mn-chath")).toContainText("waiting on you");
+  });
+
+  test("the Board has no black: decisions are dot-and-grey-verb rows, black only on the focused card, an umbrella is one row", async ({
+    page,
+  }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("open-project-depot").click();
+    const dark = await page.locator(".mn-live-decision a").evaluateAll(
+      (els) =>
+        els.filter((e) => {
+          const [r, g, b] = getComputedStyle(e).backgroundColor.match(/\d+/g)!.map(Number);
+          return getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)" && r + g + b < 200;
+        }).length,
+    );
+    expect(dark).toBe(0);
+    await expect(page.locator(".mn-live-decision .mn-wdot").first()).toBeVisible();
+    await expect(page.getByTestId("board-decision-dep-sheet")).toContainText("7 questions");
+    await expect(page.getByTestId("board-decision-dep-sheet")).not.toContainText("open rows");
+    // the focused card shows its decision verb in black
+    await page.getByTestId("live-item-DEP-4103").focus();
+    const bg = await page
+      .getByTestId("live-item-DEP-4103")
+      .locator(".mn-live-decision a")
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(bg).not.toBe("rgba(0, 0, 0, 0)");
   });
 });

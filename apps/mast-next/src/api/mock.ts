@@ -184,6 +184,7 @@ function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; deci
           { id: "dismissed", label: "Dismiss", detail: null },
         ],
       },
+      { ...decision("dep-sheet", "DEP-4103", "Decide 7 open rows in Depot dashboard: decisions", "Revision 11"), createdAt: NOW - 120_000 },
       decision("rev-d2", "rev-2", "Review requested: PR 5795, disable merge when a part is selected", long.replace("5812", "5795")),
     ],
   };
