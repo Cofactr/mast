@@ -7,6 +7,7 @@ use tokio::sync::{broadcast, RwLock};
 use std::collections::{HashMap, HashSet};
 
 pub mod mapping;
+pub mod contract;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -87,7 +88,9 @@ impl Bridge {
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts);
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
-        snapshot
+        // Validate the wire shape at the bridge boundary.
+        let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
+        serde_json::to_value(typed).expect("bridge snapshot is serializable")
     }
 
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }

@@ -1,0 +1,31 @@
+use std::collections::BTreeSet;
+use mast_next_shell::bridge::contract;
+use serde_json::{json, Value};
+
+fn check<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, fixture: Value) {
+    let typed: T = serde_json::from_value(fixture).unwrap();
+    let value = serde_json::to_value(typed).unwrap();
+    let source = include_str!("../../src/api/contract.ts");
+    let body = source.split_once(&format!("export interface {name} {{")).unwrap().1.split_once('}').unwrap().0;
+    let typescript: BTreeSet<_> = body.lines().filter_map(|line|line.trim().split_once(':').map(|(name,_)|name.trim())).collect();
+    let rust: BTreeSet<_> = value.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(rust, typescript, "{name} fields differ");
+}
+
+#[test]
+fn serialized_records_match_typescript_fields() {
+    check::<contract::Space>("Space",json!({"id":"s","name":"Space"}));
+    check::<contract::Project>("Project",json!({"id":"p","spaceId":"s","name":"Project"}));
+    check::<contract::ExternalReference>("ExternalReference",json!({"kind":"pr","url":"https://example.com","label":null}));
+    check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"title":"Item","status":"active","externalReferences":[],"chatIds":[],"itemUrl":null}));
+    check::<contract::DecisionLink>("DecisionLink",json!({"label":"Evidence","target":{"type":"artifact","id":"a"}}));
+    check::<contract::DecisionFact>("DecisionFact",json!({"label":"Result","value":"Passed"}));
+    check::<contract::Decision>("Decision",json!({"id":"d","itemId":"i","chatId":null,"kind":"ask","text":"Review","info":null,"links":[],"facts":[]}));
+    check::<contract::Chat>("Chat",json!({"id":"c","title":"Chat","status":"idle","model":null,"harness":null,"parentId":null}));
+    check::<contract::Account>("Account",json!({"id":"a","name":"Account","harness":"example","usagePercent":null,"usageHistory":null}));
+    let snapshot=json!({"connection":"connected","spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
+    check::<contract::Snapshot>("Snapshot",snapshot.clone());
+    check::<contract::SnapshotDelta>("SnapshotDelta",json!({"snapshot":snapshot}));
+    check::<contract::Transcript>("Transcript",json!({"chatId":"c","messages":[],"historyPending":false}));
+    check::<contract::Vitals>("Vitals",json!({"working":0,"waiting":0,"idle":0,"cpuPercent":null,"memoryUsedBytes":null,"memoryTotalBytes":null,"diskFreeBytes":null,"accounts":[]}));
+}

@@ -1,0 +1,26 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+macro_rules! record {
+    ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
+        #[derive(Debug, Clone, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct $name { $(pub $field: $ty),* }
+    };
+}
+record!(Space { id:String, name:String });
+record!(Project { id:String, space_id:String, name:String });
+record!(ExternalReference { kind:String, url:String, label:Option<String> });
+record!(Item { id:String, space_id:String, project_id:Option<String>, parent_id:Option<String>, title:String, status:String, external_references:Vec<ExternalReference>, chat_ids:Vec<String>, item_url:Option<String> });
+record!(DecisionLink { label:String, target:Value });
+record!(DecisionFact { label:String, value:String });
+record!(Decision { id:String, item_id:String, chat_id:Option<String>, kind:String, text:String, info:Option<String>, links:Vec<DecisionLink>, facts:Vec<DecisionFact> });
+record!(Chat { id:String, title:String, status:String, model:Option<String>, harness:Option<String>, parent_id:Option<String> });
+record!(Account { id:String, name:String, harness:String, usage_percent:Option<f32>, usage_history:Option<Vec<f32>> });
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionStatus { Connected, Reconnecting, Offline }
+record!(Snapshot { connection:ConnectionStatus, spaces:Vec<Space>, projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account> });
+record!(SnapshotDelta { snapshot:Snapshot });
+record!(Transcript { chat_id:String, messages:Vec<Value>, history_pending:bool });
+record!(Vitals { working:usize, waiting:usize, idle:usize, cpu_percent:Option<f32>, memory_used_bytes:Option<u64>, memory_total_bytes:Option<u64>, disk_free_bytes:Option<u64>, accounts:Vec<Account> });
