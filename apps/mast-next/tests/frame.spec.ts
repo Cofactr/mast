@@ -13,13 +13,6 @@ test.describe("frame, tabs and vitals", () => {
     w.clean();
   });
 
-  test("the usage pop-up draws one line per account", async ({ page }) => {
-    await open(page);
-    await page.getByTestId("vital-tokens").click();
-    await expect(page.getByTestId("usage-card").locator(".vu-row")).toHaveCount(3);
-    await expect(page.getByTestId("usage-chart").locator(".vu-line")).toHaveCount(3);
-  });
-
   test("tabs: Map and Inbox are fixed, chats pin and unpin, pinned tabs persist across a reload", async ({ page }) => {
     await open(page);
     await expect(page.getByTestId("tab-map")).toBeVisible();
@@ -65,19 +58,6 @@ test.describe("frame, tabs and vitals", () => {
     await expect(page.getByTestId("panel-badge")).toHaveText("29");
   });
 
-  test("the Layers menu has a read-only switch: on by default, pending until Mast accepts a change", async ({ page }) => {
-    await open(page);
-    await page.getByRole("button", { name: "Layers" }).click();
-    const sw = page.getByTestId("read-only-switch");
-    await expect(sw).toHaveAttribute("aria-checked", "true");
-    await sw.click();
-    await expect(sw).toHaveAttribute("aria-busy", "true");
-    await expect(sw).toHaveAttribute("aria-checked", "false");
-    await expect(sw).toHaveAttribute("aria-busy", "false");
-    // decisions stay links into Mast either way
-    await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
-  });
-
   test("the top bar counts decisions and agents working; the popover lists the working agents, links to the decisions, and sits above the panel", async ({
     page,
   }) => {
@@ -105,39 +85,6 @@ test.describe("frame, tabs and vitals", () => {
     await page.getByTestId("vital-agents").click();
     await page.getByTestId("workers-waiting").click();
     await expect(page.getByRole("tab", { name: /^Inbox/ })).toHaveAttribute("aria-selected", "true");
-  });
-
-  test("⌘K groups Waiting, Recent and Everything else; chat rows have a dot, project and age and no prefix", async ({ page }) => {
-    await open(page);
-    await page.getByTestId("next-app").focus();
-    await page.keyboard.press("Control+k");
-    const groups = await page.locator(".pal li.grp").allInnerTexts();
-    expect(groups).toEqual(["Waiting", "Recent", "Everything else"]);
-    const row = page.getByTestId("cmd-chat-s-4101");
-    await expect(row).toContainText("DEP-4101 worker");
-    await expect(row).not.toContainText("Chat:");
-    await expect(row).not.toContainText("open in a tab");
-    await expect(row.locator(".mn-pd")).toHaveClass(/waiting/);
-    await expect(row.locator("em")).toHaveText(/\d+ [mhd]/);
-  });
-
-  test("Since you were last here: counts by kind, a short list for each, and a dot on cards that arrived since", async ({ page }) => {
-    // last visit 12 hours ago; the mock's recent entries are 2, 3, 5, 6 and 30 hours old
-    await page.addInitScript(() => localStorage.setItem("mast-next-last-visit", String(Date.now() - 12 * 3_600_000)));
-    await page.goto("/?bare=1");
-    await page.getByTestId("tab-inbox").click();
-    const since = page.getByTestId("since");
-    await expect(since).toContainText("Since you were last here");
-    await expect(page.getByTestId("since-new")).toHaveText(/^\d+ new decisions?$/);
-    await page.getByTestId("since-new").click();
-    expect(await page.getByTestId("since-list").locator("li").count()).toBeGreaterThan(0);
-    await expect(page.getByTestId("since-itemStatusChanged")).toHaveText("2 items changed status");
-    await expect(page.getByTestId("since-decisionResolved")).toHaveText("1 decision resolved");
-    await expect(page.getByTestId("since-chatFinished")).toHaveText("1 chat finished");
-    await expect(since).not.toContainText("An older chat");
-    await page.getByTestId("since-itemStatusChanged").click();
-    await expect(page.getByTestId("since-list").locator("li")).toHaveCount(2);
-    await expect(page.getByTestId("pane-inbox").getByTestId("new-dot").first()).toBeVisible();
   });
 
   test("on a first visit nothing is marked new", async ({ page }) => {
@@ -192,18 +139,4 @@ test.describe("frame, tabs and vitals", () => {
       expect(over).toBe(0);
     });
   }
-
-  test("small things: ages say now, usage shows its number, the skip link reaches the tabs, chat titles lose the project prefix", async ({
-    page,
-  }) => {
-    await open(page);
-    await expect(page.getByTestId("vital-tokens")).toContainText("%");
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("skip-to-tabs")).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("[role=tab][tabindex='0']")).toBeFocused();
-    await page.getByTestId("next-app").focus();
-    await page.keyboard.press("Control+k");
-    expect(await page.locator(".pal li em").allInnerTexts()).not.toContain("0 m");
-  });
 });

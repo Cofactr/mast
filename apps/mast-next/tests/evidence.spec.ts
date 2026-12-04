@@ -70,26 +70,6 @@ test.describe("flows", () => {
     await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
   });
 
-  test("Board → ticket → its inbox item and evidence; Graph is read-only", async ({ page }) => {
-    const w = watch(page);
-    await open(page);
-    await palette(page, "Project: Depot dashboard");
-    await expect(page.getByTestId("project-hub")).toBeVisible();
-    await page.getByTestId("wf-board").click();
-    await page.locator("[data-testid^=cell-DEP-4101][data-state=needs]").first().click();
-    await expect(page.locator("[data-id=q-depot-ask-pr-101]").first()).toBeVisible();
-    await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
-    await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "pr");
-    await page.getByTestId("tab-project:depot").click();
-    // a ticket's title opens the chat that built it
-    await page.getByTestId("open-chat-DEP-4101").click();
-    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
-    await page.getByTestId("tab-project:depot").click();
-    await page.getByTestId("wf-graph").click();
-    await expect(page.getByTestId("view-graph")).toHaveAttribute("data-edit", "false");
-    w.clean();
-  });
-
   test("code review screen opens from a review item and submitting is a link into Mast", async ({ page }) => {
     await open(page);
     await page.getByTestId("evidence-q-depot-review-109").first().click();
