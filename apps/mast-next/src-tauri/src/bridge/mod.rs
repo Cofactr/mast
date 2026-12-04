@@ -4,7 +4,7 @@ use std::sync::Arc;
 use mast_rpc::RpcSubscription;
 use mast_proto::{AgentAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
 use tokio::sync::{broadcast, RwLock};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub mod mapping;
 
@@ -36,7 +36,9 @@ pub async fn subscribe(client: &RpcClient, method: &str, params: Value) -> Resul
 pub async fn connect() -> Result<Arc<RpcClient>, RpcError> {
     let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(27654);
     let client = Arc::new(mast_rpc::connect_ws(&format!("ws://127.0.0.1:{port}")).await?);
-    call(&client, methods::ENGINE_INFO, serde_json::json!({})).await?;
+    let info = call(&client, methods::ENGINE_INFO, serde_json::json!({})).await?;
+    let info: mast_proto::EngineInfo = serde_json::from_value(info).map_err(|e|RpcError::Failed(format!("invalid engine identity: {e}")))?;
+    if info.device_id.is_empty() { return Err(RpcError::Failed("empty engine identity".into())); }
     match call(&client, methods::ENGINE_READY, serde_json::json!({})).await {
         Ok(_) => {},
         Err(RpcError::UnknownMethod(method)) if method == methods::ENGINE_READY => {},
@@ -49,10 +51,11 @@ pub async fn connect() -> Result<Arc<RpcClient>, RpcError> {
 struct State {
     spaces: Vec<Space>, chats: Vec<Chat>, sessions: Vec<Session>,
     outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot,
+    recovering: HashSet<String>, offline: bool,
 }
 
 pub struct Bridge {
-    client: Arc<RpcClient>, state: Arc<RwLock<State>>, updates: broadcast::Sender<Value>,
+    client: RwLock<Arc<RpcClient>>, state: Arc<RwLock<State>>, updates: broadcast::Sender<Value>,
 }
 
 impl Bridge {
@@ -60,9 +63,10 @@ impl Bridge {
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client, state:Arc::new(RwLock::new(State {accounts,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), state:Arc::new(RwLock::new(State {accounts,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
-            let stream = subscribe(&bridge.client, method, serde_json::json!({})).await?;
+            let client = bridge.client.read().await.clone();
+            let stream = subscribe(&client, method, serde_json::json!({})).await?;
             let bridge = bridge.clone();
             tokio::spawn(async move { bridge.watch(method, stream).await; });
         }
@@ -71,13 +75,16 @@ impl Bridge {
 
     pub async fn snapshot(&self) -> Value {
         let state = self.state.read().await;
-        mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts)
+        let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts);
+        snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
+        snapshot
     }
 
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }
 
     pub async fn transcript(&self, chat_id: &str) -> Result<Value, RpcError> {
-        let mut stream = subscribe(&self.client, methods::WATCH_DOC_MESSAGES, serde_json::json!({"chatId":chat_id})).await?;
+        let client = self.client.read().await.clone();
+        let mut stream = subscribe(&client, methods::WATCH_DOC_MESSAGES, serde_json::json!({"chatId":chat_id})).await?;
         let first = stream.recv().await.ok_or(RpcError::Closed)?;
         let messages = first.get("reset").and_then(Value::as_array).cloned().ok_or_else(|| RpcError::Failed("transcript did not begin with a reset".into()))?;
         Ok(serde_json::json!({"chatId":chat_id,"messages":messages,"historyPending":false}))
@@ -98,8 +105,26 @@ impl Bridge {
 
     async fn publish(&self) { let _ = self.updates.send(serde_json::json!({"snapshot":self.snapshot().await})); }
 
+    async fn resubscribe(&self, method: &'static str, params: Value) -> Option<RpcSubscription> {
+        let mut delay = std::time::Duration::from_secs(1);
+        loop {
+            tokio::time::sleep(delay).await;
+            let client = self.client.read().await.clone();
+            match subscribe(&client, method, params.clone()).await {
+                Ok(stream) => return Some(stream),
+                Err(RpcError::UnknownMethod(_)) => return None,
+                Err(_) => match connect().await {
+                    Ok(client) => { *self.client.write().await = client; self.state.write().await.offline = false; },
+                    Err(_) => { self.state.write().await.offline = true; self.publish().await; },
+                },
+            }
+            delay = (delay * 2).min(std::time::Duration::from_secs(30));
+        }
+    }
+
     async fn watch(self: Arc<Self>, method: &'static str, mut stream: RpcSubscription) {
-        while let Some(value) = stream.recv().await {
+        loop { while let Some(value) = stream.recv().await {
+            { let mut state = self.state.write().await; state.recovering.remove(method); }
             match method {
                 methods::WATCH_SPACES => if let Ok(spaces) = serde_json::from_value::<Vec<Space>>(value) {
                     let ids: Vec<_> = spaces.iter().map(|s|s.id.clone()).collect();
@@ -107,11 +132,17 @@ impl Bridge {
                     for id in ids {
                         let known = self.state.read().await.outlines.contains_key(&id);
                         if known { continue; }
-                        if let Ok(mut outline_stream) = subscribe(&self.client, methods::WATCH_WORK_OUTLINE, serde_json::json!({"spaceId":id})).await {
+                        let client = self.client.read().await.clone();
+                        if let Ok(mut outline_stream) = subscribe(&client, methods::WATCH_WORK_OUTLINE, serde_json::json!({"spaceId":id})).await {
                             if let Some(first) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v).ok()) {
                                 self.state.write().await.outlines.insert(id.clone(),first);
                                 let bridge = self.clone();
-                                tokio::spawn(async move { while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value) {bridge.state.write().await.outlines.insert(id.clone(),outline);bridge.publish().await;} } });
+                                tokio::spawn(async move { loop {
+                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value) {bridge.state.write().await.outlines.insert(id.clone(),outline);bridge.publish().await;} }
+                                    if !bridge.state.read().await.spaces.iter().any(|s|s.id==id) { break; }
+                                    let Some(next) = bridge.resubscribe(methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":id})).await else {break};
+                                    outline_stream = next;
+                                } });
                             }
                         }
                     }
@@ -121,6 +152,11 @@ impl Bridge {
                 _ => {},
             }
             self.publish().await;
+        }
+        self.state.write().await.recovering.insert(method.to_string());
+        self.publish().await;
+        let Some(next) = self.resubscribe(method, serde_json::json!({})).await else {break};
+        stream = next;
         }
     }
 }

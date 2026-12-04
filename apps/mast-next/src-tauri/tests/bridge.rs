@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use futures::StreamExt;
 use mast_rpc::{methods, RpcError, RpcReply, RpcService};
@@ -43,6 +43,36 @@ impl RpcService for FakeEngine {
             _ => Err(RpcError::UnknownMethod(method.into())),
         }
     }
+}
+
+struct RestartingEngine { sessions: AtomicUsize }
+#[async_trait]
+impl RpcService for RestartingEngine {
+    async fn handle(&self, method:&str, params:Value) -> Result<RpcReply,RpcError> {
+        if method == methods::WATCH_SESSIONS {
+            let attempts = self.sessions.fetch_add(1, Ordering::SeqCst);
+            let frames = futures::stream::iter(vec![json!([])]);
+            return if attempts == 0 { Ok(RpcReply::Stream(frames.boxed())) } else { Ok(RpcReply::Stream(frames.chain(futures::stream::pending()).boxed())) };
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+
+#[tokio::test]
+async fn reconnects_ended_watch_and_reports_connection() {
+    let engine = Arc::new(RestartingEngine { sessions: AtomicUsize::new(0) });
+    let client = Arc::new(mast_rpc::memory_client(engine.clone()));
+    let bridge = Bridge::start(client).await.unwrap();
+    let mut updates = bridge.updates();
+    let mut saw_reconnecting = bridge.snapshot().await["connection"] == "reconnecting";
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let value = updates.recv().await.unwrap();
+            let status = &value["snapshot"]["connection"];
+            saw_reconnecting |= status == "reconnecting";
+            if saw_reconnecting && status == "connected" && engine.sessions.load(Ordering::SeqCst) >= 2 { break; }
+        }
+    }).await.unwrap();
 }
 
 #[tokio::test]

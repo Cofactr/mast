@@ -63,6 +63,7 @@ export interface Account {
   usageHistory: number[] | null;
 }
 export interface Snapshot {
+  connection: ConnectionStatus;
   spaces: Space[];
   projects: Project[];
   items: Item[];
@@ -70,6 +71,7 @@ export interface Snapshot {
   chats: Chat[];
   accounts: Account[];
 }
+export type ConnectionStatus = "connected" | "reconnecting" | "offline";
 /** A delta replaces the snapshot; this keeps reconnects and missed events unambiguous. */
 export interface SnapshotDelta {
   snapshot: Snapshot;
