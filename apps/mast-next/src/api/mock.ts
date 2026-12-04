@@ -271,23 +271,39 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
   };
   if (!shaped) return snap;
   const extra = shapedItems(snap.items);
-  // one project carries its definition, the way the bridge will serve it; the others keep derived columns
-  const withDefinition = (p: Snapshot["projects"][number]) =>
+  // two projects carry their definition, the way the bridge serves it; the others keep derived columns
+  const flow = (
+    presetId: string,
+    version: number,
+    latestVersion: number,
+    hasOverrides: boolean,
+    problems: Snapshot["projects"][number]["workflow"] extends infer W ? (W extends { problems: infer P } ? P : never) : never,
+  ) => ({
+    name: presetId === "github-issues" ? "GitHub issues project" : "Northwind project",
+    definitionId: presetId,
+    version,
+    latestVersion,
+    hasOverrides,
+    definition: toDefinition(structuredClone(PRESETS.find((x) => x.id === presetId)!.file)),
+    problems,
+  });
+  const withDefinition = (p: Snapshot["projects"][number]): Snapshot["projects"][number] =>
     p.id === "quotes"
-      ? {
-          ...p,
-          workflow: { definition: toDefinition(structuredClone(PRESETS.find((x) => x.id === "northwind-project")!.file)), problems: [] },
-        }
+      ? { ...p, workflow: flow("northwind-project", 3, 4, true, []) }
       : p.id === "portal"
         ? {
             ...p,
-            workflow: {
-              definition: toDefinition(structuredClone(PRESETS.find((x) => x.id === "github-issues")!.file)),
-              problems: [{ code: "stale_template", node: null, message: "This workflow is a copy of an older version of its template." }],
-            },
+            workflow: flow("github-issues", 1, 1, false, [
+              { code: "stale_template", node: null, message: "This workflow is a copy of an older version of its template." },
+            ]),
           }
         : p;
-  return { ...snap, projects: snap.projects.map(withDefinition), items: extra.items, decisions: [...snap.decisions, ...extra.decisions] };
+  // the engine recorded a step for some quote items; the rest have none
+  const step = (nodeId: string) => ({ nodeId, updatedAt: NOW - 3_600_000, setBy: "worker" });
+  const stepped = extra.items.map((i) =>
+    i.id === "QTE-11" ? { ...i, workflowStep: step("implement") } : i.id === "QTE-12" ? { ...i, workflowStep: step("review") } : i,
+  );
+  return { ...snap, projects: snap.projects.map(withDefinition), items: stepped, decisions: [...snap.decisions, ...extra.decisions] };
 }
 export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   const ag = model.world.agents;

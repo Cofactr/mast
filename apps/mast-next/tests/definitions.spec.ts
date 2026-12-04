@@ -15,6 +15,18 @@ test.describe("definition-driven project views (mock project with a definition)"
       "data-testid",
       /-Build$/,
     );
+    // the step the engine recorded wins over the status text: QTE-12 says "implement" but its step is review
+    await expect(page.getByTestId("live-item-QTE-12").locator("xpath=ancestor::div[contains(@data-testid,'live-cell-')]")).toHaveAttribute(
+      "data-testid",
+      /-Review$/,
+    );
+    // without a recorded step the status text still places the card, and the card says so quietly
+    await expect(page.getByTestId("live-item-QTE-13").locator("xpath=ancestor::div[contains(@data-testid,'live-cell-')]")).toHaveAttribute(
+      "data-testid",
+      /-Build$/,
+    );
+    await expect(page.getByTestId("step-unset-QTE-13")).toHaveText("Step not set");
+    await expect(page.getByTestId("step-unset-QTE-11")).toHaveCount(0);
     await expect(page.getByTestId("live-col-other")).toBeVisible();
     await expect(page.getByTestId("live-item-QTE-14").locator("xpath=ancestor::div[contains(@data-testid,'live-cell-')]")).toHaveAttribute(
       "data-testid",
@@ -55,5 +67,14 @@ test.describe("definition-driven project views (mock project with a definition)"
     await expect(page.getByTestId("live-col-needs")).toBeVisible();
     await expect(page.getByTestId("live-views")).toHaveCount(0);
     await expect(page.getByTestId("workflow-problems")).toHaveCount(0);
+  });
+
+  test("the header names the workflow, its version, a newer version and its own changes", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("open-project-quotes").click();
+    await expect(page.getByTestId("workflow-version")).toHaveText("Northwind project v3 · v4 available · has its own changes");
+    await page.getByTestId("tab-map").click();
+    await page.getByTestId("open-project-portal").click();
+    await expect(page.getByTestId("workflow-version")).toHaveText("GitHub issues project v1");
   });
 });

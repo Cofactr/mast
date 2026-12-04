@@ -762,3 +762,10 @@ button.mn-live-card:hover {
   color: var(--mn-ink-2);
   white-space: nowrap;
 }
+.mn-unset {
+  font-size: 12px;
+}
+.mn-wfver {
+  margin-left: 12px;
+  font: 13px var(--font);
+}

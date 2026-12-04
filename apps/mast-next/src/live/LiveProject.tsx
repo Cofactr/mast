@@ -14,7 +14,7 @@ import { toWfFile } from "../workflow/adapter.ts";
 import { columnsOfDefinition, placeItem, problemsOf, workflowOf } from "./definition";
 import "./live.css";
 
-function CardView({ c }: { c: Card }) {
+function CardView({ c, stepUnset }: { c: Card; stepUnset?: boolean }) {
   const { snapshot } = useBridge();
   const { item, decisions } = c;
   const link = itemLink(snapshot, item);
@@ -31,6 +31,11 @@ function CardView({ c }: { c: Card }) {
       onClick={() => latest && tabs.open(`chat:${latest.id}`)}
     >
       <b>{item.title}</b>
+      {stepUnset && (
+        <span className="mut mn-unset" data-testid={`step-unset-${item.id}`}>
+          Step not set
+        </span>
+      )}
       <div className="mn-live-refs">
         {item.externalReferences.map((r, k) => (
           <a key={k} className="mn-link" href={r.url} target="_blank" rel="noreferrer">
@@ -91,7 +96,7 @@ export function LiveProject({ pid }: { pid: string }) {
   const W = useWf();
   // the project's own definition drives the Board columns and the Graph, Tree, Form and Prose views
   useEffect(() => {
-    if (workflow) wf.put(docName, toWfFile(workflow.definition));
+    if (workflow) wf.put(docName, toWfFile(workflow.definition, workflow.layout));
   }, [workflow, docName]);
   if (snapshot.ready === false) return <Loading />;
   if (!p)
@@ -105,7 +110,7 @@ export function LiveProject({ pid }: { pid: string }) {
   const useDef = defCols.length > 0;
   /** The column of a card: from the definition when there is one, otherwise from its state. */
   const colOf = (c: Card): string =>
-    !useDef ? c.state : c.state === "done" ? "done" : (placeItem(workflow!.definition, c.item, defCols) ?? "other");
+    !useDef ? c.state : c.state === "done" ? "done" : (placeItem(workflow!.definition, c.item, defCols).col ?? "other");
   const count = (col: string) => sections.reduce((n, sec) => n + sec.cards.filter((c) => colOf(c) === col).length, 0);
   // without a definition empty columns are left out; with one every defined column shows. Done stays folded until you ask for it
   const decs = (col: string) =>
@@ -132,6 +137,13 @@ export function LiveProject({ pid }: { pid: string }) {
       <header className="pj-head">
         <div className="pj-title">
           <h2 data-testid="project-title">{p.name}</h2>
+          {workflow && (
+            <span className="mut mn-wfver" data-testid="workflow-version">
+              {workflow.name} v{workflow.version}
+              {workflow.latestVersion > workflow.version ? ` · v${workflow.latestVersion} available` : ""}
+              {workflow.hasOverrides ? " · has its own changes" : ""}
+            </span>
+          )}
         </div>
         <span className="grow" />
         {p.decisions.length > 0 && (
@@ -206,7 +218,7 @@ export function LiveProject({ pid }: { pid: string }) {
                   {sec.cards
                     .filter((c) => colOf(c) === s.id)
                     .map((c) => (
-                      <CardView key={c.item.id} c={c} />
+                      <CardView key={c.item.id} c={c} stepUnset={useDef && c.state !== "done" && !c.item.workflowStep} />
                     ))}
                 </div>
               ))}
