@@ -91,7 +91,7 @@ impl NextBridge {
             if let Some(ask)=snapshot.inbox.groups.iter().flat_map(|group|group.asks.iter()).find(|ask|ask.id==v.ask_id) {
                 let option=ask.options.iter().find(|option|option.key==v.resolution.key && option.label==v.resolution.label).ok_or_else(||failed("Resolution is not an ask option."))?;
                 let intent=format!("{}:{}:{}",op,v.resolution.key,v.resolution.label);
-                if !policy.confirm(&v.ask_id,&intent,option.danger) {return Ok(json!({"status":"confirmationRequired"}))}
+                if !policy.confirm(&v.ask_id,&intent,option.danger || ask.destructive) {return Ok(json!({"status":"confirmationRequired"}))}
             }
         }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;

@@ -87,3 +87,15 @@ fn fixture_does_not_modify_space_only_store() {
     let snapshot=mast_next_core::Store::open(directory.path()).unwrap().global_snapshot().unwrap();
     assert_eq!(snapshot.revision,revision);assert!(snapshot.map.projects.is_empty());assert_eq!(snapshot.spaces.len(),1);
 }
+
+#[tokio::test]
+async fn destructive_ask_requires_confirmation_even_for_an_unmarked_option() {
+    let dir=tempfile::tempdir().unwrap();seed(dir.path());
+    let mut store=mast_next_core::Store::open(dir.path()).unwrap();
+    let ask:Ask=serde_json::from_value(json!({"id":"ask-destructive","projectId":"project-a","ticketId":null,"runId":null,"nodeId":null,"kind":"approval","title":"Stop?","detail":"Confirm","destructive":true,"options":[{"key":"yes","label":"Yes","danger":false,"primary":true}],"resolution":null})).unwrap();
+    store.raise_ask("raise-destructive",ask).unwrap();drop(store);
+    let bridge=NextBridge::open(dir.path(),Arc::new(FakeRuntime::default())).unwrap();bridge.set_read_only(false).await.unwrap();
+    let command=||Command::AnswerAsk(AnswerAsk{ask_id:"ask-destructive".into(),operation_id:"answer-destructive".into(),resolution:AskResolution{key:"yes".into(),label:"Yes".into(),by:"user".into()}});
+    assert_eq!(bridge.execute(command()).await.unwrap()["status"],"confirmationRequired");
+    assert_eq!(bridge.execute(command()).await.unwrap()["status"],"done");
+}
