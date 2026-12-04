@@ -18,12 +18,31 @@ pub trait Runtime:Send+Sync {
     fn interrupted_runs(&self)->CatalogFuture<'_> {Box::pin(async {Err("Interrupted runs are unavailable.".into())})}
     fn retry_errored_turn<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Err("Retry is unavailable.".into())})}
     fn interrupted_run_action<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Err("Interrupted runs are unavailable.".into())})}
+    fn validate_retry<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
+    fn validate_interrupted<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn validate_retry<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {
+        let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
+        let mut sessions=self.0.watch_sessions().await.map_err(|e|e.to_string())?;
+        let sessions=tokio::time::timeout(std::time::Duration::from_secs(5),sessions.recv()).await.map_err(|_|"Session lookup timed out.")?.ok_or("Session lookup closed.")?;
+        if !sessions.iter().any(|s|s.chat_id==command.chat_id && s.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
+        let mut stream=self.0.watch_transcript(&id).await.map_err(|e|e.to_string())?;
+        let transcript=tokio::time::timeout(std::time::Duration::from_secs(5),stream.recv()).await.map_err(|_|"Transcript lookup timed out.")?.ok_or("Transcript lookup closed.")?;
+        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(transcript["messages"].clone()).map_err(|e|e.to_string())?;
+        let latest=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::User || entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Error {..})));
+        let message=latest.filter(|entry|entry.id==command.error_entry_id && entry.role!=mast_doc::MessageRole::User).and_then(|entry|entry.parts.iter().rev().find_map(|part|match part {mast_doc::MessagePart::Error {message,..}=>Some(message),_=>None})).ok_or("The error is no longer retryable.")?;
+        let lower=message.to_lowercase();if ["capability","policy","not supported","unsupported","refused","permission denied","authentication failed","authentication_failed","not logged in","not authenticated","unauthenticated","unauthorized","invalid api key","status 401","http 401","status code: 401","status code 401"].iter().any(|phrase|lower.contains(phrase)){return Err("This error cannot be retried here.".into())}Ok(())
+    })}
+    fn validate_interrupted<'a>(&'a self,command:&'a InterruptedRunAction,resume:bool)->RuntimeFuture<'a> {Box::pin(async move {
+        let runs=self.0.interrupted_runs().await.map_err(|e|e.to_string())?;
+        let run=runs.iter().find(|run|run.chat_id==command.chat_id).ok_or("The interrupted run is unavailable.")?;
+        if resume && run.outcome==mast_proto::InterruptedOutcome::Resumed {return Err("This run has already resumed.".into())}Ok(())
+    })}
     fn interrupted_runs(&self)->CatalogFuture<'_> {Box::pin(async {serde_json::to_value(self.0.interrupted_runs().await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())})}
     fn retry_errored_turn<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {if self.0.retry_errored_turn(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.error_entry_id).await.map_err(|e|e.to_string())? {Ok(())} else {Err("The turn could not be retried.".into())}})}
     fn interrupted_run_action<'a>(&'a self,command:&'a InterruptedRunAction,resume:bool)->RuntimeFuture<'a> {Box::pin(async move {let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());if resume {if !self.0.resume_interrupted_run(&id).await.map_err(|e|e.to_string())? {return Err("The run could not be resumed.".into())}} else {self.0.dismiss_interrupted_run(&id).await.map_err(|e|e.to_string())?;}Ok(())})}
@@ -177,6 +196,10 @@ impl NextBridge {
         policy.require_writable().map_err(refused)?;
         let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
+        let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));
+        let intent=if recovery {Some(serde_json::to_string(&command).map_err(failed)?)} else {None};
+        if let Some(intent)=intent.as_deref() {match policy.recovery_status(op,intent).map_err(failed)? {Some(true)=>return Ok(json!({"status":"done"})),Some(false)=>return Err(failed("The previous attempt has an unknown outcome; inspect the chat before trying again.")),None=>{}}}
+        match &command {Command::RetryErroredTurn(v)=>self.runtime.validate_retry(v).await.map_err(failed)?,Command::ResumeInterruptedRun(v)=>self.runtime.validate_interrupted(v,true).await.map_err(failed)?,Command::DismissInterruptedRun(v)=>self.runtime.validate_interrupted(v,false).await.map_err(failed)?,_=>{}}
         if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
         if let Command::AnswerAsk(v)=&command {
             let snapshot=self.global().map_err(failed)?;
@@ -187,6 +210,7 @@ impl NextBridge {
             }
         }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
+        if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,false).map_err(failed)?;}
         match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
             Command::StartRun(v)=>{let run=self.prepare_run(v.run.clone()).map_err(failed)?;self.runner.start_run(op,run).await.map_err(failed)?;},
@@ -197,6 +221,7 @@ impl NextBridge {
             Command::ResumeInterruptedRun(v)=>self.runtime.interrupted_run_action(v,true).await.map_err(failed)?,
             Command::DismissInterruptedRun(v)=>self.runtime.interrupted_run_action(v,false).await.map_err(failed)?,
         }
+        if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,true).map_err(failed)?;}
         policy.audit(&json!({"event":"commandCompleted","command":name,"operationId":op})).map_err(failed)?;
         Ok(json!({"status":"done"}))
     }

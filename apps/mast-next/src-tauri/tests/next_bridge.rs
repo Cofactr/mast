@@ -19,8 +19,12 @@ async fn recovery_commands_are_read_only_by_default() {
     let commands:Vec<Command>=inputs.into_iter().map(|value|serde_json::from_value(value).unwrap()).collect();
     for command in &commands {assert_eq!(bridge.execute(command.clone()).await.unwrap_err().code,"readOnly");}
     assert!(runtime.calls.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
-    for command in commands {bridge.execute(command).await.unwrap();}
+    for command in &commands {bridge.execute(command.clone()).await.unwrap();bridge.execute(command.clone()).await.unwrap();}
     assert_eq!(*runtime.calls.lock().unwrap(),vec!["retry:chat-a:error-a","recovery:chat-a:true","recovery:chat-a:false"]);
+    drop(bridge);
+    let reopened=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    for command in commands {reopened.execute(command).await.unwrap();}
+    assert_eq!(runtime.calls.lock().unwrap().len(),3);
 }
 #[tokio::test]
 async fn agent_input_uses_the_guard_and_forwards_answers() {

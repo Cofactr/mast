@@ -66,6 +66,23 @@ impl WritePolicy {
         writeln!(file)?;
         file.sync_all()
     }
+    fn recovery_ledger(&self)->io::Result<HashMap<String,(String,bool)>> {
+        let path=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?.join("recovery-operations.json");
+        match fs::read(path) {Ok(bytes)=>serde_json::from_slice(&bytes).map_err(io::Error::other),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(HashMap::new()),Err(e)=>Err(e)}
+    }
+    fn save_recovery_ledger(&self,ledger:&HashMap<String,(String,bool)>)->io::Result<()> {
+        let directory=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
+        let pending=directory.join("recovery-operations.pending");
+        let mut file=OpenOptions::new().write(true).create(true).truncate(true).open(&pending)?;
+        serde_json::to_writer(&mut file,ledger)?;file.sync_all()?;fs::rename(pending,directory.join("recovery-operations.json"))
+    }
+    /// Called under the cross-process policy lock; a pending entry fails closed after a crash.
+    pub fn recovery_status(&self,id:&str,intent:&str)->io::Result<Option<bool>> {
+        match self.recovery_ledger()?.get(id) {Some((stored,done)) if stored==intent=>Ok(Some(*done)),Some(_)=>Err(io::Error::other("Operation ID was already used for a different action")),None=>Ok(None)}
+    }
+    pub fn record_recovery(&self,id:&str,intent:&str,done:bool)->io::Result<()> {
+        let mut ledger=self.recovery_ledger()?;ledger.insert(id.to_owned(),(intent.to_owned(),done));self.save_recovery_ledger(&ledger)
+    }
     pub fn lock_directory(directory:&Path) -> io::Result<fs::File> {
         fs::create_dir_all(directory)?;
         let file=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(directory.join("write-policy.lock"))?;
