@@ -6,6 +6,10 @@ import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./transcript";
+import { Composer } from "./Composer";
+import { ItemActions } from "./ItemActions";
+import { ReadOnlyHint } from "./act";
+import { useActions } from "../api/actions";
 import "./live.css";
 
 /** A chat when the bridge serves only the contract: what Mast says about it, and the way into the conversation. */
@@ -23,9 +27,11 @@ const askTitle = (text: string) =>
   );
 /** The decisions this chat is waiting on, as cards at the end of the conversation, where the ask was made. */
 function PendingAsks({ decisions }: { decisions: Decision[] }) {
+  const { readOnly } = useActions();
   if (!decisions.length) return null;
   return (
     <div className="mn-pending" data-testid="pending-asks">
+      {readOnly && <ReadOnlyHint verb="answer" />}
       {decisions.map((d) => (
         <section key={d.id} className="mn-pending-card" data-testid={`pending-${d.id}`}>
           <b>{askTitle(d.text)}</b>
@@ -63,6 +69,8 @@ export function LiveChat({ id }: { id: string }) {
       <header className="mn-chath">
         <b>{chat.title}</b>
         <span className="mut">{line}</span>
+        <span className="grow" />
+        <ItemActions chatId={id} />
       </header>
       <div className="mn-live-links-row">
         {parent && (
@@ -93,6 +101,7 @@ export function LiveChat({ id }: { id: string }) {
           <Transcript msgs={msgs} empty="No messages yet." tail={<PendingAsks decisions={decisions} />} />
         </div>
       )}
+      <Composer chat={chat} />
       <footer className="mn-chatfoot">
         {chat.deepLink ? (
           <a className="btn sm primary" href={chat.deepLink} data-testid="continue-in-mast">

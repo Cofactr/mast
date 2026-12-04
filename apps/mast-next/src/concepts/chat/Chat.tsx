@@ -14,6 +14,8 @@ export interface Msg {
   /** Live chats: engine display cards and tool steps with their output. */
   display?: DisplayCardData[];
   steps?: ToolStep[];
+  /** Your message, waiting for the agent's current turn to end. */
+  queued?: boolean;
 }
 const C = (k: CardRef["k"], ref?: string): CardRef => ({ k, ref });
 /** What the coordinator answers at each scripted step. Cards read live data from the world; prose is at most one line. */

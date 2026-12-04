@@ -17,6 +17,7 @@ interface Part {
 }
 interface Message {
   role?: string;
+  status?: string;
   parts?: Part[];
 }
 const callName = (c: Part["call"]) => {
@@ -46,7 +47,7 @@ export function toMsgs(messages: unknown[]): Msg[] {
       .filter((p) => p.kind === "input" && !p.resolved)
       .map((p) => `Waiting on you: ${p.questions?.[0]?.question ?? "a question"}`);
     if (m.role === "user") {
-      if (text) out.push({ id: i, who: "you", text });
+      if (text) out.push({ id: i, who: "you", text, queued: m.status === "queued" || undefined });
       return;
     }
     const full = [text, ...asks].filter(Boolean).join("\n\n");

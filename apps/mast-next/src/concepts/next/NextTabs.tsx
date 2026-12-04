@@ -177,8 +177,8 @@ export function NextTabs({
         <button
           className="mn-newtab"
           data-testid="tab-new"
-          aria-label="Open a chat, project or workflow"
-          title="Open… (⌘K). Pinned tabs stay after a reload; the others do not."
+          aria-label="New chat, or open a chat, project or workflow"
+          title="New chat… (⌘K opens anything). Pinned tabs stay after a reload; the others do not."
           onClick={onNew}
         >
           +

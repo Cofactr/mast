@@ -8,7 +8,8 @@ import { longTranscript, scaleSnapshot } from "./mock-scale";
 import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
-import type { Snapshot, Vitals } from "./contract";
+import type { Chat, Item, Snapshot, Vitals } from "./contract";
+import { createMockActions, type MockHost } from "./mock-actions";
 import type { StreamMessage } from "./stream";
 import type { MastApi, ViewModel } from "./types";
 
@@ -367,7 +368,10 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   let decisions = snapshot.decisions;
   const asked = new Map<string, number>();
   const listeners = new Map<(m: StreamMessage) => void, number>();
-  const current = (): Snapshot => ({ ...snapshot, readOnly, decisions });
+  let chats = snapshot.chats;
+  let items = snapshot.items;
+  let knownChats = new Set(chats.map((c) => c.id));
+  const current = (): Snapshot => ({ ...snapshot, readOnly, decisions, chats, items });
   const metadata = () => ({
     connection: snapshot.connection,
     ready: snapshot.ready,
@@ -377,7 +381,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   });
   const none = { projects: [], items: [], decisions: [], chats: [], accounts: [] };
   /** Tell every subscriber what changed: a full snapshot in the legacy mode, a sequenced patch in patch mode. */
-  const emit = (removedDecisions: string[], skip = 0) => {
+  const emit = (removedDecisions: string[], skip = 0, changes: { chats: Chat[]; items: Item[]; removedChats: string[] } | null = null) => {
     for (const [cb, seq] of [...listeners]) {
       if (!opts.patch) {
         cb({ snapshot: current() });
@@ -389,18 +393,52 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
         contractVersion: 1,
         type: "patch",
         seq: next,
-        upserts: { ...none, recent: [] },
-        removes: { ...none, decisions: removedDecisions, recent: [] },
+        upserts: { ...none, chats: changes?.chats ?? [], items: changes?.items ?? [], recent: [] },
+        removes: { ...none, decisions: removedDecisions, chats: changes?.removedChats ?? [], recent: [] },
         metadata: metadata(),
       });
     }
   };
+  // what the actions change: chats, items and the transcripts' later messages
+  const extra = new Map<string, Record<string, unknown>[]>();
+  const watchers = new Map<string, Set<() => void>>();
+  let said = 0;
+  const host: MockHost = {
+    chats: () => chats,
+    items: () => items,
+    setChats: (next) => void (chats = next),
+    setItems: (next) => void (items = next),
+    say: (chatId, role, text, status = "done") => {
+      const id = `x${++said}`;
+      extra.set(chatId, [
+        ...(extra.get(chatId) ?? []),
+        { id, role, createdAt: Date.now(), status, parts: [{ id: `${id}p`, kind: "text", text }] },
+      ]);
+      watchers.get(chatId)?.forEach((f) => f());
+      return id;
+    },
+    settle: (chatId, messageId) => {
+      extra.set(
+        chatId,
+        (extra.get(chatId) ?? []).map((m) => (m.id === messageId ? { ...m, status: "done" } : m)),
+      );
+      watchers.get(chatId)?.forEach((f) => f());
+    },
+    changed: () => {
+      const now = new Set(chats.map((c) => c.id));
+      const removedChats = [...knownChats].filter((id) => !now.has(id));
+      knownChats = now;
+      emit([], 0, { chats, items, removedChats });
+    },
+  };
+  const actions = createMockActions(host);
   if (typeof window !== "undefined") {
     (window as unknown as { __mockInjectGap: () => void }).__mockInjectGap = () => emit([], 1);
     (window as unknown as { __mockTouch: () => void }).__mockTouch = () => emit([]);
   }
   return {
-    getSnapshot: async () => ({ ...snapshot, readOnly, decisions }),
+    actions,
+    getSnapshot: async () => current(),
     resolveDecision: async (decisionId: string, optionId: string) => {
       await new Promise((r) => setTimeout(r, 120));
       const d = decisions.find((x) => x.id === decisionId);
@@ -454,15 +492,23 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
             workflows: Object.fromEntries(Object.entries(model.workflows).map(([n, f]) => [n, toDefinition(f)])),
             layouts: Object.fromEntries(Object.entries(model.workflows).map(([n, f]) => [n, layoutOf(f)])),
           },
-    watchTranscript: (chatId, callback) => {
+    watchTranscript: (chatId, rawCallback) => {
+      let base: unknown[] = [];
+      const push = () => rawCallback({ chatId, historyPending: false, messages: [...base, ...(extra.get(chatId) ?? [])] });
+      const callback = (t: { messages: unknown[] }) => {
+        base = t.messages;
+        push();
+      };
+      const set = watchers.get(chatId) ?? new Set();
+      set.add(push);
+      watchers.set(chatId, set);
+      const stop = () => void set.delete(push);
       if (opts.scale) {
-        callback({ chatId, historyPending: false, messages: longTranscript(300) });
-        return () => {};
+        callback({ messages: longTranscript(300) });
+        return stop;
       }
       const part = (id: string, kind: string, extra: object) => ({ id, kind, ...extra });
       callback({
-        chatId,
-        historyPending: false,
         messages: [
           {
             id: "m1",
@@ -501,7 +547,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
           ...longConversation(),
         ],
       });
-      return () => {};
+      return stop;
     },
     subscribe: (cb) => {
       if (opts.patch) {

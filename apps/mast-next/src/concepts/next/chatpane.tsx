@@ -32,6 +32,11 @@ export function Transcript({ msgs: all, empty, tail }: { msgs: Msg[]; empty: str
             <span>
               <Inline text={m.text ?? ""} />
             </span>
+            {m.queued && (
+              <em className="mn-queued" data-testid="msg-queued">
+                Queued
+              </em>
+            )}
           </div>
         ) : (
           <div key={m.id} className="cx-ag" data-testid="msg-agent">

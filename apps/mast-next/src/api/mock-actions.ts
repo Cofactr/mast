@@ -1,0 +1,128 @@
+import type { Chat, Item } from "./contract";
+import type { ActionsApi, HarnessOption } from "./actions";
+
+export const MOCK_HARNESSES: HarnessOption[] = [
+  {
+    id: "claude",
+    label: "Claude Code",
+    models: [
+      { id: "sonnet", label: "Sonnet" },
+      { id: "opus", label: "Opus" },
+    ],
+  },
+  { id: "codex", label: "Codex", models: [{ id: "terra", label: "Terra" }] },
+];
+
+/** What the mock bridge lets its actions change. */
+export interface MockHost {
+  chats(): Chat[];
+  items(): Item[];
+  setChats(next: Chat[]): void;
+  setItems(next: Item[]): void;
+  /** Add a message to a chat's transcript. `queued` messages are read after the current turn. */
+  say(chatId: string, role: "user" | "assistant", text: string, status?: "queued" | "done"): string;
+  settle(chatId: string, messageId: string): void;
+  changed(): void;
+}
+const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+const busy = (c: Chat) => /work|run/i.test(c.status);
+let seq = 0;
+
+/** The mock's actions: they change the mock's own state and tell subscribers, like the bridge will. A prompt or title starting "fail" is refused, for the failure paths. */
+export function createMockActions(host: MockHost): ActionsApi {
+  const chatOf = (id: string) => {
+    const c = host.chats().find((x) => x.id === id);
+    if (!c) throw new Error("This chat is no longer available.");
+    return c;
+  };
+  const update = (id: string, patch: Partial<Item>) => {
+    host.setItems(host.items().map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    host.changed();
+  };
+  return {
+    harnesses: async () => MOCK_HARNESSES,
+    sendMessage: async (chatId, text) => {
+      await wait();
+      const c = chatOf(chatId);
+      if (/^fail/i.test(text)) throw new Error("Mast could not send that. Try again.");
+      const queued = busy(c);
+      const id = host.say(chatId, "user", text, queued ? "queued" : "done");
+      if (queued) setTimeout(() => host.settle(chatId, id), 1800);
+      else setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 400);
+      return { status: queued ? "queued" : "sent" };
+    },
+    stopChat: async (chatId) => {
+      await wait();
+      const c = chatOf(chatId);
+      host.setChats(host.chats().map((x) => (x.id === c.id ? { ...x, status: "idle", isActive: false } : x)));
+      host.changed();
+    },
+    startChat: async (req) => {
+      await wait(250);
+      if (/^fail/i.test(req.prompt)) throw new Error("Mast could not start that chat. Try again.");
+      const id = `new-chat-${++seq}`;
+      const title = req.prompt.replace(/\s+/g, " ").trim().slice(0, 48) || "New chat";
+      const chat: Chat = {
+        id,
+        title,
+        displayTitle: title,
+        status: "working",
+        model: req.model,
+        harness: req.harness,
+        parentId: null,
+        lastActivityAt: Date.now(),
+        isActive: true,
+        deepLink: `mast://open/chat/${id}`,
+      };
+      host.setChats([...host.chats(), chat]);
+      if (req.target.kind === "item")
+        host.setItems(host.items().map((i) => (i.id === req.target.id ? { ...i, chatIds: [...i.chatIds, id] } : i)));
+      host.say(id, "user", req.prompt, "done");
+      host.changed();
+      return { chatId: id };
+    },
+    setItemDone: async (itemId, done) => {
+      await wait();
+      update(itemId, { status: done ? "done" : "active", statusLabel: done ? "Done" : "Active", completedAt: done ? Date.now() : null });
+    },
+    addChildItem: async (parent, title) => {
+      await wait();
+      if (/^fail/i.test(title)) throw new Error("Mast could not add that. Try again.");
+      const base = host.items().find((i) => i.id === parent.id);
+      const id = `new-item-${++seq}`;
+      const item: Item = {
+        id,
+        spaceId: base?.spaceId ?? "",
+        projectId: parent.kind === "project" ? parent.id : (base?.projectId ?? null),
+        parentId: parent.kind === "item" ? parent.id : null,
+        depth: (base?.depth ?? -1) + 1,
+        isProject: false,
+        completedAt: null,
+        createdAt: Date.now(),
+        title,
+        status: "todo",
+        statusLabel: "Not started",
+        externalReferences: [],
+        chatIds: [],
+        itemUrl: null,
+        itemRef: null,
+        workflowStep: null,
+      };
+      host.setItems([...host.items(), item]);
+      host.changed();
+      return { itemId: id };
+    },
+    renameItem: async (itemId, title) => {
+      await wait();
+      if (/^fail/i.test(title)) throw new Error("Mast could not rename that. Try again.");
+      update(itemId, { title });
+    },
+    archiveChat: async (chatId) => {
+      await wait();
+      chatOf(chatId);
+      host.setChats(host.chats().filter((c) => c.id !== chatId));
+      host.setItems(host.items().map((i) => ({ ...i, chatIds: i.chatIds.filter((x) => x !== chatId) })));
+      host.changed();
+    },
+  };
+}

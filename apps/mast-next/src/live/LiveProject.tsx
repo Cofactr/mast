@@ -12,6 +12,8 @@ import { WorkflowViews } from "../concepts/next/proj/Setup";
 import { useWf, wf } from "../concepts/next/wf/store";
 import { toWfFile } from "../workflow/adapter.ts";
 import { columnsOfDefinition, placeItem, problemsOf, workflowOf } from "./definition";
+import { ItemActions } from "./ItemActions";
+import { startChat } from "./StartChat";
 import "./live.css";
 
 function CardView({ c, stepUnset }: { c: Card; stepUnset?: boolean }) {
@@ -30,7 +32,10 @@ function CardView({ c, stepUnset }: { c: Card; stepUnset?: boolean }) {
       data-testid={`live-item-${item.id}`}
       onClick={() => latest && tabs.open(`chat:${latest.id}`)}
     >
-      <b>{item.title}</b>
+      <div className="mn-live-cardhead">
+        <b>{item.title}</b>
+        <ItemActions itemId={item.id} />
+      </div>
       {stepUnset && (
         <span className="mut mn-unset" data-testid={`step-unset-${item.id}`}>
           Step not set
@@ -146,6 +151,10 @@ export function LiveProject({ pid }: { pid: string }) {
           )}
         </div>
         <span className="grow" />
+        <button className="btn sm" data-testid="project-start-chat" onClick={() => startChat.open({ kind: "project", id: pid })}>
+          Start a chat
+        </button>
+        <ItemActions projectId={pid} label={`Actions for ${p.name}`} />
         {p.decisions.length > 0 && (
           <span className="pj-need" data-testid="project-need">
             {p.decisions.length} {p.decisions.length === 1 ? "decision" : "decisions"}

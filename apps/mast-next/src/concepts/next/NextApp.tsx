@@ -32,6 +32,7 @@ import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
 import { libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
 import { Palette, type Cmd } from "./wf/Dialogs";
+import { StartChatDialog, startChat } from "../../live/StartChat";
 import { useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
@@ -337,6 +338,17 @@ export default function NextApp() {
     ...showMoreWaiting,
     ...showAllChats,
     ...projectCmds,
+    ...(live
+      ? [
+          { id: "new-chat", label: "New chat…", hint: "start a chat on a project", run: () => startChat.open() },
+          ...snapshot.projects.map((p) => ({
+            id: `new-chat:${p.id}`,
+            label: `New chat on ${p.name}`,
+            hidden: true,
+            run: () => startChat.open({ kind: "project" as const, id: p.id }),
+          })),
+        ]
+      : []),
     {
       id: "reset-tabs",
       label: "Reset tabs",
@@ -458,7 +470,7 @@ export default function NextApp() {
             }}
             onClose={closeTab}
             onTogglePin={tabs.toggle}
-            onNew={() => setPal("Open")}
+            onNew={() => (live ? setPal("New chat") : setPal("Open"))}
           />
           <main className="mn-main">
             <div
@@ -583,6 +595,7 @@ export default function NextApp() {
           </>
         )}
       </footer>
+      {live && <StartChatDialog />}
       {pal !== false && <Palette key={pal} cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
