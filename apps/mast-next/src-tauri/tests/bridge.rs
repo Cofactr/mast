@@ -17,6 +17,7 @@ fn maps_projects_items_and_open_requests() {
     let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default(), &Default::default());
     assert_eq!(snapshot["projects"][0]["id"], "project-a");
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
+    assert_eq!(snapshot["items"][1]["itemUrl"], "mast-item:space-a/item-a");
     assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
     for key in ["spaces","projects","items","decisions","chats","accounts"] { assert!(snapshot[key].is_array(), "{key}"); }
     let contract = include_str!("../../src/api/contract.ts");

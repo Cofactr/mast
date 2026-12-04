@@ -5,6 +5,10 @@ use std::collections::{HashMap, HashSet};
 fn wire<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_value(value).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
+fn item_link(space: &str, item: &str) -> Option<String> {
+    let valid = |value: &str| !value.is_empty() && value.bytes().all(|b|b.is_ascii_alphanumeric() || matches!(b,b'-' | b'_'));
+    (valid(space) && valid(item)).then(||format!("mast-item:{space}/{item}"))
+}
 
 /// Rebuild a complete snapshot from the latest independent watch frames.
 pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &[Chat], sessions: &[Session], accounts: &AgentAccountsSnapshot, managed: &ManagedAccountsSnapshot) -> Value {
@@ -26,7 +30,7 @@ pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &
                 ancestor = node.parent_work_item_id.as_deref();
             }
             let refs = outline.external_references.iter().filter(|r| r.work_item_id == item.id).map(|r| json!({"kind":r.reference_type,"url":r.url,"label":r.cached_title})).collect::<Vec<_>>();
-            items.push(json!({"id":item.id,"spaceId":item.space_id,"projectId":project,"parentId":item.parent_work_item_id,"title":item.title,"status":wire(&item.effective_status),"externalReferences":refs,"chatIds":item.chat_ids,"itemUrl":null}));
+            items.push(json!({"id":item.id,"spaceId":item.space_id,"projectId":project,"parentId":item.parent_work_item_id,"title":item.title,"status":wire(&item.effective_status),"externalReferences":refs,"chatIds":item.chat_ids,"itemUrl":item_link(&item.space_id,&item.id)}));
         }
         for request in outline.user_action_requests.iter().filter(|r| r.is_unresolved()) {
             decisions.push(json!({"id":request.id,"itemId":request.work_item_id,"chatId":if request.chat_id.is_empty(){None}else{Some(&request.chat_id)},"kind":wire(&request.effective_kind()),"text":request.text,"info":request.info,"links":request.links,"facts":request.facts}));
