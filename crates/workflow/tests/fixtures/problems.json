@@ -1,0 +1,126 @@
+{
+  "coordinator": [],
+  "issues": [],
+  "issues-bad-values": [
+    {
+      "code": "duplicate_outcome_edge",
+      "message": "‘Work on each issue’ has more than one arrow for ‘done’.",
+      "node": "items"
+    },
+    {
+      "code": "unknown_gate_type",
+      "message": "‘Merge the pull request’ has an unknown gate type ‘guess’.",
+      "node": "merge"
+    },
+    {
+      "code": "unknown_input",
+      "message": "‘Merge the pull request’ has an unknown input ‘mystery’.",
+      "node": "merge"
+    }
+  ],
+  "issues-cyclic-exit": [
+    {
+      "code": "uncapped_cycle",
+      "message": "The loop through ‘build’ needs a cap or must be marked open.",
+      "node": "build"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Decide how to proceed’ cannot be reached from the first step.",
+      "node": "escalate"
+    }
+  ],
+  "issues-missing-start": [
+    {
+      "code": "missing_start",
+      "message": "The first step ‘nowhere’ does not exist.",
+      "node": null
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Build the issue’ cannot be reached from the first step.",
+      "node": "build"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Wait for checks’ cannot be reached from the first step.",
+      "node": "ci"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘All issues complete’ cannot be reached from the first step.",
+      "node": "end"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Decide how to proceed’ cannot be reached from the first step.",
+      "node": "escalate"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Issue complete’ cannot be reached from the first step.",
+      "node": "item-end"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Work on each issue’ cannot be reached from the first step.",
+      "node": "items"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Merge the pull request’ cannot be reached from the first step.",
+      "node": "merge"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Open a pull request’ cannot be reached from the first step.",
+      "node": "pr"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Review the branch’ cannot be reached from the first step.",
+      "node": "review"
+    }
+  ],
+  "issues-uncapped-loop": [
+    {
+      "code": "uncapped_cycle",
+      "message": "The loop through ‘build’ needs a cap or must be marked open.",
+      "node": "build"
+    },
+    {
+      "code": "unreachable",
+      "message": "‘Decide how to proceed’ cannot be reached from the first step.",
+      "node": "escalate"
+    }
+  ],
+  "project": [],
+  "project-broken": [
+    {
+      "code": "missing_outcome_edge",
+      "message": "‘Build the item’ has nowhere to go after ‘missing’.",
+      "node": "build"
+    },
+    {
+      "code": "uncapped_cycle",
+      "message": "The loop through ‘build’ needs a cap or must be marked open.",
+      "node": "build"
+    },
+    {
+      "code": "unknown_kind",
+      "message": "‘Design interface items’ has an unknown step kind ‘unknown’.",
+      "node": "design"
+    },
+    {
+      "code": "unknown_outcome",
+      "message": "‘Build the item’ has no outcome named ‘done’.",
+      "node": "build"
+    },
+    {
+      "code": "unknown_outcome",
+      "message": "‘Open a pull request’ has no outcome named ‘again’.",
+      "node": "pr"
+    }
+  ],
+  "review": []
+}
