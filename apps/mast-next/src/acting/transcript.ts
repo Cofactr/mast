@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import { transport } from "../api/bridge";
 import type { Transcript } from "../api/contract";
 import type { Msg } from "../concepts/chat/Chat";
 import { readCard, type DisplayCardData } from "./cardTypes";
@@ -87,18 +85,4 @@ export function openInput(messages: unknown[]): OpenInput | null {
   const last = [...(messages as Message[])].reverse().find((m) => m.role === "assistant");
   const part = last?.parts?.find((p) => p.kind === "input" && !p.resolved && p.requestId && p.questions?.length);
   return part ? { requestId: part.requestId!, questions: part.questions! } : null;
-}
-/** Stream a chat's transcript while the tab is open; the stream stops when the tab closes. */
-export function useTranscript(chatId: string): { msgs: Msg[]; pending: boolean; ready: boolean; input: OpenInput | null } {
-  const [t, setT] = useState<Transcript | null>(null);
-  useEffect(() => {
-    setT(null);
-    return transport.api?.watchTranscript?.(chatId, setT);
-  }, [chatId]);
-  return {
-    msgs: t ? toMsgs(t.messages) : [],
-    pending: t?.historyPending ?? false,
-    ready: t !== null,
-    input: t ? openInput(t.messages) : null,
-  };
 }

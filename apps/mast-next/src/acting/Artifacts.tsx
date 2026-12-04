@@ -451,5 +451,4 @@ export function ArtifactView({ id, label, api, spaceId }: { id: string; label: s
     </section>
   );
 }
-export const artifactsApi = () => transport.api?.artifacts ?? null;
 export { READ_ONLY_HINT };

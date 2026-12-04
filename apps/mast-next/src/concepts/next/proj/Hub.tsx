@@ -1,5 +1,5 @@
 import { projectOf, useDomain } from "../../../api/domain";
-import { boardKeys, focusOnOpen } from "../../../live/boardKeys";
+import { boardKeys, focusOnOpen } from "../../../acting/boardKeys";
 import { ProjectPrompts, VersionLine } from "../lib/LibraryUi";
 import { go, useSearch } from "../../nav";
 import { WfEditor } from "../wf/Editor";

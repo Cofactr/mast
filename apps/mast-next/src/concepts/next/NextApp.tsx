@@ -2,9 +2,6 @@ import { useEscapeLayer } from "../../escape";
 import { transport, useBridge } from "../../api/bridge";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
-import { LiveMap } from "../../live/LiveMap";
-import { LiveProject } from "../../live/LiveProject";
-import { projectsOf } from "../../live/derive";
 import { ConnectionNote } from "./connection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../ui";
@@ -147,8 +144,9 @@ export default function NextApp() {
     };
   }, []);
   const w = useDomain();
-  const { snapshot, hasWorkflows } = useBridge();
-  const live = !hasWorkflows;
+  const { snapshot } = useBridge();
+  // starting a chat needs the host's actions; the walkthrough has none
+  const canStart = !!transport.api?.actions;
   const loading = snapshot.ready === false;
   const L = layers.use();
   const S = settings.use();
@@ -276,27 +274,18 @@ export default function NextApp() {
     return m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
   };
   const chatCmds: Cmd[] = useMemo(() => {
-    // on the store, chats are its Chat records; with the walkthrough they are the contract's
-    const rows =
-      w.source === "next"
-        ? [...w.core.global.chats]
-            .sort((x, y) => (y.startedAt ? Date.parse(y.startedAt) : 0) - (x.startedAt ? Date.parse(x.startedAt) : 0))
-            .map((c) => ({
-              c: { id: c.id, title: c.name, isActive: c.state === "working", lastActivityAt: c.startedAt ? Date.parse(c.startedAt) : null },
-              waiting: c.state === "needs" || c.state === "waiting" || !!c.waitingOnAskId,
-              project: (c.projectId ? projectOf(w, c.projectId)?.name : "") ?? "",
-            }))
-        : [...snapshot.chats]
-            .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
-            .map((c) => {
-              const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
-              const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
-              return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
-            });
+    // chats are the domain's Chat records: the store's own, or the walkthrough's stand-ins
+    const rows = [...w.core.global.chats]
+      .sort((x, y) => (y.startedAt ? Date.parse(y.startedAt) : 0) - (x.startedAt ? Date.parse(x.startedAt) : 0))
+      .map((c) => ({
+        c: { id: c.id, title: c.name, isActive: c.state === "working", lastActivityAt: c.startedAt ? Date.parse(c.startedAt) : null },
+        waiting: c.state === "needs" || c.state === "waiting" || !!c.waitingOnAskId,
+        project: (c.projectId ? projectOf(w, c.projectId)?.name : "") ?? "",
+      }));
     let recentLeft = 15;
     let waitingLeft = 8;
     return [
-      ...(live ? [] : orchestratorsOf(w).map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
+      ...orchestratorsOf(w).map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) })),
       ...rows.map(({ c, waiting, project }) => {
         const recent = !waiting && recentLeft > 0 && (c.isActive || Date.now() - (c.lastActivityAt ?? 0) <= WEEK);
         if (recent) recentLeft--;
@@ -312,7 +301,7 @@ export default function NextApp() {
         };
       }),
     ];
-  }, [snapshot, w, live, allChats, allWaiting]); // eslint-disable-line
+  }, [w, allChats, allWaiting]); // eslint-disable-line
   const moreWaiting = chatCmds.filter((c) => c.group === "Waiting" && c.hidden).length;
   const showMoreWaiting: Cmd[] =
     !allWaiting && moreWaiting > 0
@@ -322,25 +311,18 @@ export default function NextApp() {
     !allChats && chatCmds.some((c) => c.hidden)
       ? [{ id: "show-all-chats", label: `Show all ${chatCmds.length} chats`, run: () => (setAllChats(true), setPal("")) }]
       : [];
-  const projectCmds = live
-    ? projectsOf(snapshot).map((p) => ({
-        id: `project:${p.id}`,
-        label: `Project: ${p.name}`,
-        run: () => tabs.open(`project:${p.id}`),
-      }))
-    : [
-        ...projectTabsOf(w).map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, run: () => tabs.open(pt.id) })),
-        ...w.standIn.canvas.regions
-          .filter((r) => !hasProject(w, r.id))
-          .map((r) => ({
-            id: `project:${r.id}`,
-            label: `Project: ${r.name}`,
-            run: () => tabs.open(`project:${r.id}`),
-          })),
-      ];
-  const libraryCmds = live
-    ? []
-    : w.source === "next"
+  const projectCmds = [
+    ...projectTabsOf(w).map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, run: () => tabs.open(pt.id) })),
+    ...w.standIn.canvas.regions
+      .filter((r) => !hasProject(w, r.id))
+      .map((r) => ({
+        id: `project:${r.id}`,
+        label: `Project: ${r.name}`,
+        run: () => tabs.open(`project:${r.id}`),
+      })),
+  ];
+  const libraryCmds =
+    w.source === "next"
       ? [{ id: "lib-store", label: "Workflows", hint: "the workflows in the store", run: () => tabs.open("library:all") }]
       : (["northwind", "mast"] as Space[]).map((sp) => ({
           id: `lib-${sp}`,
@@ -354,14 +336,14 @@ export default function NextApp() {
     ...showMoreWaiting,
     ...showAllChats,
     ...projectCmds,
-    ...(live
+    ...(canStart
       ? [
           { id: "new-chat", label: "New chat…", hint: "start a chat on a project", run: () => startChat.open() },
-          ...snapshot.projects.map((p) => ({
-            id: `new-chat:${p.id}`,
-            label: `New chat on ${p.name}`,
+          ...w.standIn.projectMeta.map((m) => ({
+            id: `new-chat:${m.id}`,
+            label: `New chat on ${m.name}`,
             hidden: true,
-            run: () => startChat.open({ kind: "project" as const, id: p.id }),
+            run: () => startChat.open({ kind: "project" as const, id: m.id }),
           })),
         ]
       : []),
@@ -385,28 +367,22 @@ export default function NextApp() {
         const cid = e.id.slice(5);
         const info = chatInfo(cid, w);
         if (info) names.current[e.id] = info.name;
-        if (live && !info) return [];
         return [{ id: e.id, title: info?.name ?? names.current[e.id] ?? cid, dot: info?.dot ?? "idle", pinned: e.pinned }];
       }
       if (e.id.startsWith("project:")) {
         const pid = e.id.slice(8);
-        if (live && !projectsOf(snapshot).some((p) => p.id === pid)) return [];
-        const name = live
-          ? projectsOf(snapshot).find((p) => p.id === pid)!.name
-          : (projectTabsOf(w).find((x) => x.id === e.id)?.name ?? w.standIn.canvas.regions.find((r) => r.id === pid)?.name ?? pid);
+        const name = projectTabsOf(w).find((x) => x.id === e.id)?.name ?? w.standIn.canvas.regions.find((r) => r.id === pid)?.name ?? pid;
         return [{ id: e.id, title: name, icon: "flag", pinned: e.pinned }];
       }
       if (e.id.startsWith("library:"))
-        return live
-          ? []
-          : [
-              {
-                id: e.id,
-                title: w.source === "next" ? "Workflows" : `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`,
-                icon: "file",
-                pinned: e.pinned,
-              },
-            ];
+        return [
+          {
+            id: e.id,
+            title: w.source === "next" ? "Workflows" : `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`,
+            icon: "file",
+            pinned: e.pinned,
+          },
+        ];
       if (e.id.startsWith("wf:lib-"))
         return W.docs[e.id.slice(3)]
           ? [{ id: e.id, title: `Workflow · ${libOf(e.id.slice(7))?.name ?? e.id}`, icon: "file", pinned: e.pinned }]
@@ -493,7 +469,7 @@ export default function NextApp() {
             }}
             onClose={closeTab}
             onTogglePin={tabs.toggle}
-            onNew={() => (live ? setPal("New chat") : setPal("Open"))}
+            onNew={() => (canStart ? setPal("New chat") : setPal("Open"))}
           />
           <main className="mn-main">
             <div
@@ -503,22 +479,14 @@ export default function NextApp() {
               aria-labelledby="tabbtn-map"
               data-testid="pane-map"
             >
-              {live ? (
-                loading ? (
-                  <Loading />
-                ) : (
-                  <LiveMap onOpenProject={(id) => tabs.open(`project:${id}`)} />
-                )
-              ) : (
-                <CanvasMap
-                  spacious
-                  onOpenProject={(id) => tabs.open(`project:${id}`)}
-                  showNeeds={false}
-                  agentCards={L.agentCards}
-                  renderSheet={(a) => <NextSheet {...a} />}
-                  jumpRef={jumpRef}
-                />
-              )}
+              <CanvasMap
+                spacious
+                onOpenProject={(id) => tabs.open(`project:${id}`)}
+                showNeeds={false}
+                agentCards={L.agentCards}
+                renderSheet={(a) => <NextSheet {...a} />}
+                jumpRef={jumpRef}
+              />
             </div>
             {tab === "inbox" && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-inbox">
@@ -535,17 +503,12 @@ export default function NextApp() {
                 <AgentChat id={tab.slice(5)} onOpenAsk={openAsk} />
               </div>
             )}
-            {tab.startsWith("project:") && live && (
-              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project">
-                <LiveProject pid={tab.slice(8)} />
-              </div>
-            )}
-            {tab.startsWith("project:") && !live && hasProject(w, tab.slice(8)) && (
+            {tab.startsWith("project:") && hasProject(w, tab.slice(8)) && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project">
                 <ProjectHub key={tab} pid={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
-            {tab.startsWith("project:") && !live && !hasProject(w, tab.slice(8)) && (
+            {tab.startsWith("project:") && !hasProject(w, tab.slice(8)) && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project-region">
                 <RegionProject id={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
@@ -618,14 +581,14 @@ export default function NextApp() {
           </>
         )}
       </footer>
-      {live && <StartChatDialog />}
+      <StartChatDialog />
       {pal !== false && (
         <Palette
           key={pal}
           cmds={cmds}
           initial={pal}
           onClose={() => setPal(false)}
-          extra={live ? (q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} /> : undefined}
+          extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
