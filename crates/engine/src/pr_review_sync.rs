@@ -1374,6 +1374,7 @@ impl PrReviewSyncService {
                     let resolved = self
                         .mutate(WorkOutlineMutation::ResolveUserActionRequest(
                             ResolveUserActionRequestParams {
+                                expected_revision: None,
                                 outcome: None,
                                 values: None,
                                 via: None,

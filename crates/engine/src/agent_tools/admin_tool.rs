@@ -580,6 +580,7 @@ fn build(ctx: &Ctx, step: &Map<String, Value>, op: &str) -> Result<Built, AgentT
                 "resolve request",
                 format!("Resolve Required Action {about}"),
                 WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+                    expected_revision: None,
                     outcome: None,
                     values: None,
                     via: None,

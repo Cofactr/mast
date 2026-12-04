@@ -557,6 +557,7 @@ impl ArtifactQuestionSync {
     fn resolve(&self, request: &UserActionRequestView, note: String) -> bool {
         self.apply(WorkOutlineMutation::ResolveUserActionRequest(
             ResolveUserActionRequestParams {
+                expected_revision: None,
                 outcome: None,
                 values: None,
                 via: None,

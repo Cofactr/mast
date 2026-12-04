@@ -17,6 +17,10 @@ pub mod capabilities {
     /// Work Outline rows are readable and writable on this host (registry
     /// rows, `WatchWorkOutline`, `WorkOutlineMutate`).
     pub const WORK_OUTLINE_V1: &str = "work-outline-v1";
+    /// Resolve requests only at the supplied revision.
+    pub const WORK_OUTLINE_RESOLVE_EXPECTED_REVISION_V1: &str = "work-outline-resolve-expected-revision-v1";
+    /// User resolutions accept `via: "mast-next"`.
+    pub const WORK_OUTLINE_VIA_MAST_NEXT_V1: &str = "work-outline-via-mast-next-v1";
     /// The host understands instruction-bearing commands (`runWithInstructions`)
     /// and queued-row pins, resolves, verifies, and delivers Work Outline
     /// instruction envelopes (version 1), and rejects rather than omits them.
@@ -72,6 +76,8 @@ pub mod capabilities {
         MESSAGE_QUEUE_EDIT_LEASE_V1,
         AUTO_MESSAGE_V1,
         WORK_OUTLINE_V1,
+        WORK_OUTLINE_RESOLVE_EXPECTED_REVISION_V1,
+        WORK_OUTLINE_VIA_MAST_NEXT_V1,
         WORK_OUTLINE_INSTRUCTION_ENVELOPE_V1,
         WORK_OUTLINE_MULTI_REPO_V1,
         WORK_OUTLINE_LAUNCH_V1,
@@ -192,6 +198,8 @@ mod tests {
                     "message-queue-edit-lease-v1",
                     "auto-message-v1",
                     "work-outline-v1",
+                    "work-outline-resolve-expected-revision-v1",
+                    "work-outline-via-mast-next-v1",
                     "work-outline-instruction-envelope-v1",
                     "work-outline-multi-repo-v1",
                     "work-outline-launch-v1",

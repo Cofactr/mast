@@ -1442,6 +1442,9 @@ impl Shell {
     fn on_state_changed(&mut self, state: &Entity<AppState>, cx: &mut Context<Self>) {
         self.prune_file_explorers(cx);
         self.sync_status_light(cx);
+        if let Some(link) = state.update(cx, |state, _| state.take_item_deep_link()) {
+            self.open_work_item_in_overview(link.space_id, link.item_id, cx);
+        }
         if let Some(notice) = state.update(cx, |state, _| state.take_deep_link_notice()) {
             self.sidebar_notice = Some(notice.into());
         }

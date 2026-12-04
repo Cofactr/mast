@@ -878,7 +878,8 @@ impl RequiredActionsList {
             .read(cx)
             .work_outline_actions()
             .resolve_user_action_request(ResolveUserActionRequestParams {
-                outcome,
+                expected_revision: None,
+outcome,
                 values,
                 via: Some(self.resolution_via.get(&request_id).cloned().unwrap_or_else(|| "card".into())),
                 user_action_request_id: request_id.clone(),

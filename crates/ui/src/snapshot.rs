@@ -514,7 +514,8 @@ fn outline_with_requests(space: &str) -> mast_proto::WorkOutlineSnapshot {
         ("preview-review", "Review the implementation"),
     ] {
         snapshot.user_action_requests.push(UserActionRequestView {
-            id: id.into(),
+            revision: 0,
+id: id.into(),
             space_id: space.into(),
             work_item_id: fixture_ids::API.into(),
             chat_id: "fixture-chat".into(),
