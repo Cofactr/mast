@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Chat } from "../api/contract";
 import { useActions } from "../api/actions";
-import { ReadOnlyHint, RunLine, useRun, useTwoPress } from "./act";
+import { ReadOnlyHint, RunLine, useRun } from "./act";
 import "./act.css";
 
 /** `/` asks the agent for one of its cards. Picking one fills the message; sending it asks. */
@@ -24,8 +24,10 @@ export function Composer({ chat }: { chat: Chat }) {
   const [menuOff, setMenuOff] = useState(false);
   const send = useRun(6000);
   const stop = useRun(4000);
-  const two = useTwoPress();
+  const [armed, setArmed] = useState(false);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => () => void (armTimer.current && clearTimeout(armTimer.current)), []);
   useEffect(() => {
     setText(drafts.get(chat.id) ?? "");
   }, [chat.id]);
@@ -119,9 +121,21 @@ export function Composer({ chat }: { chat: Chat }) {
           <button
             className="btn sm"
             data-testid="composer-stop"
-            onClick={() => two.press(() => void stop.go(() => api.stopChat(chat.id), "Stopped."))}
+            disabled={stop.run.t === "sending"}
+            onClick={async () => {
+              if (armTimer.current) clearTimeout(armTimer.current);
+              const r = await stop.go(
+                () => api.stopChat(chat.id),
+                (x) => (x.status === "stopped" ? "Stopped." : ""),
+              );
+              if (r.ok && r.value.status === "confirmationRequired") {
+                stop.reset();
+                setArmed(true);
+                armTimer.current = setTimeout(() => setArmed(false), 5000);
+              } else setArmed(false);
+            }}
           >
-            {two.armed ? "Press again to stop" : "Stop"}
+            {armed ? "Press again to stop" : "Stop"}
           </button>
         )}
         <RunLine run={send.run} testid="composer-status" />

@@ -27,6 +27,7 @@ export interface MockHost {
 const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 const busy = (c: Chat) => /work|run/i.test(c.status);
 let seq = 0;
+const asked = new Map<string, number>();
 
 /** The mock's actions: they change the mock's own state and tell subscribers, like the bridge will. A prompt or title starting "fail" is refused, for the failure paths. */
 export function createMockActions(host: MockHost): ActionsApi {
@@ -54,8 +55,15 @@ export function createMockActions(host: MockHost): ActionsApi {
     stopChat: async (chatId) => {
       await wait();
       const c = chatOf(chatId);
+      const first = asked.get(chatId);
+      if (first === undefined || Date.now() - first > 5000) {
+        asked.set(chatId, Date.now());
+        return { status: "confirmationRequired" };
+      }
+      asked.delete(chatId);
       host.setChats(host.chats().map((x) => (x.id === c.id ? { ...x, status: "idle", isActive: false } : x)));
       host.changed();
+      return { status: "stopped" };
     },
     startChat: async (req) => {
       await wait(250);

@@ -24,3 +24,9 @@ test("writes that have not landed say so in plain words", async () => {
   await assert.rejects(a.stopChat("c1"), /yet/);
   await assert.rejects(a.sendMessage("c1", "x"), /yet/);
 });
+test("stop passes the bridge's confirmation answers through", async () => {
+  let n = 0;
+  const a = bridgeActions({ interruptChat: async () => ({ status: ++n === 1 ? "confirmationRequired" : "stopped" }) });
+  assert.deepEqual(await a.stopChat("c1"), { status: "confirmationRequired" });
+  assert.deepEqual(await a.stopChat("c1"), { status: "stopped" });
+});

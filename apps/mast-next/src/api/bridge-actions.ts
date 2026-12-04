@@ -1,10 +1,11 @@
 import type { ActionsApi } from "./actions.ts";
-import type { SendMessageInput, SendMessageResult } from "./contract.ts";
+import type { InterruptChatResult, SendMessageInput, SendMessageResult } from "./contract.ts";
 import type { MastApi } from "./types.ts";
 
 /** The bridge functions that exist so far. Each lands here and nowhere else; the views only see ActionsApi. */
 export interface BridgeWrites {
   sendMessage?(input: SendMessageInput): Promise<SendMessageResult>;
+  interruptChat?(chatId: string): Promise<InterruptChatResult>;
 }
 const notYet = () => Promise.reject(new Error("Mast can’t do that from here yet. Use Mast."));
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `m-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -22,7 +23,7 @@ export function bridgeActions(writes: BridgeWrites): ActionsApi {
       ids.delete(key);
       return r;
     },
-    stopChat: notYet,
+    stopChat: (chatId) => (writes.interruptChat ? writes.interruptChat(chatId) : notYet()),
     startChat: notYet,
     harnesses: async () => [],
     setItemDone: notYet,

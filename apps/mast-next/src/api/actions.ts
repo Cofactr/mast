@@ -23,7 +23,8 @@ export interface StartChatRequest {
 export interface ActionsApi {
   /** "queued" when the agent is busy and will read the message after its current turn. */
   sendMessage(chatId: string, text: string): Promise<{ status: "sent" | "queued" }>;
-  stopChat(chatId: string): Promise<void>;
+  /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */
+  stopChat(chatId: string): Promise<{ status: "confirmationRequired" | "stopped" }>;
   startChat(request: StartChatRequest): Promise<{ chatId: string }>;
   harnesses(): Promise<HarnessOption[]>;
   setItemDone(itemId: string, done: boolean): Promise<void>;
