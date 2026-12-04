@@ -25,6 +25,7 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
     methods::LIST_MANAGED_ACCOUNTS,
     methods::LIST_MODELS, methods::LIST_HARNESSES,
+    methods::VALIDATE_EXECUTION_CONFIGURATION,
     // Session state is the authoritative live source for agent status.
     methods::WATCH_SESSIONS,
     // AuthStatus is a read-only stream used to compute the workspace locator.
@@ -291,6 +292,41 @@ impl Bridge {
         {let mut state=self.state.write().await;state.answered_inputs.retain(|_,at|at.elapsed()<std::time::Duration::from_secs(2));state.answered_inputs.insert(key,std::time::Instant::now());}
         policy.audit(&serde_json::json!({"event":"inputAnswerSent","chatId":chat_id,"requestId":request_id})).map_err(|e|format!("Answer was sent but audit failed: {e}"))?;
         Ok(serde_json::json!({"status":"sent"}))
+    }
+
+    /// Catalog reads use the picker calls in crates/ui/src/pickers.rs
+    /// `load_harnesses` and `ensure_models`.
+    pub async fn harnesses(&self,target:Option<&str>) -> Result<Value,String> {
+        let mut params=serde_json::json!({});if let Some(target)=target {params["targetDeviceId"]=serde_json::json!(target);}
+        let client=self.client.read().await.clone();call(&client,methods::LIST_HARNESSES,params).await.map_err(|e|e.to_string())
+    }
+    pub async fn models(&self,harness:mast_proto::HarnessId,target:Option<&str>) -> Result<Value,String> {
+        let mut params=serde_json::json!({"harness":harness,"force":false});if let Some(target)=target {params["targetDeviceId"]=serde_json::json!(target);}
+        let client=self.client.read().await.clone();call(&client,methods::LIST_MODELS,params).await.map_err(|e|e.to_string())
+    }
+
+    /// GPUI validates, then constructs this exact launch in
+    /// crates/ui/src/shell/start_chat_ui.rs `submit_start_chat`.
+    pub async fn start_chat(&self,item_id:&str,prompt:&str,config:mast_proto::ChatConfig,worktree:Option<mast_proto::WorktreeChoice>,operation_id:&str,account_id:Option<String>) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let prompt=prompt.trim();if prompt.is_empty() {return Err("Write what the agent should do".into())}
+        if config.sandbox!=mast_proto::SandboxLevel::WorkspaceWrite {return Err("Invalid chat sandbox.".into())}
+        if operation_id.is_empty() || operation_id.len()>64 {return Err("Invalid operation ID.".into())}
+        let worktree=match worktree {Some(mast_proto::WorktreeChoice::CreateNew {name})=>{let name=name.trim();if name.is_empty(){return Err("Name the new worktree".into())}Some(mast_proto::WorktreeChoice::CreateNew {name:name.into()})},other=>other};
+        let client=self.client.read().await.clone();
+        let validation=mast_proto::ValidateExecutionConfigurationParams {scope:Some(mast_proto::ExecutionScope::WorkItem {work_item_id:item_id.into()}),..Default::default()};
+        let value=call(&client,methods::VALIDATE_EXECUTION_CONFIGURATION,serde_json::to_value(validation).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
+        let validation:mast_proto::ValidateExecutionConfigurationReply=serde_json::from_value(value).map_err(|e|e.to_string())?;
+        if !validation.ok {return Err("Fix the execution configuration first.".into())}
+        let params=mast_proto::CreateChatForWorkItemParams {work_item_id:item_id.into(),initial_prompt:mast_proto::WorkItemPrompt {text:prompt.into(),attachments:vec![]},config:Some(config),execution_override:None,worktree_choice:worktree,operation_id:operation_id.into(),parent_chat_id:None,target_device_id:None,account_id};
+        policy.audit(&serde_json::json!({"event":"startChatAttempt","itemId":item_id,"operationId":operation_id})).map_err(|e|e.to_string())?;
+        let reply=client.call(actions::write_method(actions::WriteOperation::StartChat,false),serde_json::to_value(params).map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
+        let decoded:mast_proto::CreateChatForWorkItemReply=serde_json::from_value(reply).map_err(|e|e.to_string())?;
+        policy.audit(&serde_json::json!({"event":"startChatResult","itemId":item_id,"operationId":operation_id,"chatId":decoded.chat_id,"state":decoded.state})).map_err(|e|format!("Chat was created but audit failed: {e}"))?;
+        serde_json::to_value(decoded).map_err(|e|e.to_string())
     }
 
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.

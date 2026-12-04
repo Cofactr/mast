@@ -1,4 +1,4 @@
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, InterruptChatResult, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -23,6 +23,22 @@ async function read<T>(path: string, input: Record<string, unknown>): Promise<T>
   return value as T;
 }
 export const engineApi = {
+  harnesses: (targetDeviceId?: string): Promise<HarnessDescriptor[]> => {
+    const input = { targetDeviceId: targetDeviceId ?? null };
+    return tauri()?.core.invoke("list_harnesses", input) ?? read("/harnesses", input);
+  },
+  models: (harness: HarnessId, targetDeviceId?: string): Promise<ModelDescriptor[]> => {
+    const input = { harness, targetDeviceId: targetDeviceId ?? null };
+    return tauri()?.core.invoke("list_models", input) ?? read("/models", input);
+  },
+  startChat: async (input: StartChatInput): Promise<StartChatResult> => {
+    const native = tauri();
+    if (native) return native.core.invoke<StartChatResult>("start_chat", { input });
+    const response = await fetch(`${base}/chats/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const result = await response.json() as StartChatResult | ActionFailure;
+    if (!response.ok) throw result as ActionFailure;
+    return result as StartChatResult;
+  },
   respondToInput: async (input: RespondToInput): Promise<RespondToInputResult> => {
     const native = tauri();
     if (native) return native.core.invoke<RespondToInputResult>("respond_to_input", { ...input });

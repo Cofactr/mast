@@ -13,6 +13,13 @@ pub struct AttachmentTransfer { pub upload_id:String, pub file_name:String }
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct ComposerAttachment { pub upload_id:String, pub file_name:String, pub data:String }
 
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct StartChatCommand {
+    pub item_id:String, pub prompt:String, pub config:mast_proto::ChatConfig,
+    pub worktree:Option<mast_proto::WorktreeChoice>, pub operation_id:String, pub account_id:Option<String>,
+}
+
 /// Uploads follow the composer's bounded, three-chunk window and retry policy
 /// (crates/ui/src/attachments.rs `upload_attachment`). The caller holds the
 /// policy's cross-process lock throughout staging and dispatch.
@@ -161,7 +168,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -174,6 +181,7 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::UploadCommit => mast_rpc::methods::UPLOAD_COMMIT,
         WriteOperation::Interrupt => mast_rpc::methods::QUEUE_COMMAND,
         WriteOperation::RespondInput => mast_rpc::methods::QUEUE_COMMAND,
+        WriteOperation::StartChat => mast_rpc::methods::CREATE_CHAT_FOR_WORK_ITEM,
     }
 }
 

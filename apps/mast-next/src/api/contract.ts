@@ -155,6 +155,15 @@ export interface InterruptChatResult { status: "confirmationRequired" | "stopped
 export interface UserInputAnswer { questionId: string; labels: string[] }
 export interface RespondToInput { chatId: string; requestId: string; answers: UserInputAnswer[] }
 export interface RespondToInputResult { status: "sent" }
+export type HarnessId = "claude-code" | "codex" | "cursor" | "devin" | "grok" | "hermes" | "pi" | "opencode" | "antigravity" | "mock";
+export type ReasoningLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "ultracode" | "ultrathink";
+export interface HarnessDescriptor { id: HarnessId; name: string; installed: boolean; enabled?: boolean | null; reasoningLevels: ReasoningLevel[]; supportsSteering: boolean; steeringMode: string; canInstall: boolean }
+export interface ModelOption { id: string; label: string; choices: { id: string; label: string }[]; defaultChoice: string }
+export interface ModelDescriptor { id: string; label: string; description?: string; reasoningLevels: ReasoningLevel[]; options: ModelOption[] }
+export interface ChatConfiguration { harness: HarnessId; model: string | null; reasoning: ReasoningLevel | null; modelOptions: Record<string, string>; sandbox: "workspace-write"; autoApprove: boolean }
+export type WorktreeChoice = { type: "createNew"; name: string } | { type: "useExisting"; worktreeId: string; worktreePath: string };
+export interface StartChatInput { itemId: string; prompt: string; config: ChatConfiguration; worktree?: WorktreeChoice | null; operationId: string; accountId?: string | null }
+export interface StartChatResult { chatId: string; messageId: string; commandId: string; executionRoot: string; state: "queued" | "started" | "rejected"; detail?: string; revisionId?: string; applicationId?: string }
 export interface ActionFailure { code: "readOnly" | "failed"; message: string }
 export interface DecisionActions {
   setReadOnly(readOnly: boolean): Promise<void>;

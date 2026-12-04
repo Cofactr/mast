@@ -19,6 +19,10 @@ impl RpcService for FakeEngine {
         let frame=match method {
             methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.push("message-queue-v1".into());return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
+            methods::LIST_HARNESSES=>return Ok(RpcReply::Value(json!([{"id":"codex","name":"Codex","supportsSteering":true,"steeringMode":"step-boundary","reasoningLevels":["high"]}]))),
+            methods::LIST_MODELS=>return Ok(RpcReply::Value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["high"],"options":[]}]))),
+            methods::VALIDATE_EXECUTION_CONFIGURATION=>return Ok(RpcReply::Value(json!({"ok":true,"errors":[]}))),
+            methods::CREATE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"chatId":"chat-new","messageId":"msg-new","commandId":"cmd-new","executionRoot":"/example","state":"queued"})))},
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
@@ -68,7 +72,7 @@ async fn send_message_uses_composer_envelopes() {
         assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
         assert_eq!(bridge.send_message("c","Hello","message-a").await.unwrap()["status"],if busy {"queued"} else {"sent"});
         let writes=engine.writes.lock().unwrap();
-        let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})};
+        let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})};
         assert_eq!(writes[0],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
     }
 }
@@ -95,6 +99,18 @@ async fn input_answer_matches_wizard_and_refuses_stale_requests() {
     assert_eq!(bridge.respond_to_input("c","request-a",vec![answer]).await.unwrap()["status"],"sent");
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","command":{"kind":"respondInput","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}]}}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("inputAnswerSent"));
+}
+#[tokio::test]
+async fn start_chat_matches_gpui_and_keeps_operation_id() {
+    let (dir,engine,bridge)=setup(false).await;
+    let config=mast_proto::ChatConfig {harness:mast_proto::HarnessId::Codex,model:Some("model-a".into()),reasoning:Some(mast_proto::ReasoningLevel::High),model_options:Default::default(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false};
+    assert!(bridge.start_chat("i"," Build ",config.clone(),None,"operation-a",None).await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    let worktree=Some(mast_proto::WorktreeChoice::CreateNew {name:" feature ".into()});
+    for _ in 0..2 {assert_eq!(bridge.start_chat("i"," Build ",config.clone(),worktree.clone(),"operation-a",None).await.unwrap()["chatId"],"chat-new");}
+    let expected=json!({"workItemId":"i","initialPrompt":{"text":"Build"},"config":{"harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"sandbox":"workspace-write","autoApprove":false},"worktreeChoice":{"type":"createNew","name":"feature"},"operationId":"operation-a"});
+    let writes=engine.writes.lock().unwrap();assert_eq!(writes.len(),2);assert_eq!(writes[0],(methods::CREATE_CHAT_FOR_WORK_ITEM.into(),expected.clone()));assert_eq!(writes[1].1,expected);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("startChatResult"));
 }
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await
