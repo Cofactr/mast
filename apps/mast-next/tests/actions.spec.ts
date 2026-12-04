@@ -98,6 +98,42 @@ test.describe("chat composer", () => {
   });
 });
 
+test.describe("the agent's own question", () => {
+  test("it sits at the end of the chat; an option or your own words answer it", async ({ page }) => {
+    const w = watch(page);
+    await start(page, true);
+    await workingChat(page);
+    const q = page.getByTestId("agent-input");
+    await expect(q).toContainText("Which printer queue should I check?");
+    await expect(page.getByTestId("answer-submit")).toBeDisabled();
+    await q.getByLabel("Dock printer").check();
+    await page.getByTestId("answer-submit").click();
+    await expect(page.getByTestId("answer-status")).toHaveText("Answer sent.");
+    await expect(page.getByTestId("transcript")).toContainText("Carrying on with that");
+    await expect(q).toHaveCount(0);
+    w.clean();
+  });
+  test("a refused answer says so and keeps the choice", async ({ page }) => {
+    await start(page, true);
+    await workingChat(page);
+    const q = page.getByTestId("agent-input");
+    await q.getByPlaceholder("Or your own answer").fill("fail now");
+    await page.getByTestId("answer-submit").click();
+    await expect(page.getByTestId("answer-status")).toHaveText("Mast could not send that answer. Try again.");
+    await expect(q.getByPlaceholder("Or your own answer")).toHaveValue("fail now");
+  });
+  test("read-only: no Answer button, only why", async ({ page }) => {
+    await start(page, true);
+    await workingChat(page);
+    await page.getByRole("button", { name: "Layers" }).click();
+    await page.getByTestId("read-only-switch").click();
+    await expect(page.getByTestId("read-only-switch")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("agent-input").getByTestId("read-only-hint")).toHaveText("Read-only: turn off in Layers to answer here");
+    await expect(page.getByTestId("answer-submit")).toHaveCount(0);
+  });
+});
+
 test.describe("start a chat", () => {
   test("project header: prompt, agent, model and worktree, then the chat opens", async ({ page }) => {
     const w = watch(page);

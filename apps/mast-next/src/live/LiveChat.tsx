@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { Decision } from "../api/contract";
 import { clipWords, plainQuestion } from "./parseRequest";
 import { DecisionActions } from "./DecisionActions";
@@ -7,6 +8,7 @@ import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./transcript";
 import { Composer } from "./Composer";
+import { AnswerInput } from "./AnswerInput";
 import { ItemActions } from "./ItemActions";
 import { ReadOnlyHint } from "./act";
 import { useActions } from "../api/actions";
@@ -48,8 +50,15 @@ function PendingAsks({ decisions }: { decisions: Decision[] }) {
 }
 export function LiveChat({ id }: { id: string }) {
   const { snapshot } = useBridge();
+  // the prompt leaves the transcript once answered, so the confirmation is kept here for a few seconds
+  const [answered, setAnswered] = useState(false);
+  useEffect(() => {
+    if (!answered) return;
+    const t = setTimeout(() => setAnswered(false), 4000);
+    return () => clearTimeout(t);
+  }, [answered]);
   const chat = snapshot.chats.find((c) => c.id === id);
-  const { msgs, pending, ready } = useTranscript(id);
+  const { msgs, pending, ready, input } = useTranscript(id);
   if (!chat)
     return (
       <div className="mn-empty" data-testid="chat-missing">
@@ -98,7 +107,21 @@ export function LiveChat({ id }: { id: string }) {
       ) : (
         <div className="mn-live-transcript">
           {pending && <p className="mut">Earlier messages are still loading…</p>}
-          <Transcript msgs={msgs} empty="No messages yet." tail={<PendingAsks decisions={decisions} />} />
+          <Transcript
+            msgs={msgs}
+            empty="No messages yet."
+            tail={
+              <>
+                {input && <AnswerInput chatId={id} input={input} onSent={() => setAnswered(true)} />}
+                {!input && answered && (
+                  <p className="mn-runline done" role="status" data-testid="answer-status">
+                    Answer sent.
+                  </p>
+                )}
+                <PendingAsks decisions={decisions} />
+              </>
+            }
+          />
         </div>
       )}
       <Composer chat={chat} />

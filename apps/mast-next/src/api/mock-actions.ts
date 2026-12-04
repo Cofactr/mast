@@ -21,6 +21,10 @@ export interface MockHost {
   setItems(next: Item[]): void;
   /** Add a message to a chat's transcript. `queued` messages are read after the current turn. */
   say(chatId: string, role: "user" | "assistant", text: string, status?: "queued" | "done"): string;
+  /** The agent asks a question: an unresolved input part with a request id. */
+  ask(chatId: string, requestId: string, questions: Record<string, unknown>[]): void;
+  /** Mark that prompt resolved. False when no such open prompt exists. */
+  resolveInput(chatId: string, requestId: string): boolean;
   settle(chatId: string, messageId: string): void;
   changed(): void;
 }
@@ -51,6 +55,14 @@ export function createMockActions(host: MockHost): ActionsApi {
       if (queued) setTimeout(() => host.settle(chatId, id), 1800);
       else setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 400);
       return { status: queued ? "queued" : "sent" };
+    },
+    answerInput: async (chatId, requestId, answers) => {
+      await wait();
+      chatOf(chatId);
+      if (answers.some((a) => a.labels.some((l) => /^fail/i.test(l)))) throw new Error("Mast could not send that answer. Try again.");
+      if (!host.resolveInput(chatId, requestId)) throw new Error("The question changed. Review it again.");
+      setTimeout(() => host.say(chatId, "assistant", "Thanks. Carrying on with that."), 400);
+      return { status: "sent" };
     },
     stopChat: async (chatId) => {
       await wait();
@@ -86,6 +98,20 @@ export function createMockActions(host: MockHost): ActionsApi {
       if (req.target.kind === "item")
         host.setItems(host.items().map((i) => (i.id === req.target.id ? { ...i, chatIds: [...i.chatIds, id] } : i)));
       host.say(id, "user", req.prompt, "done");
+      setTimeout(
+        () =>
+          host.ask(id, `req-${id}`, [
+            {
+              id: "queue",
+              header: "Queue",
+              question: "Which printer queue should I check?",
+              options: ["Dock printer", "Office printer"],
+              multiSelect: false,
+              allowCustom: true,
+            },
+          ]),
+        300,
+      );
       host.changed();
       return { chatId: id };
     },

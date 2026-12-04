@@ -68,7 +68,14 @@ export function EvidencePane({ id }: { id: string }) {
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
   const has = (k: string) => inp.includes(k);
-  if (a?.bare) return <><LiveEvidence id={id} /><LinkedReview decisionId={id} /><LinkedArtifacts decisionId={id} /></>;
+  if (a?.bare)
+    return (
+      <>
+        <LiveEvidence id={id} />
+        <LinkedReview decisionId={id} />
+        <LinkedArtifacts decisionId={id} />
+      </>
+    );
   if (!a && id !== "rel")
     return (
       <div className="mn-empty" data-testid="evidence-missing">

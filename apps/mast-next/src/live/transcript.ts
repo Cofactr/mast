@@ -5,14 +5,28 @@ import type { Msg } from "../concepts/chat/Chat";
 import { readCard, type DisplayCardData } from "./cardTypes";
 import type { ToolStep } from "./ToolLog";
 
+export interface InputQuestion {
+  id: string;
+  header?: string;
+  question: string;
+  options?: string[];
+  multiSelect?: boolean;
+  allowCustom?: boolean;
+}
+/** An agent's open prompt: the last assistant message's unresolved input part. */
+export interface OpenInput {
+  requestId: string;
+  questions: InputQuestion[];
+}
 interface Part {
+  requestId?: string;
   kind?: string;
   text?: string;
   call?: { kind?: string; command?: unknown; name?: unknown; tool?: unknown };
   output?: unknown;
   isError?: boolean;
   card?: unknown;
-  questions?: { question?: string }[];
+  questions?: InputQuestion[];
   resolved?: unknown;
 }
 interface Message {
@@ -63,12 +77,23 @@ export function toMsgs(messages: unknown[]): Msg[] {
   });
   return out;
 }
+/** The prompt the agent is waiting on, if the latest assistant message carries one. */
+export function openInput(messages: unknown[]): OpenInput | null {
+  const last = [...(messages as Message[])].reverse().find((m) => m.role === "assistant");
+  const part = last?.parts?.find((p) => p.kind === "input" && !p.resolved && p.requestId && p.questions?.length);
+  return part ? { requestId: part.requestId!, questions: part.questions! } : null;
+}
 /** Stream a chat's transcript while the tab is open; the stream stops when the tab closes. */
-export function useTranscript(chatId: string): { msgs: Msg[]; pending: boolean; ready: boolean } {
+export function useTranscript(chatId: string): { msgs: Msg[]; pending: boolean; ready: boolean; input: OpenInput | null } {
   const [t, setT] = useState<Transcript | null>(null);
   useEffect(() => {
     setT(null);
     return transport.api?.watchTranscript?.(chatId, setT);
   }, [chatId]);
-  return { msgs: t ? toMsgs(t.messages) : [], pending: t?.historyPending ?? false, ready: t !== null };
+  return {
+    msgs: t ? toMsgs(t.messages) : [],
+    pending: t?.historyPending ?? false,
+    ready: t !== null,
+    input: t ? openInput(t.messages) : null,
+  };
 }

@@ -30,3 +30,14 @@ test("stop passes the bridge's confirmation answers through", async () => {
   assert.deepEqual(await a.stopChat("c1"), { status: "confirmationRequired" });
   assert.deepEqual(await a.stopChat("c1"), { status: "stopped" });
 });
+test("an answer goes to respondToInput with the request id and labels", async () => {
+  let got: unknown;
+  const a = bridgeActions({
+    respondToInput: async (i) => {
+      got = i;
+      return { status: "sent" };
+    },
+  });
+  await a.answerInput("c1", "r1", [{ questionId: "q", labels: ["Yes"] }]);
+  assert.deepEqual(got, { chatId: "c1", requestId: "r1", answers: [{ questionId: "q", labels: ["Yes"] }] });
+});
