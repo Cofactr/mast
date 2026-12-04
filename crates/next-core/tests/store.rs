@@ -35,6 +35,9 @@ fn ticket() -> Ticket {
         title: "Build dashboard".into(),
         node_id: Some("implement".into()),
         group: "Building".into(),
+        status: TicketStatus::Running,
+        created_at: "2026-12-04T10:00:00Z".into(),
+        updated_at: "2026-12-04T11:00:00Z".into(),
     }
 }
 fn ask() -> Ask {
@@ -173,6 +176,13 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
     let start = std::time::Instant::now();
     let global = s.global_snapshot().unwrap();
     let snapshot = start.elapsed();
+    let global_size = serde_json::to_vec(&global).unwrap().len();
+    let start = std::time::Instant::now();
+    let project = s.project_snapshot("p0").unwrap();
+    let project_time = start.elapsed();
+    let project_size = serde_json::to_vec(&project).unwrap().len();
+    let changes = s.subscribe_global().unwrap();
+    changes.recv().unwrap();
     let start = std::time::Instant::now();
     s.append_event(
         "measure-update",
@@ -185,9 +195,10 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
         },
     )
     .unwrap();
+    changes.recv().unwrap();
     let update = start.elapsed();
     println!(
-        "prototype-shaped 8 projects / 240 tickets / 800 asks: global snapshot {snapshot:?}, update {update:?}"
+        "prototype-shaped 8 projects / 240 tickets / 800 asks: global snapshot {snapshot:?} ({global_size} bytes), project snapshot {project_time:?} ({project_size} bytes), update to subscription {update:?}"
     );
     assert_eq!(global.map.projects.len(), 8);
     assert_eq!(
@@ -198,5 +209,51 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
             .map(|g| g.asks.len())
             .sum::<usize>(),
         800
+    );
+}
+#[test]
+fn run_execution_and_dependency_commands_are_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    s.add_ticket("one", ticket(), vec![]).unwrap();
+    let second = Ticket {
+        id: "ENG-2".into(),
+        ..ticket()
+    };
+    let dependency = TicketDependency {
+        ticket_id: second.id.clone(),
+        depends_on_ticket_id: "ENG-1".into(),
+    };
+    s.add_ticket("two", second, vec![dependency.clone()])
+        .unwrap();
+    let run = Run {
+        id: "run".into(),
+        project_id: "p".into(),
+        ticket_id: Some("ENG-2".into()),
+        workflow_version_id: "v1".into(),
+        title: "Build".into(),
+        state: "running".into(),
+        current_node: None,
+    };
+    s.start_run("run-op", run.clone()).unwrap();
+    s.start_run("run-op", run).unwrap();
+    let execution = NodeExecution {
+        id: "execution".into(),
+        run_id: "run".into(),
+        node_id: "implement".into(),
+        state: "running".into(),
+        chat: Some(ChatRef {
+            chat_id: "engine-chat".into(),
+        }),
+    };
+    s.advance_node("node-op", execution.clone()).unwrap();
+    s.advance_node("node-op", execution).unwrap();
+    let snapshot = s.project_snapshot("p").unwrap();
+    assert_eq!(snapshot.dependencies, vec![dependency]);
+    assert_eq!(snapshot.node_executions.len(), 1);
+    assert_eq!(snapshot.runs[0].current_node.as_deref(), Some("implement"));
+    assert_eq!(
+        s.global_snapshot().unwrap().map.projects[0].running_count,
+        1
     );
 }

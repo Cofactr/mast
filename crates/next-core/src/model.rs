@@ -29,6 +29,19 @@ pub struct Ticket {
     pub title: String,
     pub node_id: Option<String>,
     pub group: String,
+    pub status: TicketStatus,
+    pub created_at: String,
+    pub updated_at: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TicketStatus {
+    Queued,
+    Running,
+    Waiting,
+    Done,
+    Failed,
+    Stopped,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
