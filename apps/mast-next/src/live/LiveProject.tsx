@@ -1,5 +1,5 @@
 import { useBridge } from "../api/bridge";
-import { DecideLink } from "../decide";
+import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { itemLink, projectById } from "./derive";
@@ -36,7 +36,7 @@ function CardView({ c }: { c: Card }) {
           <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
             Details
           </button>
-          <DecideLink askId={d.id} />
+          <DecisionActions askId={d.id} />
         </div>
       ))}
     </article>

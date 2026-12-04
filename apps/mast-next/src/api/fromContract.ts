@@ -1,3 +1,4 @@
+import { resolvedLocal } from "./bridge";
 import { groupOf } from "../live/groups";
 import { cleanTitle } from "../live/parseRequest";
 import type { Agent, Ask, World } from "../world";
@@ -76,7 +77,10 @@ export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null
   const world: World = {
     ...base,
     agents: snapshot.chats.map((c) => ({ ...(richAgent.get(c.id) ?? bareAgent(c)), id: c.id, name: c.title, state: agentState(c.status) })),
-    asks: snapshot.decisions.map((d) => richAsk.get(d.id) ?? bareAsk(d, snapshot)),
+    asks: [
+      ...snapshot.decisions.map((d) => richAsk.get(d.id) ?? bareAsk(d, snapshot)),
+      ...resolvedLocal.asks.filter((a) => !snapshot.decisions.some((d) => d.id === a.id)),
+    ],
   };
   return {
     snapshot,

@@ -52,3 +52,7 @@ export const bridge = {
   },
 };
 export const useBridge = () => useSyncExternalStore(bridge.subscribe, bridge.get);
+
+/** Decisions this window resolved, so they sit in Done after the snapshot drops them. */
+import type { Ask } from "../world";
+export const resolvedLocal: { asks: Ask[]; links: Record<string, string> } = { asks: [], links: {} };

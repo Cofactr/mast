@@ -1,5 +1,5 @@
 import { useBridge } from "../api/bridge";
-import { DecideLink } from "../decide";
+import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { RichText } from "./RichText";
 import { hrefOf } from "./links";
@@ -63,7 +63,7 @@ export function LiveEvidence({ id }: { id: string }) {
           </ul>
         )}
         <p>
-          <DecideLink askId={id} label="Decide in Mast" className="btn primary" testid="ev-decide" />
+          <DecisionActions askId={id} linkClass="btn primary" linkTestId="ev-decide" />
           {d.deepLink?.url === null && (
             <span className="mut" data-testid="ev-unavailable">
               {" "}

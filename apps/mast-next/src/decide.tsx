@@ -1,4 +1,4 @@
-import { bridge } from "./api/bridge";
+import { bridge, resolvedLocal } from "./api/bridge";
 import { store } from "./world";
 
 /** Mast Next is read-only in v1: a decision is made in Mast itself. This builds the deep link for an ask. */
@@ -13,6 +13,7 @@ export function chatIdForAsk(askId: string): string | undefined {
 }
 /** The link that opens a decision in Mast. From the bridge it is the engine's own deep link, or null when none is available. */
 export const mastLink = (askId: string): string | null => {
+  if (resolvedLocal.links[askId]) return resolvedLocal.links[askId];
   const d = bridge.get().snapshot.decisions.find((x) => x.id === askId);
   if (d) return d.deepLink?.url ?? null;
   const chat = chatIdForAsk(askId);

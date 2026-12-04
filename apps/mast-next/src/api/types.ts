@@ -1,7 +1,7 @@
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
 import type { World } from "../world";
-import type { Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
+import type { DecisionResult, Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
 
 /**
  * Not served by the bridge in slice 1. The views that need more than the contract gives (workflow definitions for the Graph and the
@@ -24,6 +24,8 @@ export interface MastApi {
   getExtras?(): Promise<Extras | null>;
   /** Stream one chat's transcript while its tab is open. Returns a function that stops the stream. */
   watchTranscript?(chatId: string, callback: (transcript: Transcript) => void): () => void;
+  /** Resolve a decision with one of its options. A destructive first press returns confirmationRequired; the same press again resolves. */
+  resolveDecision?(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;
   /** Turn read-only on or off. Resolves once Mast has accepted it. */
   setReadOnly?(readOnly: boolean): Promise<void>;
   /** Each delta replaces the snapshot. Returns a function that stops the subscription. */

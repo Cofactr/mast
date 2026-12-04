@@ -196,3 +196,25 @@
   padding: 32px;
   font: 13px var(--font);
 }
+.mn-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.mn-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+}
+.mn-note {
+  width: 100%;
+  font: 13px var(--font);
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #0000001f;
+}
+.mn-actions-error {
+  color: #c92a2a;
+}

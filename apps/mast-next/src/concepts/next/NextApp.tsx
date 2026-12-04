@@ -351,8 +351,11 @@ export default function NextApp() {
           <span className="mn-name" data-testid="concept-name">
             Next
           </span>
-          <span className="mn-syn" title="Decisions and edits are made in Mast. This window only shows them.">
-            Read-only
+          <span
+            className="mn-syn"
+            title={snapshot.readOnly ? "Decisions and edits are made in Mast. This window only shows them." : "Decisions can be made here."}
+          >
+            {snapshot.readOnly ? "Read-only" : "Can decide here"}
           </span>
           <ConnectionNote />
           <span className="mn-sr" data-testid="concept-pitch">

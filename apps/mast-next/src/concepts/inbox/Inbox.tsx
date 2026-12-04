@@ -1,3 +1,4 @@
+import { DecisionActions } from "../../live/DecisionActions";
 import { RichText } from "../../live/RichText";
 import { useEffect, useRef } from "react";
 import { Icon } from "../../ui";
@@ -201,7 +202,15 @@ export function Card({
           </div>
           <div className="ix-s">
             {it.res ? (
-              <b data-testid="item-res">{it.res.rule ? `auto-approved by rule ${it.res.rule}` : `${it.res.label} · by ${it.res.by}`}</b>
+              <>
+                <b data-testid="item-res">{it.res.rule ? `auto-approved by rule ${it.res.rule}` : `${it.res.label} · by ${it.res.by}`}</b>
+                {it.ask?.bare && !it.res.rule && (
+                  <>
+                    {" "}
+                    <DecideLink askId={it.id} label="Undone? Decide in Mast" className="mn-link" />
+                  </>
+                )}
+              </>
             ) : it.ask?.bare ? (
               <RichText text={it.sub} expanded={open} />
             ) : (
@@ -216,7 +225,11 @@ export function Card({
         </span>
         {!it.res && (
           <div className="ix-acts">
-            <DecideLink askId={it.id} className="ix-b p" testid={`decide-${it.id}`} />
+            {it.ask?.bare ? (
+              <DecisionActions askId={it.id} linkClass="ix-b p" linkTestId={`decide-${it.id}`} />
+            ) : (
+              <DecideLink askId={it.id} className="ix-b p" testid={`decide-${it.id}`} />
+            )}
             <button
               className="ix-ib"
               aria-label="Expand"

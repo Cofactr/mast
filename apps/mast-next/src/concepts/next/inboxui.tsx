@@ -1,3 +1,4 @@
+import { DecideLink } from "../../decide";
 import { useBridge } from "../../api/bridge";
 import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
@@ -372,17 +373,20 @@ export function InboxView({
                 title: d.title,
                 who: d.res!.rule ? `auto-approved by rule ${d.res!.rule}` : `${d.res!.label} · you`,
                 when: "now",
+                bare: !!d.ask?.bare && !d.res!.rule,
               })),
               ...HISTORY.map((h) => ({
                 id: h.id,
                 title: h.title,
                 who: h.by.startsWith("rule:") ? `auto-approved by rule ${h.by.slice(5)}` : `${h.label} · you`,
                 when: h.when,
+                bare: false,
               })),
             ].map((d) => (
-              <li key={d.id}>
+              <li key={d.id} data-id={d.id}>
                 <b>{d.title}</b>
                 <span>{d.who}</span>
+                {d.bare && <DecideLink askId={d.id} label="Undone? Decide in Mast" className="mn-link" />}
                 <em>{d.when}</em>
               </li>
             ))}

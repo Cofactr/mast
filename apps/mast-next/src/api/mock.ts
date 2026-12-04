@@ -3,6 +3,7 @@ import { PROJECTS, setProjectItems } from "../concepts/next/proj/sim";
 import { initialWorld } from "../world";
 import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-items";
 import { seedScale } from "./mock-world";
+import type { Ask } from "../world";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
@@ -36,6 +37,17 @@ const NAMES: Record<string, string> = {
 };
 const harnessOf = (model: string) => (/gpt|codex/i.test(model) ? "codex" : "claude");
 
+/** The options a decision offers, in the ids the engine uses. */
+function optionsOf(a: Ask): Snapshot["decisions"][number]["options"] {
+  const o = (id: string, label: string) => ({ id, label, detail: null });
+  if (a.kind === "Ready to merge") return [o("approved", "Merge"), o("declined", "Hold")];
+  if (a.kind === "Approval")
+    return a.cat === "review"
+      ? [o("approved", "Approve"), o("changesRequested", "Request changes")]
+      : [o("approved", "Approve"), o("declined", "Decline")];
+  if (a.options.length) return a.options.map((x) => o(x.key, x.label));
+  return [o("answered", "Answer"), o("dismissed", "Dismiss")];
+}
 /** The mock model written out as the bridge would serve it. */
 const NOW = Date.now();
 /** Items shaped like a real Mast: a project item with sections, tickets under Tickets, and a "PR reviews" container with review requests. */
@@ -84,13 +96,29 @@ function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; deci
     links: [],
     facts: [],
     revision: "1",
-    options: [],
+    options: [
+      { id: "approved", label: "Approve", detail: null },
+      { id: "changesRequested", label: "Request changes", detail: null },
+    ],
     deepLink: { kind: "projectCoordinator", chatId: null, url: `mast://open/item/${itemId}`, note: null },
   });
   return {
     items: [...tickets, ...shaped],
     decisions: [
       decision("rev-d1", "rev-1", "Review requested: PR 5812, stop duplicate alerts", long),
+      {
+        ...decision(
+          "rev-d3",
+          "rev-1",
+          "Which door numbering does the sheet use?",
+          "The dock sheet starts at door 1 in one place and door 0 in another.",
+        ),
+        kind: "question",
+        options: [
+          { id: "answered", label: "Answer", detail: null },
+          { id: "dismissed", label: "Dismiss", detail: null },
+        ],
+      },
       decision("rev-d2", "rev-2", "Review requested: PR 5795, disable merge when a part is selected", long.replace("5812", "5795")),
     ],
   };
@@ -143,7 +171,7 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
         links: [],
         facts: [],
         revision: "1",
-        options: [],
+        options: optionsOf(a),
         deepLink: originOf(a)
           ? { kind: "originChat", chatId: originOf(a), url: `mast://open/chat/${originOf(a)}`, note: null }
           : { kind: "projectCoordinator", chatId: null, url: `mast://open/chat/coordinator-${a.project ?? "mast"}`, note: null },
@@ -213,13 +241,32 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
   const full = mockSnapshot(model, !!opts.bare);
   const snapshot: Snapshot = opts.loading ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] } : full;
   let readOnly = true;
+  let decisions = snapshot.decisions;
+  const asked = new Map<string, number>();
   const listeners = new Set<(d: { snapshot: Snapshot }) => void>();
   return {
-    getSnapshot: async () => ({ ...snapshot, readOnly }),
+    getSnapshot: async () => ({ ...snapshot, readOnly, decisions }),
+    resolveDecision: async (decisionId: string, optionId: string) => {
+      await new Promise((r) => setTimeout(r, 120));
+      const d = decisions.find((x) => x.id === decisionId);
+      if (!d) throw new Error("The request is no longer available.");
+      if (decisionId === "q-preview") throw new Error("This request changed in Mast. Reload and try again.");
+      if (d.text.startsWith("Ready to merge") && optionId === "approved") {
+        const key = `${decisionId}:${optionId}`;
+        const first = asked.get(key);
+        if (first === undefined || Date.now() - first > 5000) {
+          asked.set(key, Date.now());
+          return { status: "confirmationRequired" as const };
+        }
+      }
+      decisions = decisions.filter((x) => x.id !== decisionId);
+      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly, decisions } }));
+      return { status: "resolved" as const };
+    },
     setReadOnly: async (next: boolean) => {
       await new Promise((r) => setTimeout(r, 150));
       readOnly = next;
-      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly } }));
+      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly, decisions } }));
     },
     getVitals: async () => mockVitals(model),
     getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
