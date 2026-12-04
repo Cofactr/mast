@@ -49,7 +49,7 @@ export class SnapshotStream {
       decisions: byId(this.snapshot.decisions, u.decisions, r.decisions),
       chats: byId(this.snapshot.chats, u.chats, r.chats),
       accounts: byId(this.snapshot.accounts, u.accounts, r.accounts),
-      recent: byId(this.snapshot.recent, u.recent, r.recent),
+      recent: byId(this.snapshot.recent, u.recent, r.recent).sort((a, b) => b.at - a.at),
     };
     this.seq = msg.seq;
     streamStats.patches++;

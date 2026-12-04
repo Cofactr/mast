@@ -115,6 +115,7 @@ test.describe("frame, tabs and vitals", () => {
     const since = page.getByTestId("since");
     await expect(since).toContainText("Since you were last here");
     await expect(page.getByTestId("since-itemStatusChanged")).toHaveText("2 items changed status");
+    await expect(page.getByTestId("since-decisionResolved")).toHaveText("1 decision resolved");
     await expect(page.getByTestId("since-chatFinished")).toHaveText("1 chat finished");
     await expect(since).not.toContainText("An older chat");
     await page.getByTestId("since-itemStatusChanged").click();
@@ -145,5 +146,13 @@ test.describe("frame, tabs and vitals", () => {
     expect((await page.locator("header.mn-top").boundingBox())!.height).toBeLessThan(60);
     const [layers, inbox] = [await page.getByTestId("layers-btn").boundingBox(), await page.getByTestId("panel-toggle").boundingBox()];
     expect(Math.abs(layers!.y - inbox!.y)).toBeLessThan(4);
+  });
+
+  test("last here is when you last left the Inbox", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("tab-inbox").click();
+    expect(await page.evaluate(() => localStorage.getItem("mast-next-last-visit"))).toBeNull();
+    await page.getByTestId("tab-map").click();
+    expect(Number(await page.evaluate(() => localStorage.getItem("mast-next-last-visit")))).toBeGreaterThan(Date.now() - 10_000);
   });
 });

@@ -1,4 +1,5 @@
 import { transport, useBridge } from "../../api/bridge";
+import { stamp } from "../../live/visit";
 import { Loading } from "../../live/Loading";
 import { LiveMap } from "../../live/LiveMap";
 import { LiveProject } from "../../live/LiveProject";
@@ -162,6 +163,15 @@ export default function NextApp() {
   const sm = summary(w);
   const T = useTabs();
   const tab = T.active;
+  // "last here" is when you last left the Inbox
+  useEffect(() => {
+    if (tab !== "inbox") return;
+    window.addEventListener("pagehide", stamp);
+    return () => {
+      window.removeEventListener("pagehide", stamp);
+      stamp();
+    };
+  }, [tab]);
   const setTab = (id: string) => tabs.open(id);
   const [menu, setMenu] = useState(false);
   const [pal, setPal] = useState<false | string>(false);

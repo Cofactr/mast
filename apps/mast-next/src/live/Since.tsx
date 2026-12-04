@@ -8,7 +8,7 @@ import "./live.css";
 const KINDS: { kind: RecentEntry["kind"]; one: string; many: string }[] = [
   { kind: "itemStatusChanged", one: "item changed status", many: "items changed status" },
   { kind: "chatFinished", one: "chat finished", many: "chats finished" },
-  { kind: "decisionResolved", one: "decision made", many: "decisions made" },
+  { kind: "decisionResolved", one: "decision resolved", many: "decisions resolved" },
 ];
 const ago = (t: number) => {
   const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
@@ -52,6 +52,10 @@ export function Since() {
               {r.chatId && snapshot.chats.some((c) => c.id === r.chatId) ? (
                 <button className="mn-link" onClick={() => tabs.open(`chat:${r.chatId}`)}>
                   Open
+                </button>
+              ) : r.projectId && snapshot.projects.some((p) => p.id === r.projectId) ? (
+                <button className="mn-link" onClick={() => tabs.open(`project:${r.projectId}`)}>
+                  Open project
                 </button>
               ) : (
                 r.deepLink && (
