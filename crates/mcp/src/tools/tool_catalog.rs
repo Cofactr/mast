@@ -293,6 +293,10 @@ pub(super) fn work_outline_catalog() -> Vec<ToolDef> {
                 }
             }),
         },
+        ToolDef { name: agent_tool_names::WORKFLOW_DEFINITION_SAVE, description: "Save a validated workflow definition in your Space. Reuse idempotencyKey for retries; definitionId saves a new version.", input_schema: json!({"type":"object","properties":{"name":{"type":"string"},"definition":{"type":"object"},"layout":{"type":"object"},"definitionId":{"type":"string"},"idempotencyKey":idempotency_key_schema()},"required":["name","definition","idempotencyKey"]}) },
+        ToolDef { name: agent_tool_names::WORKFLOW_DEFINITION_GET, description: "Read a workflow definition version in your Space; omit version for latest.", input_schema: json!({"type":"object","properties":{"definitionId":{"type":"string"},"version":{"type":"integer","minimum":1}},"required":["definitionId"]}) },
+        ToolDef { name: agent_tool_names::WORKFLOW_ATTACH_TO_PROJECT, description: "Attach a workflow version to a project in your scope.", input_schema: json!({"type":"object","properties":{"projectWorkItemId":{"type":"string"},"definitionId":{"type":"string"},"version":{"type":"integer","minimum":1},"idempotencyKey":idempotency_key_schema()},"required":["projectWorkItemId","definitionId","version","idempotencyKey"]}) },
+        ToolDef { name: agent_tool_names::WORKFLOW_PROJECT_EFFECTIVE, description: "Read a project's effective workflow, rendered prose, and managed instruction block.", input_schema: json!({"type":"object","properties":{"projectWorkItemId":{"type":"string"}},"required":["projectWorkItemId"]}) },
         ToolDef {
             name: agent_tool_names::HEALTH,
             description: "Read-only cleanup checks for your work item or a descendant. Results use cached Linear and PR facts; missing PR details are queued through the existing throttled cache and unknown facts are reported separately.",

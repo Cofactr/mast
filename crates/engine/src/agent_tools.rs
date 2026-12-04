@@ -1147,6 +1147,7 @@ impl AgentToolsService {
         arguments: &Value,
     ) -> Result<Value, AgentToolError> {
         match tool {
+            tools::WORKFLOW_DEFINITION_SAVE | tools::WORKFLOW_DEFINITION_GET | tools::WORKFLOW_ATTACH_TO_PROJECT | tools::WORKFLOW_PROJECT_EFFECTIVE => self.workflow_tool(context, tool, arguments),
             tools::READ_CURRENT => Ok(self.read_current(context)),
             tools::GET_USER_ACTION_REQUEST => self.get_user_action_request(context, arguments),
             tools::READ_SUBTREE => self.read_subtree(context, arguments),
@@ -1280,6 +1281,56 @@ impl AgentToolsService {
                 Err(WorkOutlineError::new(mast_proto::work_outline::WorkOutlineErrorCode::NotFound, format!("request not found; open requests in your scope: {}", if open.is_empty() { "(none)" } else { &open })).into())
             }
             Err(error) => Err(error),
+        }
+    }
+
+    fn workflow_tool(&self, context: &CallContext, tool: &str, arguments: &Value) -> Result<Value, AgentToolError> {
+        use mast_proto::work_outline_workflows::{SaveWorkflowDefinitionParams, AttachWorkflowToProjectParams};
+        let own = context.require_item("using workflows")?;
+        let snapshot = self.work_outline.snapshot(&context.grant.space_id);
+        let string = |key: &str| arguments.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or_else(|| AgentToolError::invalid(format!("{key} is required")));
+        match tool {
+            tools::WORKFLOW_DEFINITION_SAVE => {
+                let mutation = WorkOutlineMutation::SaveWorkflowDefinition(SaveWorkflowDefinitionParams {
+                    space_id: context.grant.space_id.clone(), name: string("name")?.into(),
+                    definition: arguments.get("definition").cloned().ok_or_else(|| AgentToolError::invalid("definition is required"))?,
+                    layout: arguments.get("layout").filter(|v| !v.is_null()).cloned(),
+                    definition_id: arguments.get("definitionId").and_then(Value::as_str).map(str::to_owned),
+                    operation_id: context.operation_id(arguments)?,
+                });
+                match self.apply(context, &mutation) {
+                    Ok(reply) => Ok(serde_json::to_value(reply).unwrap_or_default()),
+                    Err(AgentToolError::WorkOutline(error)) if error.code == mast_proto::work_outline::WorkOutlineErrorCode::WorkflowValidation => Ok(json!({"problems": error.problems})),
+                    Err(error) => Err(error),
+                }
+            }
+            tools::WORKFLOW_DEFINITION_GET => {
+                let id = string("definitionId")?;
+                let version = arguments.get("version").and_then(Value::as_u64);
+                let mut versions: Vec<_> = context.workspace.work_outline_inputs(&context.grant.space_id).workflow_definitions.iter()
+                    .filter_map(mast_doc::registry::work_outline::workflows::decode)
+                    .filter(|d| d.space_id == context.grant.space_id && d.id == id && version.is_none_or(|v| u64::from(d.version) == v)).collect();
+                versions.sort_by_key(|d| d.version);
+                let result = versions.pop().ok_or_else(|| AgentToolError::invalid("Workflow definition version not found"))?;
+                if versions.last().is_some_and(|d| d.version == result.version) { return Err(AgentToolError::invalid("Concurrent workflow versions conflict")); }
+                Ok(json!(result))
+            }
+            tools::WORKFLOW_ATTACH_TO_PROJECT | tools::WORKFLOW_PROJECT_EFFECTIVE => {
+                let project = self.resolve_work_item_id(context, string("projectWorkItemId")?)?;
+                if !in_agent_scope(&snapshot, &own, &project) { return Err(WorkOutlineError::unauthorized("Project is outside your scope").into()); }
+                if tool == tools::WORKFLOW_ATTACH_TO_PROJECT {
+                    let version = arguments.get("version").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(|| AgentToolError::invalid("version must be a positive integer"))?;
+                    let mutation = WorkOutlineMutation::AttachWorkflowToProject(AttachWorkflowToProjectParams { project_work_item_id: project.clone(), definition_id: string("definitionId")?.into(), version, operation_id: context.operation_id(arguments)? });
+                    self.apply(context, &mutation)?;
+                    Ok(json!({"projectWorkItemId": project, "attached": true}))
+                } else {
+                    let item = snapshot.item(&project).ok_or_else(|| AgentToolError::invalid("Project not found"))?;
+                    let value = item.effective_workflow_definition.as_ref().ok_or_else(|| AgentToolError::invalid(format!("Effective workflow is unavailable: {:?}",item.workflow_validation_problems)))?;
+                    let definition = mast_workflow::parse_definition(&value.to_string()).map_err(|e| AgentToolError::invalid(e.message))?;
+                    Ok(json!({"workflow": item.workflow, "definition": value, "prose": mast_workflow::render_prose(&definition), "managedInstructionBlock": mast_workflow::managed_instructions(&definition), "problems": item.workflow_validation_problems}))
+                }
+            }
+            _ => unreachable!(),
         }
     }
 

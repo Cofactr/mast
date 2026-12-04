@@ -1894,6 +1894,15 @@ impl RegistryDoc {
             }
         };
         match mutation {
+            WorkOutlineMutation::SaveWorkflowDefinition(p) => {
+                require_assigned()?;
+                if p.space_id != space { return Err(unauthorized("Agents may only save workflow definitions in their own Space")); }
+                Ok(())
+            }
+            WorkOutlineMutation::AttachWorkflowToProject(p) => in_project_scope(&p.project_work_item_id),
+            WorkOutlineMutation::SetProjectWorkflowOverrides(p) => in_project_scope(&p.project_work_item_id),
+            WorkOutlineMutation::DetachWorkflowFromProject(p) => in_project_scope(&p.project_work_item_id),
+            WorkOutlineMutation::UpgradeProjectWorkflow(p) => in_project_scope(&p.project_work_item_id),
             WorkOutlineMutation::CreateWorkItem(p) => {
                 if p.space_id != space {
                     return Err(unauthorized(

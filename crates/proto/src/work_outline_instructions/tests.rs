@@ -52,6 +52,9 @@ fn item(id: &str, parent: Option<&str>, title: &str, inherit: bool) -> WorkItemV
         template_revision: None,
         container_template: None,
         template_node_id: None,
+        workflow: None,
+        effective_workflow_definition: None,
+        workflow_validation_problems: Vec::new(),
     }
 }
 

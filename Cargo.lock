@@ -5150,6 +5150,7 @@ dependencies = [
  "mast-sync",
  "mast-syntax",
  "mast-update",
+ "mast-workflow",
  "notify",
  "nucleo-matcher",
  "portable-pty",

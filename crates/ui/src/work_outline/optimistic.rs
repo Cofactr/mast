@@ -251,6 +251,9 @@ fn apply_create(
         template_revision: None,
         container_template: None,
         template_node_id: None,
+        workflow: None,
+        effective_workflow_definition: None,
+        workflow_validation_problems: Vec::new(),
         external_sync_modified_fields: Vec::new(),
     });
     Some(out)

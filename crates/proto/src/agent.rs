@@ -875,6 +875,10 @@ pub mod agent_tools {
             "archive_chat", "display_status", "display_workers", "display_system",
         ];
         /// The Chat's work item, its effective instructions, and the Space.
+        pub const WORKFLOW_DEFINITION_SAVE: &str = "workflow_definition_save";
+        pub const WORKFLOW_DEFINITION_GET: &str = "workflow_definition_get";
+        pub const WORKFLOW_ATTACH_TO_PROJECT: &str = "workflow_attach_to_project";
+        pub const WORKFLOW_PROJECT_EFFECTIVE: &str = "workflow_project_effective";
         pub const READ_CURRENT: &str = "work_outline_read_current";
         pub const GET_USER_ACTION_REQUEST: &str = "get_user_action_request";
         /// The Chat's item (or a descendant) with its descendants, their
@@ -987,7 +991,8 @@ pub mod agent_tools {
         ];
 
         /// The Work Outline tools, in catalog order.
-        pub const WORK_OUTLINE: [&str; 20] = [
+        pub const WORK_OUTLINE: [&str; 24] = [
+            WORKFLOW_DEFINITION_SAVE, WORKFLOW_DEFINITION_GET, WORKFLOW_ATTACH_TO_PROJECT, WORKFLOW_PROJECT_EFFECTIVE,
             READ_CURRENT,
             READ_SUBTREE,
             HEALTH,
@@ -1149,6 +1154,10 @@ pub mod agent_tools {
 
     /// Usage of every engine-side agent tool and `create_chat`.
     pub const USAGE: &[ToolUsage] = &[
+        ToolUsage { tool: tools::WORKFLOW_DEFINITION_SAVE, required: &[p("name", "workflow name"), p("definition", "definition JSON"), KEY_CREATE], optional: &[p("definitionId", "existing definition id"), p("layout", "layout JSON")], example: r#"{"name":"Flow","definition":{},"idempotencyKey":"save-flow"}"# },
+        ToolUsage { tool: tools::WORKFLOW_DEFINITION_GET, required: &[p("definitionId", "definition id")], optional: &[p("version", "version number")], example: r#"{"definitionId":"<id>"}"# },
+        ToolUsage { tool: tools::WORKFLOW_ATTACH_TO_PROJECT, required: &[p("projectWorkItemId", "project id"), p("definitionId", "definition id"), p("version", "version number"), KEY_CREATE], optional: &[], example: r#"{"projectWorkItemId":"<id>","definitionId":"<id>","version":1,"idempotencyKey":"attach-flow"}"# },
+        ToolUsage { tool: tools::WORKFLOW_PROJECT_EFFECTIVE, required: &[p("projectWorkItemId", "project id")], optional: &[], example: r#"{"projectWorkItemId":"<id>"}"# },
         ToolUsage {
             tool: tools::READ_CURRENT,
             required: &[],

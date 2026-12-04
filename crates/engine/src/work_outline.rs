@@ -395,7 +395,16 @@ impl WorkOutlineService {
             if !self.workspace.ledger_holds(&inputs_key) {
                 return Err(conflict());
             }
-            let reply = replay_reply(mutation);
+            let reply = if let WorkOutlineMutation::SaveWorkflowDefinition(p) = mutation {
+                let row_id = derive_id(&p.operation_id, "workflowDefinitionVersion");
+                let row = self.workspace.registry_row(mast_doc::registry::work_outline::workflows::KIND_WORKFLOW_DEFINITIONS, &row_id)
+                    .ok_or_else(|| WorkOutlineError::new(WorkOutlineErrorCode::RevisionIntegrity, "Saved workflow version is unavailable"))?;
+                WorkOutlineMutateReply {
+                    workflow_definition_id: row.fields.get("definitionId").and_then(|v| v.as_str()).map(str::to_owned),
+                    workflow_version: row.fields.get("version").and_then(|v| v.as_u64()).and_then(|v| u32::try_from(v).ok()),
+                    ..Default::default()
+                }
+            } else { replay_reply(mutation) };
             recent.insert(operation_id, hash, reply.clone());
             return Ok(reply);
         }

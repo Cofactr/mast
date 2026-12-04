@@ -1028,6 +1028,7 @@ impl WorkOutlineSnapshot {
             && self.instruction_proposals == other.instruction_proposals
             && self.space_settings == other.space_settings
             && self.templates == other.templates
+            && self.workflow_definitions == other.workflow_definitions
     }
 
     /// The Linear issue reference of an item (provider `linear`, type
@@ -1965,6 +1966,8 @@ pub enum WorkOutlineErrorCode {
     OperationConflict,
     /// The request changed or was resolved since it was read.
     RevisionConflict,
+    WorkflowConflict,
+    WorkflowValidation,
     /// Malformed or out-of-range input.
     Invalid,
     /// The [`DISABLE_WRITES_ENV`] kill switch is on.
@@ -1998,6 +2001,8 @@ impl WorkOutlineErrorCode {
             Self::LimitExceeded => "limitExceeded",
             Self::OperationConflict => "operationConflict",
             Self::RevisionConflict => "revisionConflict",
+            Self::WorkflowConflict => "workflowConflict",
+            Self::WorkflowValidation => "workflowValidation",
             Self::Invalid => "invalid",
             Self::WritesDisabled => "writesDisabled",
             Self::RevisionIntegrity => "revisionIntegrity",
@@ -2018,6 +2023,8 @@ impl WorkOutlineErrorCode {
             "limitExceeded" => Self::LimitExceeded,
             "operationConflict" => Self::OperationConflict,
             "revisionConflict" => Self::RevisionConflict,
+            "workflowConflict" => Self::WorkflowConflict,
+            "workflowValidation" => Self::WorkflowValidation,
             "invalid" => Self::Invalid,
             "writesDisabled" => Self::WritesDisabled,
             "revisionIntegrity" => Self::RevisionIntegrity,
@@ -2039,6 +2046,8 @@ pub struct WorkOutlineError {
     pub code: WorkOutlineErrorCode,
     #[serde(default)]
     pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<crate::work_outline_workflows::WorkflowProblem>,
 }
 
 /// Prefix of a wire-encoded [`WorkOutlineError`].
@@ -2049,6 +2058,7 @@ impl WorkOutlineError {
         Self {
             code,
             message: message.into(),
+            problems: Vec::new(),
         }
     }
 
@@ -2082,7 +2092,8 @@ impl WorkOutlineError {
 
     /// `work-outline/<code>: <message>`.
     pub fn to_wire_message(&self) -> String {
-        format!("{ERROR_PREFIX}{}: {}", self.code.as_str(), self.message)
+        if self.problems.is_empty() { format!("{ERROR_PREFIX}{}: {}", self.code.as_str(), self.message) }
+        else { format!("{ERROR_PREFIX}{}: {}\nworkflowProblems:{}", self.code.as_str(), self.message, serde_json::to_string(&self.problems).unwrap_or_default()) }
     }
 
     /// Inverse of [`Self::to_wire_message`]; `None` for any other error string
@@ -2090,9 +2101,11 @@ impl WorkOutlineError {
     pub fn from_wire_message(text: &str) -> Option<Self> {
         let rest = text.strip_prefix(ERROR_PREFIX)?;
         let (code, message) = rest.split_once(": ").unwrap_or((rest, ""));
+        let (message, problems) = message.split_once("\nworkflowProblems:").map_or((message, Vec::new()), |(message, details)| (message, serde_json::from_str(details).unwrap_or_default()));
         Some(Self {
             code: WorkOutlineErrorCode::parse(code),
             message: message.to_owned(),
+            problems,
         })
     }
 }
@@ -2390,6 +2403,9 @@ mod tests {
                 template_revision: None,
                 container_template: None,
                 template_node_id: None,
+        workflow: None,
+        effective_workflow_definition: None,
+        workflow_validation_problems: Vec::new(),
             }],
             assignments: vec![WorkItemChatAssignmentView {
                 chat_id: "chat-1".into(),
@@ -2432,6 +2448,7 @@ mod tests {
             instruction_proposals: Vec::new(),
             space_settings: Default::default(),
             templates: Vec::new(),
+            workflow_definitions: Vec::new(),
         };
         let actor_json =
             json!({"kind":"agent","deviceId":"dev-1","chatId":"chat-1","messageId":"msg-1"});

@@ -8,7 +8,7 @@ use crate::registry::{RegistryDoc, RegistryRow, RowState};
 
 pub const KIND_WORKFLOW_DEFINITIONS: &str = "workflowDefinitions";
 
-fn decode(row: &RegistryRow) -> Option<WorkflowDefinitionView> {
+pub fn decode(row: &RegistryRow) -> Option<WorkflowDefinitionView> {
     Some(WorkflowDefinitionView {
         id: row.fields.get("definitionId")?.as_str()?.to_owned(),
         space_id: row.fields.get("spaceId")?.as_str()?.to_owned(),
@@ -21,11 +21,15 @@ fn decode(row: &RegistryRow) -> Option<WorkflowDefinitionView> {
     })
 }
 
+fn validation_error(problems: Vec<mast_workflow::Problem>) -> mast_proto::WorkOutlineError {
+    let mut error = err(WorkOutlineErrorCode::WorkflowValidation, "Workflow definition is invalid");
+    error.problems = problems.into_iter().map(|p| WorkflowProblem { code: p.code, node: p.node, message: p.message }).collect();
+    error
+}
 fn definition(value: &Value) -> Outcome<mast_workflow::Definition> {
-    let parsed = mast_workflow::parse_definition(&value.to_string())
-        .map_err(|problem| invalid(serde_json::to_string(&vec![problem]).unwrap_or_default()))?;
+    let parsed = mast_workflow::parse_definition(&value.to_string()).map_err(|problem| validation_error(vec![problem]))?;
     let problems = mast_workflow::validate(&parsed);
-    if !problems.is_empty() { return Err(invalid(serde_json::to_string(&problems).unwrap_or_default())); }
+    if !problems.is_empty() { return Err(validation_error(problems)); }
     Ok(parsed)
 }
 
@@ -35,7 +39,11 @@ fn effective(base: &WorkflowDefinitionView, overrides: Option<&Value>) -> Outcom
         None => base,
         Some(value) => {
             let patch: Vec<mast_workflow::PatchOperation> = serde_json::from_value(value.clone()).map_err(|e| invalid(e.to_string()))?;
-            mast_workflow::apply_patch(&base, &patch).map_err(|e| err(WorkOutlineErrorCode::RevisionConflict, e.to_string()))?
+            mast_workflow::apply_patch(&base, &patch).map_err(|e| {
+                let mut result = err(WorkOutlineErrorCode::WorkflowConflict, e.to_string());
+                if let mast_workflow::PatchError::Validation(problems) = e { result.problems = validation_error(problems).problems; }
+                result
+            })?
         }
     };
     serde_json::to_value(result).map_err(|e| invalid(e.to_string()))
@@ -53,7 +61,13 @@ pub(crate) fn materialize(space_id: &str, rows: &[RegistryRow], items: &mut [Wor
     for item in items.iter_mut() {
         let Some(link) = &item.workflow else { continue; };
         selected.insert((link.definition_id.clone(), link.version));
-        match definitions.iter().find(|d| d.id == link.definition_id && d.version == link.version) {
+        let mut matching = definitions.iter().filter(|d| d.id == link.definition_id && d.version == link.version);
+        let first = matching.next();
+        if matching.next().is_some() {
+            item.workflow_validation_problems.push(WorkflowProblem { code: "versionConflict".into(), node: None, message: "Concurrent workflow versions conflict".into() });
+            continue;
+        }
+        match first {
             Some(base) => match effective(base, link.overrides.as_ref()) {
                 Ok(value) => item.effective_workflow_definition = Some(value),
                 Err(e) => item.workflow_validation_problems.push(WorkflowProblem { code: "workflowConflict".into(), node: None, message: e.message }),
@@ -70,7 +84,10 @@ impl RegistryDoc {
         self.overlay_rows(KIND_WORKFLOW_DEFINITIONS).iter().filter_map(decode).filter(|d| d.id == id).collect()
     }
     fn workflow_version(&self, id: &str, version: u32) -> Outcome<WorkflowDefinitionView> {
-        self.workflow_versions(id).into_iter().find(|d| d.version == version).ok_or_else(|| not_found("Workflow definition version not found"))
+        let mut versions = self.workflow_versions(id).into_iter().filter(|d| d.version == version);
+        let value = versions.next().ok_or_else(|| not_found("Workflow definition version not found"))?;
+        if versions.next().is_some() { return Err(err(WorkOutlineErrorCode::RevisionConflict, "Concurrent workflow versions conflict")); }
+        Ok(value)
     }
     pub fn save_workflow_definition(&mut self, p: &SaveWorkflowDefinitionParams, actor: &WorkOutlineActor, now: i64) -> Outcome<(String,u32)> {
         check_operation_id(&p.operation_id)?;
@@ -78,11 +95,18 @@ impl RegistryDoc {
         if p.name.trim().is_empty() { return Err(invalid("A workflow definition needs a name")); }
         definition(&p.definition)?;
         let id = p.definition_id.clone().unwrap_or_else(|| derive_id(&p.operation_id, "workflowDefinition"));
+        let row_id = derive_id(&p.operation_id, "workflowDefinitionVersion");
+        if let Some(row) = self.overlay_row(KIND_WORKFLOW_DEFINITIONS, &row_id) {
+            let prior = decode(&row).ok_or_else(|| invalid("Workflow definition row is malformed"))?;
+            if prior.id == id && prior.space_id == p.space_id && prior.name == p.name.trim() && prior.definition == p.definition && prior.layout == p.layout {
+                return Ok((id, prior.version));
+            }
+            return Err(err(WorkOutlineErrorCode::OperationConflict, "operationId was already used for a different workflow definition"));
+        }
         let versions = self.workflow_versions(&id);
         if p.definition_id.is_some() && versions.is_empty() { return Err(not_found("Workflow definition not found")); }
         if versions.iter().any(|d| d.space_id != p.space_id) { return Err(err(WorkOutlineErrorCode::CrossSpace,"Workflow definition belongs to another Space")); }
         let version = versions.iter().map(|d| d.version).max().unwrap_or(0).checked_add(1).ok_or_else(|| invalid("Workflow version limit reached"))?;
-        let row_id = derive_id(&format!("{id}:{version}"), "workflowDefinitionVersion");
         if self.row_state(KIND_WORKFLOW_DEFINITIONS, &row_id) != RowState::Absent { return Err(err(WorkOutlineErrorCode::RevisionConflict,"Workflow version already exists")); }
         let fields = BTreeMap::from([
             ("definitionId".into(),json!(id)), ("spaceId".into(),json!(p.space_id)), ("name".into(),json!(p.name.trim())),
