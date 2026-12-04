@@ -1232,7 +1232,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     Possible gate fix: let a soak stamp inherit `release_tests` from a docs/tests-only ancestor.
   - Soaks under load: `/tmp/mast-soak-124-retry.sh` is a retry loop (waits for 1-min load < 9 and 5-min < 11, retries
     on exit 2, gives up after 6 h). The load comes from a Virtualization.framework VM at ~500% CPU.
-- **Disk:** about 102 GiB free. Freed today by this coordinator: main-checkout `target/{debug,installed}/incremental`
+- **Disk:** about 117 GiB free after removing the main checkout's `target/debug` (31 GB) for the engine worker. The next
+  release needs a fresh debug build: seed it with `cp -c` from `.worktrees/zeron/engine-workflow-definitions/target/debug`.
+  Earlier, about 102 GiB. Freed today by this coordinator: main-checkout `target/{debug,installed}/incremental`
   and three leftover `/tmp/mast-soak.*` roots. The `mast-next-review` worktree target is an APFS clone (`cp -c`) of the
   `mast-next-v1` build. Workers clear their own `target/debug/incremental` before asking for space.
 - **Mast Next workers:**
