@@ -104,3 +104,62 @@ fn duplicate_node_ids_are_rejected_during_deserialization() {
 fn existing_pull_request_needs_no_creation_step() {
     assert!(validate(&fixture("review")).is_empty());
 }
+
+#[test]
+fn review_position_requires_every_path_to_agree() {
+    let mut value = serde_json::to_value(fixture("issues")).unwrap();
+    value["nodes"]["review"]["outcomes"] = json!(["approved", "skip"]);
+    value["edges"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"from":"review", "on":"skip", "to":"item-end"}));
+    let d: Definition = serde_json::from_value(value).unwrap();
+    assert_eq!(review_position(&d, "review"), ReviewPosition::Ambiguous);
+    assert!(
+        validate(&d)
+            .iter()
+            .any(|p| p.code == "ambiguous_review_position")
+    );
+}
+
+#[test]
+fn patches_support_root_and_json_pointer_escapes() {
+    let d = fixture("project");
+    let root = PatchOperation {
+        op: "replace".into(),
+        path: "".into(),
+        value: Some(serde_json::to_value(&d).unwrap()),
+    };
+    assert_eq!(apply_patch(&d, &[root]).unwrap(), d);
+    let operations: Vec<PatchOperation> = serde_json::from_value(json!([
+        {"op":"add", "path":"/a~1b", "value":{"~key":1}},
+        {"op":"replace", "path":"/a~1b/~0key", "value":2},
+        {"op":"add", "path":"/edges/-", "value":{"from":"item-end","on":"none","to":"end"}},
+        {"op":"remove", "path":"/edges/5"}
+    ]))
+    .unwrap();
+    let result = apply_patch(&d, &operations).unwrap();
+    assert_eq!(result.extra["a/b"]["~key"], json!(2));
+    let invalid: Vec<PatchOperation> =
+        serde_json::from_value(json!([{"op":"remove", "path":"/edges/01"}])).unwrap();
+    assert!(matches!(
+        apply_patch(&d, &invalid),
+        Err(PatchError::Operation { .. })
+    ));
+}
+
+#[test]
+fn rejects_unknown_values_and_duplicate_edges() {
+    let mut d = fixture("issues");
+    d.nodes.get_mut("merge").unwrap().tp = Some("guess".into());
+    d.nodes.get_mut("merge").unwrap().inputs = Some(vec!["mystery".into()]);
+    d.edges.push(d.edges[0].clone());
+    let codes: Vec<_> = validate(&d).into_iter().map(|p| p.code).collect();
+    for code in [
+        "unknown_gate_type",
+        "unknown_input",
+        "duplicate_outcome_edge",
+    ] {
+        assert!(codes.iter().any(|c| c == code));
+    }
+}

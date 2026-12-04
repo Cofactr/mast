@@ -1,9 +1,14 @@
 This workflow is called ‘Coordinator’.
 There is no source for items.
-The next step is ‘Split the request’.
-The next step is ‘Work on each item’.
+The step is ‘Split the request’.
+After ‘Split the request’ ends with ‘done’, go to ‘Work on each item’.
+The step is ‘Work on each item’.
 The following steps run for each item.
-The next step is ‘Complete the item’.
-The next step is ‘Item complete’.
-The next step is ‘Release the work’.
-The next step is ‘Release complete’.
+The step is ‘Complete the item’.
+After ‘Complete the item’ ends with ‘done’, go to ‘Item complete’.
+The step is ‘Item complete’.
+The per-item steps are listed above.
+After ‘Work on each item’ ends with ‘done’, go to ‘Release the work’.
+The step is ‘Release the work’.
+After ‘Release the work’ ends with ‘done’, go to ‘Release complete’.
+The step is ‘Release complete’.

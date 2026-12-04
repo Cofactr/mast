@@ -45,6 +45,20 @@ fn deserialize_nodes<'de, D: serde::Deserializer<'de>>(
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Trigger {
     pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cron: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub into: Option<String>,
+    #[serde(
+        default,
+        rename = "maxParallel",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_parallel: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -63,8 +77,78 @@ pub struct Node {
     pub board: Option<Board>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub makes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approve: Option<Approval>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<Reviewer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Condition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<String>,
+    #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
+    pub item_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Condition {
+    pub flag: String,
+    pub text: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Ask {
+    pub kind: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<Choice>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Choice {
+    pub id: String,
+    pub label: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Approval {
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destructive: Option<bool>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Reviewer {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Body {
@@ -187,17 +271,35 @@ pub enum ReviewPosition {
     Ambiguous,
 }
 pub fn review_position(definition: &Definition, id: &str) -> ReviewPosition {
-    let mut before = false;
-    let mut after = false;
-    for (pr, node) in &definition.nodes {
-        if node.makes.as_deref() == Some("pr") {
-            before |= reachable(definition, id, false).contains(pr);
-            after |= reachable(definition, pr, false).contains(id);
+    fn states(d: &Definition, start: &str, stop: Option<&str>) -> (bool, bool) {
+        let mut seen = HashSet::new();
+        let mut stack = vec![(start.to_owned(), false)];
+        let (mut without_pr, mut with_pr) = (false, false);
+        while let Some((current, mut has_pr)) = stack.pop() {
+            let Some(node) = d.nodes.get(&current) else {
+                without_pr = true;
+                continue;
+            };
+            has_pr |= node.makes.as_deref() == Some("pr");
+            if !seen.insert((current.clone(), has_pr)) {
+                continue;
+            }
+            let children = next(d, &current, false);
+            if stop == Some(current.as_str()) || (stop.is_none() && children.is_empty()) {
+                if has_pr {
+                    with_pr = true
+                } else {
+                    without_pr = true
+                }
+            } else {
+                stack.extend(children.into_iter().map(|child| (child.to_owned(), has_pr)));
+            }
         }
+        (without_pr, with_pr)
     }
-    match (before, after) {
-        (true, false) => ReviewPosition::BeforePr,
+    match states(definition, &definition.start, Some(id)) {
         (false, true) => ReviewPosition::AfterPr,
+        (true, false) if states(definition, id, None) == (false, true) => ReviewPosition::BeforePr,
         _ => ReviewPosition::Ambiguous,
     }
 }
@@ -235,6 +337,24 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             "The workflow version must be 1.".into(),
         ));
     }
+    if ![
+        "linear", "github", "list", "none", "schedule", "webhook", "manual", "ticket", "queue",
+    ]
+    .contains(&d.trigger.kind.as_str())
+    {
+        problems.push(problem(
+            "unknown_trigger_kind",
+            None,
+            format!("The trigger kind ‘{}’ is unknown.", d.trigger.kind),
+        ));
+    }
+    if d.extra.contains_key("canvas") || d.extra.contains_key("layout") {
+        problems.push(problem(
+            "layout_in_definition",
+            None,
+            "Keep the drawing in a separate layout file.".into(),
+        ));
+    }
     if !d.nodes.contains_key(&d.start) {
         problems.push(problem(
             "missing_start",
@@ -267,6 +387,45 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
                 format!("‘{}’ needs a gate type.", node.title),
             ));
         }
+        if let Some(tp) = &node.tp {
+            if !["approve", "choose", "ask", "review", "handoff", "answer"].contains(&tp.as_str()) {
+                problems.push(problem(
+                    "unknown_gate_type",
+                    Some(id),
+                    format!("‘{}’ has an unknown gate type ‘{}’.", node.title, tp),
+                ));
+            }
+        }
+        if node.kind == "review"
+            && node
+                .reviewer
+                .as_ref()
+                .is_none_or(|r| !["human", "agent", "agent-then-human"].contains(&r.kind.as_str()))
+        {
+            problems.push(problem(
+                "invalid_reviewer",
+                Some(id),
+                format!(
+                    "‘{}’ needs a human, agent, or agent-then-human reviewer.",
+                    node.title
+                ),
+            ));
+        }
+        if let Some(inputs) = &node.inputs {
+            for input in inputs {
+                if ![
+                    "diff", "tests", "ci", "work", "options", "row", "plan", "doc", "notes",
+                ]
+                .contains(&input.as_str())
+                {
+                    problems.push(problem(
+                        "unknown_input",
+                        Some(id),
+                        format!("‘{}’ has an unknown input ‘{}’.", node.title, input),
+                    ));
+                }
+            }
+        }
         if node.kind == "review"
             && d.nodes.values().any(|n| n.makes.as_deref() == Some("pr"))
             && review_position(d, id) == ReviewPosition::Ambiguous
@@ -281,11 +440,26 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             ));
         }
         for outcome in outcomes(node) {
-            if !d.edges.iter().any(|e| e.from == *id && e.on == outcome) {
+            let count = d
+                .edges
+                .iter()
+                .filter(|e| e.from == *id && e.on == outcome)
+                .count();
+            if count == 0 {
                 problems.push(problem(
                     "missing_outcome_edge",
                     Some(id),
                     format!("‘{}’ has nowhere to go after ‘{}’.", node.title, outcome),
+                ));
+            }
+            if count > 1 {
+                problems.push(problem(
+                    "duplicate_outcome_edge",
+                    Some(id),
+                    format!(
+                        "‘{}’ has more than one arrow for ‘{}’.",
+                        node.title, outcome
+                    ),
                 ));
             }
         }
@@ -306,6 +480,15 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
                 Some(&edge.from),
                 format!("An arrow from ‘{}’ refers to a missing step.", edge.from),
             ));
+        }
+        if let Some(node) = d.nodes.get(&edge.from) {
+            if !outcomes(node).contains(&edge.on.as_str()) {
+                problems.push(problem(
+                    "unknown_outcome",
+                    Some(&edge.from),
+                    format!("‘{}’ has no outcome named ‘{}’.", node.title, edge.on),
+                ));
+            }
         }
         if let Some(rule) = &edge.loop_rule {
             if rule.open != Some(true)
@@ -407,29 +590,21 @@ pub fn render_prose(d: &Definition) -> String {
         }
         if let Some(node) = d.nodes.get(id) {
             lines.push(format!(
-                "The next step is ‘{}’.",
+                "The step is ‘{}’.",
                 node.title.trim_end_matches('.')
             ));
-            if let Some(condition) = node
-                .extra
-                .get("when")
-                .and_then(|v| v.get("text"))
-                .and_then(Value::as_str)
-            {
+            if let Some(condition) = node.when.as_ref().map(|w| w.text.as_str()) {
                 lines.push(format!(
                     "This step applies to {}.",
                     condition.trim_end_matches('.')
                 ));
             }
             let instruction = if node.kind == "agent" {
-                node.extra.get("prompt").and_then(Value::as_str)
+                node.prompt.as_deref()
             } else if node.kind == "gate" || node.kind == "review" {
-                node.extra
-                    .get("ask")
-                    .and_then(|v| v.get("text"))
-                    .and_then(Value::as_str)
+                node.ask.as_ref().map(|a| a.text.as_str())
             } else {
-                node.extra.get("note").and_then(Value::as_str)
+                node.note.as_deref()
             };
             if let Some(instruction) = instruction.filter(|s| !s.is_empty()) {
                 lines.push(instruction.to_owned());
@@ -437,18 +612,32 @@ pub fn render_prose(d: &Definition) -> String {
             if let Some(body) = &node.body {
                 lines.push("The following steps run for each item.".into());
                 visit(d, &body.entry, seen, lines);
+                lines.push("The per-item steps are listed above.".into());
             }
-            for edge in d
-                .edges
-                .iter()
-                .filter(|e| e.from == id && e.loop_rule.is_some())
-            {
+            for edge in d.edges.iter().filter(|e| e.from == id) {
                 let destination = d
                     .nodes
                     .get(&edge.to)
                     .map(|n| n.title.as_str())
                     .unwrap_or(&edge.to);
-                lines.push(format!("After ‘{}’, return to ‘{}’.", edge.on, destination));
+                lines.push(format!(
+                    "After ‘{}’ ends with ‘{}’, go to ‘{}’.",
+                    node.title, edge.on, destination
+                ));
+                if let Some(rule) = &edge.loop_rule {
+                    if rule.open == Some(true) {
+                        lines.push("This loop has no limit.".into());
+                    } else if let Some(cap) = rule.cap {
+                        let on_cap = rule
+                            .on_cap
+                            .as_deref()
+                            .and_then(|id| d.nodes.get(id).map(|n| n.title.as_str()).or(Some(id)))
+                            .unwrap_or("an unspecified step");
+                        lines.push(format!(
+                            "After {cap} trips around this loop, go to ‘{on_cap}’."
+                        ));
+                    }
+                }
             }
             for edge in d
                 .edges
@@ -488,7 +677,11 @@ pub fn managed_instructions(d: &Definition) -> String {
 pub struct PatchOperation {
     pub op: String,
     pub path: String,
-    #[serde(default, deserialize_with = "deserialize_patch_value")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_patch_value",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub value: Option<Value>,
 }
 fn deserialize_patch_value<'de, D: serde::Deserializer<'de>>(
@@ -520,6 +713,17 @@ pub fn apply_patch(
         if !["add", "remove", "replace"].contains(&operation.op.as_str()) {
             return Err(fail("Only add, remove and replace are supported."));
         }
+        if operation.path.is_empty() {
+            value = if operation.op == "remove" {
+                Value::Null
+            } else {
+                operation
+                    .value
+                    .clone()
+                    .ok_or_else(|| fail("A value is required."))?
+            };
+            continue;
+        }
         if !operation.path.starts_with('/') {
             return Err(fail("The path must start with a slash."));
         }
@@ -545,7 +749,7 @@ pub fn apply_patch(
         for token in parents {
             parent = match parent {
                 Value::Object(map) => map.get_mut(token),
-                Value::Array(array) => token.parse::<usize>().ok().and_then(|i| array.get_mut(i)),
+                Value::Array(array) => array_index(token).and_then(|i| array.get_mut(i)),
                 _ => None,
             }
             .ok_or_else(|| fail("The parent path does not exist."))?;
@@ -571,11 +775,7 @@ pub fn apply_patch(
                 let position = if last == "-" && operation.op == "add" {
                     array.len()
                 } else {
-                    if last.len() > 1 && last.starts_with('0') {
-                        return Err(fail("Invalid array index."));
-                    }
-                    last.parse::<usize>()
-                        .map_err(|_| fail("Invalid array index."))?
+                    array_index(last).ok_or_else(|| fail("Invalid array index."))?
                 };
                 if position > array.len() || (operation.op != "add" && position == array.len()) {
                     return Err(fail("The array index is out of bounds."));
@@ -609,4 +809,13 @@ pub fn apply_patch(
         return Err(PatchError::Validation(problems));
     }
     Ok(result)
+}
+fn array_index(token: &str) -> Option<usize> {
+    if token.is_empty()
+        || (token.len() > 1 && token.starts_with('0'))
+        || !token.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    token.parse().ok()
 }

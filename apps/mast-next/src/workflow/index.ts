@@ -13,17 +13,26 @@ export interface Definition {
   start: string; nodes: Record<string, Node>; edges: Edge[]; [key: string]: unknown;
 }
 export interface Layout { positions: Record<string, { x: number; y: number }> }
-function reachable(d: Definition, start: string): Set<string> {
-  const seen = new Set<string>(), stack = [start];
-  while (stack.length) { const id = stack.pop()!; if (!d.nodes[id] || seen.has(id)) continue; seen.add(id);
-    for (const e of d.edges) if (e.from === id && !(e.loop?.open || (e.loop?.cap ?? 0) > 0)) stack.push(e.to);
-    if (d.nodes[id].body) stack.push(d.nodes[id].body!.entry);
-  } return seen;
-}
 export function reviewPosition(d: Definition, id: string): 'beforePr' | 'afterPr' | 'ambiguous' {
-  let before = false, after = false;
-  for (const [pr, node] of Object.entries(d.nodes)) if (node.makes === 'pr') { before ||= reachable(d, id).has(pr); after ||= reachable(d, pr).has(id); }
-  return before && !after ? 'beforePr' : after && !before ? 'afterPr' : 'ambiguous';
+  function states(start: string, stop?: string): [boolean, boolean] {
+    const seen = new Set<string>(), stack: [string, boolean][] = [[start, false]];
+    let withoutPr = false, withPr = false;
+    while (stack.length) {
+      const [current, prior] = stack.pop()!, node = d.nodes[current];
+      if (!node) { withoutPr = true; continue; }
+      const hasPr = prior || node.makes === 'pr', key = `${current}\0${hasPr}`;
+      if (seen.has(key)) continue; seen.add(key);
+      const children = d.edges.filter(e => e.from === current && !(e.loop?.open || (e.loop?.cap ?? 0) > 0)).map(e => e.to);
+      if (node.body) children.push(node.body.entry);
+      if (current === stop || (stop === undefined && children.length === 0)) { if (hasPr) withPr = true; else withoutPr = true; }
+      else for (const child of children) stack.push([child, hasPr]);
+    }
+    return [withoutPr, withPr];
+  }
+  const [beforeWithout, beforeWith] = states(d.start, id);
+  if (!beforeWithout && beforeWith) return 'afterPr';
+  const [afterWithout, afterWith] = states(id);
+  return beforeWithout && !beforeWith && !afterWithout && afterWith ? 'beforePr' : 'ambiguous';
 }
 export function boardColumns(d: Definition, fanout: string): string[] {
   const seen = new Set<string>(), result: string[] = [];
@@ -36,13 +45,17 @@ export function renderProse(d: Definition): string {
   const starts: Record<string, string> = { linear: 'It starts from Linear.', github: 'It starts from GitHub.', list: 'It starts from a list.', none: 'There is no source for items.', schedule: 'It starts on a schedule.', webhook: 'It starts from a webhook.' };
   const lines = [`This workflow is called ‘${d.title.replace(/\.+$/, '')}’.`, starts[d.trigger.kind] ?? 'It starts from a request.'], seen = new Set<string>();
   function visit(id: string) { if (seen.has(id)) return; seen.add(id); const node = d.nodes[id]; if (!node) return;
-    lines.push(`The next step is ‘${node.title.replace(/\.+$/, '')}’.`);
+    lines.push(`The step is ‘${node.title.replace(/\.+$/, '')}’.`);
     const condition = (node.when as { text?: string } | undefined)?.text;
     if (condition !== undefined) lines.push(`This step applies to ${condition.replace(/\.+$/, '')}.`);
     const instruction = node.kind === 'agent' ? node.prompt : node.kind === 'gate' || node.kind === 'review' ? (node.ask as { text?: string } | undefined)?.text : node.note;
     if (typeof instruction === 'string' && instruction) lines.push(instruction);
-    if (node.body) { lines.push('The following steps run for each item.'); visit(node.body.entry); }
-    for (const e of d.edges) if (e.from === id && e.loop) lines.push(`After ‘${e.on}’, return to ‘${d.nodes[e.to]?.title ?? e.to}’.`);
+    if (node.body) { lines.push('The following steps run for each item.'); visit(node.body.entry); lines.push('The per-item steps are listed above.'); }
+    for (const e of d.edges) if (e.from === id) {
+      lines.push(`After ‘${node.title}’ ends with ‘${e.on}’, go to ‘${d.nodes[e.to]?.title ?? e.to}’.`);
+      if (e.loop?.open) lines.push('This loop has no limit.');
+      else if (e.loop?.cap !== undefined) lines.push(`After ${e.loop.cap} trips around this loop, go to ‘${e.loop.onCap === undefined ? 'an unspecified step' : d.nodes[e.loop.onCap]?.title ?? e.loop.onCap}’.`);
+    }
     for (const e of d.edges) if (e.from === id && !e.loop) visit(e.to);
   } visit(d.start); return lines.join('\n') + '\n';
 }

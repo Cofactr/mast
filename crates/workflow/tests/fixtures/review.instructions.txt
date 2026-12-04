@@ -1,6 +1,7 @@
 <!-- BEGIN MAST WORKFLOW -->
 This workflow is called ‘Review a pull request’.
 It starts from a webhook.
-The next step is ‘Review the existing pull request’.
-The next step is ‘Review complete’.
+The step is ‘Review the existing pull request’.
+After ‘Review the existing pull request’ ends with ‘done’, go to ‘Review complete’.
+The step is ‘Review complete’.
 <!-- END MAST WORKFLOW -->
