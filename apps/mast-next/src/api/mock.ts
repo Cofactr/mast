@@ -9,6 +9,7 @@ import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Chat, Item, Snapshot, Vitals } from "./contract";
+import { createMockArtifacts } from "./mock-artifacts";
 import { createMockActions, type MockHost } from "./mock-actions";
 import type { StreamMessage } from "./stream";
 import type { MastApi, ViewModel } from "./types";
@@ -351,7 +352,24 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
 export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean; long?: boolean; scale?: boolean } = {}): MastApi {
   const model = buildMockModel();
-  const full = opts.scale ? scaleSnapshot() : mockSnapshot(model, !!opts.bare);
+  /** Three decisions link to artifacts: a sheet with rows, a plan with questions and an options page. */
+  const ARTIFACT_LINKS: Record<string, [string, string]> = {
+    "dep-sheet": ["art-sheet", "Decision sheet"],
+    "rev-d3": ["art-plan", "Plan"],
+    "rule-1": ["art-pick", "Design options"],
+  };
+  const linked = (x: Snapshot): Snapshot => ({
+    ...x,
+    decisions: x.decisions.map((d) =>
+      ARTIFACT_LINKS[d.id]
+        ? {
+            ...d,
+            links: [...d.links, { label: ARTIFACT_LINKS[d.id][1], target: { type: "artifact" as const, id: ARTIFACT_LINKS[d.id][0] } }],
+          }
+        : d,
+    ),
+  });
+  const full = opts.scale ? scaleSnapshot() : linked(mockSnapshot(model, !!opts.bare));
   const many = (x: Snapshot): Snapshot =>
     opts.long
       ? {
@@ -465,12 +483,14 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
     },
   };
   const actions = createMockActions(host);
+  const artifacts = createMockArtifacts();
   if (typeof window !== "undefined") {
     (window as unknown as { __mockInjectGap: () => void }).__mockInjectGap = () => emit([], 1);
     (window as unknown as { __mockTouch: () => void }).__mockTouch = () => emit([]);
   }
   return {
     actions,
+    artifacts,
     getSnapshot: async () => current(),
     resolveDecision: async (decisionId: string, optionId: string) => {
       await new Promise((r) => setTimeout(r, 120));

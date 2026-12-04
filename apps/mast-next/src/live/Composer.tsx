@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Chat } from "../api/contract";
-import { useActions } from "../api/actions";
+import { useActions, type Attachment } from "../api/actions";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
 import "./act.css";
 
@@ -14,6 +14,15 @@ export const SLASH: { cmd: string; hint: string; text: string }[] = [
   { cmd: "/questions", hint: "What is still open", text: "Show a questions card with what is still open." },
 ];
 const drafts = new Map<string, string>();
+const MAX_BYTES = 24 * 1024 * 1024;
+const toBase64 = (f: File) =>
+  new Promise<string>((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => no(r.error);
+    r.readAsDataURL(f);
+  });
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `u-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const busy = (c: Chat) => /work|run/i.test(c.status);
 
 /** The message box at the foot of a chat. Read-only shows why it can't send; otherwise Enter sends, and the agent queues it when busy. */
@@ -22,6 +31,9 @@ export function Composer({ chat }: { chat: Chat }) {
   const [text, setText] = useState(() => drafts.get(chat.id) ?? "");
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false);
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const send = useRun(6000);
   const stop = useRun(4000);
   const [armed, setArmed] = useState(false);
@@ -40,12 +52,26 @@ export function Composer({ chat }: { chat: Chat }) {
   const slash = !menuOff && /^\/\S*$/.test(text) ? SLASH.filter((s) => s.cmd.startsWith(text.toLowerCase())) : [];
   const submit = async () => {
     const t = text.trim();
-    if (!t || !api) return;
+    if ((!t && !files.length) || !api) return;
     const r = await send.go(
-      () => api.sendMessage(chat.id, t),
+      () => api.sendMessage(chat.id, t, files),
       (x) => (x.status === "queued" ? "Queued. The agent reads it after its current turn." : "Sent."),
     );
-    if (r.ok) set("");
+    if (r.ok) {
+      set("");
+      setFiles([]);
+    }
+  };
+  /** Stage images from the picker, a paste or a drop. Images only, and each under 24 MB. */
+  const attach = async (list: File[]) => {
+    const images = list.filter((f) => f.type.startsWith("image/"));
+    if (list.length && !images.length) return setFileError("Only images can be attached.");
+    if (images.some((f) => f.size > MAX_BYTES)) return setFileError("That image is over 24 MB.");
+    setFileError(null);
+    const staged = await Promise.all(
+      images.map(async (f) => ({ uploadId: newId(), fileName: f.name || "image.png", data: await toBase64(f) })),
+    );
+    setFiles((cur) => [...cur, ...staged]);
   };
   if (readOnly || !api)
     return (
@@ -75,8 +101,38 @@ export function Composer({ chat }: { chat: Chat }) {
           ))}
         </ul>
       )}
+      {files.length > 0 && (
+        <ul className="mn-files" data-testid="composer-files" aria-label="Attached images">
+          {files.map((f) => (
+            <li key={f.uploadId}>
+              <span>{f.fileName}</span>
+              <button
+                className="mn-link"
+                aria-label={`Remove ${f.fileName}`}
+                data-testid={`file-remove-${f.fileName}`}
+                onClick={() => setFiles(files.filter((x) => x !== f))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <textarea
         ref={area}
+        onPaste={(e) => {
+          const pasted = Array.from(e.clipboardData.files);
+          if (pasted.length) {
+            e.preventDefault();
+            void attach(pasted);
+          }
+        }}
+        onDrop={(e) => {
+          if (e.dataTransfer.files.length) {
+            e.preventDefault();
+            void attach(Array.from(e.dataTransfer.files));
+          }
+        }}
         rows={2}
         aria-label="Message"
         data-testid="composer-input"
@@ -109,10 +165,25 @@ export function Composer({ chat }: { chat: Chat }) {
         }}
       />
       <div className="mn-composer-row">
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          data-testid="composer-file"
+          onChange={(e) => {
+            void attach(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+        <button className="btn sm" data-testid="composer-attach" onClick={() => picker.current?.click()}>
+          Attach image
+        </button>
         <button
           className="btn sm primary"
           data-testid="composer-send"
-          disabled={!text.trim() || send.run.t === "sending"}
+          disabled={(!text.trim() && !files.length) || send.run.t === "sending"}
           onClick={() => void submit()}
         >
           Send
@@ -137,6 +208,11 @@ export function Composer({ chat }: { chat: Chat }) {
           >
             {armed ? "Press again to stop" : "Stop"}
           </button>
+        )}
+        {fileError && (
+          <span className="mn-runline failed" role="alert" data-testid="composer-file-error">
+            {fileError}
+          </span>
         )}
         <RunLine run={send.run} testid="composer-status" />
         <RunLine run={stop.run} sending="Stopping…" testid="stop-status" />

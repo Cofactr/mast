@@ -94,3 +94,20 @@ test("a child on a project goes under the project's top item", async () => {
   await a.addChildItem({ kind: "project", id: "p" }, "Check it");
   assert.equal(parent, "root");
 });
+test("attachments ride along, and a retry keeps the same message id and upload ids", async () => {
+  const seen: { messageId: string; attachments?: { uploadId: string }[] }[] = [];
+  let fail = true;
+  const a = bridgeActions({
+    sendMessage: async (i) => {
+      seen.push(i);
+      if (fail) throw { code: "failed", message: "no" };
+      return { status: "sent" };
+    },
+  });
+  const files = [{ uploadId: "u1", fileName: "a.png", data: "AAA" }];
+  await assert.rejects(a.sendMessage("c1", "look", files));
+  fail = false;
+  await a.sendMessage("c1", "look", files);
+  assert.equal(seen[0].messageId, seen[1].messageId);
+  assert.equal(seen[1].attachments?.[0].uploadId, "u1");
+});

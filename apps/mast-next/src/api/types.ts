@@ -5,6 +5,7 @@ import type { Definition } from "../workflow/index.ts";
 import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { ActionsApi } from "./actions";
+import type { ArtifactsApi } from "./artifacts";
 import type { StreamMessage } from "./stream";
 
 /**
@@ -34,6 +35,8 @@ export interface MastApi {
   resolveDecision?(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;
   /** Writes: chats, messages and items. Absent when the bridge cannot act. Used only with Read-only off. */
   actions?: ActionsApi;
+  /** Decision sheets, plans and option pages, with their writes. Absent until the bridge serves them; the views then say "Use Mast". */
+  artifacts?: ArtifactsApi;
   /** Turn read-only on or off. Resolves once Mast has accepted it. */
   setReadOnly?(readOnly: boolean): Promise<void>;
   /** A full snapshot replaces state; in patch mode, sequenced patches update it. Returns a function that stops the subscription. */

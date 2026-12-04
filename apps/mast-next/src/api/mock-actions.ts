@@ -75,12 +75,13 @@ export function createMockActions(host: MockHost): ActionsApi {
   return {
     harnesses: async () => MOCK_HARNESSES,
     models: async (harness) => MOCK_MODELS[harness] ?? [],
-    sendMessage: async (chatId, text) => {
+    sendMessage: async (chatId, text, attachments = []) => {
       await wait();
       const c = chatOf(chatId);
       if (/^fail/i.test(text)) throw new Error("Mast could not send that. Try again.");
       const queued = busy(c);
-      const id = host.say(chatId, "user", text, queued ? "queued" : "done");
+      const shown = [text, ...attachments.map((a) => `[Image: ${a.fileName}]`)].filter(Boolean).join("\n");
+      const id = host.say(chatId, "user", shown, queued ? "queued" : "done");
       if (queued) setTimeout(() => host.settle(chatId, id), 1800);
       else setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 400);
       return { status: queued ? "queued" : "sent" };

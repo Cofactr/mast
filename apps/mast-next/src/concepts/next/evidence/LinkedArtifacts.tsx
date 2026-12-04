@@ -3,6 +3,7 @@ import { transport, useBridge } from "../../../api/bridge";
 import { engineApi } from "../../../api/engine";
 import type { ArtifactContent } from "../../../api/contract";
 import { Markdown } from "../../../live/Markdown";
+import { ArtifactView } from "../../../live/Artifacts";
 
 function Artifact({ id, label }: { id: string; label: string }) {
   const [content, setContent] = useState<ArtifactContent | null>(null);
@@ -44,11 +45,17 @@ function Artifact({ id, label }: { id: string; label: string }) {
 export function LinkedArtifacts({ decisionId }: { decisionId: string }) {
   const { snapshot } = useBridge();
   const links = snapshot.decisions.find((decision) => decision.id === decisionId)?.links ?? [];
-  if (transport.api !== engineApi) return null;
+  const rich = transport.api?.artifacts;
+  // with artifact functions, sheets, plans and option pages are read and answered in place; otherwise the content is shown as before
+  if (!rich && transport.api !== engineApi) return null;
   return (
     <>
       {links.flatMap((link, index) =>
-        link.target.type === "artifact" ? [<Artifact key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} />] : [],
+        link.target.type !== "artifact"
+          ? []
+          : rich
+            ? [<ArtifactView key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} api={rich} />]
+            : [<Artifact key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} />],
       )}
     </>
   );

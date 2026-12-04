@@ -112,7 +112,7 @@ export function LiveEvidence({ id }: { id: string }) {
           </ul>
         )}
         {d.chatId && <Latest chatId={d.chatId} />}
-        <p>
+        <div className="mn-evact-row">
           <DecisionActions askId={id} linkClass="btn primary" linkTestId="ev-decide" />
           {d.deepLink?.url === null && (
             <span className="mut" data-testid="ev-unavailable">
@@ -120,7 +120,7 @@ export function LiveEvidence({ id }: { id: string }) {
               {d.deepLink.note ?? "Mast can’t open this one from here."}
             </span>
           )}
-        </p>
+        </div>
       </div>
     </div>
   );

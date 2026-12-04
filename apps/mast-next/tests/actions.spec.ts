@@ -71,6 +71,24 @@ test.describe("chat composer", () => {
     await expect(page.getByTestId("composer-input")).toHaveValue("fail this one");
   });
 
+  test("attach an image with the button: it is listed, can be removed, and goes with the message", async ({ page }) => {
+    await start(page, true);
+    await openChat(page);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("composer-file").setInputFiles({ name: "dock.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByTestId("composer-files")).toContainText("dock.png");
+    await page.getByTestId("composer-file").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+    await expect(page.getByTestId("composer-file-error")).toHaveText("Only images can be attached.");
+    await page.getByTestId("file-remove-dock.png").click();
+    await expect(page.getByTestId("composer-files")).toHaveCount(0);
+    await page.getByTestId("composer-file").setInputFiles({ name: "dock.png", mimeType: "image/png", buffer: png });
+    // an image alone can be sent
+    await page.getByTestId("composer-send").click();
+    await expect(page.getByTestId("composer-status")).toContainText("Sent");
+    await expect(page.getByTestId("transcript")).toContainText("[Image: dock.png]");
+    await expect(page.getByTestId("composer-files")).toHaveCount(0);
+  });
+
   test("/ lists cards, Enter fills the message", async ({ page }) => {
     await start(page, true);
     await openChat(page);

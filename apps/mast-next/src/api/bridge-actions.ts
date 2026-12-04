@@ -58,12 +58,12 @@ export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => 
     return r;
   };
   return {
-    sendMessage: async (chatId, text) => {
+    sendMessage: async (chatId, text, attachments = []) => {
       if (!writes.sendMessage) return notYet();
-      const key = `${chatId}\n${text}`;
+      const key = `${chatId}\n${text}\n${attachments.map((a) => a.uploadId).join(",")}`;
       const messageId = ids.get(key) ?? newId();
       ids.set(key, messageId);
-      const r = await writes.sendMessage({ chatId, text, messageId });
+      const r = await writes.sendMessage({ chatId, text, messageId, ...(attachments.length ? { attachments } : {}) });
       ids.delete(key);
       return r;
     },

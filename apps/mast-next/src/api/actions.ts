@@ -29,6 +29,13 @@ export const defaultOptions = (m: ModelChoice | undefined): Record<string, strin
 /** Claude Code first when it is there, else the first harness. */
 export const defaultHarness = (list: HarnessOption[]): string => (list.find((h) => h.id === "claude-code") ?? list[0])?.id ?? "";
 
+/** An image staged for a message. The uploadId is made once when the file is attached and stays the same across retries. */
+export interface Attachment {
+  uploadId: string;
+  fileName: string;
+  /** Base64 bytes. */
+  data: string;
+}
 /** One question of an agent's prompt, and the labels chosen or typed for it. */
 export interface InputAnswer {
   questionId: string;
@@ -53,7 +60,7 @@ export interface ActionResult {
  */
 export interface ActionsApi {
   /** "queued" when the agent is busy and will read the message after its current turn. */
-  sendMessage(chatId: string, text: string): Promise<{ status: "sent" | "queued" }>;
+  sendMessage(chatId: string, text: string, attachments?: Attachment[]): Promise<{ status: "sent" | "queued" }>;
   /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */
   /** Answer the agent's open prompt. A prompt that changed since it was shown is refused. */
   answerInput(chatId: string, requestId: string, answers: InputAnswer[]): Promise<{ status: "sent" }>;
