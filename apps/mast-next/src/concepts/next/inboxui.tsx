@@ -12,7 +12,7 @@ import { evTabId } from "./evidence/Evidence";
 import { tabs } from "./tabs";
 import { Dots } from "../../dots";
 import { Icon } from "../../ui";
-import { HISTORY, RULES } from "../common/data";
+import { HISTORY } from "../common/data";
 import { Card } from "../inbox/Inbox";
 import { useItems, type Item } from "../inbox/store";
 import { askHome } from "../canvas/layout";
@@ -387,7 +387,6 @@ export function InboxView({
               [
                 ["inbox", "Inbox", live.length],
                 ["done", "Done", done.length + history.length],
-                ...(real ? [] : [["rules", "Rules", RULES.length] as const]),
               ] as const
             ).map(([k, l, n]) => (
               <button key={k} data-testid={`view-${k}`} className={view === k ? "on" : ""} onClick={() => setView(k)}>
@@ -441,21 +440,6 @@ export function InboxView({
               <li className="none" data-testid="done-empty">
                 Nothing resolved since you opened this window.
               </li>
-            )}
-          </ul>
-        )}
-        {variant === "tab" && view === "rules" && !real && (
-          <ul className="ix-rules" data-testid="rules-list">
-            {[...RULES, ...(w.standIn.approvalRules ?? []).map((r) => ({ id: r.id, text: r.text, ask: false, used: 0, last: "now" }))].map(
-              (r) => (
-                <li key={r.id} data-testid={`rule-row-${r.id}`}>
-                  <code>{r.id}</code>
-                  <span>{r.text}</span>
-                  <em>
-                    {r.ask ? "always asks" : `used ${r.used}×`} · last {r.last}
-                  </em>
-                </li>
-              ),
             )}
           </ul>
         )}

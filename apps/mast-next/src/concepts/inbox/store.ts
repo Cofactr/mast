@@ -120,32 +120,6 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
         note: a.id === "q-merge-docs" ? "Rule allow-docs-merge did not apply: crates/ui/src/lib.rs is outside docs/." : undefined,
       });
     }
-    const relShown = chapter !== "pipeline" || w.standIn.runs["r-pipe"]?.state === "done";
-    if (relShown && w.standIn.release.restart !== "building") {
-      const pending = w.standIn.release.restart !== "ready";
-      out.push({
-        id: "rel",
-        kind: "release",
-        title: `${w.standIn.release.title} is ready to restart`,
-        sub:
-          w.standIn.release.title === "Release 124"
-            ? "Build, tests 2866/2866, soak CPU 12.0 vs 12.2 %, installed."
-            : "Build, tests 2860/2860, soak CPU 12.1 vs 12.2 %, installed.",
-        owner: "release",
-        age: "11 m",
-        rank: RANK.release,
-        acts: [
-          {
-            key: "restart",
-            label: "Restart Mast",
-            hot: "a",
-            primary: true,
-            run: () => domainActions().queueRestart(),
-          },
-        ],
-        res: pending ? { label: "Restart queued (simulated)", by: "you" } : undefined,
-      });
-    }
     const bench = w.standIn.chats.find((a) => a.id === "a-bench");
     if (!opts.noStale && chapter !== "pipeline" && bench && bench.state === "working")
       out.push({

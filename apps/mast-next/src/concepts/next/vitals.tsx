@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Deck, MetricCard } from "../../cards2";
+import { MetricCard } from "../../cards2";
 import { Dots } from "../../dots";
 import { Icon } from "../../ui";
 import { useEscapeLayer } from "../../escape";
@@ -337,24 +337,6 @@ export function Vitals() {
   const dTone = diskGb !== null && diskGb < 50 ? "err" : "ok";
   const cpu = vitals.cpuPercent === null ? null : Math.round(vitals.cpuPercent);
   const mem = vitals.memoryUsedBytes === null ? null : (vitals.memoryUsedBytes / 1e9).toFixed(1);
-  const relDeck = w.standIn.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel");
-  const relRunning = relDeck?.k === "deck" && w.standIn.runs["r-pipe"].state !== "done" ? relDeck : null;
-  const building = w.standIn.release.restart === "building";
-  const job = building
-    ? {
-        name: w.standIn.release.title,
-        steps: w.standIn.release.steps,
-        base: 2 * 60 + 10,
-        note: w.standIn.release.steps.find((x) => x.state === "running")?.title ?? "Release",
-      }
-    : relRunning
-      ? {
-          name: relRunning.title,
-          steps: relRunning.steps,
-          base: 2 * 60 + 10,
-          note: relRunning.steps.find((x) => x.state === "running")?.title ?? "Release",
-        }
-      : null;
   return (
     <div className="vitals" data-testid="vitals" ref={root} role="status" aria-label="System vitals">
       <Item
@@ -402,15 +384,6 @@ export function Vitals() {
               · mem <b>{mem} GB</b>
             </>
           )}
-        </Item>
-      )}
-      {job && (
-        <Item id="job" open={open === "job"} onToggle={() => toggle("job")} tone="run" pop={<Deck title={job.name} steps={job.steps} />}>
-          <Dots pattern="wave" cols={6} rows={5} h={13} hue="cobalt" />
-          <b data-testid="v-job">{job.name}</b>{" "}
-          <i className="d" title={`running ${mmss(job.base + tick)}`}>
-            {job.note}
-          </i>
         </Item>
       )}
     </div>

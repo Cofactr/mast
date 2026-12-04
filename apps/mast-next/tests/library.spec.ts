@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { open, palette, watch } from "./helpers";
 
 test.describe("workflow library, read-only", () => {
-  test("the Northwind library lists its workflows, rules and triggers; the Mast library is separate", async ({ page }) => {
+  test("the Northwind library lists its workflows and rules; the Mast library is separate", async ({ page }) => {
     const w = watch(page);
     await open(page);
     await palette(page, "Workflows: Northwind");
@@ -15,8 +15,8 @@ test.describe("workflow library, read-only", () => {
       "review-pr": ["Review someone’s PR", "a GitHub review request", "v1", "not used yet"],
     };
     for (const [id, parts] of Object.entries(rows)) for (const t of parts) await expect(page.getByTestId(`lib-row-${id}`)).toContainText(t);
-    await expect(page.getByTestId("lib-triggers").locator("li")).toHaveCount(3);
-    await expect(page.getByTestId("trigger-state-review-pr")).toBeVisible();
+    // triggers and skills are not shown in this version
+    await expect(page.getByTestId("lib-triggers")).toHaveCount(0);
     await page.getByTestId("lib-row-project").click();
     await expect(page.getByTestId("lib-banner")).toContainText("Northwind project");
     await expect(page.getByTestId("workflow-views")).toBeVisible();

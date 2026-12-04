@@ -9,159 +9,43 @@
  * stand-in data, and it shrinks as the model grows; nothing in it is a promise about the model.
  */
 import { useSyncExternalStore } from "react";
-import type { Agent, Ask as WorldAsk, Banner, DeckStep, Ev, Metric, Run as WorldRun } from "../world";
+import type { Agent, Ask as WorldAsk, Ev, Metric, Run as WorldRun } from "../world";
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
 import type { RegionDef } from "../concepts/canvas/layout";
 import type { DFile } from "../concepts/common/data";
 import type { Definition, Layout } from "../workflow/index";
 
-/* ---------- core: crates/next-core/src/model.rs, field for field ---------- */
-export interface Project {
-  id: string;
-  name: string;
-  workflowId: string;
-}
-export interface Workflow {
-  id: string;
-  name: string;
-}
-export interface WorkflowVersion {
-  id: string;
-  workflowId: string;
-  definition: Definition;
-  layout: Layout | null;
-}
-export type TicketStatus = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
-/** Tickets are flat: a dependency list and no parent. */
-export interface Ticket {
-  id: string;
-  projectId: string;
-  title: string;
-  nodeId: string | null;
-  group: string;
-  status: TicketStatus;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface TicketDependency {
-  ticketId: string;
-  dependsOnTicketId: string;
-}
-export interface Run {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  workflowVersionId: string;
-  title: string;
-  state: string;
-  currentNode: string | null;
-}
-export interface ChatRef {
-  chatId: string;
-}
-export interface NodeExecution {
-  id: string;
-  runId: string;
-  nodeId: string;
-  state: string;
-  chat: ChatRef | null;
-}
-export interface AskOption {
-  key: string;
-  label: string;
-  danger: boolean;
-  primary: boolean;
-}
-export interface AskResolution {
-  key: string;
-  label: string;
-  by: string;
-}
-export interface Ask {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  runId: string | null;
-  nodeId: string | null;
-  kind: string;
-  title: string;
-  detail: string;
-  options: AskOption[];
-  resolution: AskResolution | null;
-}
-export interface Evidence {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  kind: string;
-  title: string;
-  content: string;
-}
-export interface ReviewComment {
-  id: string;
-  author: string;
-  text: string;
-}
-export interface Review {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  state: string;
-  title: string;
-  comments: ReviewComment[];
-}
-export interface Event {
-  id: string;
-  projectId: string;
-  kind: string;
-  text: string;
-  timestamp: string;
-}
-export interface BoardColumn {
-  label: string;
-  tickets: Ticket[];
-}
-export interface BoardView {
-  projectId: string;
-  columns: BoardColumn[];
-}
-export interface InboxGroup {
-  projectId: string;
-  asks: Ask[];
-}
-export interface InboxView {
-  groups: InboxGroup[];
-}
-export interface MapProject {
-  project: Project;
-  ticketCount: number;
-  openAskCount: number;
-  runningCount: number;
-}
-export interface MapView {
-  projects: MapProject[];
-}
-export interface ProjectSnapshot {
-  revision: number;
-  project: Project;
-  workflows: Workflow[];
-  workflowVersions: WorkflowVersion[];
-  tickets: Ticket[];
-  dependencies: TicketDependency[];
-  runs: Run[];
-  nodeExecutions: NodeExecution[];
-  asks: Ask[];
-  evidence: Evidence[];
-  reviews: Review[];
-  events: Event[];
-  board: BoardView;
-}
-export interface GlobalSnapshot {
-  revision: number;
-  map: MapView;
-  inbox: InboxView;
-}
+/* ---------- core: the model's generated types (src/api/generated, from crates/next-core). Not edited by hand. ---------- */
+export type { Project } from "./generated/Project";
+export type { Workflow } from "./generated/Workflow";
+export type { WorkflowVersion } from "./generated/WorkflowVersion";
+export type { Ticket } from "./generated/Ticket";
+export type { TicketStatus } from "./generated/TicketStatus";
+export type { TicketDependency } from "./generated/TicketDependency";
+export type { Run } from "./generated/Run";
+export type { ChatRef } from "./generated/ChatRef";
+export type { NodeExecution } from "./generated/NodeExecution";
+export type { AskOption } from "./generated/AskOption";
+export type { AskResolution } from "./generated/AskResolution";
+export type { Ask } from "./generated/Ask";
+export type { Evidence } from "./generated/Evidence";
+export type { ReviewComment } from "./generated/ReviewComment";
+export type { Review } from "./generated/Review";
+export type { Event } from "./generated/Event";
+export type { BoardColumn } from "./generated/BoardColumn";
+export type { BoardView } from "./generated/BoardView";
+export type { InboxGroup } from "./generated/InboxGroup";
+export type { InboxView } from "./generated/InboxView";
+export type { MapProject } from "./generated/MapProject";
+export type { MapView } from "./generated/MapView";
+export type { ProjectSnapshot } from "./generated/ProjectSnapshot";
+export type { GlobalSnapshot } from "./generated/GlobalSnapshot";
+import type { GlobalSnapshot } from "./generated/GlobalSnapshot";
+import type { ProjectSnapshot } from "./generated/ProjectSnapshot";
+import type { Ask } from "./generated/Ask";
+import type { Ticket } from "./generated/Ticket";
+import type { TicketStatus } from "./generated/TicketStatus";
 
 /* ---------- stand-in: what the screens read that the model does not have yet (see DOMAIN.md, Gaps) ---------- */
 export type ChatRecord = Agent;
@@ -169,16 +53,9 @@ export type DecisionRecord = WorldAsk;
 export type RunRecord = WorldRun;
 export type MetricRecord = Metric;
 export type ActivityEvent = Ev;
-export type ReleaseStep = DeckStep;
 export type ItemRecord = ItemSeed;
 export type WorkflowFile = WfFile;
 export type CanvasRegion = RegionDef;
-export interface ReleaseRecord {
-  id: string;
-  title: string;
-  steps: ReleaseStep[];
-  restart: "ready" | "pending" | "building";
-}
 export interface ProjectMeta {
   id: string;
   name: string;
@@ -199,7 +76,6 @@ export interface EvidenceRecord {
   /** [check, result, duration] */
   ci?: [string, string, string][];
   sheetRows?: [string, string, string][];
-  releaseNotes?: string[];
   findings?: { id: string; file: string; line: number; text: string; real: boolean }[];
   planSteps?: string[];
 }
@@ -209,18 +85,10 @@ export interface LibraryWorkflow {
   name: string;
   label: string;
   from: string;
-  skills: string[];
   latest: number;
   first: number;
   versions: Record<number, WorkflowFile>;
   usedBy: string[];
-}
-export interface Trigger {
-  id: string;
-  workflow: string;
-  text: string;
-  on: boolean;
-  title: string;
 }
 export interface SpaceRecord {
   id: string;
@@ -234,15 +102,12 @@ export interface StandIn {
   items: Record<string, ItemRecord[]>;
   /** Project workflows as files, by document name. */
   workflows: Record<string, WorkflowFile>;
-  library: { workflows: LibraryWorkflow[]; triggers: Trigger[]; links: Record<string, { workflow: string; version: number }> };
+  library: { workflows: LibraryWorkflow[]; links: Record<string, { workflow: string; version: number }> };
   chats: ChatRecord[];
   decisions: DecisionRecord[];
   runs: Record<string, RunRecord>;
   events: ActivityEvent[];
   metrics: Record<string, MetricRecord>;
-  release: ReleaseRecord;
-  banner: Banner | null;
-  approvalRules: { id: string; text: string }[];
   canvas: { regions: CanvasRegion[]; size: { w: number; h: number } };
   /** The evidence behind one decision, structured; null when it has none. */
   evidence(decisionId: string): EvidenceRecord | null;
@@ -264,9 +129,6 @@ export interface DomainActions {
   resolveDecision(id: string, optionKey: string, by: string): void;
   startProject(id: string): void;
   planProject(id: string): void;
-  addRule(text: string): void;
-  /** Queue the release's restart. */
-  queueRestart(): void;
 }
 /** A source of the domain: the synthetic world, or Mast Next's own store. */
 export interface DomainStore {
@@ -312,16 +174,8 @@ export function summary(d: Domain, win?: 1 | 2) {
   const asks = openDecisions(d).length;
   const err = ag.some((a) => a.state === "error");
   const disk = d.standIn.metrics.disk?.value;
-  const lamp: "error" | "needs" | "ready" | "working" | "idle" = err
-    ? "error"
-    : asks
-      ? "needs"
-      : d.standIn.release.restart === "ready"
-        ? "ready"
-        : working
-          ? "working"
-          : "idle";
-  return { total: ag.length, working, asks, disk, lamp, release: d.standIn.release.restart };
+  const lamp: "error" | "needs" | "working" | "idle" = err ? "error" : asks ? "needs" : working ? "working" : "idle";
+  return { total: ag.length, working, asks, disk, lamp };
 }
 /** One project's record, with its started and planned state. */
 export const projectOf = (d: Domain, id: string) => d.standIn.projectMeta.find((p) => p.id === id);

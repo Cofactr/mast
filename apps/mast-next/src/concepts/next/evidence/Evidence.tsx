@@ -1,6 +1,6 @@
 import { LiveEvidence } from "../../../live/LiveEvidence";
 import { useState, type ReactNode } from "react";
-import { MetricCard, Deck } from "../../../cards2";
+import { MetricCard } from "../../../cards2";
 import { DecideLink } from "../../../decide";
 import { type Ask } from "../../../world";
 import { type Domain, useDomain } from "../../../api/domain";
@@ -16,7 +16,7 @@ import { LinkedReview } from "../review/LinkedReview";
 export const evTabId = (id: string) => `evidence:${id}`;
 export function evTitle(w: Domain, id: string): string | null {
   const a = w.standIn.decisions.find((x) => x.id === id);
-  if (!a && id !== "rel") return null;
+  if (!a) return null;
   return `${EV_TAB[evKind(a, id)]} · ${a?.ticket ?? a?.owner ?? "Mast"}`;
 }
 const Sec = ({ title, children, id }: { title: string; children: ReactNode; id?: string }) => (
@@ -67,7 +67,7 @@ export function EvidencePane({ id }: { id: string }) {
   const a = w.standIn.decisions.find((x) => x.id === id);
   const kind: EvKind = evKind(a, id);
   const close = () => tabs.close(evTabId(id));
-  const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
+  const inp = a?.inputs ?? [];
   const has = (k: string) => inp.includes(k);
   if (a?.bare)
     return (
@@ -77,7 +77,7 @@ export function EvidencePane({ id }: { id: string }) {
         <LinkedArtifacts decisionId={id} />
       </>
     );
-  if (!a && id !== "rel")
+  if (!a)
     return (
       <div className="mn-empty" data-testid="evidence-missing">
         This item is no longer available.
@@ -85,7 +85,7 @@ export function EvidencePane({ id }: { id: string }) {
     );
   if (a?.cat === "review" && !(a.inputs ?? []).includes("theirpr")) return <Review key={id} ask={a} close={close} kind={kind} />;
   const ticket = a?.ticket ?? a?.owner ?? "Mast";
-  const head = a?.title ?? `${w.standIn.release.title} is ready to restart`;
+  const head = a?.title ?? "";
   const seed = a?.project && a.ticket ? itemOf(w, a.project, a.ticket) : undefined;
   const ui = !!seed?.flags?.ui;
   const handled = has("options") || has("notes") || (has("theirpr") && a?.step === "pick-findings");
@@ -361,31 +361,7 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
           </>
         )}
-        {has("notes") && (
-          <>
-            <Sec title={`${w.standIn.release.title}: what changed`} id="ev-notes">
-              <ul className="mn-evlist">
-                {(RELEASE_NOTES[w.standIn.release.title] ?? ["Small fixes."]).map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-            </Sec>
-            <Sec title="Build, tests, soak, install" id="ev-deck">
-              <Deck title={w.standIn.release.title} steps={w.standIn.release.steps} />
-            </Sec>
-            {a ? null : w.standIn.release.restart === "ready" ? (
-              <div className="mn-evact">
-                <DecideLink askId="rel" className="btn primary" testid="ev-decide" full />
-              </div>
-            ) : (
-              <p className="mn-evdone" data-testid="ev-decided">
-                Restart queued.
-              </p>
-            )}
-          </>
-        )}
         {a && !handled && <Decide a={a} />}
-        {a && has("notes") && <Decide a={a} />}
       </div>
     </div>
   );

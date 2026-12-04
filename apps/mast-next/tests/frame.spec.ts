@@ -62,7 +62,7 @@ test.describe("frame, tabs and vitals", () => {
   test("nothing in the app changes anything: a decision is a deep link into Mast", async ({ page }) => {
     await open(page);
     await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
-    await expect(page.getByTestId("panel-badge")).toHaveText("30");
+    await expect(page.getByTestId("panel-badge")).toHaveText("29");
   });
 
   test("the Layers menu has a read-only switch: on by default, pending until Mast accepts a change", async ({ page }) => {

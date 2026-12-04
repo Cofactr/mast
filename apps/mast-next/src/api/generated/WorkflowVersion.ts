@@ -2,4 +2,4 @@
 import type { Definition } from "./Definition";
 import type { Layout } from "./Layout";
 
-export type WorkflowVersion = { id: string, workflowId: string, definition: Definition, layout: Layout | null, };
+export type WorkflowVersion = { id: string; workflowId: string; definition: Definition; layout: Layout | null };

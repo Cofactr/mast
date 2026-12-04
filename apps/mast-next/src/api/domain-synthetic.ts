@@ -18,7 +18,18 @@ import {
 } from "../concepts/next/evidence/data";
 import { applyResolve, store, type World } from "../world";
 import { layoutOf, toDefinition } from "../workflow/adapter.ts";
-import type { Ask, Domain, DomainStore, EvidenceRecord, LibraryWorkflow, ProjectSnapshot, StandIn, Ticket, TicketStatus } from "./domain";
+import type {
+  Ask,
+  Domain,
+  DomainStore,
+  EvidenceRecord,
+  LibraryWorkflow,
+  ProjectSnapshot,
+  StandIn,
+  Ticket,
+  TicketStatus,
+  WorkflowVersion,
+} from "./domain";
 
 /** Evidence for a decision, by what kind of decision it is. Stand-in data only. */
 function evidenceOf(w: World, id: string): EvidenceRecord | null {
@@ -32,8 +43,6 @@ function evidenceOf(w: World, id: string): EvidenceRecord | null {
   if (k === "row" || k === "hd") rec.sheetRows = SHEET;
   if (k === "plan") rec.planSteps = [...PLAN_STEPS];
   if (k === "theirpr") rec.findings = FINDINGS;
-  const notes = RELEASE_NOTES[w.release.title];
-  if (notes && (id === "rel" || a.kind === "Ready to merge")) rec.releaseNotes = notes;
   return rec;
 }
 const libraryOf = (): StandIn["library"] => {
@@ -44,7 +53,6 @@ const libraryOf = (): StandIn["library"] => {
     name: l.name,
     label: l.label,
     from: l.from,
-    skills: l.skills,
     latest: st.latest[l.id] ?? l.first,
     first: l.first,
     versions: st.files[l.id] ?? {},
@@ -52,7 +60,6 @@ const libraryOf = (): StandIn["library"] => {
   }));
   return {
     workflows,
-    triggers: st.triggers.map((t) => ({ id: t.id, workflow: t.wf, text: t.text, on: t.on, title: t.title })),
     links: Object.fromEntries(Object.entries(st.links).map(([k, v]) => [k, { workflow: v.wf, version: v.v }])),
   };
 };
@@ -86,9 +93,6 @@ export function buildDomain(w: World): Domain {
     runs: w.runs,
     events: w.events,
     metrics: w.metrics,
-    release: w.release,
-    banner: w.banner,
-    approvalRules: w.rules ?? [],
     canvas: { regions: REGIONS, size: { w: WORLD.w, h: WORLD.h } },
     evidence: (id) => evidenceOf(w, id),
   };
@@ -136,7 +140,16 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
       revision: 1,
       project: { id: m.id, name: m.name, workflowId: m.workflowDoc },
       workflows: [{ id: m.workflowDoc, name: m.workflowDoc }],
-      workflowVersions: file ? [{ id: versionId, workflowId: m.workflowDoc, definition: toDefinition(file), layout: layoutOf(file) }] : [],
+      workflowVersions: file
+        ? [
+            {
+              id: versionId,
+              workflowId: m.workflowDoc, // the workflow module's hand-written Definition and the generated one differ only in how loosely extra keys are typed
+              definition: toDefinition(file) as unknown as WorkflowVersion["definition"],
+              layout: layoutOf(file),
+            },
+          ]
+        : [],
       tickets,
       dependencies: (s.items[m.id] ?? []).flatMap((i) => (i.dep ? [{ ticketId: i.id, dependsOnTicketId: i.dep }] : [])),
       runs: Object.values(w.runs).map((r) => ({
@@ -174,7 +187,16 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
           comments: (a.reviewComments ?? []).map((text, i) => ({ id: `${a.id}-c${i}`, author: "reviewer", text })),
         })),
       events: w.events.map((e) => ({ id: e.id, projectId: m.id, kind: e.kind, text: e.text, timestamp: e.t })),
-      board: { projectId: m.id, columns: [...byNode].map(([label, ts]) => ({ label: label || "Not started", tickets: ts })) },
+      board: {
+        projectId: m.id,
+        columns: [...byNode].map(([nodeId, ts]) => ({
+          label: nodeId || "Not started",
+          nodeId: nodeId || null,
+          folded: nodeId === "merged",
+          openAskCount: asks.filter((a) => !a.resolution && ts.some((t) => t.id === a.ticketId)).length,
+          tickets: ts,
+        })),
+      },
     };
   }
   const all = Object.values(projects);
@@ -226,14 +248,6 @@ export function createSyntheticDomain(): DomainStore {
       planProject: (id) =>
         store.mutate((w) => {
           w.proj = { ...w.proj, [id]: { ...w.proj?.[id], planned: true } };
-        }),
-      queueRestart: () =>
-        store.mutate((w) => {
-          w.release.restart = "pending";
-        }),
-      addRule: (text) =>
-        store.mutate((w) => {
-          w.rules = [...(w.rules ?? []), { id: `r-${(w.rules?.length ?? 0) + 1}`, text }];
         }),
     },
   };

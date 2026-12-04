@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { readFile } from "node:fs/promises";
+import { createNextDomain, type NextApi } from "./domain-next.ts";
+import type { ProjectSnapshot } from "./generated/ProjectSnapshot";
+
+/** Real-shaped fixture: 944 tickets and 1,477 asks in the model's own records (crates/next-core/tests/fixtures/real). Names are placeholders. */
+const fixture = JSON.parse(
+  await readFile(new URL("../../../../crates/next-core/tests/fixtures/real/fixture.json", import.meta.url), "utf8"),
+);
+const snapshots = (): Record<string, ProjectSnapshot> =>
+  Object.fromEntries(
+    fixture.projects.map((p: ProjectSnapshot["project"]) => {
+      const tickets = fixture.tickets.filter((t: { projectId: string }) => t.projectId === p.id);
+      const ids = new Set(tickets.map((t: { id: string }) => t.id));
+      const asks = fixture.asks.filter((a: { projectId: string }) => a.projectId === p.id);
+      return [
+        p.id,
+        {
+          revision: 1,
+          project: p,
+          workflows: [],
+          workflowVersions: [],
+          tickets,
+          dependencies: fixture.dependencies.filter((d: { ticketId: string }) => ids.has(d.ticketId)),
+          runs: [],
+          nodeExecutions: [],
+          asks,
+          evidence: [],
+          reviews: [],
+          events: [],
+          board: { projectId: p.id, columns: [] },
+        },
+      ];
+    }),
+  );
+const apiOf = (snaps: Record<string, ProjectSnapshot>): NextApi & { pushed: string[] } => {
+  const pushed: string[] = [];
+  const watchers = new Map<string, (p: ProjectSnapshot) => void>();
+  return {
+    pushed,
+    getGlobal: async () => ({
+      revision: 1,
+      map: {
+        projects: Object.values(snaps).map((s) => ({
+          project: s.project,
+          ticketCount: s.tickets.length,
+          openAskCount: s.asks.filter((a) => !a.resolution).length,
+          runningCount: 0,
+        })),
+      },
+      inbox: { groups: [] },
+    }),
+    getProject: async (id) => snaps[id],
+    watchGlobal: () => () => {},
+    watchProject: (id, cb) => {
+      watchers.set(id, cb);
+      return () => void watchers.delete(id);
+    },
+    command: async (c) => void pushed.push(JSON.stringify(c)),
+  };
+};
+
+test("the real-shaped fixture loads into the domain: every ticket, ask and dependency is there", async () => {
+  const d = createNextDomain(apiOf(snapshots()));
+  await d.start();
+  const dom = d.get();
+  assert.equal(dom.source, "next");
+  assert.equal(Object.values(dom.standIn.items).flat().length, fixture.tickets.length);
+  assert.equal(dom.standIn.decisions.length, fixture.asks.length);
+  assert.equal(
+    Object.values(dom.core.projects).reduce((n, p) => n + p.dependencies.length, 0),
+    fixture.dependencies.length,
+  );
+  assert.equal(dom.core.global.map.projects.length, fixture.projects.length);
+  const open = dom.standIn.decisions.filter((a) => !a.res).length;
+  assert.equal(open, fixture.asks.filter((a: { resolution: unknown }) => !a.resolution).length);
+  d.stop();
+});
+test("an item with no node is finished or not started, and a dependency becomes the item's dep", async () => {
+  const d = createNextDomain(apiOf(snapshots()));
+  await d.start();
+  const items = Object.values(d.get().standIn.items).flat();
+  const done = fixture.tickets.find((t: { nodeId: null; status: string }) => t.nodeId === null && t.status === "done");
+  assert.equal(items.find((i) => i.id === done.id)?.at, "merged");
+  const dep = fixture.dependencies[0];
+  assert.equal(items.find((i) => i.id === dep.ticketId)?.dep, dep.dependsOnTicketId);
+});
+test("answering an ask sends the typed command and nothing else", async () => {
+  const api = apiOf(snapshots());
+  const d = createNextDomain(api);
+  await d.start();
+  d.actions.resolveDecision("ask-00001", "yes", "you");
+  assert.deepEqual(
+    api.pushed.map((x) => JSON.parse(x)),
+    [{ type: "answerAsk", input: { askId: "ask-00001", optionKey: "yes", by: "you" } }],
+  );
+});

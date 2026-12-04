@@ -5,7 +5,7 @@ import { RichText } from "../../live/RichText";
 import { memo, useEffect, useRef } from "react";
 import { Icon } from "../../ui";
 import { DecideLink, verbFor } from "../../decide";
-import { MetricCard, Deck } from "../../cards2";
+import { MetricCard } from "../../cards2";
 import { BEFORE_AFTER, DIFF_R1, DIFF_R2, EXCERPT_IMPL, PLAN_STEPS, type DFile } from "../common/data";
 import { useItems, type Item, type Kind } from "./store";
 import "./inbox.css";
@@ -131,12 +131,6 @@ export function Context({ it, w }: { it: Item; w: ReturnType<typeof useItems>["w
             <MetricCard m={w.standIn.metrics.disk} />
           </div>
           <p className="ix-plain">Stopped by the disk guard at 50 GB free. 91 of 120 recordings were kept. Nothing was deleted.</p>
-        </>
-      )}
-      {it.kind === "release" && (
-        <>
-          <Deck title={w.standIn.release.title} steps={w.standIn.release.steps} />
-          <BA />
         </>
       )}
       {it.kind === "stale" && <Excerpt lines={[{ who: "agent", text: "scroll-500 done · stream-2k queued · recording 6 of 10" }]} />}

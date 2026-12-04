@@ -16,11 +16,10 @@ import {
   type Space,
 } from "./library";
 
-/** The workflows page of a space: shared rules, one plain line per workflow, and triggers. Read-only in this version. */
+/** The workflows page of a space: shared rules and one plain line per workflow. Read-only in this version. */
 export function LibraryPage({ space }: { space: Space }) {
   const L = lib.use();
   const rows = LIBS.filter((l) => l.space === space);
-  const trig = L.triggers.filter((t) => rows.some((r) => r.id === t.wf));
   const open = (id: string) => tabs.open(`wf:${ensureLibDoc(id)}`);
   return (
     <div className="mn-lib" data-testid="library-page" data-space={space}>
@@ -50,7 +49,6 @@ export function LibraryPage({ space }: { space: Space }) {
                   tabIndex={0}
                   onClick={() => open(r.id)}
                   onKeyDown={(e) => e.key === "Enter" && open(r.id)}
-                  title={r.skills.length ? `Skills: ${r.skills.join(", ")}` : "No skills"}
                 >
                   <th>{r.name}</th>
                   <td>starts from {r.from}</td>
@@ -64,24 +62,6 @@ export function LibraryPage({ space }: { space: Space }) {
             })}
           </tbody>
         </table>
-      </section>
-      <section className="mn-libs" data-testid="lib-triggers">
-        <h4>Triggers</h4>
-        {trig.length === 0 ? (
-          <p className="mut">No triggers in this space.</p>
-        ) : (
-          <ul className="mn-trigs">
-            {trig.map((t) => (
-              <li key={t.id} data-testid={`trigger-${t.id}`} data-on={t.on}>
-                <span>{t.text}</span>
-                <span className="grow" />
-                <span className="mut" data-testid={`trigger-state-${t.id}`}>
-                  {t.on ? "On" : "Off"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
     </div>
   );
@@ -163,9 +143,7 @@ export function LibBanner({ id }: { id: string }) {
   return (
     <div className="mn-libbar" data-testid="lib-banner">
       <b>{libOf(id).label}</b>
-      <span className="mut">
-        v{L.latest[id]} · {libOf(id).skills.length ? `skills: ${libOf(id).skills.join(", ")}` : "no skills"}
-      </span>
+      <span className="mut">v{L.latest[id]}</span>
       <span className="grow" />
       <span className="mut">Read-only. Change it in Mast.</span>
     </div>

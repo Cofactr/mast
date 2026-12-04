@@ -2,4 +2,4 @@
 import type { InboxView } from "./InboxView";
 import type { MapView } from "./MapView";
 
-export type GlobalSnapshot = { revision: number, map: MapView, inbox: InboxView, };
+export type GlobalSnapshot = { revision: number; map: MapView; inbox: InboxView };

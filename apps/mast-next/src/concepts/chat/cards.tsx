@@ -2,7 +2,7 @@ import { Dots, VerbPill } from "../../dots";
 import { Icon } from "../../ui";
 import { tabs } from "../next/tabs";
 import { DecideLink } from "../../decide";
-import { MetricCard, Deck } from "../../cards2";
+import { MetricCard } from "../../cards2";
 import { summary, type Domain } from "../../api/domain";
 import { BEFORE_AFTER, PLAN_STEPS } from "../common/data";
 
@@ -22,17 +22,6 @@ export function Card({ c, w, onWalk }: { c: CardRef; w: Domain; onWalk: () => vo
           <MetricCard m={w.standIn.metrics[c.ref ?? ""]} />
         </div>
       ) : null;
-    case "deck": {
-      const steps =
-        c.ref === "pipe"
-          ? (w.standIn.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel") as { steps: never[] } | undefined)?.steps
-          : w.standIn.release.steps;
-      return steps ? (
-        <div className="cx-deck">
-          <Deck title={c.ref === "pipe" ? "Release 123" : w.standIn.release.title} steps={steps} />
-        </div>
-      ) : null;
-    }
     case "workers":
       return <WorkersCard w={w} />;
     case "questions":
@@ -55,17 +44,12 @@ function StatusCard({ w }: { w: Domain }) {
     <section className="cx-card cx-status" data-testid="card-status">
       <header>
         <span className={`cx-lamp ${s.lamp}`} />
-        {chip(s.release === "ready" ? "Release ready" : "Working", "ok")}
+        {chip("Working", "ok")}
         <b>{s.asks} decisions</b>
         <span className="grow" />
         <small>as of 14:12</small>
       </header>
       <div className="cx-tiles">
-        <div>
-          <label>Release</label>
-          <b>123</b>
-          <span>ready to restart</span>
-        </div>
         <div>
           <label>Decisions</label>
           <b>{s.asks}</b>
