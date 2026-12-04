@@ -81,6 +81,10 @@ test.describe("flows", () => {
     await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
     await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "pr");
     await page.getByTestId("tab-project:depot").click();
+    // a ticket's title opens the chat that built it
+    await page.getByTestId("open-chat-DEP-4101").click();
+    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
+    await page.getByTestId("tab-project:depot").click();
     await page.getByTestId("wf-graph").click();
     await expect(page.getByTestId("view-graph")).toHaveAttribute("data-edit", "false");
     w.clean();

@@ -3,6 +3,7 @@ import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { itemLink, projectById } from "./derive";
+import { chatLabels } from "./roles";
 import { Loading } from "./Loading";
 import "./live.css";
 
@@ -10,8 +11,13 @@ function CardView({ c }: { c: Card }) {
   const { snapshot } = useBridge();
   const { item, decisions } = c;
   const link = itemLink(snapshot, item);
+  const latest = [...c.chats].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0];
   return (
-    <article className="mn-live-item" data-testid={`live-item-${item.id}`}>
+    <article
+      className={`mn-live-item${latest ? " clickable" : ""}`}
+      data-testid={`live-item-${item.id}`}
+      onClick={() => latest && tabs.open(`chat:${latest.id}`)}
+    >
       <b>{item.title}</b>
       <div className="mn-live-refs">
         {item.externalReferences.map((r, k) => (
@@ -19,9 +25,16 @@ function CardView({ c }: { c: Card }) {
             {r.label ?? r.kind}
           </a>
         ))}
-        {c.chats.map((chat) => (
-          <button key={chat.id} className="mn-link" onClick={() => tabs.open(`chat:${chat.id}`)}>
-            Chat
+        {c.chats.map((chat, i) => (
+          <button
+            key={chat.id}
+            className="mn-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              tabs.open(`chat:${chat.id}`);
+            }}
+          >
+            {chatLabels(c.chats.map((x) => x.title))[i]}
           </button>
         ))}
         {link && (
@@ -33,7 +46,13 @@ function CardView({ c }: { c: Card }) {
       {decisions.map((d) => (
         <div key={d.id} className="mn-live-decision">
           <span>{d.text}</span>
-          <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+          <button
+            className="mn-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              tabs.open(`evidence:${d.id}`);
+            }}
+          >
             Details
           </button>
           <DecisionActions askId={d.id} />

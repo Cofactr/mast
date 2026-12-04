@@ -22,6 +22,10 @@ test.describe("contract only", () => {
       /^mast:\/\/open\/chat\//,
     );
     await expect(page.getByTestId("live-item-DEP-4105").getByRole("link", { name: "Open in Mast" })).toHaveCount(0);
+    // the whole card opens its latest chat; several chats are labelled by role
+    await page.getByTestId("live-item-DEP-4101").click();
+    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
+    await page.getByTestId("tab-project:depot").click();
     await expect(page.getByTestId("workflow-unavailable")).toContainText("Workflow definitions aren’t available from Mast yet");
     await expect(page.getByTestId("live-board")).toBeVisible();
     // leaf tickets are the cards, grouped under their section, never the project item or a raw status

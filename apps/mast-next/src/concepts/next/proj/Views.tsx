@@ -1,6 +1,8 @@
 import { VerbPill } from "../../../dots";
 import { Icon } from "../../../ui";
 import { useState } from "react";
+import { bridge } from "../../../api/bridge";
+import { tabs } from "../tabs";
 import { useProject, type Cell, type Stage } from "./mock";
 
 /** Watching a running project: the board. Every place where the owner acts opens its inbox item. */
@@ -35,6 +37,11 @@ export function Coordinator({ text }: { text?: string }) {
   );
 }
 
+/** The latest chat of a ticket: the worker whose name starts with its id. */
+const chatOf = (ticket: string) =>
+  [...bridge.get().snapshot.chats]
+    .filter((c) => c.title.startsWith(ticket))
+    .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0]?.id;
 export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: string }) {
   const { p } = useProject(pid);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
@@ -98,7 +105,13 @@ export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: strin
                         ) : (
                           <b>{t.id}</b>
                         )}{" "}
-                        {t.title}
+                        {chatOf(t.id) ? (
+                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
+                            {t.title}
+                          </button>
+                        ) : (
+                          t.title
+                        )}
                         {t.dep && <small>after {t.dep}</small>}
                       </th>
                       {p.cols.map((c) => {
