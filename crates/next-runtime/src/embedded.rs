@@ -1,10 +1,10 @@
 //! Embedded engine implementation of the runtime contract.
 
-use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent};
+use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent, SendOutcome};
 use async_trait::async_trait;
 use mast_doc::SessionCommandPayload;
 use mast_engine::{EngineCore, EngineOptions, EngineProfile, HarnessRegistry, InstanceLock};
-use mast_proto::{Chat, ChatConfig, HarnessId, Session};
+use mast_proto::{Chat, ChatConfig, HarnessId, RunRequest, Session, SessionStatus};
 use mast_rpc::{RpcClient, methods};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -72,6 +72,24 @@ fn derive_id(id: &str) -> String {
         let _ = write!(result, "{byte:02x}");
     }
     result
+}
+
+// GPUI composer `dispatch_send`, crates/ui/src/composer/send.rs.
+fn send_envelope(chat_id:&str,operation_id:&str,request:RunRequest,message_id:String,busy:bool)->(&'static str,Value,SendOutcome) {
+    if busy {
+        (methods::QUEUE_MESSAGE,json!({"chatId":chat_id,"messageId":message_id,"text":request.prompt,"attachments":request.attachments,"holdForTurnEnd":true}),SendOutcome::Queued)
+    } else {
+        let command=SessionCommandPayload::Run {request,message_id};
+        (methods::QUEUE_COMMAND,json!({"chatId":chat_id,"commandId":derive_id(operation_id),"command":command}),SendOutcome::Started)
+    }
+}
+
+async fn dispatch_send(client:&RpcClient,chat_id:&str,operation_id:&str,request:RunRequest,message_id:String,busy:bool)->Result<SendOutcome,RuntimeError> {
+    let (method,params,outcome)=send_envelope(chat_id,operation_id,request,message_id,busy);
+    let reply=client.call(method,params).await.map_err(failure)?;
+    if busy && reply.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {return Err(failure("Send failed: queue did not return an id"))}
+    if !busy && reply.get("commandId").and_then(Value::as_str)!=Some(derive_id(operation_id).as_str()) {return Err(failure("engine returned an unexpected command id"))}
+    Ok(outcome)
 }
 
 fn engine_id(id: &ChatId) -> String {
@@ -211,6 +229,12 @@ impl Runtime for EmbeddedRuntime {
             self.core.shutdown().await;
             self.shutdown_complete.store(true, Ordering::SeqCst);
         }
+    }
+    async fn send_message(&self,id:&ChatId,operation_id:&str,request:RunRequest,message_id:String)->Result<SendOutcome,RuntimeError> {
+        if operation_id.is_empty() || message_id.is_empty() {return Err(failure("send identity is empty"))}
+        let engine_id=self.lookup(id)?;
+        let busy=self.core.sessions.watch_sessions().borrow().iter().any(|session|session.chat_id==engine_id && matches!(session.status,SessionStatus::Working|SessionStatus::AwaitingInput));
+        dispatch_send(&self.client,&engine_id,operation_id,request,message_id,busy).await
     }
     async fn create_chat(
         &self,
@@ -567,5 +591,39 @@ mod tests {
         );
         assert!(!protected.exists());
         reopened.shutdown().await;
+    }
+}
+
+#[cfg(test)]
+mod send_tests {
+    use super::*;
+    struct FakeEngine(std::sync::Mutex<Vec<(String,Value)>>);
+    #[async_trait::async_trait]
+    impl mast_rpc::RpcService for FakeEngine {
+        async fn handle(&self,method:&str,params:Value)->Result<mast_rpc::RpcReply,mast_rpc::RpcError> {
+            self.0.lock().unwrap().push((method.to_owned(),params.clone()));
+            Ok(mast_rpc::RpcReply::Value(if method==methods::QUEUE_MESSAGE {json!({"id":params["messageId"]})} else {json!({"commandId":params["commandId"]})}))
+        }
+    }
+    #[tokio::test]
+    async fn dispatch_uses_queue_for_busy_and_run_for_idle() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        let request:RunRequest=serde_json::from_value(json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null})).unwrap();
+        assert_eq!(dispatch_send(&client,"chat-a","operation-a",request.clone(),"message-a".into(),true).await.unwrap(),SendOutcome::Queued);
+        assert_eq!(dispatch_send(&client,"chat-a","operation-a",request,"message-a".into(),false).await.unwrap(),SendOutcome::Started);
+        let calls=engine.0.lock().unwrap();assert_eq!(calls[0].0,methods::QUEUE_MESSAGE);assert_eq!(calls[1].0,methods::QUEUE_COMMAND);
+        assert_eq!(calls[0].1,json!({"chatId":"chat-a","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true}));
+        assert_eq!(calls[1].1["command"]["kind"],"run");assert_eq!(calls[1].1["command"]["request"]["prompt"],"Hello");
+    }
+    #[test]
+    fn composer_send_envelopes_match_busy_and_idle_paths() {
+        let request:RunRequest=serde_json::from_value(json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null})).unwrap();
+        let (method,params,outcome)=send_envelope("chat-a","operation-a",request.clone(),"message-a".into(),true);
+        assert_eq!(method,methods::QUEUE_MESSAGE);assert_eq!(outcome,SendOutcome::Queued);
+        assert_eq!(params,json!({"chatId":"chat-a","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true}));
+        let (method,params,outcome)=send_envelope("chat-a","operation-a",request,"message-a".into(),false);
+        assert_eq!(method,methods::QUEUE_COMMAND);assert_eq!(outcome,SendOutcome::Started);
+        assert_eq!(params,json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}}));
     }
 }

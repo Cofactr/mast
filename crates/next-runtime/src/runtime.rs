@@ -26,10 +26,16 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendOutcome { Queued, Started }
+
 /// The contract is independent of whether the engine is embedded or remote.
 #[async_trait]
 pub trait Runtime: Send + Sync {
     async fn shutdown(&self);
+    /// Queue behind a running turn, or start a turn when idle. The operation
+    /// and message IDs are stable across retries of the same send.
+    async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;
     async fn create_chat(
         &self,
         id: &ChatId,
