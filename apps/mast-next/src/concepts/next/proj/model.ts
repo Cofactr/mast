@@ -1,5 +1,7 @@
 import { outcomesOf, PRESETS, type NodeF, type WfFile } from "../wf/schema";
 import { getWf } from "../wf/store";
+import { toDefinition } from "../../../workflow/adapter.ts";
+import { boardColumns } from "../../../workflow/index.ts";
 
 /** What a project's Board, Graph and asks are made from: the workflow file, and nothing else. */
 export interface Step {
@@ -70,7 +72,18 @@ export const isGate = (n: NodeF) => n.kind === "gate" || n.kind === "review";
 export type Flags = Record<string, boolean>;
 export const applicable = (body: Step[], flags: Flags = {}) => body.filter((s) => !s.node.when || flags[s.node.when.flag]);
 /** Board columns: the steps of the per-item body that have a `board` label, in order. */
-export const columnsOf = (m: Model) => m.body.filter((s) => s.node.board);
+const columnNames = new WeakMap<WfFile, string[]>();
+/** Board column names in the workflow module's order, kept per file so a render does not rebuild them. */
+const namesOf = (m: Model): string[] => {
+  if (!m.fan) return [];
+  let names = columnNames.get(m.f);
+  if (!names) columnNames.set(m.f, (names = boardColumns(toDefinition(m.f), m.fan.id)));
+  return names;
+};
+export const columnsOf = (m: Model) => {
+  const names = namesOf(m);
+  return m.body.filter((s) => s.node.board).sort((a, b) => names.indexOf(a.node.board!.col) - names.indexOf(b.node.board!.col));
+};
 export const hasLane = (f: WfFile) => !!modelOf(f).fan;
 
 export type SourceKind = "linear" | "github" | "list" | "none";

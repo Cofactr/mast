@@ -1,6 +1,8 @@
 import type { Ask } from "../../../world";
 import type { WfFile } from "../wf/schema";
 import { modelOf } from "../proj/model";
+import { toDefinition } from "../../../workflow/adapter.ts";
+import { reviewPosition } from "../../../workflow/index.ts";
 
 export type ReviewReviewer = "human" | "agent" | "agent-then-human";
 export type ReviewPosition = "before-pr" | "after-pr";
@@ -13,6 +15,7 @@ export function reviewWorkflow(ask: Ask, workflow?: WfFile): { reviewer: ReviewR
   if (!step) return fallback;
   const type = step.node.reviewer?.type;
   const reviewer: ReviewReviewer = type === "human" || type === "agent" || type === "agent-then-human" ? type : fallback.reviewer;
-  const position = body.slice(0, step.idx).some((candidate) => candidate.node.makes) ? "after-pr" : "before-pr";
+  // the module decides; a review that sits on both sides of a PR step is treated as after it
+  const position: ReviewPosition = reviewPosition(toDefinition(workflow), ask.step!) === "beforePr" ? "before-pr" : "after-pr";
   return { reviewer, position };
 }

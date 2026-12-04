@@ -5,6 +5,7 @@ import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-item
 import { seedScale } from "./mock-world";
 import type { Ask } from "../world";
 import { longTranscript, scaleSnapshot } from "./mock-scale";
+import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
@@ -391,7 +392,16 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
           }
         : v;
     },
-    getExtras: async () => (opts.bare || opts.scale ? null : { world: model.world, items: model.items, workflows: model.workflows }),
+    getExtras: async () =>
+      opts.bare || opts.scale
+        ? null
+        : {
+            world: model.world,
+            items: model.items,
+            // the mock's workflow files, served the way the bridge will: a definition and its drawing
+            workflows: Object.fromEntries(Object.entries(model.workflows).map(([n, f]) => [n, toDefinition(f)])),
+            layouts: Object.fromEntries(Object.entries(model.workflows).map(([n, f]) => [n, layoutOf(f)])),
+          },
     watchTranscript: (chatId, callback) => {
       if (opts.scale) {
         callback({ chatId, historyPending: false, messages: longTranscript(300) });

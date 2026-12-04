@@ -522,3 +522,20 @@ button.mn-live-card:hover {
 .mn-live-project:focus {
   outline: none;
 }
+.su-managed {
+  margin-top: 12px;
+  font: 12.5px var(--font);
+  color: var(--mn-ink-2);
+}
+.su-managed summary {
+  cursor: pointer;
+}
+.su-managed pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: #0000000a;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  font: 12px var(--mono);
+  color: var(--mn-ink-2);
+}

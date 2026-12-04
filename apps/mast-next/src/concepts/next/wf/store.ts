@@ -7,7 +7,6 @@ import {
   outcomesOf,
   PRESETS,
   serialize,
-  validate,
   type EdgeF,
   type Kind,
   type NodeF,
@@ -15,6 +14,7 @@ import {
   type TriggerF,
   type WfFile,
 } from "./schema";
+import { validate } from "./validation";
 
 /** Workflow files under `.mast/workflows/<name>.json` (simulated in local storage) with a layout sidecar, an editor state, a dry run and a fake runner. */
 export interface Doc {

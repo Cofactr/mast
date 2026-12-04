@@ -1,5 +1,7 @@
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
+import type { DefinitionLayout } from "../workflow/adapter.ts";
+import type { Definition } from "../workflow/index.ts";
 import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
@@ -13,8 +15,10 @@ export interface Extras {
   world: World;
   /** Items by project id, with the workflow step each one is at. */
   items: Record<string, ItemSeed[]>;
-  /** Workflow files by document name. */
-  workflows: Record<string, WfFile>;
+  /** Workflow definitions by document name, in the workflow module's format. */
+  workflows: Record<string, Definition>;
+  /** The drawing of each definition: node positions and any hand-tuned canvas hints. */
+  layouts?: Record<string, DefinitionLayout>;
 }
 
 /** Read-only access to Mast, shaped like the bridge. The UI never writes; decisions are deep links into Mast. */

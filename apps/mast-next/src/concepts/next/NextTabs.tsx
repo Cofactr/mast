@@ -64,7 +64,7 @@ export function NextTabs({
     const go = (n: number) => {
       const next = tabs[(n + tabs.length) % tabs.length];
       onPick(next.id);
-      requestAnimationFrame(() => document.getElementById(`tabbtn-${next.id}`)?.focus());
+      document.getElementById(`tabbtn-${next.id}`)?.focus();
     };
     if (e.key === "ArrowRight") go(i + 1);
     else if (e.key === "ArrowLeft") go(i - 1);

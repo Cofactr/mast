@@ -12,6 +12,7 @@ test.describe("keyboard", () => {
     await expect(page.getByRole("tab", { name: /^Inbox/ })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("End");
     await expect(docs.getByRole("tab")).toHaveAttribute("aria-selected", "true");
+    await expect(docs.getByRole("tab")).toBeFocused();
     await page.keyboard.press("p");
     await expect(docs).toHaveAttribute("data-pinned", "true");
     await page.keyboard.press("p");

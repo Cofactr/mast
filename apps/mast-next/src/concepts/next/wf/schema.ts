@@ -1384,7 +1384,7 @@ export const newNode = (kind: Kind, n: number): NodeF =>
     end: { kind, title: `End ${n}`, result: "success" },
   })[kind];
 
-/* ---------- validation (the same rules the runner would apply) ---------- */
+/* ---------- problems: the validator itself lives in src/workflow/validate.ts ---------- */
 export interface Problem {
   id: string;
   sev: "error" | "warn";
@@ -1393,121 +1393,6 @@ export interface Problem {
   out?: string;
   edge?: number;
   cycle?: string[];
-}
-export function validate(f: WfFile): Problem[] {
-  const out: Problem[] = [];
-  const ids = Object.keys(f.nodes);
-  const has = (i: string) => i in f.nodes;
-  let n = 0;
-  const P = (sev: Problem["sev"], msg: string, extra: Partial<Problem> = {}) => out.push({ id: `p${n++}`, sev, msg, ...extra });
-  const T = (i: string) => f.nodes[i]?.title ?? i;
-  if (!has(f.start)) P("error", `The first step “${f.start}” does not exist`);
-  else if (f.nodes[f.start].kind === "end") P("error", "The first step cannot be an end", { node: f.start });
-  f.edges.forEach((e, i) => {
-    if (!has(e.from)) return P("error", `Arrow ${i + 1} starts at a step that does not exist (“${e.from}”)`, { edge: i });
-    if (!has(e.to))
-      return P("error", `An arrow from “${T(e.from)}” points at a step that does not exist (“${e.to}”)`, {
-        edge: i,
-        node: e.from,
-        out: e.on,
-      });
-    if (!outcomesOf(f.nodes[e.from]).includes(e.on))
-      P("error", `“${T(e.from)}” has no outcome called “${e.on}”`, { edge: i, node: e.from, out: e.on });
-    if (e.loop && !e.loop.open) {
-      if (!(e.loop.cap != null && e.loop.cap >= 1 && e.loop.cap <= 20))
-        P("error", `The loop after “${T(e.from)}” needs a cap from 1 to 20`, { edge: i, node: e.from, out: e.on });
-      if (!has(e.loop.onCap ?? ""))
-        P("error", `The loop after “${T(e.from)}” needs a step to go to when the cap runs out`, { edge: i, node: e.from, out: e.on });
-      else if (e.loop.onCap === e.to)
-        P("error", `The loop after “${T(e.from)}” must go somewhere different when the cap runs out`, { edge: i, node: e.from, out: e.on });
-    }
-  });
-  for (const id of ids) {
-    const nd = f.nodes[id];
-    for (const o of outcomesOf(nd)) {
-      const c = f.edges.filter((e) => e.from === id && e.on === o).length;
-      if (c === 0) P("error", `“${T(id)}”: when it ends “${o}”, there is nowhere to go`, { node: id, out: o });
-      else if (c > 1) P("error", `“${T(id)}”: “${o}” has ${c} arrows, and it needs exactly one`, { node: id, out: o });
-    }
-  }
-  // loop rule: without the capped edges the graph must be acyclic
-  const adj: Record<string, { to: string; i: number }[]> = {};
-  f.edges.forEach((e, i) => {
-    if (!e.loop && has(e.from) && has(e.to)) (adj[e.from] ??= []).push({ to: e.to, i });
-  });
-  const seen = new Set<string>(),
-    stack: string[] = [],
-    on = new Set<string>(),
-    reported = new Set<string>();
-  const dfs = (u: string) => {
-    seen.add(u);
-    on.add(u);
-    stack.push(u);
-    for (const { to, i } of adj[u] ?? []) {
-      if (on.has(to)) {
-        const cyc = stack.slice(stack.indexOf(to));
-        const key = [...cyc].sort().join();
-        if (!reported.has(key)) {
-          reported.add(key);
-          P("error", `Loop ${[...cyc, to].map(T).join(" → ")} has no cap. Mark one arrow as a capped loop.`, {
-            node: u,
-            edge: i,
-            cycle: cyc,
-          });
-        }
-      } else if (!seen.has(to)) dfs(to);
-    }
-    stack.pop();
-    on.delete(u);
-  };
-  for (const id of ids) if (!seen.has(id)) dfs(id);
-  // loop edges on no cycle, and unreachable nodes
-  const next = (u: string) =>
-    [
-      ...f.edges.filter((e) => e.from === u).flatMap((e) => [e.to, ...(e.loop?.onCap ? [e.loop.onCap] : [])]),
-      ...(f.nodes[u]?.kind === "fanout" && f.nodes[u].body ? [f.nodes[u].body!.entry] : []),
-    ].filter(has);
-  const reach = (s: string) => {
-    const r = new Set<string>([s]);
-    const q = [s];
-    while (q.length)
-      for (const v of next(q.pop()!))
-        if (!r.has(v)) {
-          r.add(v);
-          q.push(v);
-        }
-    return r;
-  };
-  f.edges.forEach((e, i) => {
-    if (
-      e.loop &&
-      !e.loop.open &&
-      has(e.from) &&
-      has(e.to) &&
-      !reach(e.to).has(e.from) &&
-      !(has(e.loop.onCap ?? "") && reach(e.loop.onCap!).has(e.from))
-    )
-      P("warn", `The loop after “${T(e.from)}” does not lead back to an earlier step`, { edge: i, node: e.from, out: e.on });
-  });
-  if (has(f.start)) {
-    const r = reach(f.start);
-    for (const id of ids) if (!r.has(id)) P("warn", `“${T(id)}” cannot be reached from the first step`, { node: id });
-  }
-  // templates and gates
-  const roots = new Set([
-    ...Object.keys(f.state ?? {}),
-    ...(f.trigger.into ? [f.trigger.into] : []),
-    ...Object.values(f.nodes).flatMap((x) => (x.as ? [x.as] : [])),
-  ]);
-  for (const id of ids) {
-    const nd = f.nodes[id];
-    for (const m of (nd.prompt ?? "").matchAll(/\{\{\s*([\w-]+)[^}]*\}\}/g))
-      if (!roots.has(m[1])) P("warn", `“${T(id)}” uses {{${m[1]}}}, which is not a known value`, { node: id });
-    if (nd.kind === "agent" && !nd.prompt?.trim()) P("warn", `“${T(id)}” has no instructions`, { node: id });
-    if (nd.kind === "gate" && nd.approve?.by !== undefined && nd.approve.by !== "you" && nd.approve.destructive)
-      P("error", `“${T(id)}” is destructive: a rule cannot approve it, so it needs two presses from you`, { node: id });
-  }
-  return out;
 }
 
 /* ---------- layout ---------- */

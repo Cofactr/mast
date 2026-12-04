@@ -1,4 +1,6 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { managedInstructions, renderProse } from "../../../workflow/index.ts";
+import { toDefinition } from "../../../workflow/adapter.ts";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { isGate, modelOf, type Step } from "./model";
 import { outcomesOf, type NodeF, type WfFile } from "../wf/schema";
 import { WfEditor } from "../wf/Editor";
@@ -92,11 +94,6 @@ const withInstruction = (n: NodeF, text: string): Partial<NodeF> =>
     : n.kind === "gate" || n.kind === "review"
       ? { ask: { ...(n.ask ?? { kind: "approve" }), text } }
       : { note: text };
-/** The instruction as prose shows it: without the step's own name repeated in front. */
-const proseInstr = (n: NodeF) => {
-  const i = instructionOf(n);
-  return i.startsWith(n.title) ? i.slice(n.title.length).replace(/^[.:\s]+/, "") : i;
-};
 const asksMe = (n: NodeF) => n.kind === "review" || (n.kind === "gate" && (n.approve?.by ?? "you") === "you");
 const patch = (name: string, id: string, p: Partial<NodeF>) => wf.patchNode(name, id, p);
 const toggleAsk = (name: string, n: NodeF, id: string, on: boolean) => {
@@ -104,42 +101,18 @@ const toggleAsk = (name: string, n: NodeF, id: string, on: boolean) => {
 };
 const doc = (name: string): WfFile | undefined => useWf().docs[name]?.good;
 
-/** A plain-words sentence for each step, with the step it belongs to. */
-export function proseLines(f: WfFile): { text: string; step?: string }[] {
+/** How the workflow starts, in one plain sentence. */
+function sourceLine(f: WfFile): string {
   const t = f.trigger;
-  const out: { text: string; step?: string }[] = [];
-  out.push({
-    text:
-      t.kind === "linear" || t.kind === "ticket" || t.kind === "queue"
-        ? `It starts from the Linear project “${t.source}”.`
-        : t.kind === "github"
-          ? `It starts from GitHub issues in ${t.source} labelled “${t.label ?? "agent-ready"}”.`
-          : t.kind === "none"
-            ? "There is no ticket source: the coordinator splits my request into work items."
-            : t.kind === "schedule"
-              ? "It starts on a schedule."
-              : "I start it by hand.",
-  });
-  if (f.orchestrator) out.push({ text: `${f.orchestrator}.` });
-  const { rows, perItem, itemTitle } = rowsOf(f);
-  const back = (id: string) => f.edges.find((e) => e.from === id && e.loop && e.on !== outcomesOf(f.nodes[id])[0]);
-  let lastGroup = "";
-  rows.forEach((r) => {
-    if (r.group === "item" && lastGroup !== "item")
-      out.push({ text: `Every ${perItem} is its own item (${itemTitle?.toLowerCase()}). Items run in parallel.` });
-    lastGroup = r.group;
-    const n = r.node;
-    const sk = skillOf(n);
-    const who = n.kind === "agent" ? (WHO[n.model ?? ""] ?? n.model ?? "an agent") : "me";
-    let s = `${n.title}: ${proseInstr(n) || (n.kind === "agent" ? "An agent does this step." : "I decide here.")}`;
-    if (n.kind === "agent") s += ` (${who}${sk !== "none" ? `, ${sk} skill` : ""}.)`;
-    else if (!asksMe(n)) s += " (Approved by a rule I wrote.)";
-    else if (n.kind === "review") s += " (I review it.)";
-    const b = back(r.id);
-    if (b) s += ` If I ask for changes it goes back to “${f.nodes[b.to]?.short ?? f.nodes[b.to]?.title}”.`;
-    out.push({ text: s, step: r.id });
-  });
-  return out;
+  return t.kind === "linear" || t.kind === "ticket" || t.kind === "queue"
+    ? `It starts from the Linear project “${t.source}”.`
+    : t.kind === "github"
+      ? `It starts from GitHub issues in ${t.source} labelled “${t.label ?? "agent-ready"}”.`
+      : t.kind === "none"
+        ? "There is no ticket source: the coordinator splits my request into work items."
+        : t.kind === "schedule"
+          ? "It starts on a schedule."
+          : "I start it by hand.";
 }
 /** Live preview of the stages, beside every editor. */
 export function Preview({ name }: { name: string }) {
@@ -203,7 +176,7 @@ export function SetupTree({ name }: { name: string }) {
   const f = doc(name);
   if (!f) return <div className="we-empty">No such workflow.</div>;
   const { rows, itemTitle, perItem } = rowsOf(f);
-  const src = proseLines(f)[0].text;
+  const src = sourceLine(f);
   return (
     <div className="su-body">
       <div className="su-main" data-testid="setup-tree" data-wf={name}>
@@ -345,26 +318,19 @@ export function SetupForm({ name }: { name: string }) {
 /* ---------- prose: the definition in plain words ---------- */
 export function SetupProse({ name }: { name: string }) {
   const f = doc(name);
-  const lines = f ? proseLines(f) : [];
-  const sig = f ? JSON.stringify(f.nodes) + JSON.stringify(f.trigger) : "";
-  const gen = lines.map((l) => l.text).join("\n");
-  const [text, setText] = useState(gen);
-  const [seen, setSeen] = useState(sig);
-  // when the definition changes in any other view, the text is rewritten as a summary of the current definition: no stale text
-  useEffect(() => {
-    if (sig !== seen) {
-      setText(gen);
-      setSeen(sig);
-    }
-  }, [sig]); // eslint-disable-line
   if (!f) return <div className="we-empty">No such workflow.</div>;
+  const definition = toDefinition(f);
   return (
     <div className="su-body">
       <div className="su-main" data-testid="setup-prose" data-wf={name}>
         <label className="su-prose">
           <b>{f.title}, in plain words</b>
-          <textarea rows={12} value={text} data-testid="prose-text" onChange={(e) => setText(e.target.value)} />
+          <textarea rows={14} readOnly value={renderProse(definition)} data-testid="prose-text" />
         </label>
+        <details className="su-managed" data-testid="managed-fold">
+          <summary>What Mast writes into item instructions</summary>
+          <pre data-testid="managed-text">{managedInstructions(definition)}</pre>
+        </details>
       </div>
       <Preview name={name} />
     </div>

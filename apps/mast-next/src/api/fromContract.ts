@@ -1,5 +1,6 @@
 import { resolvedLocal } from "./bridge";
 import { groupOf } from "../live/groups";
+import { toWfFile } from "../workflow/adapter.ts";
 import { ago } from "../live/time";
 import { cleanTitle } from "../live/parseRequest";
 import type { Agent, Ask, World } from "../world";
@@ -90,7 +91,7 @@ export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null
     vitals,
     world,
     items: extras?.items ?? {},
-    workflows: extras?.workflows ?? {},
+    workflows: Object.fromEntries(Object.entries(extras?.workflows ?? {}).map(([name, d]) => [name, toWfFile(d, extras?.layouts?.[name])])),
     hasWorkflows: !!extras && Object.keys(extras.workflows).length > 0,
   };
 }
