@@ -207,13 +207,14 @@ export function InboxView({
                 <a
                   key={b.label}
                   className="nx-batch"
+                  title={`${b.n} ${b.label}`}
                   href={mastLink(g.items.find((i) => !i.res && i.ask?.batch === b.label)!.id)}
                   data-testid={`batch-${b.label
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, "-")
                     .replace(/-$/, "")}-${g.project}`}
                 >
-                  Approve all {b.n} {b.label} in Mast
+                  Approve all {b.n} in Mast
                 </a>
               ))}
             </header>

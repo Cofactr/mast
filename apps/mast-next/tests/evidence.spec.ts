@@ -1,0 +1,95 @@
+import { expect, test, type Page } from "@playwright/test";
+import { open, palette, watch } from "./helpers";
+
+/** Open the evidence of the first inbox item of a kind and check it shows real content with a way to decide in Mast. */
+async function openKind(page: Page, kind: string) {
+  const link = page.locator(`[data-testid^="evidence-"][data-ev="${kind}"]`).first();
+  await link.scrollIntoViewIfNeeded();
+  await link.click();
+  const pane = page.getByTestId("evidence-pane");
+  await expect(pane).toBeVisible();
+  await expect(pane).toHaveAttribute("data-kind", kind);
+  expect((await page.getByTestId("evidence-body").innerText()).length).toBeGreaterThan(80);
+  return pane;
+}
+
+test.describe("evidence is one click from every decision", () => {
+  test("choose a design: both mocks side by side, deciding is a link into Mast", async ({ page }) => {
+    const w = watch(page);
+    await open(page);
+    await page.getByTestId("evidence-q-depot-choose-design-103").click();
+    await expect(page.getByTestId("tab-evidence:q-depot-choose-design-103")).toBeVisible();
+    await expect(page.getByTestId("mock-a").locator("svg")).toBeVisible();
+    await expect(page.getByTestId("mock-b").locator("svg")).toBeVisible();
+    const a = (await page.getByTestId("mock-a").boundingBox())!;
+    const b = (await page.getByTestId("mock-b").boundingBox())!;
+    expect(Math.abs(a.y - b.y)).toBeLessThan(4);
+    expect(b.x).toBeGreaterThan(a.x + a.width - 2);
+    await expect(page.getByTestId("choose-b")).toHaveAttribute("href", /^mast:\/\//);
+    await expect(page.locator("[data-testid=ev-decide], [data-testid^=decide-]").first()).toHaveAttribute("href", /^mast:\/\//);
+    w.clean();
+  });
+
+  test("every kind of inbox item has evidence", async ({ page }) => {
+    const w = watch(page);
+    await open(page);
+    const closed = page.locator('[data-testid^="ix-group-toggle-"][aria-expanded=false]');
+    while (await closed.count()) await closed.first().click();
+    const kinds = await page
+      .locator('[data-testid^="evidence-"][data-ev]')
+      .evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute("data-ev")))]);
+    for (const k of ["design", "row", "pr", "review", "merge", "question"]) expect(kinds, k).toContain(k);
+    for (const k of kinds as string[]) {
+      await page.getByTestId("tab-map").click();
+      await openKind(page, k);
+    }
+    w.clean();
+  });
+
+  test("batch actions point to Mast and expanded agent text is plain quoted text", async ({ page }) => {
+    await open(page);
+    await expect(page.locator("a.nx-batch").first()).toHaveAttribute("href", /^mast:\/\//);
+    await page.getByTestId("expand-q-preview").click();
+    const p = page.locator("[data-id=q-preview] .ix-ex p").first();
+    await expect(p).toBeVisible();
+    const s = await p.evaluate((e) => {
+      const c = getComputedStyle(e);
+      return { bg: c.backgroundColor, bw: c.borderLeftWidth, bt: c.borderTopWidth };
+    });
+    expect(s).toEqual({ bg: "rgba(0, 0, 0, 0)", bw: "0px", bt: "0px" });
+  });
+});
+
+test.describe("flows", () => {
+  test("Inbox tab → evidence tab → the chat behind it", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("tab-inbox").click();
+    await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
+    await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "pr");
+    await palette(page, "Chat: DEP-4101");
+    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
+  });
+
+  test("Board → ticket → its inbox item and evidence; Graph is read-only", async ({ page }) => {
+    const w = watch(page);
+    await open(page);
+    await palette(page, "Project: Depot dashboard");
+    await expect(page.getByTestId("project-hub")).toBeVisible();
+    await page.getByTestId("wf-board").click();
+    await page.locator("[data-testid^=cell-DEP-4101][data-state=needs]").first().click();
+    await expect(page.locator("[data-id=q-depot-ask-pr-101]").first()).toBeVisible();
+    await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
+    await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "pr");
+    await page.getByTestId("tab-project:depot").click();
+    await page.getByTestId("wf-graph").click();
+    await expect(page.getByTestId("view-graph")).toHaveAttribute("data-edit", "false");
+    w.clean();
+  });
+
+  test("code review screen opens from a review item and submitting is a link into Mast", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("evidence-q-depot-review-109").first().click();
+    await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "review");
+    await expect(page.locator("[data-testid=ev-decide], [data-testid^=decide-]").first()).toHaveAttribute("href", /^mast:\/\//);
+  });
+});

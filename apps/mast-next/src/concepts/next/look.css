@@ -1808,6 +1808,8 @@ body:has(.nx) .cmenu {
 }
 .nx .nx-batch {
   margin-left: auto;
+  white-space: nowrap;
+  flex: none;
   border: 0;
   background: var(--nx-btn);
   color: var(--nx-btn-ink);
@@ -2655,3 +2657,10 @@ body:has(.nx) .cmenu {
 
 /* links styled as buttons */
 .nx a.btn, .nx a.ix-b, .nx a.cx-o, .nx a.nx-batch, .nx a.nx-cr-primary { text-decoration: none; display: inline-flex; align-items: center; }
+
+.nx .nx-chatfoot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+}
