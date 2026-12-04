@@ -31,13 +31,7 @@ pub fn read_registry(backup: impl AsRef<Path>) -> Result<Registry> {
     let private_tmp = std::fs::canonicalize(PathBuf::from("/private/tmp")).ok();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if let Some(home) = home {
-        for name in [".zeron", ".claude", ".codex"] {
-            let root = home.join(name);
-            let root = std::fs::canonicalize(&root).unwrap_or(root);
-            if backup.starts_with(root) {
-                return Err(Error::Invalid("protected path refused".into()));
-            }
-        }
+        refuse_protected(&backup, &home)?;
     }
     if !backup.is_file()
         || !(backup.starts_with(&temporary)
@@ -66,6 +60,17 @@ pub fn read_registry(backup: impl AsRef<Path>) -> Result<Registry> {
         return Err(Error::Invalid("unsupported or incomplete registry".into()));
     }
     Ok(registry)
+}
+
+fn refuse_protected(backup: &Path, home: &Path) -> Result<()> {
+    for name in [".zeron", ".claude", ".codex"] {
+        let root = home.join(name);
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        if backup.starts_with(root) {
+            return Err(Error::Invalid("protected path refused".into()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -97,5 +102,22 @@ mod tests {
     fn refuses_paths_outside_temporary_directory_before_opening_sqlite() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         assert!(matches!(read_registry(path), Err(Error::Invalid(_))));
+    }
+
+    #[test]
+    fn refuses_a_protected_directory_and_symlink_to_it() {
+        let home = tempfile::tempdir().unwrap();
+        let protected = home.path().join(".zeron");
+        std::fs::create_dir(&protected).unwrap();
+        let backup = protected.join("backup.sqlite");
+        std::fs::write(&backup, b"not a database").unwrap();
+        let path = std::fs::canonicalize(&backup).unwrap();
+        assert!(refuse_protected(&path, home.path()).is_err());
+        #[cfg(unix)]
+        {
+            let link = home.path().join("link.sqlite");
+            std::os::unix::fs::symlink(&backup, &link).unwrap();
+            assert!(refuse_protected(&std::fs::canonicalize(link).unwrap(), home.path()).is_err());
+        }
     }
 }
