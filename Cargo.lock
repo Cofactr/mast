@@ -5291,6 +5291,7 @@ name = "mast-next-runtime"
 version = "0.2.82"
 dependencies = [
  "async-trait",
+ "futures",
  "mast-doc",
  "mast-engine",
  "mast-harness",

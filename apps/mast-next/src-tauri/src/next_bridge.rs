@@ -1,4 +1,6 @@
 //! Independent Mast Next store and its explicitly classified commands.
+#[path="bridge/search_next.rs"]
+pub mod search_next;
 #[path="next_policy.rs"]
 mod policy;
 use std::{future::Future, path::{Path,PathBuf}, pin::Pin, sync::{Arc,Mutex}};
@@ -13,6 +15,7 @@ type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,Stri
 type QueueWatchFuture<'a> = Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>> + Send + 'a>>;
 /// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
 pub trait Runtime:Send+Sync {
+    fn workspace_search<'a>(&'a self,_chat_id:&'a str,_checkout:&'a str,_kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async {Err("Workspace search is unavailable.".into())})}
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
     fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
     fn respond_to_input<'a>(&'a self,_command:&'a RespondToInput)->RuntimeFuture<'a> {Box::pin(async {Err("Agent input is unavailable.".into())})}
@@ -29,6 +32,7 @@ pub trait Runtime:Send+Sync {
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn workspace_search<'a>(&'a self,chat_id:&'a str,checkout:&'a str,kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async move {self.0.workspace_search(&mast_next_runtime::runtime::ChatId(chat_id.into()),checkout,kind).await.map_err(|e|e.to_string())})}
     fn queue_action<'a>(&'a self,command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;
         let id=command.id.clone();let action=match command.action {QueueMutationKind::Move=>QueueAction::Move{id,to_index:command.to_index.ok_or("Queue position is required.")?},QueueMutationKind::Remove=>QueueAction::Remove{id},QueueMutationKind::SendNow=>QueueAction::SendNow{id},QueueMutationKind::SteerNow=>QueueAction::SteerNow{id}};

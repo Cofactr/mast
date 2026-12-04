@@ -2,6 +2,10 @@
 import type { AskResolution } from '../AskResolution';
 import type { Run } from '../Run';
 
+export type SearchKind = { "kind": "files", query: string, } | { "kind": "content", query: string, caseSensitive?: boolean, wholeWord?: boolean, regex?: boolean, include?: Array<string>, exclude?: Array<string>, changedFiles?: Array<string> | null, } | { "kind": "symbols", query: string, } | { "kind": "history", query: string, cursor?: number, };
+
+export type SearchRequest = { chatId: string, } & ({ "kind": "files", query: string, } | { "kind": "content", query: string, caseSensitive?: boolean, wholeWord?: boolean, regex?: boolean, include?: Array<string>, exclude?: Array<string>, changedFiles?: Array<string> | null, } | { "kind": "symbols", query: string, } | { "kind": "history", query: string, cursor?: number, });
+
 export type AnswerAsk = { askId: string, resolution: AskResolution, operationId: string, };
 
 export type StartRun = { run: Run, operationId: string, };

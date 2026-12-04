@@ -625,7 +625,7 @@ export default function NextApp() {
           cmds={cmds}
           initial={pal}
           onClose={() => setPal(false)}
-          extra={live ? (q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} /> : undefined}
+          extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />

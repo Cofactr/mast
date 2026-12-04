@@ -287,7 +287,10 @@ impl Drop for EmbeddedRuntime {
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
     async fn workspace_search(&self, id: &ChatId, checkout: &str, kind: crate::search::SearchKind) -> Result<mpsc::Receiver<Value>, RuntimeError> {
-        crate::search::search(&self.client, &self.lookup(id)?, checkout, kind).await
+        let engine_id=self.lookup(id)?;
+        let chat=self.core.workspace.chat(&engine_id).map_err(failure)?.ok_or_else(||failure("Chat is unavailable"))?;
+        let use_checkout_path=chat.cwd.as_deref()!=Some(checkout);
+        crate::search::search(&self.client, &engine_id, checkout, use_checkout_path, kind).await
     }
     // Queue controls use the envelopes in crates/ui/src/queue.rs::queue_rpc and remove_queued.
     async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError> {
