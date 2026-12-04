@@ -95,3 +95,49 @@ pub struct SetItemWorkflowStepParams {
     pub node_id: String,
     pub operation_id: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work_outline::{WorkOutlineError, WorkOutlineErrorCode, WorkOutlineSnapshot};
+    use serde_json::json;
+
+    #[test]
+    fn workflow_error_and_snapshot_wire_shapes_round_trip() {
+        let mut error =
+            WorkOutlineError::new(WorkOutlineErrorCode::WorkflowValidation, "Invalid workflow");
+        error.problems.push(WorkflowProblem {
+            code: "invalid_definition".into(),
+            node: None,
+            message: "Invalid".into(),
+        });
+        assert_eq!(
+            WorkOutlineError::from_wire_message(&error.to_wire_message()),
+            Some(error)
+        );
+        let mut snapshot = WorkOutlineSnapshot::unavailable("space", true, 1);
+        let before = snapshot.clone();
+        snapshot.workflow_definitions.push(WorkflowDefinitionView {
+            id: "workflow".into(),
+            space_id: "space".into(),
+            name: "Flow".into(),
+            version: 1,
+            definition: json!({"version":1}),
+            layout: None,
+            updated_at: 10,
+            created_by: WorkOutlineActor {
+                kind: crate::work_outline::WorkOutlineActorKind::User,
+                device_id: "device".into(),
+                chat_id: None,
+                message_id: None,
+            },
+        });
+        assert!(!before.same_content_as(&snapshot));
+        let wire = serde_json::to_value(&snapshot).unwrap();
+        assert_eq!(wire["workflowDefinitions"][0]["id"], "workflow");
+        assert_eq!(
+            serde_json::from_value::<WorkOutlineSnapshot>(wire).unwrap(),
+            snapshot
+        );
+    }
+}

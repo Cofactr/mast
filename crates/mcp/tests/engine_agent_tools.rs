@@ -685,9 +685,14 @@ async fn workflow_tools_save_attach_and_set_step() {
     assert_eq!(effective["definition"]["name"],"project");
     assert!(effective["prose"].as_str().is_some_and(|s| !s.is_empty()));
     assert!(effective["managedInstructionBlock"].as_str().is_some_and(|s| !s.is_empty()));
-    tools.call("workflow_set_item_step",json!({"itemId":project,"nodeId":"build","idempotencyKey":"set-build"})).await.unwrap();
+    let step = json!({"itemId":project,"nodeId":"build","idempotencyKey":"set-build"});
+    tools.call("workflow_set_item_step",step.clone()).await.unwrap();
     let snapshot = mast_doc::materialize_work_outline(SPACE,&core.workspace.work_outline_inputs(SPACE));
-    assert_eq!(snapshot.item(&project).unwrap().workflow_step.as_ref().unwrap().node_id,"build");
+    let stored_step = snapshot.item(&project).unwrap().workflow_step.clone().unwrap();
+    assert_eq!(stored_step.node_id,"build");
+    tools.call("workflow_set_item_step",step).await.unwrap();
+    let replayed = mast_doc::materialize_work_outline(SPACE,&core.workspace.work_outline_inputs(SPACE));
+    assert_eq!(replayed.item(&project).unwrap().workflow_step.as_ref(),Some(&stored_step));
     let error = tools.call("workflow_set_item_step",json!({"itemId":project,"nodeId":"unknown","idempotencyKey":"bad-node"})).await.unwrap_err();
     assert!(error.contains("workflowUnknownNode"),"{error}");
     admin.call(methods::WORK_OUTLINE_MUTATE, json!({"op":"createWorkItem","spaceId":SPACE,"title":"Outside","operationId":"outside-workflow"})).await.unwrap();

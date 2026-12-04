@@ -993,10 +993,13 @@ pub mod agent_tools {
 
         /// The Work Outline tools, in catalog order.
         pub const WORK_OUTLINE: [&str; 25] = [
-            WORKFLOW_SET_ITEM_STEP,
-            WORKFLOW_DEFINITION_SAVE, WORKFLOW_DEFINITION_GET, WORKFLOW_ATTACH_TO_PROJECT, WORKFLOW_PROJECT_EFFECTIVE,
             READ_CURRENT,
             READ_SUBTREE,
+            WORKFLOW_SET_ITEM_STEP,
+            WORKFLOW_DEFINITION_SAVE,
+            WORKFLOW_DEFINITION_GET,
+            WORKFLOW_ATTACH_TO_PROJECT,
+            WORKFLOW_PROJECT_EFFECTIVE,
             HEALTH,
             CREATE_CHILD,
             LINK,

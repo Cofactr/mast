@@ -81,8 +81,10 @@ pub(crate) fn materialize(
         .collect();
     definitions.sort_by(|a, b| (&a.id, a.version).cmp(&(&b.id, b.version)));
     let mut latest = BTreeMap::new();
+    let mut counts = BTreeMap::new();
     for d in &definitions {
         latest.insert(d.id.clone(), d.version);
+        *counts.entry((d.id.clone(), d.version)).or_insert(0usize) += 1;
     }
     let mut selected: BTreeSet<_> = latest.into_iter().collect();
     for item in items.iter_mut() {
@@ -124,7 +126,10 @@ pub(crate) fn materialize(
             }),
         }
     }
-    definitions.retain(|d| selected.contains(&(d.id.clone(), d.version)));
+    definitions.retain(|d| {
+        let key = (d.id.clone(), d.version);
+        selected.contains(&key) && counts.get(&key) == Some(&1)
+    });
     definitions
 }
 
@@ -186,6 +191,13 @@ impl RegistryDoc {
             ));
         }
         let versions = self.workflow_versions(&id);
+        let mut seen = BTreeSet::new();
+        if versions.iter().any(|entry| !seen.insert(entry.version)) {
+            return Err(err(
+                WorkOutlineErrorCode::WorkflowConflict,
+                "Concurrent workflow versions conflict",
+            ));
+        }
         if p.definition_id.is_some() && versions.is_empty() {
             return Err(not_found("Workflow definition not found"));
         }
@@ -268,21 +280,35 @@ impl RegistryDoc {
     ) -> Outcome<()> {
         check_operation_id(&p.operation_id)?;
         let item = self.live_item(&p.work_item_id)?;
-        let inputs = self.work_outline_inputs(&item.space_id, true);
-        let snapshot = super::materialize_work_outline(&item.space_id, &inputs);
-        let project = snapshot
-            .project_root(&p.work_item_id)
-            .ok_or_else(|| invalid("Work item is not in a project"))?;
-        let effective = project
-            .effective_workflow_definition
-            .as_ref()
-            .ok_or_else(|| {
-                err(
-                    WorkOutlineErrorCode::WorkflowConflict,
-                    "Project has no valid effective workflow",
-                )
-            })?;
-        let definition = definition(effective)?;
+        let tree = self.outline_tree(&item.space_id);
+        let mut cursor = Some(p.work_item_id.as_str());
+        let mut project = None;
+        while let Some(id) = cursor {
+            let Some(candidate) = tree.items.get(id) else {
+                break;
+            };
+            if candidate.is_project {
+                project = Some(candidate);
+                break;
+            }
+            cursor = tree.parent.get(id).and_then(|parent| parent.as_deref());
+        }
+        let project = project.ok_or_else(|| invalid("Work item is not in a project"))?;
+        let link = project.workflow.as_ref().ok_or_else(|| {
+            err(
+                WorkOutlineErrorCode::WorkflowConflict,
+                "Project has no workflow",
+            )
+        })?;
+        let base = self.workflow_version(&link.definition_id, link.version)?;
+        if base.space_id != item.space_id {
+            return Err(err(
+                WorkOutlineErrorCode::CrossSpace,
+                "Workflow definition belongs to another Space",
+            ));
+        }
+        let value = effective(&base, link.overrides.as_ref())?;
+        let definition = definition(&value)?;
         if !definition.nodes.contains_key(&p.node_id) {
             return Err(err(
                 WorkOutlineErrorCode::WorkflowUnknownNode,
@@ -552,6 +578,16 @@ mod tests {
         .unwrap_err();
         assert_eq!(conflict.code, WorkOutlineErrorCode::WorkflowConflict);
         assert_eq!(doc.project_workflow(&project).unwrap().version, 2);
+        let before = super::super::materialize_work_outline(
+            "space",
+            &doc.work_outline_inputs("space", true),
+        );
+        let restored = RegistryDoc::from_bytes(&doc.to_bytes().unwrap(), "device").unwrap();
+        let after = super::super::materialize_work_outline(
+            "space",
+            &restored.work_outline_inputs("space", true),
+        );
+        assert_eq!(before, after);
         let invalid = SaveWorkflowDefinitionParams {
             definition: json!({}),
             operation_id: "invalid".into(),
@@ -562,5 +598,52 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, WorkOutlineErrorCode::WorkflowValidation);
         assert!(!error.problems.is_empty());
+        let duplicate = doc
+            .overlay_rows(KIND_WORKFLOW_DEFINITIONS)
+            .into_iter()
+            .find(|row| row.fields.get("version") == Some(&json!(2)))
+            .unwrap();
+        doc.commit(
+            vec![Planned::upsert(
+                KIND_WORKFLOW_DEFINITIONS,
+                "concurrent-version",
+                duplicate.fields,
+            )],
+            &[],
+        )
+        .unwrap();
+        let snapshot = super::super::materialize_work_outline(
+            "space",
+            &doc.work_outline_inputs("space", true),
+        );
+        assert!(
+            !snapshot
+                .workflow_definitions
+                .iter()
+                .any(|entry| entry.id == id && entry.version == 2)
+        );
+        assert_eq!(
+            snapshot
+                .item(&project)
+                .unwrap()
+                .workflow_validation_problems[0]
+                .code,
+            "versionConflict"
+        );
+        assert_eq!(
+            doc.save_workflow_definition(&second, &actor, 30).unwrap().1,
+            2
+        );
+        let another = SaveWorkflowDefinitionParams {
+            definition_id: Some(id),
+            operation_id: "save-after-conflict".into(),
+            ..second
+        };
+        assert_eq!(
+            doc.save_workflow_definition(&another, &actor, 30)
+                .unwrap_err()
+                .code,
+            WorkOutlineErrorCode::WorkflowConflict
+        );
     }
 }

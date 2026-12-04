@@ -760,6 +760,8 @@ async fn catalog_is_well_formed() {
             && def.name != agent_tool_names::GET_USER_ACTION_REQUEST
             && def.name != agent_tool_names::READ_SUBTREE
             && def.name != agent_tool_names::HEALTH
+            && def.name != agent_tool_names::WORKFLOW_DEFINITION_GET
+            && def.name != agent_tool_names::WORKFLOW_PROJECT_EFFECTIVE
             && !WORKFLOW_PACK_TOOLS.contains(&def.name)
         {
             assert!(
@@ -773,6 +775,9 @@ async fn catalog_is_well_formed() {
                 demands_key,
                 [
                     agent_tool_names::CREATE_CHILD,
+                    agent_tool_names::WORKFLOW_DEFINITION_SAVE,
+                    agent_tool_names::WORKFLOW_ATTACH_TO_PROJECT,
+                    agent_tool_names::WORKFLOW_SET_ITEM_STEP,
                     agent_tool_names::LINK,
                     agent_tool_names::ANSWER_USER_ACTION_REQUEST,
                     agent_tool_names::PROPOSE_INSTRUCTION,
