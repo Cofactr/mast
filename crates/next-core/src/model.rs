@@ -8,6 +8,8 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub workflow_id: String,
+    #[serde(default)]
+    pub execution_root: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +53,30 @@ pub struct TicketDependency {
     pub ticket_id: String,
     pub depends_on_ticket_id: String,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RunState {
+    Queued,
+    Running,
+    Waiting,
+    Done,
+    Completed,
+    Failed,
+    Stopped,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeState {
+    Pending,
+    Planned,
+    Running,
+    Waiting,
+    Done,
+    Completed,
+    Failed,
+    Auto,
+    Stopped,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
@@ -59,8 +85,24 @@ pub struct Run {
     pub ticket_id: Option<String>,
     pub workflow_version_id: String,
     pub title: String,
-    pub state: String,
+    pub state: RunState,
     pub current_node: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
+    #[serde(default)]
+    pub parent_execution_id: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub generation: u64,
+    #[serde(default)]
+    pub loop_counts: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub elapsed_ms: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -68,8 +110,21 @@ pub struct NodeExecution {
     pub id: String,
     pub run_id: String,
     pub node_id: String,
-    pub state: String,
+    pub state: NodeState,
     pub chat: Option<ChatRef>,
+    #[serde(default)]
+    pub visit: u32,
+    #[serde(default)]
+    pub command_id: Option<String>,
+    #[serde(default)]
+    pub outcome: Option<String>,
+    #[serde(default)]
+    pub started_at: Option<String>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub deadline_ms: Option<i64>,
+    #[serde(default)]
+    pub child_run_ids: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -259,4 +314,33 @@ pub struct GlobalSnapshot {
     pub map: MapView,
     pub chats: Vec<Chat>,
     pub inbox: InboxView,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerSnapshot {
+    pub run: Run,
+    pub definition: WorkflowVersion,
+    pub executions: Vec<NodeExecution>,
+    pub asks: Vec<Ask>,
+    pub tickets: Vec<Ticket>,
+    pub dependencies: Vec<TicketDependency>,
+    pub child_runs: Vec<Run>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerTransition {
+    pub run: Run,
+    pub executions: Vec<NodeExecution>,
+    pub asks: Vec<Ask>,
+    pub child_runs: Vec<Run>,
+    #[serde(default)]
+    pub tickets: Vec<Ticket>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TransitionResult {
+    Applied,
+    Replayed,
+    Conflict,
 }

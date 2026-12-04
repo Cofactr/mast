@@ -21,6 +21,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("database schema {found} is newer than supported schema {supported}")]
     NewerSchema { found: i64, supported: i64 },
+    #[error("runner generation or ask conflict")]
+    RunnerConflict,
     #[error("{0}")]
     Invalid(String),
 }
@@ -113,6 +115,18 @@ impl Store {
         command: &T,
         f: impl FnOnce(&mut State) -> Result<String>,
     ) -> Result<()> {
+        self.change_with_result(op, command, f)
+            .and_then(|result| match result {
+                TransitionResult::Applied | TransitionResult::Replayed => Ok(()),
+                TransitionResult::Conflict => Err(Error::RunnerConflict),
+            })
+    }
+    fn change_with_result<T: Serialize>(
+        &mut self,
+        op: &str,
+        command: &T,
+        f: impl FnOnce(&mut State) -> Result<String>,
+    ) -> Result<TransitionResult> {
         if op.is_empty() {
             return Err(Error::Invalid("operation id must not be empty".into()));
         }
@@ -128,7 +142,7 @@ impl Store {
             .optional()?;
         if let Some(previous) = previous {
             return if previous == command {
-                Ok(())
+                Ok(TransitionResult::Replayed)
             } else {
                 Err(Error::Invalid(
                     "operation id reused for a different command".into(),
@@ -136,7 +150,11 @@ impl Store {
             };
         }
         let mut state = Self::load(&tx)?;
-        let project_id = f(&mut state)?;
+        let project_id = match f(&mut state) {
+            Ok(id) => id,
+            Err(Error::RunnerConflict) => return Ok(TransitionResult::Conflict),
+            Err(error) => return Err(error),
+        };
         state.revision += 1;
         tx.execute("INSERT INTO state(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json", [serde_json::to_string(&state)?])?;
         tx.execute(
@@ -158,7 +176,7 @@ impl Store {
             };
             value.is_none_or(|v| s.sender.send(v).is_ok())
         });
-        Ok(())
+        Ok(TransitionResult::Applied)
     }
     /// Insert or update a runtime chat without changing its project or ticket association.
     pub fn put_chat(&mut self, op: &str, chat: Chat) -> Result<()> {
@@ -337,7 +355,9 @@ impl Store {
                 .projects
                 .get(&run.project_id)
                 .ok_or_else(|| Error::Invalid("project not found".into()))?;
-            if s.runs.contains_key(&run.id)
+            if run.id.is_empty()
+                || run.generation != 0
+                || s.runs.contains_key(&run.id)
                 || s.versions
                     .get(&run.workflow_version_id)
                     .is_none_or(|v| v.workflow_id != p.workflow_id)
@@ -350,6 +370,84 @@ impl Store {
             }
             s.runs.insert(run.id.clone(), run.clone());
             Ok(run.project_id.clone())
+        })
+    }
+    pub fn runner_snapshot(&self, run_id: &str) -> Result<RunnerSnapshot> {
+        let state = Self::load(&self.db)?;
+        let run = state
+            .runs
+            .get(run_id)
+            .ok_or_else(|| Error::Invalid("run not found".into()))?
+            .clone();
+        let definition = state
+            .versions
+            .get(&run.workflow_version_id)
+            .ok_or_else(|| Error::Invalid("run workflow version not found".into()))?
+            .clone();
+        let project = state.project(&run.project_id)?;
+        Ok(RunnerSnapshot {
+            executions: state
+                .executions
+                .values()
+                .filter(|execution| execution.run_id == run_id)
+                .cloned()
+                .collect(),
+            asks: state
+                .asks
+                .values()
+                .filter(|ask| ask.run_id.as_deref() == Some(run_id))
+                .cloned()
+                .collect(),
+            tickets: project.tickets,
+            dependencies: project.dependencies,
+            child_runs: state
+                .runs
+                .values()
+                .filter(|child| child.parent_run_id.as_deref() == Some(run_id))
+                .cloned()
+                .collect(),
+            run,
+            definition,
+        })
+    }
+    pub fn resumable_runs(&self) -> Result<Vec<Run>> {
+        Ok(Self::load(&self.db)?
+            .runs
+            .into_values()
+            .filter(|run| {
+                matches!(
+                    run.state,
+                    RunState::Queued | RunState::Running | RunState::Waiting
+                )
+            })
+            .collect())
+    }
+    pub fn apply_runner_transition(
+        &mut self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult> {
+        let payload = ("apply_runner_transition", expected_generation, &transition);
+        self.change_with_result(operation_id, &payload, |state| {
+            state.apply_runner_transition(expected_generation, &transition, None)
+        })
+    }
+    pub fn expire_ask_and_transition(
+        &mut self,
+        operation_id: &str,
+        ask_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+    ) -> Result<TransitionResult> {
+        let payload = (
+            "expire_ask_and_transition",
+            ask_id,
+            expected_generation,
+            &transition,
+        );
+        self.change_with_result(operation_id, &payload, |state| {
+            state.apply_runner_transition(expected_generation, &transition, Some(ask_id))
         })
     }
     pub fn advance_node(&mut self, op: &str, execution: NodeExecution) -> Result<()> {
@@ -366,6 +464,10 @@ impl Store {
                 return Err(Error::Invalid("execution identity changed".into()));
             }
             run.current_node = Some(execution.node_id.clone());
+            run.generation = run
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
             let id = run.project_id.clone();
             s.executions.insert(execution.id.clone(), execution.clone());
             Ok(id)
@@ -402,6 +504,16 @@ impl Store {
                 return Err(Error::Invalid("resolution is not an ask option".into()));
             }
             ask.resolution = Some(resolution.clone());
+            if let Some(run_id) = &ask.run_id {
+                let run = s
+                    .runs
+                    .get_mut(run_id)
+                    .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+                run.generation = run
+                    .generation
+                    .checked_add(1)
+                    .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            }
             Ok(ask.project_id.clone())
         })
     }
@@ -491,6 +603,156 @@ impl Store {
     }
 }
 impl State {
+    fn apply_runner_transition(
+        &mut self,
+        expected: u64,
+        transition: &RunnerTransition,
+        expire_ask: Option<&str>,
+    ) -> Result<String> {
+        let updated = &transition.run;
+        let previous = self
+            .runs
+            .get(&updated.id)
+            .ok_or_else(|| Error::Invalid("run not found".into()))?;
+        if previous.generation != expected {
+            return Err(Error::RunnerConflict);
+        }
+        if updated.generation
+            != expected
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?
+            || updated.project_id != previous.project_id
+            || updated.ticket_id != previous.ticket_id
+            || updated.workflow_version_id != previous.workflow_version_id
+            || updated.parent_run_id != previous.parent_run_id
+            || updated.parent_execution_id != previous.parent_execution_id
+            || updated.cwd != previous.cwd
+            || matches!(
+                previous.state,
+                RunState::Done | RunState::Completed | RunState::Failed | RunState::Stopped
+            )
+        {
+            return Err(Error::Invalid("invalid runner transition".into()));
+        }
+        let project_id = previous.project_id.clone();
+        let mut execution_ids = std::collections::HashSet::new();
+        for execution in &transition.executions {
+            if execution.run_id != updated.id
+                || execution.id.is_empty()
+                || !execution_ids.insert(&execution.id)
+                || self.executions.get(&execution.id).is_some_and(|old| {
+                    old.run_id != execution.run_id
+                        || old.node_id != execution.node_id
+                        || old.visit != execution.visit
+                })
+            {
+                return Err(Error::Invalid("invalid execution transition".into()));
+            }
+        }
+        let mut ask_ids = std::collections::HashSet::new();
+        for ask in &transition.asks {
+            if ask.id.is_empty()
+                || !ask_ids.insert(&ask.id)
+                || ask.project_id != project_id
+                || ask.run_id.as_deref() != Some(&updated.id)
+                || ask.resolution.is_some()
+                || self.asks.get(&ask.id).is_some_and(|old| {
+                    old.project_id != ask.project_id
+                        || old.run_id != ask.run_id
+                        || old.ticket_id != ask.ticket_id
+                        || old.node_id != ask.node_id
+                })
+            {
+                return Err(Error::Invalid("invalid or duplicate runner ask".into()));
+            }
+        }
+        let mut child_ids = std::collections::HashSet::new();
+        for child in &transition.child_runs {
+            if child.id.is_empty()
+                || !child_ids.insert(&child.id)
+                || self.runs.get(&child.id).is_some_and(|old| {
+                    old.project_id != child.project_id
+                        || old.ticket_id != child.ticket_id
+                        || old.workflow_version_id != child.workflow_version_id
+                        || old.parent_run_id != child.parent_run_id
+                        || old.parent_execution_id != child.parent_execution_id
+                })
+                || child.parent_run_id.as_deref() != Some(&updated.id)
+                || child.project_id != project_id
+                || child.workflow_version_id != updated.workflow_version_id
+                || child.generation != 0
+                || child.ticket_id.as_ref().is_some_and(|id| {
+                    self.tickets
+                        .get(id)
+                        .is_none_or(|ticket| ticket.project_id != project_id)
+                })
+            {
+                return Err(Error::Invalid("invalid or duplicate child run".into()));
+            }
+        }
+        let mut ticket_ids = std::collections::HashSet::new();
+        for ticket in &transition.tickets {
+            let old = self
+                .tickets
+                .get(&ticket.id)
+                .ok_or_else(|| Error::Invalid("transition ticket not found".into()))?;
+            if !ticket_ids.insert(&ticket.id)
+                || updated.ticket_id.as_deref() != Some(&ticket.id)
+                || ticket.project_id != project_id
+                || ticket.project_id != old.project_id
+                || ticket.created_at != old.created_at
+            {
+                return Err(Error::Invalid("invalid transition ticket".into()));
+            }
+        }
+        if let Some(ask_id) = expire_ask {
+            let ask = self
+                .asks
+                .get_mut(ask_id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.run_id.as_deref() != Some(&updated.id) || ask.resolution.is_some() {
+                return Err(Error::RunnerConflict);
+            }
+            let outcome = ask
+                .node_id
+                .as_ref()
+                .and_then(|node| {
+                    self.versions
+                        .get(&updated.workflow_version_id)?
+                        .definition
+                        .nodes
+                        .get(node)?
+                        .timeout
+                        .as_ref()
+                        .map(|timeout| timeout.outcome.clone())
+                })
+                .unwrap_or_else(|| "timeout".into());
+            ask.resolution = Some(AskResolution {
+                key: outcome,
+                label: "Timed out".into(),
+                by: "system".into(),
+            });
+        }
+        self.runs.insert(updated.id.clone(), updated.clone());
+        for execution in &transition.executions {
+            self.executions
+                .insert(execution.id.clone(), execution.clone());
+        }
+        for ask in &transition.asks {
+            self.asks
+                .entry(ask.id.clone())
+                .or_insert_with(|| ask.clone());
+        }
+        for child in &transition.child_runs {
+            self.runs
+                .entry(child.id.clone())
+                .or_insert_with(|| child.clone());
+        }
+        for ticket in &transition.tickets {
+            self.tickets.insert(ticket.id.clone(), ticket.clone());
+        }
+        Ok(project_id)
+    }
     fn project(&self, id: &str) -> Result<ProjectSnapshot> {
         let project = self
             .projects
@@ -696,7 +958,7 @@ impl State {
                 running_count: self
                     .runs
                     .values()
-                    .filter(|r| r.project_id == project.id && r.state == "running")
+                    .filter(|r| r.project_id == project.id && r.state == RunState::Running)
                     .count(),
             });
             if !asks.is_empty() {

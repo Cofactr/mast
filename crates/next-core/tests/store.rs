@@ -13,6 +13,7 @@ fn setup(dir: &std::path::Path) -> Store {
                 id: "p".into(),
                 name: "Warehouse".into(),
                 workflow_id: "w".into(),
+                execution_root: None,
             },
             Workflow {
                 id: "w".into(),
@@ -135,6 +136,7 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
                 id: pid.clone(),
                 name: format!("Project {p}"),
                 workflow_id: wid.clone(),
+                execution_root: None,
             },
             Workflow {
                 id: wid.clone(),
@@ -237,8 +239,15 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         ticket_id: Some("ENG-2".into()),
         workflow_version_id: "v1".into(),
         title: "Build".into(),
-        state: "running".into(),
+        state: RunState::Running,
         current_node: None,
+        cwd: None,
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
     };
     s.start_run("run-op", run.clone()).unwrap();
     s.start_run("run-op", run).unwrap();
@@ -246,10 +255,16 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         id: "execution".into(),
         run_id: "run".into(),
         node_id: "implement".into(),
-        state: "running".into(),
+        state: NodeState::Running,
         chat: Some(ChatRef {
             chat_id: "engine-chat".into(),
         }),
+        visit: 0,
+        command_id: None,
+        outcome: None,
+        started_at: None,
+        deadline_ms: None,
+        child_run_ids: vec![],
     };
     s.advance_node("node-op", execution.clone()).unwrap();
     s.advance_node("node-op", execution).unwrap();
@@ -384,4 +399,198 @@ fn chats_and_map_layout_persist_and_notify_subscribers() {
     let store = Store::open(dir.path()).unwrap();
     assert_eq!(store.global_snapshot().unwrap().map.layout, layout);
     assert_eq!(store.project_snapshot("p").unwrap().chats, vec![chat]);
+}
+
+#[test]
+fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let run = Run {
+        id: "runner".into(),
+        project_id: "p".into(),
+        ticket_id: Some("ENG-1".into()),
+        workflow_version_id: "v1".into(),
+        title: "Build".into(),
+        state: RunState::Running,
+        current_node: Some("ask-pr".into()),
+        cwd: Some("/workspace".into()),
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+    };
+    store.start_run("start", run.clone()).unwrap();
+    let mut raised = ask();
+    raised.run_id = Some(run.id.clone());
+    let execution = NodeExecution {
+        id: "visit".into(),
+        run_id: run.id.clone(),
+        node_id: "ask-pr".into(),
+        state: NodeState::Waiting,
+        chat: None,
+        visit: 1,
+        command_id: None,
+        outcome: None,
+        started_at: None,
+        deadline_ms: Some(1000),
+        child_run_ids: vec![],
+    };
+    let mut waiting = run.clone();
+    waiting.generation = 1;
+    waiting.state = RunState::Waiting;
+    let mut board_ticket = ticket();
+    board_ticket.node_id = Some("ask-pr".into());
+    board_ticket.status = TicketStatus::Waiting;
+    let transition = RunnerTransition {
+        run: waiting.clone(),
+        executions: vec![execution],
+        asks: vec![raised],
+        child_runs: vec![],
+        tickets: vec![board_ticket],
+    };
+    assert_eq!(
+        store
+            .apply_runner_transition("wait", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("wait", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("stale", 0, transition)
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    let snapshot = store.runner_snapshot("runner").unwrap();
+    assert_eq!(snapshot.executions.len(), 1);
+    assert_eq!(snapshot.asks.len(), 1);
+    assert_eq!(snapshot.tickets[0].node_id.as_deref(), Some("ask-pr"));
+    assert_eq!(snapshot.tickets[0].status, TicketStatus::Waiting);
+    assert_eq!(snapshot.run.generation, 1);
+    store
+        .resolve_ask(
+            "human",
+            "a",
+            AskResolution {
+                key: "yes".into(),
+                label: "Approve".into(),
+                by: "Michael".into(),
+            },
+        )
+        .unwrap();
+    let mut expired = waiting;
+    expired.generation = 2;
+    expired.state = RunState::Completed;
+    let timeout = RunnerTransition {
+        run: expired,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        tickets: vec![],
+    };
+    assert_eq!(
+        store
+            .expire_ask_and_transition("timeout", "a", 1, timeout)
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    let snapshot = store.runner_snapshot("runner").unwrap();
+    assert_eq!(snapshot.run.generation, 2);
+    assert_eq!(snapshot.asks[0].resolution.as_ref().unwrap().by, "Michael");
+    assert_eq!(snapshot.run.state, RunState::Waiting);
+    drop(store);
+    assert_eq!(
+        Store::open(dir.path())
+            .unwrap()
+            .runner_snapshot("runner")
+            .unwrap()
+            .run
+            .generation,
+        2
+    );
+}
+
+#[test]
+fn runner_timeout_uses_declared_outcome_and_replays() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let mut definition = mast_workflow::parse_definition(include_str!(
+        "../../workflow/tests/fixtures/cofactr-project.json"
+    ))
+    .unwrap();
+    definition.nodes.get_mut("ask-pr").unwrap().timeout = Some(mast_workflow::Timeout {
+        after: "1h".into(),
+        outcome: "expired".into(),
+    });
+    store
+        .add_workflow_version(
+            "version",
+            "p",
+            WorkflowVersion {
+                id: "v2".into(),
+                workflow_id: "w".into(),
+                definition,
+                layout: None,
+            },
+        )
+        .unwrap();
+    let run = Run {
+        id: "run".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        workflow_version_id: "v2".into(),
+        title: "Run".into(),
+        state: RunState::Waiting,
+        current_node: Some("ask-pr".into()),
+        cwd: Some("/workspace".into()),
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+    };
+    store.start_run("run", run.clone()).unwrap();
+    let mut question = ask();
+    question.ticket_id = None;
+    question.run_id = Some(run.id.clone());
+    store.raise_ask("ask", question).unwrap();
+    let mut updated = run;
+    updated.generation = 1;
+    updated.state = RunState::Completed;
+    let transition = RunnerTransition {
+        run: updated,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        tickets: vec![],
+    };
+    assert_eq!(
+        store
+            .expire_ask_and_transition("expire", "a", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .expire_ask_and_transition("expire", "a", 0, transition)
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    let snapshot = store.runner_snapshot("run").unwrap();
+    let resolution = snapshot.asks[0].resolution.as_ref().unwrap();
+    assert_eq!(
+        (&*resolution.key, &*resolution.label, &*resolution.by),
+        ("expired", "Timed out", "system")
+    );
+    assert_eq!(snapshot.run.state, RunState::Completed);
+    assert!(store.resumable_runs().unwrap().is_empty());
 }

@@ -17,7 +17,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TicketStatus,
         TicketDependency,
         Run,
+        RunState,
         NodeExecution,
+        NodeState,
         AskOption,
         AskResolution,
         Ask,
@@ -39,6 +41,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MapView,
         ProjectSnapshot,
         GlobalSnapshot,
+        RunnerSnapshot,
+        RunnerTransition,
+        TransitionResult,
         mast_workflow::Problem
     );
     Ok(())
