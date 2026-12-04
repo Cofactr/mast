@@ -329,10 +329,16 @@ async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
     async fn workspace_search(&self, id: &ChatId, checkout: &str, kind: crate::search::SearchKind) -> Result<mpsc::Receiver<Value>, RuntimeError> {
-        let engine_id=self.lookup(id)?;
-        let chat=self.core.workspace.chat(&engine_id).map_err(failure)?.ok_or_else(||failure("Chat is unavailable"))?;
-        let use_checkout_path=chat.cwd.as_deref()!=Some(checkout);
-        crate::search::search(&self.client, &engine_id, checkout, use_checkout_path, kind).await
+        self.lookup(id)?;
+        let space_id={
+            // Serialize lookup and creation across the four simultaneous searches.
+            let _guard=self.mapping.lock().unwrap_or_else(|error|error.into_inner());
+            let space_id=derive_id(&format!("search-space:{checkout}"));
+            let spaces=self.core.workspace.read_spaces().map_err(failure)?;
+            let existing=spaces.iter().find(|space|space.device_id==self.core.device_id && space.path==checkout).map(|space|space.id.clone());
+            match existing {Some(id)=>id,None=>{self.core.workspace.create_space(&space_id,&self.core.device_id,checkout,Some("Mast Next search".into()),false).map_err(failure)?;space_id}}
+        };
+        crate::search::search(self.client.clone(), &space_id, checkout, kind).await
     }
     // Queue controls use the envelopes in crates/ui/src/queue.rs::queue_rpc and remove_queued.
     async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError> {

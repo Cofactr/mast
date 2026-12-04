@@ -1,17 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { busiest, open } from "./next-helpers";
+import { open } from "./next-helpers";
 
-test("searches the selected chat's checkout and clears results when the query changes", async ({page,request}) => {
-  const response=await request.get(`http://127.0.0.1:5186/next/projects/${busiest.id}`, {headers:{Origin:"http://127.0.0.1:5184"}});
-  expect(response.ok()).toBeTruthy();
-  const fixture=await response.json();
-  const chat=fixture.chats.find((entry: {ticketId:string|null})=>entry.ticketId)!;
-  expect(chat).toBeTruthy();
+test("searches the selected chat's checkout and clears results when the query changes", async ({page}) => {
   await open(page);
   await page.getByTestId("next-app").focus();
   await page.keyboard.press("Control+k");
-  await page.getByTestId("palette-input").fill(chat.name);
-  await page.getByTestId(`cmd-chat-${chat.id}`).click();
+  await page.getByTestId("palette-input").fill("Build the ticket");
+  await page.locator('[data-testid^="cmd-chat-"]').filter({hasText:"Build the ticket"}).first().click();
   await expect(page.getByTestId("pane-chat")).toBeVisible();
   await page.getByTestId("next-app").focus();
   await page.keyboard.press("Control+k");

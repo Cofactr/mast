@@ -34,8 +34,6 @@ pub trait Runtime:Send+Sync {
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
     fn workspace_search<'a>(&'a self,chat_id:&'a str,checkout:&'a str,kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async move {self.0.workspace_search(&mast_next_runtime::runtime::ChatId(chat_id.into()),checkout,kind).await.map_err(|e|e.to_string())})}
-    fn queue_action<'a>(&'a self,command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async move {
-        use mast_next_runtime::runtime::QueueAction;
     fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
         let action=match command.action {QueueEditKind::Begin=>QueueAction::BeginEdit{id,editor_instance_id:command.editor_instance_id.clone().ok_or("Editor identity is required.")?},QueueEditKind::Renew=>QueueAction::RenewEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?},QueueEditKind::Commit|QueueEditKind::Cancel|QueueEditKind::Discard=>QueueAction::FinishEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?,action:match command.action {QueueEditKind::Commit=>"commit",QueueEditKind::Cancel=>"cancel",_=>"discard"}.into(),text:command.text.clone()}};
