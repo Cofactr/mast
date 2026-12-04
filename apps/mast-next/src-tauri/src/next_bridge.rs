@@ -21,13 +21,16 @@ impl Runtime for EmbeddedAdapter {
         let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
         let rows=tokio::time::timeout(std::time::Duration::from_secs(10),chats.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
         let chat=rows.into_iter().find(|chat|chat.id==command.chat_id && !chat.archived).ok_or("Chat is unavailable.")?;
-        let cwd=chat.cwd.ok_or("Chat working directory is unavailable.")?;
-        let config=chat.config;
-        let request=mast_proto::RunRequest {prompt:command.text.trim().to_owned(),harness:config.as_ref().map(|c|c.harness),model:config.as_ref().and_then(|c|c.model.clone()),reasoning:config.as_ref().and_then(|c|c.reasoning),model_options:config.as_ref().map(|c|c.model_options.clone()).unwrap_or_default(),cwd,sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:config.as_ref().is_some_and(|c|c.auto_approve),resume:None,attachments:vec![],worktree:None,instructions:None};
-        if request.prompt.is_empty(){return Err("Message is empty.".into())}
+        let request=composer_request(chat,&command.text)?;
         self.0.send_message(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id,request,command.operation_id.clone()).await.map(|_|()).map_err(|e|e.to_string())
     })}
     fn interrupt<'a>(&'a self,command:&'a Interrupt)->RuntimeFuture<'a> {Box::pin(async move {self.0.interrupt(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id).await.map(|_|()).map_err(|e|e.to_string())})}
+}
+fn composer_request(chat:mast_proto::Chat,text:&str)->Result<mast_proto::RunRequest,String> {
+    let cwd=chat.cwd.ok_or("Chat working directory is unavailable.")?;
+    let config=chat.config.ok_or("Chat model configuration is unavailable.")?;
+    let prompt=text.trim().to_owned();if prompt.is_empty(){return Err("Message is empty.".into())}
+    Ok(mast_proto::RunRequest {prompt,harness:Some(config.harness),model:config.model,reasoning:config.reasoning,model_options:config.model_options,cwd,sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:config.auto_approve,resume:None,attachments:vec![],worktree:None,instructions:None})
 }
 pub struct UnavailableRuntime;
 impl Runtime for UnavailableRuntime {
@@ -137,5 +140,17 @@ impl NextBridge {
         let disks=sysinfo::Disks::new_with_refreshed_list();
         let free=disks.list().iter().find(|disk|disk.mount_point()==Path::new("/")).map(|disk|disk.available_space());
         json!({"working":running,"waiting":0,"idle":0,"cpuPercent":system.global_cpu_usage(),"memoryUsedBytes":system.used_memory(),"memoryTotalBytes":system.total_memory(),"diskFreeBytes":free,"accounts":[]})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn composer_uses_stored_model_and_refuses_missing_config() {
+        let mut chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":null,"archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":"high","sandbox":"workspace-write","modelOptions":{"mode":"fast"},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
+        let request=composer_request(chat.clone()," Hello ").unwrap();
+        assert_eq!(request.harness,Some(mast_proto::HarnessId::Codex));assert_eq!(request.model.as_deref(),Some("model-a"));assert_eq!(request.model_options["mode"],"fast");assert_eq!(request.prompt,"Hello");
+        chat.config=None;assert!(composer_request(chat,"Hello").unwrap_err().contains("configuration is unavailable"));
     }
 }
