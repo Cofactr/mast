@@ -355,7 +355,7 @@ pub fn prepare_decision(request:&UserActionRequestView, option_id:&str, note:Opt
     let operation_id=decision_operation_id(&request.id,revision,option_id,Some(supplied_note)).map_err(|e|e.to_string())?;
     let values=match selected {Some(id)=>json!({"action":outcome,"optionId":id}),None=>json!({"action":outcome})};
     let mutation=WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
-        outcome:Some(outcome.into()),values:Some(values),via:Some("card".into()),user_action_request_id:request.id.clone(),note:(!note.is_empty()).then_some(note.clone()),answer:None,operation_id:mast_proto::derive_id(&operation_id,"reply-resolve"),
+        outcome:Some(outcome.into()),values:Some(values),via:Some("card".into()),user_action_request_id:request.id.clone(),note:(!note.is_empty()).then_some(note.clone()),answer:None,expected_revision:None,operation_id:mast_proto::derive_id(&operation_id,"reply-resolve"),
     });
     let label=match message_outcome {"approved"=>"Approved","declined"=>"Declined","changesRequested"=>"Changes requested","dismissed"=>"Dismissed","chosen"=>"Chosen",_=>"Answered"};
     let decision=if note.is_empty(){format!("{label} in Mast by you (request {})",request.id)}else{format!("{label} in Mast by you (request {}): {note}",request.id)};

@@ -8,6 +8,7 @@ publish = false
 [workspace]
 
 [dependencies]
+mast-next-core = { path = "../../../crates/next-core" }
 mast-rpc = { path = "../../../crates/rpc" }
 mast-proto = { path = "../../../crates/proto" }
 mast-doc = { path = "../../../crates/doc" }

@@ -1,0 +1,73 @@
+//! Independent Mast Next store and its explicitly classified commands.
+#[path="next_policy.rs"]
+mod policy;
+use std::{future::Future, path::{Path,PathBuf}, pin::Pin, sync::{Arc,Mutex}};
+use mast_next_core::{AskResolution,Change,GlobalSnapshot,ProjectSnapshot,Run,Store};
+use serde::{Deserialize,Serialize};
+use serde_json::json;
+use policy::WritePolicy;
+
+type RuntimeFuture<'a> = Pin<Box<dyn Future<Output=Result<(),String>> + Send + 'a>>;
+/// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
+pub trait Runtime:Send+Sync {
+    fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
+    fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
+}
+pub struct UnavailableRuntime;
+impl Runtime for UnavailableRuntime {
+    fn send_message<'a>(&'a self,_:&'a SendMessage)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
+    fn interrupt<'a>(&'a self,_:&'a Interrupt)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
+}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct AnswerAsk {pub ask_id:String,pub resolution:AskResolution,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct StartRun {pub run:Run,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct Interrupt {pub chat_id:String,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+#[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
+pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt)}
+#[derive(Debug,Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct CommandError {pub code:&'static str,pub message:String}
+fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
+fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:message.into()}}
+
+pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,directory:PathBuf}
+impl NextBridge {
+    pub fn open(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>)->Result<Self,String>{
+        let directory=directory.as_ref().to_path_buf();
+        let store=Store::open(&directory).map_err(|e|e.to_string())?;
+        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,directory})
+    }
+    pub fn open_default()->Result<Self,String>{Self::open(mast_next_core::data_dir().map_err(|e|e.to_string())?,Arc::new(UnavailableRuntime))}
+    pub fn global(&self)->Result<GlobalSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.global_snapshot().map_err(|e|e.to_string())}
+    pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
+    pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}
+    pub fn watch_project(&self,id:&str)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_project(id).map_err(|e|e.to_string())}
+    pub async fn set_read_only(&self,value:bool)->Result<(),String>{let mut policy=self.policy.lock().await;let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;policy.set_read_only(value).map_err(|e|e.to_string())}
+    pub async fn read_only(&self)->bool {self.policy.lock().await.read_only()}
+    pub async fn execute(&self,command:Command)->Result<serde_json::Value,CommandError>{
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
+        let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
+        policy.require_writable().map_err(refused)?;
+        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id)};
+        if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
+        if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
+        policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
+        match &command {
+            Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
+            Command::StartRun(v)=>self.store.lock().map_err(failed)?.start_run(op,v.run.clone()).map_err(failed)?,
+            Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
+            Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
+        }
+        policy.audit(&json!({"event":"commandCompleted","command":name,"operationId":op})).map_err(failed)?;
+        Ok(json!({"status":"done"}))
+    }
+}

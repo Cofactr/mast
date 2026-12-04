@@ -1,0 +1,36 @@
+use std::{sync::{Arc,Mutex},future::Future,pin::Pin};
+use mast_next_core::{Ask,AskOption,AskResolution,Change,Project,Workflow,WorkflowVersion};
+use mast_next_shell::next_bridge::{AnswerAsk,Command,Interrupt,NextBridge,Runtime,SendMessage};
+use serde_json::json;
+
+#[derive(Default)]
+struct FakeRuntime {calls:Mutex<Vec<String>>}
+impl Runtime for FakeRuntime {
+    fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
+    fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+}
+fn seed(path:&std::path::Path) {
+    let mut store=mast_next_core::Store::open(path).unwrap();
+    let definition=serde_json::from_value(json!({"version":1,"name":"sample","title":"Sample","trigger":{"kind":"manual"},"start":"work","nodes":{"work":{"kind":"end","title":"Work"}},"edges":[]})).unwrap();
+    store.create_project("project",Project{id:"project-a".into(),name:"Example".into(),workflow_id:"workflow-a".into()},Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
+    store.raise_ask("ask",Ask{id:"ask-a".into(),project_id:"project-a".into(),ticket_id:None,run_id:None,node_id:None,kind:"choose".into(),title:"Proceed?".into(),detail:"Choose".into(),options:vec![AskOption{key:"yes".into(),label:"Yes".into(),danger:false,primary:true}],resolution:None}).unwrap();
+}
+#[tokio::test]
+async fn snapshots_and_guarded_commands_use_the_independent_store() {
+    let dir=tempfile::tempdir().unwrap();seed(dir.path());
+    let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    let global=bridge.watch_global().unwrap();let project=bridge.watch_project("project-a").unwrap();
+    assert!(matches!(global.recv().unwrap(),Change::Global(_)));assert!(matches!(project.recv().unwrap(),Change::Project(_)));
+    let answer=||Command::AnswerAsk(AnswerAsk{ask_id:"ask-a".into(),operation_id:"answer-a".into(),resolution:AskResolution{key:"yes".into(),label:"Yes".into(),by:"user".into()}});
+    assert_eq!(bridge.execute(answer()).await.unwrap_err().code,"readOnly");
+    bridge.set_read_only(false).await.unwrap();
+    bridge.execute(answer()).await.unwrap();bridge.execute(answer()).await.unwrap();
+    assert!(matches!(global.try_recv().unwrap(),Change::Global(_)));assert!(matches!(project.try_recv().unwrap(),Change::Project(_)));assert!(global.try_recv().is_err());
+    assert!(bridge.project("project-a").unwrap().asks[0].resolution.is_some());
+    bridge.execute(Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()})).await.unwrap();
+    let stop=||Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()});
+    assert_eq!(bridge.execute(stop()).await.unwrap()["status"],"confirmationRequired");bridge.execute(stop()).await.unwrap();
+    assert_eq!(*runtime.calls.lock().unwrap(),vec!["send:chat-a:Hello","interrupt:chat-a"]);
+    bridge.set_read_only(true).await.unwrap();assert_eq!(bridge.execute(stop()).await.unwrap_err().code,"readOnly");
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("commandCompleted"));
+}

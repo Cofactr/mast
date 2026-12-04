@@ -2709,6 +2709,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-next-core"
+version = "0.2.82"
+dependencies = [
+ "mast-workflow",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mast-next-shell"
 version = "0.1.0"
 dependencies = [
@@ -2717,6 +2728,7 @@ dependencies = [
  "dirs",
  "futures",
  "mast-doc",
+ "mast-next-core",
  "mast-proto",
  "mast-rpc",
  "serde",
@@ -2781,6 +2793,16 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "mast-workflow"
+version = "0.2.82"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
