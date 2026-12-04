@@ -1,5 +1,5 @@
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -37,6 +37,15 @@ async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
   return result as ItemActionResult;
 }
 export const engineApi = {
+  retryErroredTurn: async (chatId: string, errorEntryId: string): Promise<RetryErroredTurnResult> => {
+    const input = { chatId, errorEntryId };
+    const native = tauri();
+    if (native) return native.core.invoke<RetryErroredTurnResult>("retry_errored_turn", input);
+    const response = await fetch(`${base}/chats/retry-errored-turn`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const result = await response.json() as RetryErroredTurnResult | ActionFailure;
+    if (!response.ok) throw result as ActionFailure;
+    return result as RetryErroredTurnResult;
+  },
   setItemStatus: (itemId: string, status: "active" | "completed", operationId: string): Promise<ItemActionResult> => itemAction({ type: "setStatus", itemId, status, operationId }),
   createChildItem: (parentId: string, title: string, operationId: string): Promise<ItemActionResult> => itemAction({ type: "createChild", parentId, title, operationId }),
   renameItem: (itemId: string, title: string, operationId: string): Promise<ItemActionResult> => itemAction({ type: "rename", itemId, title, operationId }),

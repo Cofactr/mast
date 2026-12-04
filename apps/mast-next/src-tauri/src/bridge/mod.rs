@@ -324,6 +324,30 @@ impl Bridge {
         Ok(serde_json::json!({"status":"stopped"}))
     }
 
+    /// GPUI exposes retry for the latest eligible error and dispatches this
+    /// payload in crates/ui/src/shell/right_surfaces.rs `on_transcript_event`.
+    pub async fn retry_errored_turn(&self,chat_id:&str,error_entry_id:&str) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let device={let state=self.state.read().await;
+            if !state.sessions.iter().any(|session|session.chat_id==chat_id && session.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
+            state.chats.iter().find(|chat|chat.id==chat_id && !chat.archived).map(|chat|chat.device_id.clone()).ok_or("Chat is unavailable.")?
+        };
+        let transcript=tokio::time::timeout(std::time::Duration::from_secs(5),self.transcript(chat_id)).await.map_err(|_|"Timed out reading the chat.".to_string())?.map_err(|e|e.to_string())?;
+        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(transcript["messages"].clone()).map_err(|e|e.to_string())?;
+        let latest=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::User || entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Error {..})));
+        let error=latest.filter(|entry|entry.id==error_entry_id && entry.role!=mast_doc::MessageRole::User).and_then(|entry|entry.parts.iter().rev().find_map(|part|match part {mast_doc::MessagePart::Error {message,..}=>Some(message),_=>None})).ok_or("The error is no longer retryable.")?;
+        if !actions::retryable_turn_error(error) {return Err("This error cannot be retried here.".into())}
+        policy.audit(&serde_json::json!({"event":"retryErroredTurnAttempt","chatId":chat_id,"errorEntryId":error_entry_id})).map_err(|e|e.to_string())?;
+        let client=self.client.read().await.clone();
+        let value=client.call(actions::write_method(actions::WriteOperation::RetryErroredTurn,false),serde_json::json!({"chatId":chat_id,"errorEntryId":error_entry_id,"targetDeviceId":device})).await.map_err(|e|format!("Retry failed: {e}"))?;
+        let retried=value.get("retried").and_then(Value::as_bool).ok_or("Retry returned an invalid result.")?;
+        policy.audit(&serde_json::json!({"event":"retryErroredTurnResult","chatId":chat_id,"errorEntryId":error_entry_id,"retried":retried})).map_err(|e|format!("Retry completed but audit failed: {e}"))?;
+        Ok(serde_json::json!({"retried":retried}))
+    }
+
     /// Mirrors the last-assistant-entry selection and RespondInput command in
     /// crates/ui/src/composer/question_wizard.rs `wizard_finish`.
     pub async fn respond_to_input(&self,chat_id:&str,request_id:&str,answers:Vec<mast_proto::UserInputAnswer>) -> Result<Value,String> {

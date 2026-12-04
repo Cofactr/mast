@@ -160,6 +160,7 @@ export interface ComposerAttachment { uploadId: string; fileName: string; data: 
 export interface SendMessageInput { chatId: string; text: string; messageId: string; attachments?: ComposerAttachment[] }
 export interface SendMessageResult { status: "sent" | "queued" }
 export interface InterruptChatResult { status: "confirmationRequired" | "stopped" }
+export interface RetryErroredTurnResult { retried: boolean }
 export interface UserInputAnswer { questionId: string; labels: string[] }
 export interface RespondToInput { chatId: string; requestId: string; answers: UserInputAnswer[] }
 export interface RespondToInputResult { status: "sent" }

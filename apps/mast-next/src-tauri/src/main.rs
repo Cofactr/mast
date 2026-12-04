@@ -76,6 +76,11 @@ async fn interrupt_chat(state:State<'_,BridgeState>,chat_id:String) -> Result<Va
     bridge.interrupt_chat(&chat_id).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
+async fn retry_errored_turn(state:State<'_,BridgeState>,chat_id:String,error_entry_id:String) -> Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
+    bridge.retry_errored_turn(&chat_id,&error_entry_id).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
+}
+#[tauri::command]
 async fn respond_to_input(state:State<'_,BridgeState>,chat_id:String,request_id:String,answers:Vec<mast_proto::UserInputAnswer>) -> Result<Value,Value> {
     let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
     bridge.respond_to_input(&chat_id,&request_id,answers).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
@@ -139,7 +144,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

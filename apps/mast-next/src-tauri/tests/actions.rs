@@ -5,9 +5,9 @@ use mast_next_shell::bridge::{Bridge,actions};
 use mast_rpc::{methods,RpcError,RpcReply,RpcService};
 use serde_json::{json,Value};
 
-struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool, configless:bool }
+struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool, configless:bool, errored:bool }
 impl FakeEngine {
-    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy,configless:false}}
+    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy,configless:false,errored:false}}
     fn revision(&self)->String {
         let snapshot:mast_proto::WorkOutlineSnapshot=serde_json::from_value(self.outline.lock().unwrap().clone()).unwrap();
         actions::request_revision(&snapshot.user_action_requests[0]).unwrap()
@@ -25,14 +25,15 @@ impl RpcService for FakeEngine {
             methods::CREATE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.fail_start.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("validation failed".into()))}return Ok(RpcReply::Value(json!({"chatId":"chat-new","messageId":"msg-new","commandId":"cmd-new","executionRoot":"/example","state":"queued"})))},
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":if self.configless {Value::Null} else {json!({"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false})},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
-            methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
-            methods::WATCH_DOC_MESSAGES=>json!({"reset":[{"id":"entry-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"input","id":"part-a","requestId":"request-a","questions":[{"id":"question-a","header":"Choice","question":"Proceed?","options":["Yes","No"]}],"resolved":false}]}]}),
+            methods::WATCH_SESSIONS=>if self.errored {json!([{"chatId":"c","deviceId":"device","status":"errored","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
+            methods::WATCH_DOC_MESSAGES=>if self.errored {json!({"reset":[{"id":"failure-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"error","id":"part-a","message":"API overloaded"}]}]})} else {json!({"reset":[{"id":"entry-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"input","id":"part-a","requestId":"request-a","questions":[{"id":"question-a","header":"Choice","question":"Proceed?","options":["Yes","No"]}],"resolved":false}]}]})},
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.pause_reply.load(Ordering::SeqCst){self.reply_started.notify_one();self.reply_release.notified().await;}return Ok(RpcReply::Value(json!({"state":"started"})))},
             methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));if self.fail_queue.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated lost acknowledgement".into()))}return Ok(RpcReply::Value(json!({"id":id})))},
             methods::QUEUE_COMMAND=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"commandId":"message-a"})))},
             methods::UPLOAD_CHUNK=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             methods::UPLOAD_COMMIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"path":"/example/image.png"})))},
+            methods::RETRY_ERRORED_TURN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"retried":true})))},
             methods::WORK_OUTLINE_MUTATE=>{let create=params["op"]=="createWorkItem";let completing=params["changes"]["status"]=="completed";self.writes.lock().unwrap().push((method.into(),params));if completing && self.open_on_complete.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/openUserActionRequests: 1 open user action request".into()))}if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(if create {json!({"workItemId":"child-a"})} else {json!({})}))},
             methods::MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
@@ -126,6 +127,16 @@ async fn input_answer_matches_wizard_and_refuses_stale_requests() {
     assert_eq!(bridge.respond_to_input("c","request-a",vec![answer]).await.unwrap()["status"],"sent");
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","command":{"kind":"respondInput","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}]}}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("inputAnswerSent"));
+}
+#[tokio::test]
+async fn retry_errored_turn_matches_gpui_payload() {
+    let mut fake=FakeEngine::new(false);fake.errored=true;let (dir,engine,bridge)=setup_engine(fake).await;
+    assert!(bridge.retry_errored_turn("c","failure-a").await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(bridge.retry_errored_turn("c","stale").await.unwrap_err().contains("no longer retryable"));
+    assert_eq!(bridge.retry_errored_turn("c","failure-a").await.unwrap(),json!({"retried":true}));
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::RETRY_ERRORED_TURN.into(),json!({"chatId":"c","errorEntryId":"failure-a","targetDeviceId":"device"}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("retryErroredTurnResult"));
 }
 #[tokio::test]
 async fn start_chat_matches_gpui_and_keeps_operation_id() {

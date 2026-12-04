@@ -92,6 +92,13 @@ pub fn read_composer_harness(directory:Option<&Path>) -> Option<mast_proto::Harn
     serde_json::from_value(value.get("harness")?.clone()).ok()
 }
 
+/// The retry link excludes authentication, capability, and policy failures
+/// (crates/ui/src/transcript/row_render.rs and transcript.rs).
+pub fn retryable_turn_error(message:&str) -> bool {
+    let lower=message.to_lowercase();
+    !["capability","policy","not supported","unsupported","refused","permission denied","authentication failed","authentication_failed","not logged in","not authenticated","unauthenticated","unauthorized","invalid api key","status 401","http 401","status code: 401","status code 401"].iter().any(|phrase|lower.contains(phrase))
+}
+
 pub struct ComposerTransport { pub queue:bool, pub clean_queue_attachment_text:bool, pub queued_attachments:bool, pub target_device_id:Option<String> }
 
 /// Capability and version gates mirror crates/ui/src/composer/send.rs
@@ -220,7 +227,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -236,6 +243,7 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::StartChat => mast_rpc::methods::CREATE_CHAT_FOR_WORK_ITEM,
         WriteOperation::WorkItem => mast_rpc::methods::WORK_OUTLINE_MUTATE,
         WriteOperation::ArchiveChat => mast_rpc::methods::MUTATE,
+        WriteOperation::RetryErroredTurn => mast_rpc::methods::RETRY_ERRORED_TURN,
     }
 }
 
@@ -452,6 +460,11 @@ mod tests {
         assert_eq!(composer_harness(Some(HarnessId::Codex),None,false),Some(HarnessId::Codex));
         assert_eq!(composer_harness(None,Some(&json!([{"id":"mock","installed":true}])),false),None);
         assert_eq!(composer_harness(None,Some(&json!([{"id":"mock","installed":true}])),true),Some(HarnessId::Mock));
+    }
+    #[test]
+    fn retry_error_eligibility_matches_transcript() {
+        assert!(retryable_turn_error("API overloaded"));
+        for message in ["Authentication failed", "Capability unsupported", "Policy refusal", "HTTP 401"] {assert!(!retryable_turn_error(message));}
     }
     #[test]
     fn composer_transport_checks_local_and_host_capabilities() {
