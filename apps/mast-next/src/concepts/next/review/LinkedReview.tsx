@@ -65,7 +65,8 @@ function ReviewContent({ chatId, reference }: { chatId: string; reference: strin
       {review.state?.reviewedHead && <button onClick={() => setSince(!since)}>{since ? "All changes" : "Changes since your last review"}</button>}
       {review.diff.truncated && <p>Diff is incomplete.</p>}
       <ul>{review.diff.files.map(item => <li key={item.path}><button onClick={() => setPath(item.path)}>{item.path}</button> +{item.additions} −{item.deletions}{review.state?.viewedFiles.includes(item.path) ? " · viewed" : ""}</li>)}</ul>
-      {path && since && <p>Open Mast to view file contents for changes since your last review.</p>}
+      {since && <details><summary>Show changes since your last review</summary><pre>{review.diff.patch || "No patch available."}</pre></details>}
+      {path && since && <p>The patch above contains all files changed since your last review.</p>}
       {path && !since && <><h4>{path}</h4>{!file ? <p>Loading file…</p> : file.stale ? <p>The diff changed. Reopen this review.</p> : file.binary ? <p>Binary file.</p> : <>
         {file.truncated && <p>File contents are truncated.</p>}
         {tooLarge && <p>This file is too large to compare here. Open it in Mast.</p>}

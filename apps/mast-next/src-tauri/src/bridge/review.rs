@@ -55,7 +55,7 @@ impl Bridge {
         if let Some(head) = reviewed_head.filter(|_| since) { params["commitSha"] = json!(head); }
         let mut diff = call(&client, methods::GET_CHECKOUT_DIFF, params).await?;
         // File lists stay small; file contents are loaded separately.
-        if let Some(object) = diff.as_object_mut() { object.remove("patch"); }
+        if !since && let Some(object) = diff.as_object_mut() { object.remove("patch"); }
         let (status, threads, drafts) = if let Some(pr) = pr {
             let params = json!({"owner":pr.owner,"repo":pr.repo,"number":pr.number,"forceRefresh":false});
             let status = call(&client, methods::PR_STATUS, params.clone()).await.ok();

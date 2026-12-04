@@ -18,7 +18,7 @@ test("bound review loads file contents and saves a guarded draft", async ({ page
           return snapshot;
         }
         if (command === "get_vitals") return { working: 0, waiting: 0, idle: 0, cpuPercent: null, memoryUsedBytes: null, memoryTotalBytes: null, diskFreeBytes: null, accounts: [] };
-        if (command === "get_review") return { target: { label: "PR #1", headBranch: "feature", baseBranch: "main", prUrl: "https://github.com/example/repo/pull/1" }, diff: { files: [{ path: "src/example.ts", additions: 1, deletions: 1, binary: false }], checksum: "checksum", truncated: false }, state: { viewedFiles: [], reviewedHead: "abcdef012345" }, pr: { state: "open", ciStatus: "passing", myReviewState: "none" }, threads: [{ id: "thread", path: "src/example.ts", line: 1, resolved: false, outdated: false, comments: [{ id: "comment", author: "reviewer", body: "Check this" }] }], drafts: [], since: args.since };
+        if (command === "get_review") return { target: { label: "PR #1", headBranch: "feature", baseBranch: "main", prUrl: "https://github.com/example/repo/pull/1" }, diff: { files: [{ path: "src/example.ts", additions: 1, deletions: 1, binary: false }], checksum: "checksum", truncated: false, patch: args.since ? "@@\n+since line" : undefined }, state: { viewedFiles: [], reviewedHead: "abcdef012345" }, pr: { state: "open", ciStatus: "passing", myReviewState: "none" }, threads: [{ id: "thread", path: "src/example.ts", line: 1, resolved: false, outdated: false, comments: [{ id: "comment", author: "reviewer", body: "Check this" }] }], drafts: [], since: args.since };
         if (command === "get_review_file") return { oldText: "old line", newText: "new line", stale: false, binary: false, truncated: false };
         if (command === "add_review_draft") { if (args.body !== "Please check") throw new Error("Unexpected comment"); return { status: "saved" }; }
         if (command === "watch_transcript") return 1;
@@ -43,4 +43,6 @@ test("bound review loads file contents and saves a guarded draft", async ({ page
   await expect.poll(() => page.evaluate(() => (window as any).reviewCalls.includes("add_review_draft"))).toBe(true);
   await review.getByRole("button", { name: "Changes since your last review" }).click();
   await expect(review).toContainText("All changes");
+  await review.getByText("Show changes since your last review").click();
+  await expect(review).toContainText("+since line");
 });
