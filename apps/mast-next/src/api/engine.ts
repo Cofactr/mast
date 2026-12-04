@@ -107,6 +107,10 @@ export const engineApi = {
           }
           unlisten = stop;
           await native.core.invoke("subscribe");
+        })
+        .catch((error: unknown) => {
+          // A missing Tauri permission used to fail here silently and leave the app on its first partial snapshot.
+          console.error("Mast Next could not subscribe to bridge updates", error);
         });
       return () => {
         disposed = true;
