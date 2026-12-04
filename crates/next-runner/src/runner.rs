@@ -211,6 +211,11 @@ fn make_ask(
     node: &Node,
     outcome_question: bool,
 ) -> Ask {
+    let destructive = !outcome_question
+        && node
+            .approve
+            .as_ref()
+            .is_some_and(|approval| approval.destructive == Some(true));
     let choices: Vec<(String, String)> = if outcome_question {
         outcomes(node)
             .iter()
@@ -267,9 +272,20 @@ fn make_ask(
         options: choices
             .into_iter()
             .map(|(key, label)| AskOption {
+                danger: destructive
+                    && !matches!(
+                        key.to_ascii_lowercase().as_str(),
+                        "rejected"
+                            | "reject"
+                            | "denied"
+                            | "deny"
+                            | "cancel"
+                            | "cancelled"
+                            | "no"
+                            | "changes_requested"
+                    ),
                 key,
                 label,
-                danger: false,
                 primary: false,
             })
             .collect(),
@@ -277,11 +293,7 @@ fn make_ask(
         owner_role: None,
         raised_at: None,
         category: None,
-        destructive: node
-            .approve
-            .as_ref()
-            .and_then(|approval| approval.destructive)
-            .unwrap_or(false),
+        destructive,
         round: None,
         inputs: node.inputs.clone().unwrap_or_default(),
         batch_label: None,
@@ -549,6 +561,15 @@ impl Runner {
     }
 
     fn validate(&self, definition: &Definition) -> Result<(), RunnerError> {
+        if definition.nodes.values().any(|node| {
+            node.approve
+                .as_ref()
+                .is_some_and(|approval| approval.destructive == Some(true) && approval.by != "you")
+        }) {
+            return Err(RunnerError::Workflow(
+                "destructive approvals must be approved by you".into(),
+            ));
+        }
         let problems = mast_workflow::validate(definition);
         if !problems.is_empty() {
             return Err(RunnerError::Workflow(format!(
@@ -919,7 +940,9 @@ impl Runner {
                 {
                     let expected_branch = branch.as_ref().expect("checkout branch");
                     if &reported_branch != expected_branch {
-                        eprintln!("Mast Next: engine reported a different checkout branch; continuing with the stored path");
+                        eprintln!(
+                            "Mast Next: engine reported a different checkout branch; continuing with the stored path"
+                        );
                     }
                     let mut transition = empty_transition(snapshot);
                     transition.run.checkout = Some(RunCheckout {
@@ -1588,6 +1611,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn destructive_approval_marks_approving_option_and_requires_you() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut definition = definition();
+        definition.start = "gate".into();
+        definition.nodes.remove("agent");
+        definition.edges.retain(|edge| edge.from != "agent");
+        let gate = definition.nodes.get_mut("gate").unwrap();
+        gate.approve = Some(mast_workflow::Approval {
+            by: "you".into(),
+            destructive: Some(true),
+        });
+        let store = setup_workflow(directory.path(), definition.clone());
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot.asks.first().unwrap();
+        assert!(ask.destructive);
+        assert!(
+            ask.options
+                .iter()
+                .find(|option| option.key == "approved")
+                .unwrap()
+                .danger
+        );
+        definition
+            .nodes
+            .get_mut("gate")
+            .unwrap()
+            .approve
+            .as_mut()
+            .unwrap()
+            .by = "agent".into();
+        assert!(runner.validate(&definition).is_err());
+    }
+
+    #[tokio::test]
     async fn invalid_start_is_rejected_before_persisting_a_run() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
@@ -1600,15 +1660,17 @@ mod tests {
         run.current_node = Some("agent".into());
         run.cwd = Some("relative".into());
         assert!(runner.start_run("bad-cwd", run).await.is_err());
-        assert!(store
-            .0
-            .lock()
-            .unwrap()
-            .project_snapshot("project")
-            .unwrap()
-            .runs
-            .iter()
-            .all(|run| run.id != "invalid"));
+        assert!(
+            store
+                .0
+                .lock()
+                .unwrap()
+                .project_snapshot("project")
+                .unwrap()
+                .runs
+                .iter()
+                .all(|run| run.id != "invalid")
+        );
     }
 
     #[tokio::test]
@@ -2181,11 +2243,13 @@ mod tests {
                 .iter()
                 .any(|run| run.ticket_id.as_deref() == Some("ticket-1"))
             {
-                assert!(parent
-                    .child_runs
-                    .iter()
-                    .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
-                        && run.state == RunState::Completed));
+                assert!(
+                    parent
+                        .child_runs
+                        .iter()
+                        .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
+                            && run.state == RunState::Completed)
+                );
             }
             if parent.run.state == RunState::Completed {
                 break;
@@ -2194,10 +2258,12 @@ mod tests {
         let snapshot = store.snapshot("run").await.unwrap();
         assert_eq!(snapshot.run.state, RunState::Completed);
         assert_eq!(snapshot.child_runs.len(), 6);
-        assert!(snapshot
-            .child_runs
-            .iter()
-            .all(|run| run.state == RunState::Completed));
+        assert!(
+            snapshot
+                .child_runs
+                .iter()
+                .all(|run| run.state == RunState::Completed)
+        );
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
