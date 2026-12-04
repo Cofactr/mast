@@ -58,8 +58,12 @@ test.describe("contract only", () => {
     await page.goto("/?bare=1");
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
-    expect(await page.locator("[data-testid^=cmd-chat-]").count()).toBeLessThanOrEqual(15);
+    // every waiting chat, plus the 15 most recent of the rest
+    const rows = page.locator("[data-testid^=cmd-chat-]");
+    const waiting = await rows.locator(".mn-pd.waiting").count();
+    expect((await rows.count()) - waiting).toBeLessThanOrEqual(15);
     await page.getByText(/^Show all \d+ chats/).click();
+    await expect(page.getByTestId("palette-input")).toBeVisible();
     expect(await page.locator("[data-testid^=cmd-chat-]").count()).toBeGreaterThan(15);
   });
 
@@ -68,7 +72,7 @@ test.describe("contract only", () => {
     await page.goto("/?bare=1");
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("msg-you")).toContainText("alert tile");
     await expect(page.getByTestId("msg-agent").first()).toContainText("tile is built");
@@ -91,7 +95,7 @@ test.describe("contract only", () => {
     await page.goto("/?bare=1");
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
     const kinds = ["status", "workers", "system", "release", "job", "tests", "worker_report", "compare", "questions"];
     for (const k of kinds) await expect(page.getByTestId(`display-card-display_${k}`)).toBeVisible();
@@ -106,7 +110,7 @@ test.describe("contract only", () => {
     await page.getByTestId("display-card-display_workers").getByRole("button", { name: "Open" }).first().click();
     await expect(page.locator("[data-testid^=tab-chat-], [data-testid^='tab-chat:']").first()).toBeVisible();
     await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("display-card-display_workers").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
       "href",

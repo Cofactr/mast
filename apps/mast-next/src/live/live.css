@@ -285,3 +285,34 @@
 .mn-tab.mn-preview .cc-tabb span {
   font-style: italic;
 }
+.pal li.grp {
+  font: 600 11.5px var(--font);
+  color: var(--mn-ink-3);
+  padding: 10px 12px 2px;
+  cursor: default;
+  pointer-events: none;
+}
+.pal li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pal li em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--mn-ink-3);
+  font-size: 12px;
+}
+.mn-pd {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mn-ink-3);
+  flex: none;
+}
+.mn-pd.waiting {
+  background: #e8590c;
+}
+.mn-pd.working {
+  background: #2f9e44;
+}

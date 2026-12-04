@@ -244,36 +244,52 @@ export default function NextApp() {
     return () => window.removeEventListener("keydown", f);
   }, []);
   const WEEK = 7 * 86_400_000;
-  const chatCmds: Cmd[] = live
-    ? [...snapshot.chats]
-        .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
-        .map((c, i) => ({
-          id: `chat-${c.id}`,
-          label: `Chat: ${c.title}`,
-          hint: "open in a tab",
-          hidden: i >= 15 || (!c.isActive && Date.now() - (c.lastActivityAt ?? 0) > WEEK),
-          run: () => tabs.open(`chat:${c.id}`),
-        }))
-    : [...ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name })), ...w.agents.map((a) => ({ id: a.id, name: a.name }))]
-        .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
-        .map((x) => ({ id: `chat-${x.id}`, label: `Chat: ${x.name}`, hint: "open in a tab", run: () => tabs.open(`chat:${x.id}`) }));
+  const [allChats, setAllChats] = useState(false);
+  const ago = (t: number | null) => {
+    if (!t) return "";
+    const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
+    return m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+  };
+  const chatRows = [...snapshot.chats]
+    .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
+    .map((c) => {
+      const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
+      const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
+      return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
+    });
+  let recentLeft = 15;
+  const chatCmds: Cmd[] = [
+    ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
+    ...chatRows.map(({ c, waiting, project }) => {
+      const recent = !waiting && recentLeft > 0 && (c.isActive || Date.now() - (c.lastActivityAt ?? 0) <= WEEK);
+      if (recent) recentLeft--;
+      return {
+        id: `chat-${c.id}`,
+        label: c.title,
+        meta: project,
+        age: ago(c.lastActivityAt),
+        dot: waiting ? ("waiting" as const) : c.isActive ? ("working" as const) : ("idle" as const),
+        group: waiting ? "Waiting" : recent ? "Recent" : "Everything else",
+        hidden: !waiting && !recent && !allChats,
+        run: () => tabs.open(`chat:${c.id}`),
+      };
+    }),
+  ];
   const showAllChats: Cmd[] =
-    live && chatCmds.some((c) => c.hidden)
-      ? [{ id: "show-all-chats", label: `Show all ${chatCmds.length} chats`, run: () => setPal("Chat:") }]
+    !allChats && chatCmds.some((c) => c.hidden)
+      ? [{ id: "show-all-chats", label: `Show all ${chatCmds.length} chats`, run: () => (setAllChats(true), setPal("")) }]
       : [];
   const projectCmds = live
     ? projectsOf(snapshot).map((p) => ({
         id: `project:${p.id}`,
         label: `Project: ${p.name}`,
-        hint: "open in a tab",
         run: () => tabs.open(`project:${p.id}`),
       }))
     : [
-        ...PROJECT_TABS.map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, hint: "open in a tab", run: () => tabs.open(pt.id) })),
+        ...PROJECT_TABS.map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, run: () => tabs.open(pt.id) })),
         ...REGIONS.filter((r) => !HAS_PROJECT.has(r.id)).map((r) => ({
           id: `project:${r.id}`,
           label: `Project: ${r.name}`,
-          hint: "open in a tab",
           run: () => tabs.open(`project:${r.id}`),
         })),
       ];

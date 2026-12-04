@@ -66,7 +66,7 @@ test.describe("flows", () => {
     await page.getByTestId("tab-inbox").click();
     await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
     await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "pr");
-    await palette(page, "Chat: DEP-4101");
+    await palette(page, "DEP-4101 worker");
     await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
   });
 

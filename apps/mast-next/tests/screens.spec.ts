@@ -20,7 +20,7 @@ test("screenshots", async ({ page }) => {
   await shot(page, "05-evidence-review");
   for (const [n, q] of [
     ["06-project-board", "Project: Depot dashboard"],
-    ["08-chat", "Chat: DEP-4101"],
+    ["08-chat", "DEP-4101 worker"],
     ["09-library", "Workflows: Northwind"],
   ] as const) {
     await palette(page, q);

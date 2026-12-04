@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
 import { useWf, wf } from "./store";
@@ -95,14 +95,28 @@ export interface Cmd {
   hint?: string;
   /** Listed only when something is typed. */
   hidden?: boolean;
+  /** Waiting, Recent or Everything else; rows of the same group sit together under one heading. */
+  group?: string;
+  dot?: "waiting" | "working" | "idle";
+  /** Grey text after the label, such as the project. */
+  meta?: string;
+  /** Grey text on the right, such as how long ago. */
+  age?: string;
   run: () => void;
 }
 /** ⌘K command palette. */
+const GROUPS = ["Waiting", "Recent", "Everything else"];
+const rank = (c: Cmd) => GROUPS.indexOf(c.group ?? "Everything else");
 export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose: () => void; initial?: string }) {
   const [q, setQ] = useState(initial);
   const [i, setI] = useState(0);
   const list = useMemo(
-    () => cmds.filter((c) => (q || !c.hidden) && (c.label + " " + (c.hint ?? "")).toLowerCase().includes(q.toLowerCase())),
+    () =>
+      cmds
+        .filter((c) => (q || !c.hidden) && (c.label + " " + (c.hint ?? "") + " " + (c.meta ?? "")).toLowerCase().includes(q.toLowerCase()))
+        .map((c, n) => ({ c, n }))
+        .sort((a, b) => rank(a.c) - rank(b.c) || a.n - b.n)
+        .map((x) => x.c),
     [cmds, q],
   );
   const go = (c?: Cmd) => {
@@ -141,10 +155,20 @@ export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose:
         />
         <ul>
           {list.map((c, n) => (
-            <li key={c.id} className={n === i ? "on" : ""} data-testid={`cmd-${c.id}`} onMouseEnter={() => setI(n)} onClick={() => go(c)}>
-              <span>{c.label}</span>
-              {c.hint && <small>{c.hint}</small>}
-            </li>
+            <Fragment key={c.id}>
+              {(n === 0 || (list[n - 1].group ?? "Everything else") !== (c.group ?? "Everything else")) && (
+                <li className="grp" role="presentation" data-testid={`group-${(c.group ?? "Everything else").replace(/\s+/g, "-")}`}>
+                  {c.group ?? "Everything else"}
+                </li>
+              )}
+              <li className={n === i ? "on" : ""} data-testid={`cmd-${c.id}`} onMouseEnter={() => setI(n)} onClick={() => go(c)}>
+                {c.dot && <i className={`mn-pd ${c.dot}`} />}
+                <span>{c.label}</span>
+                {c.meta && <small>{c.meta}</small>}
+                {c.hint && <small>{c.hint}</small>}
+                {c.age && <em>{c.age}</em>}
+              </li>
+            </Fragment>
           ))}
           {list.length === 0 && <li className="none">No match</li>}
         </ul>

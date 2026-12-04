@@ -25,7 +25,7 @@ test.describe("frame, tabs and vitals", () => {
     await expect(page.getByTestId("tab-map")).toBeVisible();
     await expect(page.getByTestId("tab-inbox")).toBeVisible();
     await expect(page.getByTestId("tab-chat:a-coord")).toHaveAttribute("data-pinned", "true");
-    await palette(page, "Chat: docs-sweep");
+    await palette(page, "docs-sweep");
     await expect(page.getByTestId("tab-chat:a-docs")).toHaveAttribute("data-pinned", "false");
     await page.getByTestId("pin-chat:a-docs").click();
     await expect(page.getByTestId("tab-chat:a-docs")).toHaveAttribute("data-pinned", "true");
@@ -36,8 +36,7 @@ test.describe("frame, tabs and vitals", () => {
 
   test("many tabs: titles shrink, the active tab stays visible and All tabs lists every tab", async ({ page }) => {
     await open(page);
-    for (const n of ["DEP-4102 build", "DEP-4113 build", "DEP-4114 build", "DEP-4101 worker", "DEP-4103 worker"])
-      await palette(page, `Chat: ${n}`);
+    for (const n of ["DEP-4102 build", "DEP-4113 build", "DEP-4114 build", "DEP-4101 worker", "DEP-4103 worker"]) await palette(page, n);
     await expect(page.getByTestId("tabs-all")).toBeVisible();
     const strip = (await page.getByTestId("tabs").boundingBox())!;
     const active = (await page.locator("[role=tab][aria-selected=true]").boundingBox())!;
@@ -92,5 +91,19 @@ test.describe("frame, tabs and vitals", () => {
     await expect(rows.first()).toHaveAttribute("data-state", "waiting");
     await rows.first().click();
     await expect(page.locator("[data-testid^=chat-][data-chat], [data-testid=coord-chat]").first()).toBeVisible();
+  });
+
+  test("⌘K groups Waiting, Recent and Everything else; chat rows have a dot, project and age and no prefix", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    const groups = await page.locator(".pal li.grp").allInnerTexts();
+    expect(groups).toEqual(["Waiting", "Recent", "Everything else"]);
+    const row = page.getByTestId("cmd-chat-s-4101");
+    await expect(row).toContainText("DEP-4101 worker");
+    await expect(row).not.toContainText("Chat:");
+    await expect(row).not.toContainText("open in a tab");
+    await expect(row.locator(".mn-pd")).toHaveClass(/waiting/);
+    await expect(row.locator("em")).toHaveText(/\d+ [mhd]/);
   });
 });
