@@ -436,6 +436,14 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  watchQueue(chatId: string, callback: (snapshot: import("./generated/bridge/commands").QueueSnapshot) => void, onError: (message: string) => void): () => void {
+    const native=tauri();let stopped=false;let watchId:number|undefined;let unlisten:(()=>void)|undefined;
+    if (!native) {const source=new EventSource(`${nextBase}/next/chats/${encodeURIComponent(chatId)}/queue/events`);source.onmessage=event=>{if(!stopped) callback(JSON.parse(event.data));};source.onerror=()=>{if(!stopped) onError("Queue stream interrupted.");};return ()=>{stopped=true;source.close();};}
+    type Payload={watchId:number;snapshot:import("./generated/bridge/commands").QueueSnapshot};const pending:Payload[]=[];
+    const receive=(value:Payload)=>{if(watchId===undefined){pending.push(value);return;}if(!stopped && value.watchId===watchId)callback(value.snapshot);};
+    void native.event.listen<Payload>("mast-next-queue",event=>receive(event.payload)).then(async stop=>{if(stopped){stop();return;}unlisten=stop;watchId=await native.core.invoke<number>("next_watch_queue",{chatId});if(stopped){stop();await native.core.invoke("next_stop_watch",{watchId});return;}pending.forEach(receive);}).catch((error:unknown)=>{unlisten?.();if(!stopped)onError(String(error));});
+    return ()=>{stopped=true;unlisten?.();if(watchId!==undefined)void native.core.invoke("next_stop_watch",{watchId});};
+  },
   interruptedRuns: (): Promise<import("./generated/bridge/commands").InterruptedRun[]> => tauri()?.core.invoke("next_interrupted_runs") ?? nextGet("/next/interrupted-runs"),
   retryErroredTurn: (input: import("./generated/bridge/commands").RetryErroredTurn): Promise<NextCommandResult> => nextApi.command({type:"retryErroredTurn",input}),
   resumeInterruptedRun: (input: import("./generated/bridge/commands").InterruptedRunAction): Promise<NextCommandResult> => nextApi.command({type:"resumeInterruptedRun",input}),

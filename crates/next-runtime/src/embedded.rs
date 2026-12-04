@@ -277,6 +277,10 @@ impl Drop for EmbeddedRuntime {
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    // GPUI subscribes with WatchQueue in crates/ui/src/state/watch_tasks.rs.
+    async fn watch_queue(&self,id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError> {
+        self.client.subscribe(methods::WATCH_QUEUE,json!({"chatId":self.lookup(id)?})).await.map_err(failure)
+    }
     // GPUI uses these RPCs in crates/ui/src/shell/running_ui.rs::handle_interrupted.
     async fn interrupted_runs(&self)->Result<Vec<mast_proto::InterruptedRun>,RuntimeError> {
         let (method,params)=recovery_envelope("list","","","");let value=recovery_rpc(&self.client,method,params).await?;

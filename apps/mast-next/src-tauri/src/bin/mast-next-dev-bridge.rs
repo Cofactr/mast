@@ -13,6 +13,12 @@ async fn project(State(bridge):State<Arc<NextBridge>>,Path(id):Path<String>,head
 async fn harnesses(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.list_harnesses().await{Ok(items)=>response(&headers,serde_json::json!(items)),Err(error)=>failure(&headers,error)}}
 async fn models(State(bridge):State<Arc<NextBridge>>,Path(harness):Path<String>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.list_models(&harness).await{Ok(items)=>response(&headers,serde_json::json!(items)),Err(error)=>failure(&headers,error)}}
 async fn interrupted_runs(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.interrupted_runs().await{Ok(items)=>response(&headers,serde_json::json!(items)),Err(error)=>failure(&headers,error)}}
+async fn queue_events(State(bridge):State<Arc<NextBridge>>,Path(chat_id):Path<String>,headers:HeaderMap)->axum::response::Response{
+    let Some(origin)=origin(&headers) else{return StatusCode::FORBIDDEN.into_response()};
+    let receiver=match bridge.watch_queue(chat_id).await {Ok(receiver)=>receiver,Err(error)=>return failure(&headers,error)};
+    let values=stream::unfold(receiver,|mut receiver|async move {let value=receiver.recv().await?;let data=serde_json::to_string(&value).ok()?;Some((Ok::<_,Infallible>(Event::default().data(data)),receiver))});
+    let mut reply=Sse::new(values).keep_alive(KeepAlive::default()).into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply
+}
 async fn command(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap,Json(command):Json<Command>)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.execute(command).await{Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!(error));*reply.status_mut()=StatusCode::CONFLICT;reply}}}
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -44,7 +50,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     next_bridge::seed_fixture(&directory)?;
     let bridge=Arc::new(NextBridge::start_embedded(directory).await?);
     if run_scenario {let summary=bridge.run_fixture_scenario().await?;eprintln!("fixture scenario: {}",serde_json::to_string(&summary)?);}
-    let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
+    let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
     let port=bridge_port(std::env::var("MAST_NEXT_BRIDGE_PORT").ok().as_deref())?;
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;axum::serve(listener,app).await?;Ok(())
 }

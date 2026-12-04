@@ -48,6 +48,7 @@ pub trait Runtime: Send + Sync {
     async fn resume_interrupted_run(&self,_id:&ChatId)->Result<bool,RuntimeError> {Err(RuntimeError::Engine("Resume is unavailable".into()))}
     async fn dismiss_interrupted_run(&self,_id:&ChatId)->Result<(),RuntimeError> {Err(RuntimeError::Engine("Dismiss is unavailable".into()))}
     async fn retry_errored_turn(&self,_id:&ChatId,_error_entry_id:&str)->Result<bool,RuntimeError> {Err(RuntimeError::Engine("Retry is unavailable".into()))}
+    async fn watch_queue(&self,_id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError> {Err(RuntimeError::Engine("Queue watch is unavailable".into()))}
     /// Queue behind a running turn, or start a turn when idle. The operation
     /// and message IDs are stable across retries of the same send.
     async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;

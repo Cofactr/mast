@@ -20,6 +20,10 @@ export type InterruptedRunAction = { chatId: string, operationId: string, };
 
 export type InterruptedRun = { chatId: string, interruptedAtMs: number, outcome: string, };
 
+export type QueueEntry = { id: string, text: string, attachments: Array<string>, holdForTurnEnd: boolean, issuedBy: string, issuedAt: number, editedAt: number | null, deliveryGate: unknown, };
+
+export type QueueSnapshot = { chatId: string, items: Array<QueueEntry>, rejectedSends: unknown[], };
+
 export type NextCommand = { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt } | { "type": "respondToInput", "input": RespondToInput } | { "type": "retryErroredTurn", "input": RetryErroredTurn } | { "type": "resumeInterruptedRun", "input": InterruptedRunAction } | { "type": "dismissInterruptedRun", "input": InterruptedRunAction };
 
 export type HarnessCatalogEntry = { id: string, name: string, supportsSteering: boolean, steeringMode: string, reasoningLevels: Array<string>, installed: boolean, canInstall: boolean, enabled: boolean | null, };

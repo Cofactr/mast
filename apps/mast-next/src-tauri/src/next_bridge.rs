@@ -10,6 +10,7 @@ use policy::WritePolicy;
 
 type RuntimeFuture<'a> = Pin<Box<dyn Future<Output=Result<(),String>> + Send + 'a>>;
 type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,String>> + Send + 'a>>;
+type QueueWatchFuture<'a> = Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>> + Send + 'a>>;
 /// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
 pub trait Runtime:Send+Sync {
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
@@ -20,12 +21,14 @@ pub trait Runtime:Send+Sync {
     fn interrupted_run_action<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Err("Interrupted runs are unavailable.".into())})}
     fn validate_retry<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn validate_interrupted<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
+    fn watch_queue<'a>(&'a self,_chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async {Err("Queue watch is unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn watch_queue<'a>(&'a self,chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async move {self.0.watch_queue(&mast_next_runtime::runtime::ChatId(chat_id.to_owned())).await.map_err(|e|e.to_string())})}
     fn validate_retry<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {
         let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
         let mut sessions=self.0.watch_sessions().await.map_err(|e|e.to_string())?;
@@ -124,6 +127,12 @@ pub struct InterruptedRunAction {pub chat_id:String,pub operation_id:String}
 pub struct InterruptedRun {pub chat_id:String,#[ts(type="number")] pub interrupted_at_ms:i64,pub outcome:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
+pub struct QueueEntry {pub id:String,pub text:String,#[serde(default)] pub attachments:Vec<String>,#[serde(default)] pub hold_for_turn_end:bool,pub issued_by:String,#[ts(type="number")] pub issued_at:i64,#[ts(type="number | null")] pub edited_at:Option<i64>,#[ts(type="unknown")] pub delivery_gate:Option<serde_json::Value>}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct QueueSnapshot {pub chat_id:String,#[serde(default)] pub items:Vec<QueueEntry>,#[serde(default)] #[ts(type="unknown[]")] pub rejected_sends:Vec<serde_json::Value>}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
 pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
@@ -146,6 +155,10 @@ fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:mes
 
 pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
+    pub async fn watch_queue(&self,chat_id:String)->Result<tokio::sync::mpsc::Receiver<QueueSnapshot>,String> {
+        let mut source=self.runtime.watch_queue(&chat_id).await?;let (sender,receiver)=tokio::sync::mpsc::channel(16);
+        tokio::spawn(async move {while let Some(mut value)=source.recv().await {if let Some(object)=value.as_object_mut() {object.insert("chatId".into(),json!(chat_id));}if let Ok(frame)=serde_json::from_value(value) {if sender.send(frame).await.is_err(){break}}}});Ok(receiver)
+    }
     pub async fn interrupted_runs(&self)->Result<Vec<InterruptedRun>,String> {serde_json::from_value(self.runtime.interrupted_runs().await?).map_err(|e|e.to_string())}
     pub async fn list_harnesses(&self)->Result<Vec<HarnessCatalogEntry>,String> {serde_json::from_value(self.runtime.list_harnesses().await?).map_err(|e|e.to_string())}
     pub async fn list_models(&self,harness:&str)->Result<Vec<ModelCatalogEntry>,String> {serde_json::from_value(self.runtime.list_models(harness).await?).map_err(|e|e.to_string())}

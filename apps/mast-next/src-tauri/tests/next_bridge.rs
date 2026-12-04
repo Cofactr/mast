@@ -6,11 +6,18 @@ use serde_json::json;
 #[derive(Default)]
 struct FakeRuntime {calls:Mutex<Vec<String>>}
 impl Runtime for FakeRuntime {
+    fn watch_queue<'a>(&'a self,_chat_id:&'a str)->Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>>+Send+'a>> {Box::pin(async {let (sender,receiver)=tokio::sync::mpsc::channel(1);sender.send(json!({"items":[{"id":"message-a","text":"Hello","issuedBy":"device-a","issuedAt":100}],"rejectedSends":[]})).await.unwrap();Ok(receiver)})}
     fn retry_errored_turn<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RetryErroredTurn)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("retry:{}:{}",v.chat_id,v.error_entry_id));Ok(())})}
     fn interrupted_run_action<'a>(&'a self,v:&'a mast_next_shell::next_bridge::InterruptedRunAction,resume:bool)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("recovery:{}:{resume}",v.chat_id));Ok(())})}
     fn respond_to_input<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RespondToInput)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(serde_json::to_string(v).unwrap());Ok(())})}
     fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
     fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+}
+#[tokio::test]
+async fn queue_watch_translates_frames_to_domain_chat_ids() {
+    let dir=tempfile::tempdir().unwrap();let bridge=NextBridge::open(dir.path(),Arc::new(FakeRuntime::default())).unwrap();
+    let mut stream=bridge.watch_queue("chat-a".into()).await.unwrap();let frame=stream.recv().await.unwrap();
+    assert_eq!(frame.chat_id,"chat-a");assert_eq!(frame.items[0].id,"message-a");assert!(!frame.items[0].hold_for_turn_end);
 }
 #[tokio::test]
 async fn recovery_commands_are_read_only_by_default() {
