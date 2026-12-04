@@ -27,7 +27,7 @@ impl Bridge {
         let selected=rows.into_iter().find(|row|row.chat_id==chat_id).and_then(|row|row.targets.into_iter().find(|target|target.selected));
         let cwd=selected.as_ref().map(|t|t.path.clone()).or(chat.cwd).ok_or_else(||RpcError::Failed("No checkout available".into()))?;
         let checkout_id=selected.as_ref().map(|t|t.checkout_id.clone()).or(chat.checkout_id);
-        let branch=selected.as_ref().and_then(|t|t.branch.clone()).or(chat.branch);
+        let branch=match selected.as_ref() {Some(target)=>target.branch.clone(),None=>chat.branch};
         Ok((CheckoutSource {chat_id:chat_id.into(),cwd,checkout_id,branch,device_id:chat.device_id},device,selected.is_some()))
     }
     pub async fn list_chat_checkouts(&self, chat_id:&str)->Result<Value,RpcError> {
@@ -53,7 +53,12 @@ impl Bridge {
     }
     /// A target change requires the caller to cancel and restart the checkout-scoped watches.
     pub async fn watch_checkout(&self,chat_id:String,kind:CheckoutWatch)->Result<futures::stream::BoxStream<'static,Value>,RpcError> {
-        let (source,device,selected)=self.selected_checkout(&chat_id).await?;
+        let (mut source,device,selected)=self.selected_checkout(&chat_id).await?;
+        if matches!(kind,CheckoutWatch::ChangeRequest) && !selected {
+            let chat=self.checkout_chat(&chat_id).await?;
+            let context=chat.source_context.ok_or_else(||RpcError::Failed("The chat has no verified source checkout".into()))?;
+            source.cwd=context.repo_root;source.checkout_id=Some(context.checkout_id);source.branch=Some(context.branch);
+        }
         let mut params=match kind {
             CheckoutWatch::Targets=>json!({}),
             CheckoutWatch::Diffs=>{let mut p=json!({"cwd":source.cwd});if let Some(checkout_id)=&source.checkout_id {p["checkoutId"]=json!(checkout_id)}p},
@@ -141,8 +146,8 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use mast_rpc::{RpcReply,RpcService};
-    use std::sync::{Arc,Mutex};
-    struct Engine {calls:Mutex<Vec<(String,Value)>>,plan:Mutex<Value>}
+    use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
+    struct Engine {calls:Mutex<Vec<(String,Value)>>,plan:Mutex<Value>,selected:AtomicBool}
     fn clean_plan()->Value {json!({"isWorktree":true,"worktreePath":"/example/worktree","branch":"feature","chatLive":false,"dirty":false,"dirtyFiles":[],"dirtyInspectionError":null,"unmergedCommits":0,"mergeInspectionError":null,"defaultBranch":"main","sharedChats":[]})}
     #[async_trait]
     impl RpcService for Engine {
@@ -151,7 +156,7 @@ mod tests {
             match method {
                 methods::ENGINE_INFO=>Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":[]}))),
                 methods::WATCH_SPACES|methods::WATCH_CHATS|methods::WATCH_SESSIONS|methods::WATCH_DEVICES=>Ok(RpcReply::Stream(stream::pending().boxed())),
-                methods::WATCH_CHAT_DIFF_TARGETS=>Ok(RpcReply::Stream(stream::iter(vec![json!([{"chatId":"chat","targets":[{"path":"/example/selected","checkoutId":"checkout","source":"manual","selected":true,"branch":"feature"}]}])]).chain(stream::pending()).boxed())),
+                methods::WATCH_CHAT_DIFF_TARGETS=>Ok(RpcReply::Stream(stream::iter(vec![json!([{"chatId":"chat","targets":[{"path":"/example/selected","checkoutId":"checkout","source":"manual","selected":self.selected.load(Ordering::SeqCst),"branch":"feature"}]}])]).chain(stream::pending()).boxed())),
                 methods::WATCH_CHECKOUT_DIFFS|methods::WATCH_WORKSPACE_GIT_STATUS|methods::WATCH_CHECKOUT_CHANGE_REQUEST=>Ok(RpcReply::Stream(stream::iter(vec![json!({"example":true})]).chain(stream::pending()).boxed())),
                 methods::LIST_CHAT_DIFF_CHECKOUTS=>Ok(RpcReply::Value(json!({"candidates":[]}))),
                 methods::PLAN_CHAT_CLOSEOUT=>Ok(RpcReply::Value(self.plan.lock().unwrap().clone())),
@@ -163,7 +168,7 @@ mod tests {
         }
     }
     async fn setup()->(tempfile::TempDir,Arc<Engine>,Arc<Bridge>) {
-        let dir=tempfile::tempdir().unwrap();let engine=Arc::new(Engine {calls:Mutex::new(vec![]),plan:Mutex::new(clean_plan())});
+        let dir=tempfile::tempdir().unwrap();let engine=Arc::new(Engine {calls:Mutex::new(vec![]),plan:Mutex::new(clean_plan()),selected:AtomicBool::new(true)});
         let bridge=Bridge::start_with_directory(Arc::new(mast_rpc::memory_client(engine.clone())),"ws://127.0.0.1:1".into(),dir.path().into()).await.unwrap();
         let chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat","deviceId":"device","spaceId":"space","title":"Example","cwd":"/example/worktree","archived":false,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
         let space:mast_proto::Space=serde_json::from_value(json!({"id":"space","deviceId":"device","path":"/example/main","createdAt":"2026-01-01T00:00:00Z"})).unwrap();
@@ -181,6 +186,18 @@ mod tests {
         assert_eq!(params(methods::WATCH_CHECKOUT_DIFFS),json!({"cwd":"/example/selected","checkoutId":"checkout"}));
         assert_eq!(params(methods::WATCH_WORKSPACE_GIT_STATUS),json!({"chatId":"chat","checkoutPath":"/example/selected"}));
         assert_eq!(params(methods::WATCH_CHECKOUT_CHANGE_REQUEST),json!({"cwd":"/example/selected","branch":"feature"}));
+    }
+    #[tokio::test]
+    async fn change_request_without_selection_requires_verified_source() {
+        let (_dir,engine,bridge)=setup().await;
+        engine.selected.store(false,Ordering::SeqCst);
+        assert!(bridge.watch_checkout("chat".into(),CheckoutWatch::ChangeRequest).await.is_err());
+        let context:mast_proto::ConversationSourceContext=serde_json::from_value(json!({"checkoutId":"source-checkout","repoRoot":"/example/source","cwd":"/example/source/subdir","branch":"source-branch","observedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        bridge.state.write().await.chats[0].source_context=Some(context);
+        let mut watch=bridge.watch_checkout("chat".into(),CheckoutWatch::ChangeRequest).await.unwrap();
+        let event=watch.next().await.unwrap();assert_eq!(event["source"]["cwd"],"/example/source");
+        let calls=engine.calls.lock().unwrap();let (_,params)=calls.iter().find(|(method,_)|method==methods::WATCH_CHECKOUT_CHANGE_REQUEST).unwrap();
+        assert_eq!(*params,json!({"cwd":"/example/source","branch":"source-branch"}));
     }
     #[tokio::test]
     async fn reads_use_chat_and_space_context() {
