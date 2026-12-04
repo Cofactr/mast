@@ -170,6 +170,7 @@ export type QueueDeliveryGate =
 export interface QueuedMessage { id: string; text: string; attachments?: string[]; holdForTurnEnd?: boolean; issuedBy: string; issuedAt: number; editedAt?: number; deliveryGate?: QueueDeliveryGate }
 export interface RejectedQueueSend { commandId: string; messageId: string; issuedAt: number; message: string; request: Record<string, unknown>; outcome: { code: "instructionContextResetRequired" | "instructionHostUnsupported" } & Record<string, unknown> }
 export interface QueueSnapshot { chatId: string; items: QueuedMessage[]; rejectedSends: RejectedQueueSend[] }
+export interface QueueActionResult { status: "confirmationRequired" | "done"; applied?: boolean }
 export interface UserInputAnswer { questionId: string; labels: string[] }
 export interface RespondToInput { chatId: string; requestId: string; answers: UserInputAnswer[] }
 export interface RespondToInputResult { status: "sent" }

@@ -36,6 +36,19 @@ pub enum ItemCommand {
     ArchiveChat { chat_id:String },
 }
 
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(tag="type",rename_all="camelCase",deny_unknown_fields)]
+pub enum QueueCommand {
+    #[serde(rename_all="camelCase")]
+    Move {chat_id:String,id:String,to_index:usize},
+    #[serde(rename_all="camelCase")]
+    Remove {chat_id:String,id:String},
+    #[serde(rename_all="camelCase")]
+    SendNow {chat_id:String,id:String},
+    #[serde(rename_all="camelCase")]
+    SteerNow {chat_id:String,id:String},
+}
+
 /// Uploads follow the composer's bounded, three-chunk window and retry policy
 /// (crates/ui/src/attachments.rs `upload_attachment`). The caller holds the
 /// policy's cross-process lock throughout staging and dispatch.
@@ -227,7 +240,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn, ResumeInterruptedRun, DismissInterruptedRun }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn, ResumeInterruptedRun, DismissInterruptedRun, MoveQueuedMessage, RemoveQueuedMessage, SendQueuedMessageNow, SteerQueuedMessageNow }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -246,6 +259,44 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::RetryErroredTurn => mast_rpc::methods::RETRY_ERRORED_TURN,
         WriteOperation::ResumeInterruptedRun => mast_rpc::methods::RESUME_INTERRUPTED_RUN,
         WriteOperation::DismissInterruptedRun => mast_rpc::methods::DISMISS_INTERRUPTED_RUN,
+        WriteOperation::MoveQueuedMessage => mast_rpc::methods::MOVE_QUEUED_MESSAGE,
+        WriteOperation::RemoveQueuedMessage => mast_rpc::methods::REMOVE_QUEUED_MESSAGE,
+        WriteOperation::SendQueuedMessageNow => mast_rpc::methods::SEND_QUEUED_MESSAGE_NOW,
+        WriteOperation::SteerQueuedMessageNow => mast_rpc::methods::STEER_QUEUED_MESSAGE_NOW,
+    }
+}
+
+impl super::Bridge {
+    /// Queue routing, acknowledgements and payloads mirror `queue_rpc`,
+    /// `move_queued`, and `remove_queued` in crates/ui/src/queue.rs.
+    pub async fn queue_action(&self,command:QueueCommand) -> Result<serde_json::Value,String> {
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let (chat_id,id,operation,mut params,host_required,confirm,ack)=match command {
+            QueueCommand::Move {chat_id,id,to_index}=>{let params=json!({"chatId":chat_id,"id":id,"toIndex":to_index});(chat_id,id,WriteOperation::MoveQueuedMessage,params,false,false,"changed")},
+            QueueCommand::Remove {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::RemoveQueuedMessage,params,true,true,"removed")},
+            QueueCommand::SendNow {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::SendQueuedMessageNow,params,true,true,"sent")},
+            QueueCommand::SteerNow {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::SteerQueuedMessageNow,params,true,false,"sent")},
+        };
+        if id.is_empty() {return Err("Queued message is unavailable.".into())}
+        let (chat,devices)={let state=self.state.read().await;(state.chats.iter().find(|chat|chat.id==chat_id && !chat.archived).cloned().ok_or("Chat is unavailable.")?,state.devices.clone())};
+        let client=self.client.read().await.clone();
+        if host_required {
+            let info:mast_proto::EngineInfo=serde_json::from_value(super::call(&client,mast_rpc::methods::ENGINE_INFO,json!({})).await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+            let capability=mast_proto::capabilities::MESSAGE_QUEUE_ACTIONS_V1;
+            let supported=if info.device_id==chat.device_id {info.supports(capability)} else {devices.iter().find(|device|device.id==chat.device_id).is_some_and(|device|device.supports(capability))};
+            if !supported {return Err("The chat host does not support queue actions".into())}
+            params["targetDeviceId"]=json!(chat.device_id);
+        }
+        let method=write_method(operation,false);
+        if !policy.confirm(&format!("queue:{chat_id}:{id}"),method,confirm) {return Ok(json!({"status":"confirmationRequired"}))}
+        policy.audit(&json!({"event":"queueActionAttempt","chatId":chat_id,"messageId":id,"method":method})).map_err(|e|e.to_string())?;
+        let reply=client.call(method,params).await.map_err(|e|e.to_string())?;
+        let applied=reply.get(ack).and_then(serde_json::Value::as_bool)==Some(true);
+        policy.audit(&json!({"event":"queueActionResult","chatId":chat_id,"messageId":id,"method":method,"applied":applied})).map_err(|e|format!("Queue action completed but audit failed: {e}"))?;
+        Ok(json!({"status":"done","applied":applied}))
     }
 }
 

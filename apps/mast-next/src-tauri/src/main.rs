@@ -113,6 +113,11 @@ async fn item_action(state:State<'_,BridgeState>,command:bridge::actions::ItemCo
     bridge.item_action(command).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
+async fn queue_action(state:State<'_,BridgeState>,command:bridge::actions::QueueCommand) -> Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
+    bridge.queue_action(command).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
+}
+#[tauri::command]
 async fn list_chat_checkouts(state:State<'_,BridgeState>,chat_id:String)->Result<Value,String> {state.bridge().await?.list_chat_checkouts(&chat_id).await.map_err(|e|e.to_string())}
 #[tauri::command]
 async fn plan_chat_workspace(state:State<'_,BridgeState>,chat_id:String,message:String)->Result<Value,String> {state.bridge().await?.plan_chat_workspace(&chat_id,&message).await.map_err(|e|e.to_string())}
@@ -202,7 +207,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,list_chat_checkouts,plan_chat_workspace,plan_chat_closeout,set_chat_checkout,close_chat_checkout,watch_checkout,watch_workspace_search,watch_transcript,watch_queue,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,list_chat_checkouts,plan_chat_workspace,plan_chat_closeout,set_chat_checkout,close_chat_checkout,watch_checkout,watch_workspace_search,watch_transcript,watch_queue,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action,queue_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

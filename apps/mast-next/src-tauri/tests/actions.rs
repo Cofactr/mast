@@ -17,7 +17,7 @@ impl FakeEngine {
 impl RpcService for FakeEngine {
     async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
         let frame=match method {
-            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.extend(["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1"].into_iter().map(str::to_owned));return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
+            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.extend(["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1","message-queue-actions-v1"].into_iter().map(str::to_owned));return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
             methods::LIST_HARNESSES=>return Ok(RpcReply::Value(json!([{"id":"codex","name":"Codex","supportsSteering":true,"steeringMode":"step-boundary","reasoningLevels":["high"]}]))),
             methods::LIST_MODELS=>return Ok(RpcReply::Value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["high"],"options":[]}]))),
@@ -38,6 +38,9 @@ impl RpcService for FakeEngine {
             methods::RETRY_ERRORED_TURN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"retried":true})))},
             methods::RESUME_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"resumed":true})))},
             methods::DISMISS_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
+            methods::MOVE_QUEUED_MESSAGE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"changed":true})))},
+            methods::REMOVE_QUEUED_MESSAGE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"removed":true})))},
+            methods::SEND_QUEUED_MESSAGE_NOW | methods::STEER_QUEUED_MESSAGE_NOW=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"sent":true})))},
             methods::WORK_OUTLINE_MUTATE=>{let create=params["op"]=="createWorkItem";let completing=params["changes"]["status"]=="completed";self.writes.lock().unwrap().push((method.into(),params));if completing && self.open_on_complete.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/openUserActionRequests: 1 open user action request".into()))}if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(if create {json!({"workItemId":"child-a"})} else {json!({})}))},
             methods::MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
@@ -162,6 +165,25 @@ async fn queue_watch_uses_gpui_params_and_remains_available_read_only() {
     let value=tokio::time::timeout(std::time::Duration::from_secs(2),stream.next()).await.unwrap().unwrap();
     assert_eq!(value,json!({"chatId":"c","items":[{"id":"queue-a","text":"Next","issuedBy":"device","issuedAt":1}],"rejectedSends":[]}));
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::WATCH_QUEUE.into(),json!({"chatId":"c"}))]);
+}
+#[tokio::test]
+async fn queue_actions_match_gpui_routing_and_acknowledgements() {
+    use actions::QueueCommand;
+    let (dir,engine,bridge)=setup(false).await;
+    let move_row=||QueueCommand::Move {chat_id:"c".into(),id:"q".into(),to_index:2};
+    let remove=||QueueCommand::Remove {chat_id:"c".into(),id:"q".into()};
+    let send=||QueueCommand::SendNow {chat_id:"c".into(),id:"q".into()};
+    let steer=||QueueCommand::SteerNow {chat_id:"c".into(),id:"q".into()};
+    for command in [move_row(),remove(),send(),steer()] {assert!(bridge.queue_action(command).await.unwrap_err().contains("read-only"));}
+    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert_eq!(bridge.queue_action(move_row()).await.unwrap(),json!({"status":"done","applied":true}));
+    assert_eq!(bridge.queue_action(remove()).await.unwrap()["status"],"confirmationRequired");
+    assert_eq!(bridge.queue_action(remove()).await.unwrap()["applied"],true);
+    assert_eq!(bridge.queue_action(send()).await.unwrap()["status"],"confirmationRequired");
+    assert_eq!(bridge.queue_action(send()).await.unwrap()["applied"],true);
+    assert_eq!(bridge.queue_action(steer()).await.unwrap()["applied"],true);
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::MOVE_QUEUED_MESSAGE.into(),json!({"chatId":"c","id":"q","toIndex":2})),(methods::REMOVE_QUEUED_MESSAGE.into(),json!({"chatId":"c","id":"q","targetDeviceId":"device"})),(methods::SEND_QUEUED_MESSAGE_NOW.into(),json!({"chatId":"c","id":"q","targetDeviceId":"device"})),(methods::STEER_QUEUED_MESSAGE_NOW.into(),json!({"chatId":"c","id":"q","targetDeviceId":"device"}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("queueActionResult"));
 }
 #[tokio::test]
 async fn start_chat_matches_gpui_and_keeps_operation_id() {
