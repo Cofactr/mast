@@ -314,3 +314,74 @@ fn board_includes_unmapped_and_done_tickets_and_counts_open_asks() {
     assert!(done.folded);
     assert_eq!(done.tickets[0].id, "ENG-3");
 }
+
+#[test]
+fn chats_and_map_layout_persist_and_notify_subscribers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let project = store.subscribe_project("p").unwrap();
+    let global = store.subscribe_global().unwrap();
+    project.recv().unwrap();
+    global.recv().unwrap();
+    let chat = Chat {
+        id: "chat".into(),
+        project_id: None,
+        ticket_id: Some("ENG-1".into()),
+        role: Some("implementer".into()),
+        name: "Implementer".into(),
+        harness: Some("codex".into()),
+        model: None,
+        state: ChatState::Working,
+        started_at: None,
+        waiting_on_ask_id: None,
+    };
+    store.put_chat("chat", chat.clone()).unwrap();
+    store.put_chat("chat", chat.clone()).unwrap();
+    assert!(
+        matches!(project.recv().unwrap(), Change::Project(snapshot) if snapshot.chats == vec![chat.clone()])
+    );
+    assert!(project.try_recv().is_err());
+    global.recv().unwrap();
+    let layout = MapLayout {
+        regions: vec![MapRegion {
+            id: "region".into(),
+            name: "Work".into(),
+            subtitle: None,
+            x: 10.0,
+            y: 20.0,
+            width: 100.0,
+            height: 200.0,
+        }],
+        project_positions: [(
+            "p".into(),
+            MapPosition {
+                region_id: Some("region".into()),
+                x: 2.0,
+                y: 3.0,
+            },
+        )]
+        .into(),
+        workflow_positions: [(
+            "w".into(),
+            MapPosition {
+                region_id: Some("region".into()),
+                x: 4.0,
+                y: 5.0,
+            },
+        )]
+        .into(),
+    };
+    store.put_map_layout("layout", layout.clone()).unwrap();
+    assert!(
+        matches!(global.recv().unwrap(), Change::Global(snapshot) if snapshot.map.layout == layout)
+    );
+    assert!(project.try_recv().is_err());
+    let mut invalid = layout.clone();
+    invalid.project_positions.get_mut("p").unwrap().region_id = Some("missing".into());
+    assert!(store.put_map_layout("invalid", invalid).is_err());
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().map.layout, layout);
+    assert_eq!(store.project_snapshot("p").unwrap().chats, vec![chat]);
+}

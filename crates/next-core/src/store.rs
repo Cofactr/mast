@@ -42,6 +42,10 @@ struct State {
     evidence: BTreeMap<String, Evidence>,
     reviews: BTreeMap<String, Review>,
     events: BTreeMap<String, Event>,
+    #[serde(default)]
+    chats: BTreeMap<String, Chat>,
+    #[serde(default)]
+    map_layout: MapLayout,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -141,16 +145,91 @@ impl Store {
         )?;
         tx.commit()?;
         let global = state.global();
-        let project = state.project(&project_id)?;
+        let project = if project_id.is_empty() {
+            None
+        } else {
+            Some(state.project(&project_id)?)
+        };
         subscribers.retain(|s| {
             let value = match &s.project {
                 None => Some(Change::Global(global.clone())),
-                Some(id) if id == &project_id => Some(Change::Project(project.clone())),
+                Some(id) if id == &project_id => project.clone().map(Change::Project),
                 _ => None,
             };
             value.is_none_or(|v| s.sender.send(v).is_ok())
         });
         Ok(())
+    }
+    /// Insert or update a runtime chat without changing its project or ticket association.
+    pub fn put_chat(&mut self, op: &str, chat: Chat) -> Result<()> {
+        let payload = ("put_chat", &chat);
+        self.change(op, &payload, |s| {
+            let ticket_project = match &chat.ticket_id {
+                Some(id) => Some(
+                    s.tickets
+                        .get(id)
+                        .ok_or_else(|| Error::Invalid("ticket not found".into()))?
+                        .project_id
+                        .clone(),
+                ),
+                None => None,
+            };
+            if chat.id.is_empty()
+                || chat
+                    .project_id
+                    .as_ref()
+                    .zip(ticket_project.as_ref())
+                    .is_some_and(|(project, ticket_project)| project != ticket_project)
+            {
+                return Err(Error::Invalid("invalid chat association".into()));
+            }
+            let project_id = chat
+                .project_id
+                .clone()
+                .or(ticket_project)
+                .ok_or_else(|| Error::Invalid("chat requires a project or ticket".into()))?;
+            if !s.projects.contains_key(&project_id)
+                || s.chats.get(&chat.id).is_some_and(|previous| {
+                    previous.project_id != chat.project_id || previous.ticket_id != chat.ticket_id
+                })
+            {
+                return Err(Error::Invalid(
+                    "invalid chat project or changed association".into(),
+                ));
+            }
+            s.chats.insert(chat.id.clone(), chat.clone());
+            Ok(project_id)
+        })
+    }
+    /// Replace the map's layout sidecar and notify global subscribers.
+    pub fn put_map_layout(&mut self, op: &str, layout: MapLayout) -> Result<()> {
+        let payload = ("put_map_layout", &layout);
+        self.change(op, &payload, |s| {
+            let mut ids = std::collections::HashSet::new();
+            if layout.regions.iter().any(|r| {
+                r.id.is_empty()
+                    || !ids.insert(&r.id)
+                    || !r.x.is_finite()
+                    || !r.y.is_finite()
+                    || !r.width.is_finite()
+                    || !r.height.is_finite()
+                    || r.width < 0.0
+                    || r.height < 0.0
+            }) || layout
+                .project_positions
+                .values()
+                .chain(layout.workflow_positions.values())
+                .any(|p| {
+                    !p.x.is_finite()
+                        || !p.y.is_finite()
+                        || p.region_id.as_ref().is_some_and(|id| !ids.contains(id))
+                })
+            {
+                return Err(Error::Invalid("invalid map layout".into()));
+            }
+            s.map_layout = layout.clone();
+            Ok(String::new())
+        })
     }
     pub fn project_snapshot(&self, id: &str) -> Result<ProjectSnapshot> {
         Self::load(&self.db)?.project(id)
@@ -565,6 +644,17 @@ impl State {
                 })
                 .count();
         }
+        let chats = self
+            .chats
+            .values()
+            .filter(|chat| {
+                chat.project_id.as_deref() == Some(id)
+                    || chat.ticket_id.as_ref().is_some_and(|ticket_id| {
+                        tickets.iter().any(|ticket| &ticket.id == ticket_id)
+                    })
+            })
+            .cloned()
+            .collect();
         Ok(ProjectSnapshot {
             revision: self.revision,
             project,
@@ -574,6 +664,7 @@ impl State {
             dependencies,
             runs,
             node_executions,
+            chats,
             asks,
             evidence,
             reviews,
@@ -617,7 +708,11 @@ impl State {
         }
         GlobalSnapshot {
             revision: self.revision,
-            map: MapView { projects },
+            map: MapView {
+                projects,
+                layout: self.map_layout.clone(),
+            },
+            chats: self.chats.values().cloned().collect(),
             inbox: InboxView { groups },
         }
     }

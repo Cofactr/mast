@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -135,6 +136,56 @@ pub struct Event {
     pub text: String,
     pub timestamp: String,
 }
+/// A persisted runtime chat. Transient activity remains on the runtime stream.
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Chat {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub ticket_id: Option<String>,
+    pub role: Option<String>,
+    pub name: String,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub state: ChatState,
+    pub started_at: Option<String>,
+    pub waiting_on_ask_id: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatState {
+    Working,
+    Waiting,
+    Needs,
+    Idle,
+    Error,
+}
+/// Independent canvas geometry; workflow definitions do not contain map layout.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MapLayout {
+    pub regions: Vec<MapRegion>,
+    pub project_positions: BTreeMap<String, MapPosition>,
+    pub workflow_positions: BTreeMap<String, MapPosition>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MapRegion {
+    pub id: String,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MapPosition {
+    pub region_id: Option<String>,
+    pub x: f64,
+    pub y: f64,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRef {
@@ -179,6 +230,7 @@ pub struct MapProject {
 #[serde(rename_all = "camelCase")]
 pub struct MapView {
     pub projects: Vec<MapProject>,
+    pub layout: MapLayout,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -192,6 +244,7 @@ pub struct ProjectSnapshot {
     pub dependencies: Vec<TicketDependency>,
     pub runs: Vec<Run>,
     pub node_executions: Vec<NodeExecution>,
+    pub chats: Vec<Chat>,
     pub asks: Vec<Ask>,
     pub evidence: Vec<Evidence>,
     pub reviews: Vec<Review>,
@@ -204,5 +257,6 @@ pub struct GlobalSnapshot {
     #[ts(type = "number")]
     pub revision: u64,
     pub map: MapView,
+    pub chats: Vec<Chat>,
     pub inbox: InboxView,
 }
