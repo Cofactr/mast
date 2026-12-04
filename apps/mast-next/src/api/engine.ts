@@ -50,6 +50,12 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  async itemAction(command: import("./generated/bridge/items").ItemCommand): Promise<NextCommandResult> {
+    const native = tauri();
+    if (native) { try { return await native.core.invoke<NextCommandResult>("next_item_action", { command }); } catch (error) { throw actionError(error, "Command failed"); } }
+    const response = await fetch(nextBase + "/next/items/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+    const value = await response.json(); if (!response.ok) throw actionError(value, "Command failed"); return value as NextCommandResult;
+  },
   editQueue: (input: import("./generated/bridge/commands").QueueEdit): Promise<import("./generated/bridge/commands").QueueEditResult | {status: "confirmationRequired"}> => nextApi.command({type:"queueEdit",input}) as Promise<import("./generated/bridge/commands").QueueEditResult | {status: "confirmationRequired"}>,
   mutateQueue: (input: import("./generated/bridge/commands").QueueMutation): Promise<NextCommandResult & {applied?: boolean}> => nextApi.command({type:"queueMutation",input}),
   watchQueue(chatId: string, callback: (snapshot: import("./generated/bridge/commands").QueueSnapshot) => void, onError: (message: string) => void): () => void {
