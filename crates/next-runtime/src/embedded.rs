@@ -1,6 +1,6 @@
 //! Embedded engine implementation of the runtime contract.
 
-use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent, SendOutcome};
+use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent, SendOutcome, CommandStatus};
 use async_trait::async_trait;
 use mast_doc::SessionCommandPayload;
 use mast_engine::{EngineCore, EngineOptions, EngineProfile, HarnessRegistry, InstanceLock};
@@ -90,6 +90,38 @@ async fn dispatch_send(client:&RpcClient,chat_id:&str,operation_id:&str,request:
     if busy && reply.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {return Err(failure("Send failed: queue did not return an id"))}
     if !busy && reply.get("commandId").and_then(Value::as_str)!=Some(derive_id(operation_id).as_str()) {return Err(failure("engine returned an unexpected command id"))}
     Ok(outcome)
+}
+
+fn read_command_status(doc:&mast_doc::SessionDoc,command_id:&str)->Result<CommandStatus,RuntimeError> {
+    use mast_doc::SessionCommandStatus;
+    let entry=doc.read_commands().map_err(failure)?.into_iter().find(|entry|entry.id==command_id).ok_or_else(||failure("command not found"))?;
+    Ok(match entry.status {
+        SessionCommandStatus::Pending=>CommandStatus::Pending,
+        SessionCommandStatus::Applied=>CommandStatus::Accepted,
+        SessionCommandStatus::Rejected=>CommandStatus::Rejected {reason:entry.resolution.unwrap_or_else(||"Command rejected".into())},
+        SessionCommandStatus::Expired=>CommandStatus::Expired,
+        SessionCommandStatus::Superseded=>CommandStatus::Rejected {reason:entry.resolution.unwrap_or_else(||"Command superseded".into())},
+        SessionCommandStatus::Cancelled=>CommandStatus::Rejected {reason:entry.resolution.unwrap_or_else(||"Command cancelled".into())},
+    })
+}
+
+// Subscribe before the initial read so a command resolution cannot fall into
+// the gap between snapshot and watch. Retain the chat handle while subscribed.
+fn watch_command_doc<T:Send+'static>(doc:Arc<mast_doc::SessionDoc>,command_id:String,keepalive:T)->mpsc::Receiver<Result<CommandStatus,RuntimeError>> {
+    let (changed,mut changes)=tokio::sync::watch::channel(0_u64);
+    let subscription=doc.doc().subscribe_root(Arc::new(move |_| {changed.send_modify(|value|*value=value.wrapping_add(1));}));
+    let (sender,receiver)=mpsc::channel(16);
+    tokio::spawn(async move {
+        let _subscription=subscription;let _keepalive=keepalive;let mut previous=None;
+        loop {
+            match read_command_status(&doc,&command_id) {
+                Ok(status)=>{if previous.as_ref()!=Some(&status) {previous=Some(status.clone());if sender.send(Ok(status)).await.is_err(){break}}},
+                Err(error)=>{let _=sender.send(Err(error)).await;break},
+            }
+            tokio::select! {_=sender.closed()=>break,result=changes.changed()=>if result.is_err(){break}}
+        }
+    });
+    receiver
 }
 
 fn engine_id(id: &ChatId) -> String {
@@ -302,6 +334,16 @@ impl Runtime for EmbeddedRuntime {
         Ok(operation_id.to_owned())
     }
 
+    async fn command_status(&self,id:&ChatId,command_id:&str)->Result<CommandStatus,RuntimeError> {
+        if command_id.is_empty(){return Err(failure("command id is empty"))}
+        let handle=self.core.doc_host.open(&self.lookup(id)?).map_err(failure)?;
+        read_command_status(handle.doc(),&derive_id(command_id))
+    }
+    async fn watch_command_status(&self,id:&ChatId,command_id:&str)->Result<mpsc::Receiver<Result<CommandStatus,RuntimeError>>,RuntimeError> {
+        if command_id.is_empty(){return Err(failure("command id is empty"))}
+        let handle=self.core.doc_host.open(&self.lookup(id)?).map_err(failure)?;
+        Ok(watch_command_doc(handle.doc_arc(),derive_id(command_id),handle))
+    }
     async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError> {
         self.ensure_running()?;
         let mut source = self.core.workspace.watch_chats();
@@ -625,5 +667,60 @@ mod send_tests {
         let (method,params,outcome)=send_envelope("chat-a","operation-a",request,"message-a".into(),false);
         assert_eq!(method,methods::QUEUE_COMMAND);assert_eq!(outcome,SendOutcome::Started);
         assert_eq!(params,json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}}));
+    }
+}
+
+#[cfg(test)]
+mod command_status_tests {
+    use super::*;
+    use mast_doc::{SessionCommandEntry,SessionCommandPayload,SessionCommandStatus,SessionDoc};
+    use mast_rpc::{RpcError,RpcReply,RpcService};
+    use std::time::Duration;
+
+    struct FakeEngine {doc:Arc<SessionDoc>}
+    #[async_trait::async_trait]
+    impl RpcService for FakeEngine {
+        async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
+            match method {
+                methods::QUEUE_COMMAND=>{
+                    let entry=SessionCommandEntry {id:params["commandId"].as_str().unwrap().into(),payload:serde_json::from_value(params["command"].clone()).unwrap(),issued_by:"fake-device".into(),issued_at:1,based_on:None,expires_at:None,status:SessionCommandStatus::Pending,resolution:None};
+                    self.doc.queue_command(&entry).map_err(|error|RpcError::Failed(error.to_string()))?;
+                    Ok(RpcReply::Value(json!({"commandId":entry.id})))
+                },
+                "FakeResolve"=>{
+                    let status=serde_json::from_value(params["status"].clone()).unwrap();
+                    self.doc.set_command_status(params["id"].as_str().unwrap(),status,params["reason"].as_str()).map_err(|error|RpcError::Failed(error.to_string()))?;
+                    Ok(RpcReply::Value(json!({})))
+                },
+                _=>Err(RpcError::UnknownMethod(method.into())),
+            }
+        }
+    }
+    #[tokio::test]
+    async fn fake_engine_reports_accepted_and_rejected_commands() {
+        let doc=Arc::new(SessionDoc::init("fake-chat").unwrap());
+        let engine=Arc::new(FakeEngine {doc:doc.clone()});let client=mast_rpc::memory_client(engine);
+        for (operation,status,reason,expected) in [
+            ("accepted-operation","applied",None,CommandStatus::Accepted),
+            ("rejected-operation","rejected",Some("Worktree creation failed"),CommandStatus::Rejected {reason:"Worktree creation failed".into()}),
+            ("expired-operation","expired",None,CommandStatus::Expired),
+        ] {
+            let id=derive_id(operation);
+            let request:RunRequest=serde_json::from_value(json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null})).unwrap();
+            let command=SessionCommandPayload::Run {request,message_id:format!("message-{operation}")};
+            client.call(methods::QUEUE_COMMAND,json!({"chatId":"fake-chat","commandId":id,"command":command})).await.unwrap();
+            assert_eq!(read_command_status(&doc,&id).unwrap(),CommandStatus::Pending);
+            let mut updates=watch_command_doc(doc.clone(),id.clone(),());
+            assert_eq!(updates.recv().await.unwrap().unwrap(),CommandStatus::Pending);
+            client.call("FakeResolve",json!({"id":id,"status":status,"reason":reason})).await.unwrap();
+            assert_eq!(tokio::time::timeout(Duration::from_secs(3),updates.recv()).await.unwrap().unwrap().unwrap(),expected);
+            assert_eq!(read_command_status(&doc,&id).unwrap(),expected);
+            let restored=SessionDoc::init("fake-chat").unwrap();
+            restored.doc().import(&doc.export_snapshot().unwrap()).unwrap();
+            assert_eq!(read_command_status(&restored,&id).unwrap(),expected);
+            let mut reattached=watch_command_doc(doc.clone(),id.clone(),());
+            assert_eq!(reattached.recv().await.unwrap().unwrap(),expected);
+        }
+        assert!(read_command_status(&doc,&derive_id("unknown")).is_err());
     }
 }

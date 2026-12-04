@@ -29,6 +29,11 @@ pub enum RuntimeError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendOutcome { Queued, Started }
 
+/// Durable status of a runtime command. `Accepted` means the engine applied
+/// the command; it does not imply that the resulting turn succeeded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired }
+
 /// The contract is independent of whether the engine is embedded or remote.
 #[async_trait]
 pub trait Runtime: Send + Sync {
@@ -50,6 +55,14 @@ pub trait Runtime: Send + Sync {
         operation_id: &str,
         command: SessionCommandPayload,
     ) -> Result<String, RuntimeError>;
+    /// `command_id` is the stable identifier returned by `command` / `run`.
+    async fn command_status(&self, _id:&ChatId, _command_id:&str)->Result<CommandStatus,RuntimeError> {
+        Err(RuntimeError::Engine("Command status is not supported by this runtime".into()))
+    }
+    /// Emits the current status first, followed by changes; errors are explicit.
+    async fn watch_command_status(&self, _id:&ChatId, _command_id:&str)->Result<mpsc::Receiver<Result<CommandStatus,RuntimeError>>,RuntimeError> {
+        Err(RuntimeError::Engine("Command status watch is not supported by this runtime".into()))
+    }
     async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError>;
     async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError>;
     async fn watch_transcript(&self, id: &ChatId) -> Result<mpsc::Receiver<Value>, RuntimeError>;
