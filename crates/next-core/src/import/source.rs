@@ -26,13 +26,17 @@ pub struct RegistryRow {
 /// Open only a previously exported SQLite backup inside the system temporary directory.
 /// Canonicalization occurs before opening so symlinks cannot bypass the boundary.
 pub fn read_registry(backup: impl AsRef<Path>) -> Result<Registry> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| Error::Invalid("HOME is not set".into()))?;
+    read_registry_with_home(backup.as_ref(), &home)
+}
+
+fn read_registry_with_home(backup: &Path, home: &Path) -> Result<Registry> {
     let backup = std::fs::canonicalize(backup)?;
     let temporary = std::fs::canonicalize(std::env::temp_dir())?;
     let private_tmp = std::fs::canonicalize(PathBuf::from("/private/tmp")).ok();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if let Some(home) = home {
-        refuse_protected(&backup, &home)?;
-    }
+    refuse_protected(&backup, home)?;
     if !backup.is_file()
         || !(backup.starts_with(&temporary)
             || private_tmp
@@ -112,12 +116,18 @@ mod tests {
         let backup = protected.join("backup.sqlite");
         std::fs::write(&backup, b"not a database").unwrap();
         let path = std::fs::canonicalize(&backup).unwrap();
-        assert!(refuse_protected(&path, home.path()).is_err());
+        assert!(matches!(
+            read_registry_with_home(&path, home.path()),
+            Err(Error::Invalid(_))
+        ));
         #[cfg(unix)]
         {
             let link = home.path().join("link.sqlite");
             std::os::unix::fs::symlink(&backup, &link).unwrap();
-            assert!(refuse_protected(&std::fs::canonicalize(link).unwrap(), home.path()).is_err());
+            assert!(matches!(
+                read_registry_with_home(&link, home.path()),
+                Err(Error::Invalid(_))
+            ));
         }
     }
 }
