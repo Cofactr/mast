@@ -27,6 +27,12 @@ const asking = async (page: Page) => {
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("pending-asks")).toBeVisible();
 };
+/** The agent's turn ends: the first message in the queue that is free to go is sent. */
+const turnEnd = (page: Page) =>
+  page.evaluate(() => {
+    const id = document.querySelector("[data-chat]")!.getAttribute("data-chat")!;
+    (window as unknown as { __mockTurnEnd: (c: string) => void }).__mockTurnEnd(id);
+  });
 /** A chat the mock leaves working: one this window just started. */
 const workingChat = async (page: Page) => {
   await page.getByTestId("open-project-depot").click();
@@ -53,10 +59,12 @@ test.describe("chat composer", () => {
     await input.fill("Please also check the empty state");
     await page.getByTestId("composer-send").click();
     await expect(page.getByTestId("composer-status")).toContainText("Queued");
-    await expect(page.getByTestId("msg-queued")).toHaveText("Queued");
     await expect(input).toHaveValue("");
-    // once the agent's turn ends the message is no longer queued
-    await expect(page.getByTestId("msg-queued")).toHaveCount(0, { timeout: 5000 });
+    // it waits in the queue, not the transcript, until the agent's turn ends
+    await expect(page.getByTestId("queue-panel")).toContainText("Please also check the empty state");
+    await expect(page.getByTestId("transcript")).not.toContainText("Please also check the empty state");
+    await turnEnd(page);
+    await expect(page.getByTestId("queue-panel")).toHaveCount(0);
     await expect(page.getByTestId("transcript")).toContainText("Please also check the empty state");
     w.clean();
   });

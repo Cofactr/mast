@@ -9,6 +9,7 @@ import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Chat, Item, Snapshot, Vitals } from "./contract";
+import { createMockQueue } from "./mock-queue";
 import { createMockSearch } from "./mock-search";
 import { createMockArtifacts } from "./mock-artifacts";
 import { createMockActions, type MockHost } from "./mock-actions";
@@ -484,6 +485,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       );
       watchers.get(chatId)?.forEach((f) => f());
     },
+    enqueue: () => {},
     hasOpenRequests: (itemId) => decisions.some((d) => d.itemId === itemId),
     changed: () => {
       const now = new Set(chats.map((c) => c.id));
@@ -492,6 +494,17 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       emit([], 0, { chats, items, removedChats });
     },
   };
+  const queue = createMockQueue({
+    deliver: (chatId, text) => {
+      host.say(chatId, "user", text, "done");
+      setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 300);
+    },
+    stop: (chatId) => {
+      chats = chats.map((c) => (c.id === chatId ? { ...c, status: "idle", isActive: false } : c));
+      host.changed();
+    },
+  });
+  host.enqueue = (chatId, text, attachments) => void queue.enqueue(chatId, text, attachments);
   const actions = createMockActions(host);
   const artifacts = createMockArtifacts();
   if (typeof window !== "undefined") {
@@ -500,6 +513,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   }
   return {
     actions,
+    queue: queue.api,
     artifacts,
     watchWorkspaceSearch: createMockSearch(),
     getParsedArtifactContent: artifacts.reads.getParsedArtifactContent,

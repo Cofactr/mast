@@ -1,5 +1,6 @@
 import type { ActionsApi } from "./actions.ts";
 import { artifactsFromBridge } from "./artifact-bridge.ts";
+import { queueFromBridge } from "./queue-bridge.ts";
 import type {
   HarnessDescriptor,
   ItemActionResult,
@@ -131,6 +132,7 @@ export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => 
 /** The API with its writes adapted. It is the same object, not a copy: views compare transport.api with engineApi to know they run on the real bridge. The mock brings its own actions. */
 export function withActions(api: MastApi, items: () => Item[]): MastApi {
   if (!api.actions) api.actions = bridgeActions(api as BridgeWrites, items);
+  if (!api.queue && api.watchQueue) api.queue = queueFromBridge({ watchQueue: api.watchQueue.bind(api) });
   if (!api.artifacts && api.getParsedArtifactContent && api.watchArtifacts)
     api.artifacts = artifactsFromBridge({
       getParsedArtifactContent: api.getParsedArtifactContent.bind(api),

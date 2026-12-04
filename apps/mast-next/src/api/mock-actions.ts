@@ -44,6 +44,8 @@ export interface MockHost {
   /** Mark that prompt resolved. False when no such open prompt exists. */
   resolveInput(chatId: string, requestId: string): boolean;
   settle(chatId: string, messageId: string): void;
+  /** Put a message in the chat's queue, behind its running turn. */
+  enqueue(chatId: string, text: string, attachments: number): void;
   /** Whether the item has requests waiting on someone. */
   hasOpenRequests(itemId: string): boolean;
   changed(): void;
@@ -85,9 +87,12 @@ export function createMockActions(host: MockHost): ActionsApi {
       if (/^fail/i.test(text)) throw new Error("Mast could not send that. Try again.");
       const queued = busy(c);
       const shown = [text, ...attachments.map((a) => `[Image: ${a.fileName}]`)].filter(Boolean).join("\n");
-      const id = host.say(chatId, "user", shown, queued ? "queued" : "done");
-      if (queued) setTimeout(() => host.settle(chatId, id), 1800);
-      else setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 400);
+      // a busy agent reads it after its turn: it waits in the queue, not in the transcript
+      if (queued) host.enqueue(chatId, shown, attachments.length);
+      else {
+        host.say(chatId, "user", shown, "done");
+        setTimeout(() => host.say(chatId, "assistant", "Got it. I’ll pick that up."), 400);
+      }
       return { status: queued ? "queued" : "sent" };
     },
     answerInput: async (chatId, requestId, answers) => {

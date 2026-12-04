@@ -8,6 +8,7 @@ import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./transcript";
 import { InterruptedNote } from "./interrupted";
+import { QueuePanel } from "./QueuePanel";
 import { Composer } from "./Composer";
 import { AnswerInput } from "./AnswerInput";
 import { ItemActions } from "./ItemActions";
@@ -127,6 +128,7 @@ export function LiveChat({ id }: { id: string }) {
           />
         </div>
       )}
+      <QueuePanel chatId={id} />
       <Composer chat={chat} />
       <footer className="mn-chatfoot">
         {chat.deepLink ? (

@@ -5,6 +5,8 @@ import type { Definition } from "../workflow/index.ts";
 import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { ActionsApi } from "./actions";
+import type { QueueApi } from "./queue";
+import type { QueueSnapshot } from "./contract";
 import type { ArtifactsApi } from "./artifacts";
 import type { WorkspaceSearchEvent, WorkspaceSearchRequest } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactDrift, ArtifactsSnapshot, ParsedArtifactContent } from "./contract-artifacts";
@@ -37,6 +39,10 @@ export interface MastApi {
   resolveDecision?(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;
   /** Writes: chats, messages and items. Absent when the bridge cannot act. Used only with Read-only off. */
   actions?: ActionsApi;
+  /** Messages queued behind a busy agent: list, edit under a lease, reorder, remove, send now, steer. Absent until the bridge has them. */
+  queue?: QueueApi;
+  /** The bridge's queue read, with Read-only on or off. */
+  watchQueue?(chatId: string, callback: (queue: QueueSnapshot) => void): () => void;
   /** Decision sheets, plans and option pages, with their writes. Absent until the bridge serves them; the views then say "Use Mast". */
   artifacts?: ArtifactsApi;
   /** The bridge's artifact reads: parsed content, drift, and a per-space stream with comments. */
