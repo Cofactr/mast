@@ -1,6 +1,7 @@
 import { useBridge } from "../api/bridge";
 import { DecideLink } from "../decide";
 import { tabs } from "../concepts/next/tabs";
+import { RichText } from "./RichText";
 import { hrefOf } from "./links";
 import "./live.css";
 
@@ -29,7 +30,7 @@ export function LiveEvidence({ id }: { id: string }) {
         </button>
       </header>
       <div className="mn-evb mn-live-ev" data-testid="evidence-body">
-        {d.info && <p className="mn-evlead">{d.info}</p>}
+        {d.info && <RichText text={d.info} clamp={false} />}
         {d.facts.length > 0 && (
           <dl className="mn-live-facts">
             {d.facts.map((f, i) => (

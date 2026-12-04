@@ -17,6 +17,7 @@ export const player = { load() {}, play() {}, pause() {}, step() {}, stepTo() {}
 /** Every decision is made in Mast, so answering an ask opens its deep link instead of changing anything here. */
 export function resolveAsk(id: string, _key?: string, _by?: string) {
   const href = mastLink(id);
+  if (!href) return;
   const w = window as unknown as { __mnLinks?: string[] };
   (w.__mnLinks ??= []).push(href);
   window.open(href, "_self");

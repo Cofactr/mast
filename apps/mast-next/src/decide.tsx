@@ -1,5 +1,4 @@
 import { bridge } from "./api/bridge";
-import { decideInMast } from "./api/contract";
 import { store } from "./world";
 
 /** Mast Next is read-only in v1: a decision is made in Mast itself. This builds the deep link for an ask. */
@@ -12,13 +11,10 @@ export function chatIdForAsk(askId: string): string | undefined {
   if (a.project) return `orch-${a.project}`;
   return w.agents[0]?.id;
 }
-export const mastLink = (askId: string) => {
-  const { snapshot } = bridge.get();
-  const d = snapshot.decisions.find((x) => x.id === askId);
-  if (d) {
-    const link = decideInMast(d.chatId, snapshot.items.find((i) => i.id === d.itemId)?.itemUrl ?? null);
-    if (link) return link;
-  }
+/** The link that opens a decision in Mast. From the bridge it is the engine's own deep link, or null when none is available. */
+export const mastLink = (askId: string): string | null => {
+  const d = bridge.get().snapshot.decisions.find((x) => x.id === askId);
+  if (d) return d.deepLink?.url ?? null;
   const chat = chatIdForAsk(askId);
   return chat ? `mast://open/chat/${chat}` : `mast://open/item/${askId}`;
 };
@@ -37,8 +33,22 @@ export function DecideLink({
   className?: string;
   testid?: string;
 }) {
+  const href = mastLink(askId);
+  if (!href) {
+    const note = bridge.get().snapshot.decisions.find((x) => x.id === askId)?.deepLink?.note;
+    return (
+      <span
+        className={`${className} disabled`}
+        aria-disabled="true"
+        title={note ?? "Mast can’t open this one from here."}
+        data-testid={testid ?? `decide-${askId}`}
+      >
+        {label}
+      </span>
+    );
+  }
   return (
-    <a className={className} href={mastLink(askId)} data-testid={testid ?? `decide-${askId}`} onClick={(e) => e.stopPropagation()}>
+    <a className={className} href={href} data-testid={testid ?? `decide-${askId}`} onClick={(e) => e.stopPropagation()}>
       {label}
     </a>
   );

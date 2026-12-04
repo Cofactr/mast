@@ -1,0 +1,41 @@
+export interface Parsed {
+  /** The text with metadata and web addresses taken out. */
+  text: string;
+  meta: { label: string; value: string }[];
+  links: { href: string; label: string }[];
+}
+const KEYS = ["Author", "Requested", "CI"];
+const URL_RE = /https?:\/\/[^\s)>\]]+/g;
+const linkLabel = (url: string) => {
+  const pr = url.match(/\/pull\/(\d+)/);
+  if (pr) return `PR #${pr[1]}`;
+  const issue = url.match(/\/issues\/(\d+)/);
+  return issue ? `Issue #${issue[1]}` : "Link";
+};
+/** Pull the "Author: … Requested: … CI: …" facts and the web addresses out of a long request, so the rest reads as a short description. */
+export function parseRequest(raw: string): Parsed {
+  const links: Parsed["links"] = [];
+  const add = (href: string, label: string) => {
+    if (!links.some((l) => l.href === href)) links.push({ href, label });
+  };
+  // [label](address): an artifact address opens in Mast, a web address stays a web address
+  const marked = raw.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, target: string) => {
+    const art = target.match(/^mast-artifact:(.+)$/);
+    add(art ? `mast://open/artifact/${encodeURIComponent(art[1])}` : target, label);
+    return " ";
+  });
+  let text = marked.replace(URL_RE, (u) => {
+    const href = u.replace(/[.,;]+$/, "");
+    add(href, linkLabel(href));
+    return " ";
+  });
+  const meta: Parsed["meta"] = [];
+  const keyAlt = KEYS.join("|");
+  const re = new RegExp(`\\b(${keyAlt}):\\s*(\\S+)`, "g");
+  text = text.replace(re, (_m, label: string, value: string) => {
+    const v = value.trim();
+    if (v) meta.push({ label, value: label === "Requested" ? v.replace(/T.*$/, "") : v });
+    return " ";
+  });
+  return { text: text.replace(/\s+/g, " ").trim(), meta, links };
+}

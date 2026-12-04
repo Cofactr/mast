@@ -93,13 +93,18 @@ export interface Cmd {
   id: string;
   label: string;
   hint?: string;
+  /** Listed only when something is typed. */
+  hidden?: boolean;
   run: () => void;
 }
 /** ⌘K command palette. */
 export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose: () => void; initial?: string }) {
   const [q, setQ] = useState(initial);
   const [i, setI] = useState(0);
-  const list = useMemo(() => cmds.filter((c) => (c.label + " " + (c.hint ?? "")).toLowerCase().includes(q.toLowerCase())), [cmds, q]);
+  const list = useMemo(
+    () => cmds.filter((c) => (q || !c.hidden) && (c.label + " " + (c.hint ?? "")).toLowerCase().includes(q.toLowerCase())),
+    [cmds, q],
+  );
   const go = (c?: Cmd) => {
     if (!c) return;
     onClose();

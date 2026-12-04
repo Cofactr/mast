@@ -1,3 +1,4 @@
+import { RichText } from "../../live/RichText";
 import { useEffect, useRef } from "react";
 import { Icon } from "../../ui";
 import { DecideLink } from "../../decide";
@@ -183,6 +184,7 @@ export function Card({
       ref={ref}
       className={`ix-card t-${K.tone}${sel ? " sel" : ""}${it.res ? " leaving" : ""}${it.res?.rule ? " auto" : ""}`}
       data-testid="inbox-item"
+      data-bare={it.ask?.bare ? "true" : undefined}
       data-id={it.id}
       data-kind={it.kind}
       aria-selected={sel}
@@ -200,6 +202,8 @@ export function Card({
           <div className="ix-s">
             {it.res ? (
               <b data-testid="item-res">{it.res.rule ? `auto-approved by rule ${it.res.rule}` : `${it.res.label} · by ${it.res.by}`}</b>
+            ) : it.ask?.bare ? (
+              <RichText text={it.sub} />
             ) : (
               it.sub
             )}

@@ -1,5 +1,4 @@
 import { useBridge } from "../api/bridge";
-import { mastChatLink } from "../decide";
 import { tabs } from "../concepts/next/tabs";
 import "./live.css";
 
@@ -62,9 +61,13 @@ export function LiveChat({ id }: { id: string }) {
       </dl>
       <p className="mut">The conversation isn’t shown here yet.</p>
       <footer className="mn-chatfoot">
-        <a className="btn sm primary" href={mastChatLink(id)} data-testid="continue-in-mast">
-          Open in Mast
-        </a>
+        {chat.deepLink ? (
+          <a className="btn sm primary" href={chat.deepLink} data-testid="continue-in-mast">
+            Open in Mast
+          </a>
+        ) : (
+          <span className="mut">Mast can’t open this chat from here.</span>
+        )}
       </footer>
     </section>
   );

@@ -24,6 +24,7 @@ interface Acct {
   pct: number | null;
   dash: boolean;
   series: number[];
+  reason: string | null;
 }
 const PROVIDER_NAME: Record<string, string> = { claude: "Claude", codex: "Codex" };
 const providerName = (h: string) => PROVIDER_NAME[h] ?? h;
@@ -39,6 +40,7 @@ function accountsOf(accounts: Account[]): Acct[] {
       pct: a.usagePercent,
       dash: n > 1,
       series: a.usageHistory ?? [],
+      reason: a.usageUnavailableReason,
     };
   });
 }
@@ -181,7 +183,7 @@ function UsageCard({ accounts }: { accounts: Acct[] }) {
               <div key={a.key} className="vu-row" data-testid={`usage-${p}-${a.label}`}>
                 <span className="vu-name">{a.label}</span>
                 {a.pct === null ? (
-                  <span className="mut">No usage figure from this account</span>
+                  <span className="mut">{a.reason ?? "No usage figure"}</span>
                 ) : (
                   <span className="vu-lim">
                     <Bar pct={a.pct} title={`${a.pct}% of the limit`} /> {a.pct}%

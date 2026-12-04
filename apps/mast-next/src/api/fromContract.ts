@@ -1,9 +1,10 @@
+import { groupOf } from "../live/groups";
 import type { Agent, Ask, World } from "../world";
 import { initialWorld } from "../world";
 import type { Chat, Decision, Snapshot, Vitals } from "./contract";
 import type { Extras, ViewModel } from "./types";
 
-const agentState = (status: string): Agent["state"] => {
+export const agentState = (status: string): Agent["state"] => {
   const s = status.toLowerCase();
   if (s.includes("error") || s.includes("fail")) return "error";
   if (s.includes("need") || s.includes("input")) return "needs";
@@ -30,7 +31,6 @@ const bareAgent = (c: Chat): Agent => ({
 });
 const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
   const item = snapshot.items.find((i) => i.id === d.itemId);
-  const known = snapshot.projects.some((p) => p.id === item?.projectId);
   const chat = snapshot.chats.find((c) => c.id === d.chatId);
   return {
     id: d.id,
@@ -40,7 +40,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
     owner: chat?.title ?? item?.title ?? "",
     age: "",
     options: [{ key: "mast", label: "Decide in Mast", primary: true }],
-    project: known ? item!.projectId! : "none",
+    project: groupOf(snapshot, item).key,
     ticket: item?.title,
     cat: d.kind,
     bare: true,

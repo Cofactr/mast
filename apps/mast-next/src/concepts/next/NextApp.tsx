@@ -200,12 +200,24 @@ export default function NextApp() {
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   }, []);
-  const chatCmds = [
-    ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name }))),
-    ...w.agents.map((a) => ({ id: a.id, name: a.name })),
-  ]
-    .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
-    .map((x) => ({ id: `chat-${x.id}`, label: `Chat: ${x.name}`, hint: "open in a tab", run: () => tabs.open(`chat:${x.id}`) }));
+  const WEEK = 7 * 86_400_000;
+  const chatCmds: Cmd[] = live
+    ? [...snapshot.chats]
+        .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
+        .map((c, i) => ({
+          id: `chat-${c.id}`,
+          label: `Chat: ${c.title}`,
+          hint: "open in a tab",
+          hidden: i >= 15 || (!c.isActive && Date.now() - (c.lastActivityAt ?? 0) > WEEK),
+          run: () => tabs.open(`chat:${c.id}`),
+        }))
+    : [...ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name })), ...w.agents.map((a) => ({ id: a.id, name: a.name }))]
+        .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
+        .map((x) => ({ id: `chat-${x.id}`, label: `Chat: ${x.name}`, hint: "open in a tab", run: () => tabs.open(`chat:${x.id}`) }));
+  const showAllChats: Cmd[] =
+    live && chatCmds.some((c) => c.hidden)
+      ? [{ id: "show-all-chats", label: `Show all ${chatCmds.length} chats`, run: () => setPal("Chat:") }]
+      : [];
   const projectCmds = live
     ? projectsOf(snapshot).map((p) => ({
         id: `project:${p.id}`,
@@ -233,6 +245,7 @@ export default function NextApp() {
   const cmds: Cmd[] = [
     ...libraryCmds,
     ...chatCmds,
+    ...showAllChats,
     ...projectCmds,
     {
       id: "reset-tabs",
@@ -453,7 +466,7 @@ export default function NextApp() {
           </>
         )}
       </footer>
-      {pal !== false && <Palette cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
+      {pal !== false && <Palette key={pal} cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
   );

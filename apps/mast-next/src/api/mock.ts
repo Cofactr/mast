@@ -3,6 +3,7 @@ import { PROJECTS, setProjectItems } from "../concepts/next/proj/sim";
 import { initialWorld } from "../world";
 import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-items";
 import { seedScale } from "./mock-world";
+import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
 import type { MastApi, ViewModel } from "./types";
 
@@ -35,11 +36,68 @@ const NAMES: Record<string, string> = {
 const harnessOf = (model: string) => (/gpt|codex/i.test(model) ? "codex" : "claude");
 
 /** The mock model written out as the bridge would serve it. */
-export function mockSnapshot(model: Pick<ViewModel, "world" | "items">): Snapshot {
+const NOW = Date.now();
+/** Items shaped like a real Mast: a project item with sections, tickets under Tickets, and a "PR reviews" container with review requests. */
+function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; decisions: Snapshot["decisions"] } {
+  const base = { spaceId: "northwind", externalReferences: [], chatIds: [], completedAt: null, itemRef: null };
+  const make = (
+    id: string,
+    title: string,
+    parentId: string | null,
+    projectId: string | null,
+    status = "active",
+  ): Snapshot["items"][number] => ({
+    ...base,
+    id,
+    title,
+    parentId,
+    projectId,
+    status,
+    statusLabel: plain(status),
+    depth: parentId === null ? 0 : parentId === "depot-root" || parentId === "reviews" ? 1 : 2,
+    isProject: id === "depot-root",
+    createdAt: NOW - 86_400_000,
+    itemUrl: `mast://open/item/${id}`,
+  });
+  const tickets = items.map((i) => (i.projectId === "depot" ? { ...i, parentId: "depot-tickets", depth: 2 } : i));
+  const shaped = [
+    make("depot-root", "Depot dashboard critical alerts", null, "depot"),
+    make("depot-planning", "Planning", "depot-root", "depot", "done"),
+    make("depot-design", "Design", "depot-root", "depot"),
+    make("depot-tickets", "Tickets", "depot-root", "depot"),
+    make("reviews", "PR reviews", null, null),
+    make("rev-1", "Review requested: PR 5812, stop duplicate alerts", "reviews", null, "userActionRequired"),
+    make("rev-2", "Review requested: PR 5795, disable merge when a part is selected", "reviews", null, "userActionRequired"),
+  ];
+  const long =
+    "Author: @dana Requested: 2026-11-17T23:43:21Z CI: failing https://github.com/example/ui/pull/5812 The alert tile now shows one row per offer type. Check the empty state, the loading state and the keyboard order, and confirm the tile still renders when the feed is late. Independent review found no actionable issues.";
+  const decision = (id: string, itemId: string, text: string, info: string): Snapshot["decisions"][number] => ({
+    id,
+    itemId,
+    itemTitle: null,
+    createdAt: NOW - 1_000,
+    chatId: null,
+    kind: "review",
+    text,
+    info,
+    links: [],
+    facts: [],
+    deepLink: { kind: "projectCoordinator", chatId: null, url: `mast://open/item/${itemId}`, note: null },
+  });
+  return {
+    items: [...tickets, ...shaped],
+    decisions: [
+      decision("rev-d1", "rev-1", "Review requested: PR 5812, stop duplicate alerts", long),
+      decision("rev-d2", "rev-2", "Review requested: PR 5795, disable merge when a part is selected", long.replace("5812", "5795")),
+    ],
+  };
+}
+export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped = false): Snapshot {
   const w = model.world;
   const projectIds = [...new Set([...Object.keys(PROJECTS), ...w.asks.map((a) => a.project).filter((p): p is string => !!p)])];
+  const originOf = (a: (typeof w.asks)[number]) => w.agents.find((x) => x.ask === a.id || x.name === a.owner)?.id ?? null;
   const chatOf = (ticket: string) => w.agents.filter((a) => a.name.startsWith(ticket)).map((a) => a.id);
-  return {
+  const snap: Snapshot = {
     connection: "connected",
     spaces: [
       { id: "northwind", name: "Northwind" },
@@ -52,8 +110,14 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">): Snapsho
         spaceId: SPACE_OF[pid] ?? "northwind",
         projectId: pid,
         parentId: null,
+        depth: 0,
+        isProject: false,
+        completedAt: null,
+        itemRef: null,
+        createdAt: NOW - 2 * 86_400_000,
         title: s.title,
         status: s.at,
+        statusLabel: plain(s.at),
         externalReferences: s.pr ? [{ kind: "pr", url: `https://example.invalid/pr/${s.pr}`, label: `PR #${s.pr}` }] : [],
         chatIds: chatOf(s.id),
         itemUrl: `mast://open/item/${s.id}`,
@@ -61,19 +125,37 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">): Snapsho
     ),
     decisions: w.asks
       .filter((a) => !a.res)
-      .map((a) => ({
+      .map((a, i) => ({
         id: a.id,
         itemId: a.ticket ?? a.owner,
-        chatId: w.agents.find((x) => x.ask === a.id || x.name === a.owner)?.id ?? null,
+        itemTitle: null,
+        createdAt: NOW - (i + 1) * 60_000,
+        chatId: originOf(a),
         kind: a.cat ?? a.kind,
         text: a.title,
         info: a.detail || null,
         links: [],
         facts: [],
+        deepLink: originOf(a)
+          ? { kind: "originChat", chatId: originOf(a), url: `mast://open/chat/${originOf(a)}`, note: null }
+          : { kind: "projectCoordinator", chatId: null, url: `mast://open/chat/coordinator-${a.project ?? "mast"}`, note: null },
       })),
-    chats: w.agents.map((a) => ({ id: a.id, title: a.name, status: a.state, model: a.model, harness: harnessOf(a.model), parentId: null })),
+    chats: w.agents.map((a, i) => ({
+      id: a.id,
+      title: a.name,
+      status: a.state,
+      model: a.model,
+      harness: harnessOf(a.model),
+      parentId: null,
+      lastActivityAt: a.old ? NOW - (10 + i) * 86_400_000 : NOW - i * 120_000,
+      isActive: a.state !== "idle",
+      deepLink: `mast://open/chat/${a.id}`,
+    })),
     accounts: [],
   };
+  if (!shaped) return snap;
+  const extra = shapedItems(snap.items);
+  return { ...snap, items: extra.items, decisions: [...snap.decisions, ...extra.decisions] };
 }
 export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   const ag = model.world.agents;
@@ -83,6 +165,8 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
       name: "Claude Work",
       harness: "claude",
       usagePercent: 72,
+      usage: 0.9,
+      usageUnavailableReason: null,
       usageHistory: [0, 0.05, 0.15, 0.3, 0.42, 0.5, 0.61, 0.74, 0.83, 0.9],
     },
     {
@@ -90,6 +174,8 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
       name: "Claude Personal",
       harness: "claude",
       usagePercent: 18,
+      usage: 0.3,
+      usageUnavailableReason: null,
       usageHistory: [0, 0, 0.02, 0.08, 0.1, 0.12, 0.2, 0.24, 0.27, 0.3],
     },
     {
@@ -97,6 +183,8 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
       name: "Codex Personal",
       harness: "codex",
       usagePercent: 34,
+      usage: 0.6,
+      usageUnavailableReason: null,
       usageHistory: [0, 0.1, 0.12, 0.18, 0.3, 0.38, 0.41, 0.5, 0.56, 0.6],
     },
   ];
@@ -114,7 +202,7 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
 export function createMockApi(opts: { bare?: boolean } = {}): MastApi {
   const model = buildMockModel();
-  const snapshot = mockSnapshot(model);
+  const snapshot = mockSnapshot(model, !!opts.bare);
   return {
     getSnapshot: async () => snapshot,
     getVitals: async () => mockVitals(model),

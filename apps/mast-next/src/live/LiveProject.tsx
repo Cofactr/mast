@@ -1,20 +1,56 @@
 import { useBridge } from "../api/bridge";
 import { DecideLink } from "../decide";
 import { tabs } from "../concepts/next/tabs";
-import { columnsOf, projectById } from "./derive";
+import { boardOf, STATES, type Card } from "./board";
+import { projectById } from "./derive";
 import "./live.css";
 
-/** A project when the bridge serves only the contract: a Board with columns derived from item status. Graph and the workflow views wait for definitions. */
+function CardView({ c }: { c: Card }) {
+  const { item, decisions } = c;
+  return (
+    <article className="mn-live-item" data-testid={`live-item-${item.id}`}>
+      <b>{item.title}</b>
+      <div className="mn-live-refs">
+        {item.externalReferences.map((r, k) => (
+          <a key={k} className="mn-link" href={r.url} target="_blank" rel="noreferrer">
+            {r.label ?? r.kind}
+          </a>
+        ))}
+        {c.chats.map((chat) => (
+          <button key={chat.id} className="mn-link" onClick={() => tabs.open(`chat:${chat.id}`)}>
+            Chat
+          </button>
+        ))}
+        {item.itemUrl && (
+          <a className="mn-link" href={item.itemUrl}>
+            Open in Mast
+          </a>
+        )}
+      </div>
+      {decisions.map((d) => (
+        <div key={d.id} className="mn-live-decision">
+          <span>{d.text}</span>
+          <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+            Details
+          </button>
+          <DecideLink askId={d.id} />
+        </div>
+      ))}
+    </article>
+  );
+}
+
+/** A project when the bridge serves only the contract: the leaf work items as cards, in rows by section and columns by state. Graph and the workflow views wait for definitions. */
 export function LiveProject({ pid }: { pid: string }) {
   const { snapshot } = useBridge();
   const p = projectById(snapshot, pid);
   if (!p)
     return (
-      <div className="mn-empty" data-testid="project-missing">
+      <div className="nx-empty" data-testid="project-missing">
         This project is no longer available.
       </div>
     );
-  const decisionsOf = (itemId: string) => p.decisions.filter((d) => d.itemId === itemId);
+  const sections = boardOf(snapshot, pid);
   return (
     <div className="pj mn-live-project" data-testid="project-hub" data-mode="watch" data-view="board">
       <header className="pj-head">
@@ -29,44 +65,28 @@ export function LiveProject({ pid }: { pid: string }) {
         )}
       </header>
       <p className="mut mn-live-note" data-testid="workflow-unavailable">
-        Workflow definitions aren’t available from Mast yet. The Board groups items by their status.
+        Workflow definitions aren’t available from Mast yet. The Board groups work items by section and state.
       </p>
-      <div className="mn-live-board" data-testid="live-board">
-        {columnsOf(p.items).map((c) => (
-          <section key={c.status} className="mn-live-col" data-testid={`live-col-${c.status}`}>
+      <div className="mn-live-grid" data-testid="live-board">
+        <div className="mn-live-head">
+          <span />
+          {STATES.map((s) => (
+            <b key={s.id}>{s.label}</b>
+          ))}
+        </div>
+        {sections.map((sec) => (
+          <section key={sec.key} className="mn-live-row" data-testid={`live-section-${sec.key}`}>
             <h3>
-              {c.status} <small>{c.items.length}</small>
+              {sec.title} <small>{sec.cards.length}</small>
             </h3>
-            {c.items.map((i) => (
-              <article key={i.id} className="mn-live-item" data-testid={`live-item-${i.id}`}>
-                <b>{i.title}</b>
-                <div className="mn-live-refs">
-                  {i.externalReferences.map((r, k) => (
-                    <a key={k} className="mn-link" href={r.url} target="_blank" rel="noreferrer">
-                      {r.label ?? r.kind}
-                    </a>
+            {STATES.map((s) => (
+              <div key={s.id} className="mn-live-cell" data-testid={`live-cell-${sec.key}-${s.id}`}>
+                {sec.cards
+                  .filter((c) => c.state === s.id)
+                  .map((c) => (
+                    <CardView key={c.item.id} c={c} />
                   ))}
-                  {i.chatIds.map((cid) => (
-                    <button key={cid} className="mn-link" onClick={() => tabs.open(`chat:${cid}`)}>
-                      Chat
-                    </button>
-                  ))}
-                  {i.itemUrl && (
-                    <a className="mn-link" href={i.itemUrl}>
-                      Open in Mast
-                    </a>
-                  )}
-                </div>
-                {decisionsOf(i.id).map((d) => (
-                  <div key={d.id} className="mn-live-decision">
-                    <span>{d.text}</span>
-                    <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
-                      Details
-                    </button>
-                    <DecideLink askId={d.id} />
-                  </div>
-                ))}
-              </article>
+              </div>
             ))}
           </section>
         ))}

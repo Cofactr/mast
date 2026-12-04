@@ -1,0 +1,43 @@
+import type { Item, Snapshot } from "../api/contract";
+
+export const NO_GROUP = "none";
+export interface Group {
+  key: string;
+  label: string;
+  space: string;
+  /** Most recent open request, 0 when the bridge gives no times. */
+  latest: number;
+  count: number;
+}
+/** The nearest named container of an item: its project, else the top item of its parent chain, else none. */
+export function groupOf(s: Snapshot, item: Item | undefined): { key: string; label: string; space: string } {
+  const spaceName = (id: string | undefined) => s.spaces.find((x) => x.id === id)?.name ?? "";
+  if (!item) return { key: NO_GROUP, label: "Other", space: "" };
+  const project = s.projects.find((p) => p.id === item.projectId);
+  if (project) return { key: `p:${project.id}`, label: project.name, space: spaceName(project.spaceId) };
+  let top = item;
+  for (let i = 0; i < 20 && top.parentId; i++) {
+    const up = s.items.find((x) => x.id === top.parentId);
+    if (!up) break;
+    top = up;
+  }
+  if (top !== item) return { key: `i:${top.id}`, label: top.title, space: spaceName(top.spaceId) };
+  return { key: NO_GROUP, label: "Other", space: "" };
+}
+/** Inbox groups: by space, then most recent open request first; the no-container group is last. */
+export function groupsOf(s: Snapshot): Map<string, Group> {
+  const out = new Map<string, Group>();
+  for (const d of s.decisions) {
+    const g = groupOf(
+      s,
+      s.items.find((i) => i.id === d.itemId),
+    );
+    const cur = out.get(g.key) ?? { ...g, latest: 0, count: 0 };
+    cur.count++;
+    cur.latest = Math.max(cur.latest, d.createdAt);
+    out.set(g.key, cur);
+  }
+  return out;
+}
+export const compareGroups = (a: Group, b: Group) =>
+  Number(a.key === NO_GROUP) - Number(b.key === NO_GROUP) || a.space.localeCompare(b.space) || b.latest - a.latest || b.count - a.count;

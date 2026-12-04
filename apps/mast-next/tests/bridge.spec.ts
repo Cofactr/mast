@@ -11,11 +11,46 @@ test.describe("contract only", () => {
     await page.getByTestId("open-project-depot").click();
     await expect(page.getByTestId("workflow-unavailable")).toContainText("Workflow definitions aren’t available from Mast yet");
     await expect(page.getByTestId("live-board")).toBeVisible();
-    expect(await page.locator("[data-testid^=live-col-]").count()).toBeGreaterThan(2);
+    // leaf tickets are the cards, grouped under their section, never the project item or a raw status
+    await expect(page.getByTestId("live-section-depot-tickets")).toBeVisible();
+    await expect(page.getByTestId("live-item-depot-root")).toHaveCount(0);
+    await expect(page.getByTestId("live-cell-depot-tickets-needs").getByTestId("live-item-DEP-4101")).toBeVisible();
+    await expect(page.getByTestId("live-board")).not.toContainText("userActionRequired");
     await page.locator("[data-testid^=live-item-] button", { hasText: "Details" }).first().click();
     await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "live");
     await expect(page.getByTestId("ev-decide")).toHaveAttribute("href", /^mast:\/\/open\//);
     await expect(page.getByTestId("tab-library:northwind")).toHaveCount(0);
+    await expect(page.getByTestId("connection")).toHaveCount(0);
     w.clean();
+  });
+
+  test("inbox groups by project or container, newest first, with short descriptions", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await expect(page.getByTestId("next-app")).toBeVisible();
+    const groups = await page.locator("[data-testid^=ix-group-toggle-]").evaluateAll((e) => e.map((x) => x.textContent ?? ""));
+    const at = (name: string) => groups.findIndex((g) => g.includes(name));
+    expect(at("PR reviews")).toBeGreaterThan(-1);
+    expect(at("PR reviews")).toBeLessThan(at("Depot dashboard"));
+    expect(groups.some((g) => g.startsWith("No project"))).toBe(false);
+    const other = groups.findIndex((g) => g.startsWith("Other"));
+    if (other >= 0) expect(other).toBeGreaterThan(Math.max(at("PR reviews"), at("Depot dashboard")));
+    const toggle = page.locator("[data-testid^=ix-group-toggle-]", { hasText: "PR reviews" });
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    const card = page.locator("[data-id=rev-d1]");
+    await expect(card.getByTestId("rich-text")).toContainText("Author @dana");
+    await expect(card.getByRole("link", { name: "PR #5812" })).toHaveAttribute("href", /pull\/5812/);
+    await expect(card.getByTestId("rich-text")).not.toContainText("https://");
+    expect((await card.boundingBox())!.height).toBeLessThan(260);
+    await card.getByTestId("rich-more").click();
+    await expect(card.getByTestId("rich-more")).toHaveText("Less");
+  });
+
+  test("⌘K lists the 15 most recent chats and Show all lists the rest", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    expect(await page.locator("[data-testid^=cmd-chat-]").count()).toBeLessThanOrEqual(15);
+    await page.getByText(/^Show all \d+ chats/).click();
+    expect(await page.locator("[data-testid^=cmd-chat-]").count()).toBeGreaterThan(15);
   });
 });

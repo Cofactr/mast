@@ -1,4 +1,5 @@
 import { useBridge } from "../../api/bridge";
+import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { evKind, EV_LABEL } from "./evidence/data";
@@ -29,6 +30,7 @@ const DEFAULT_OPEN = ["mast", "nextgen", "depot"];
 /** Which inbox groups are folded. A small store, so the walkthrough can open one. */
 const dflt = () => new Set(PROJECT_ORDER.filter((p) => !DEFAULT_OPEN.includes(p)));
 let folded = dflt();
+let autoFolded = false;
 const fsubs = new Set<() => void>();
 const setFolded = (n: Set<string>) => {
   folded = n;
@@ -64,14 +66,19 @@ interface Grp {
   tickets: { ticket: string; items: Item[] }[];
   need: number;
 }
-function groupItems(items: Item[]): Grp[] {
+function groupItems(items: Item[], meta: Map<string, Group>): Grp[] {
   const by = new Map<string, Item[]>();
   for (const it of items) {
-    const p = it.ask?.project ?? (it.ask?.bare ? "none" : "mast");
+    const p = it.ask?.project ?? (it.ask?.bare ? NO_GROUP : "mast");
     by.set(p, [...(by.get(p) ?? []), it]);
   }
   return [...by.entries()]
-    .sort((a, b) => PROJECT_ORDER.indexOf(a[0]) - PROJECT_ORDER.indexOf(b[0]) || b[1].length - a[1].length)
+    .sort((a, b) => {
+      const ga = meta.get(a[0]);
+      const gb = meta.get(b[0]);
+      if (ga && gb) return compareGroups(ga, gb);
+      return PROJECT_ORDER.indexOf(a[0]) - PROJECT_ORDER.indexOf(b[0]) || b[1].length - a[1].length;
+    })
     .map(([project, its]) => {
       const sorted = [...its].sort((a, b) => (a.ask?.ticket ?? "").localeCompare(b.ask?.ticket ?? "") || a.rank - b.rank);
       const tk = new Map<string, Item[]>();
@@ -100,7 +107,8 @@ export function InboxView({
 }) {
   const { open, done, w } = useItems({ noStale: true });
   const { snapshot } = useBridge();
-  const names = Object.fromEntries(snapshot.projects.map((p) => [p.id, p.name]));
+  const meta = useMemo(() => groupsOf(snapshot), [snapshot]);
+  const spaces = new Set([...meta.values()].map((g) => g.space).filter(Boolean)).size;
   const [sel, setSel] = useState(0);
   const [exp, setExp] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
@@ -110,7 +118,13 @@ export function InboxView({
   const collapsed = ixGroups.use();
   const [want, setWant] = useState<string | null>(null);
   const live = open.filter((i) => !i.res);
-  const groups = useMemo(() => groupItems(open), [open]);
+  const groups = useMemo(() => groupItems(open, meta), [open, meta]);
+  useEffect(() => {
+    // real data: open the three groups that need action soonest and fold the rest, once
+    if (autoFolded || !groups.length || !groups.some((g) => g.items.some((i) => i.ask?.bare))) return;
+    autoFolded = true;
+    setFolded(new Set(groups.slice(3).map((g) => g.project)));
+  }, [groups]);
   const rows = useMemo(
     () => groups.filter((g) => !collapsed.has(g.project)).flatMap((g) => g.tickets.flatMap((t) => t.items)),
     [groups, collapsed],
@@ -203,7 +217,8 @@ export function InboxView({
                 onClick={() => toggleGroup(g.project)}
               >
                 <Icon n="chevron" className={isOpen ? "open" : ""} />
-                <b>{PROJECT_NAME[g.project] ?? names[g.project] ?? "No project"}</b>
+                <b>{PROJECT_NAME[g.project] ?? meta.get(g.project)?.label ?? "Other"}</b>
+                {spaces > 1 && meta.get(g.project)?.space && <small className="mn-pgs">{meta.get(g.project)!.space}</small>}
                 <span>{g.need}</span>
               </button>
               {batches.map((b) => (
@@ -211,7 +226,7 @@ export function InboxView({
                   key={b.label}
                   className="mn-batch"
                   title={`${b.n} ${b.label}`}
-                  href={mastLink(g.items.find((i) => !i.res && i.ask?.batch === b.label)!.id)}
+                  href={mastLink(g.items.find((i) => !i.res && i.ask?.batch === b.label)!.id) ?? undefined}
                   data-testid={`batch-${b.label
                     .toLowerCase()
                     .replace(/[^a-z0-9]+/g, "-")
@@ -263,7 +278,7 @@ export function InboxView({
                                   <a
                                     className="mn-rule"
                                     data-testid={`rule-${it.id}`}
-                                    href={mastLink(it.id)}
+                                    href={mastLink(it.id) ?? undefined}
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     Add a rule for docs-only merges in Mast
