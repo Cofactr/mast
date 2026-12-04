@@ -1,0 +1,372 @@
+/* Shared by both concepts: header, scenario bar, tabs. Palette: Cofactr only, through the app's variables. */
+.cc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  flex: none;
+}
+.cc-mark {
+  width: 18px;
+  height: 18px;
+  display: grid;
+}
+.cc-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.cc-name {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.cc-concept {
+  padding: 1px 8px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.cc-pitch {
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cc-syn {
+  font: 600 10px var(--mono);
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px dashed var(--gate-line);
+  color: var(--gate);
+  background: var(--gate-soft);
+  flex: none;
+}
+.cc-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 12px;
+  flex: none;
+}
+.cc-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--sunk);
+  gap: 2px;
+}
+.cc-seg button {
+  padding: 3px 11px;
+  border-radius: 6px;
+  font-weight: 560;
+  color: var(--ink-2);
+}
+.cc-seg button.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--steel) 14%, transparent);
+}
+.cc-ib {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+}
+.cc-ib:hover {
+  background: var(--accent-soft);
+}
+.cc-ib .i {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cc-ib.sp {
+  width: auto;
+  padding: 0 7px;
+  font: 600 11px var(--mono);
+}
+.cc-state {
+  font: 600 11px var(--mono);
+  min-width: 44px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.cc-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+.cc-pips i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+.cc-pips i.on {
+  background: var(--accent-fill);
+}
+.cc-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.cc-auto input {
+  accent-color: var(--clover);
+  margin: 0;
+}
+.cc-cap {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cc-cap i {
+  font: 600 9.5px var(--mono);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  color: var(--gate);
+  border: 1px solid var(--gate-line);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+.cc-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 5px 10px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  flex: none;
+  overflow-x: auto;
+}
+.cc-tab {
+  display: flex;
+  align-items: center;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  margin-bottom: -1px;
+}
+.cc-tab.on {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.cc-tabb {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  font-weight: 560;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.cc-tab.on .cc-tabb {
+  color: var(--ink);
+}
+.cc-tabb .i {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cc-tabb em {
+  font: 600 10.5px var(--mono);
+  font-style: normal;
+  background: var(--gate-fill);
+  color: var(--steel);
+  border-radius: 9px;
+  padding: 1px 6px;
+}
+.cc-x {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  margin-right: 4px;
+  color: var(--ink-3);
+}
+.cc-x:hover {
+  background: var(--line);
+}
+.cc-x .i {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.cc-kbd {
+  font: 500 10.5px/1 var(--mono);
+  padding: 2px 5px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  background: var(--surface-2);
+}
+.cc-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 0;
+}
+.cc-root {
+  --card: var(--surface);
+  --card-2: var(--surface-2);
+  --card-line: var(--line-2);
+}
+.cc-focus:focus-visible,
+.cc-root :focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 1px;
+}
+/* Shared bits of the two concept shells: scenario bar, kbd, chips. Cofactr palette via the global tokens only. */
+.scn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.scn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scn-seg {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.scn-seg button {
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink-2);
+  background: transparent;
+}
+.scn-seg button.on {
+  background: var(--accent-fill);
+  color: var(--steel);
+}
+.scn-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--ink);
+  background: var(--surface);
+}
+.scn-b:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.scn-b:disabled {
+  opacity: 0.4;
+}
+.scn-b.ic {
+  padding: 3px 6px;
+}
+.scn-b .i {
+  width: 12px;
+  height: 12px;
+}
+.scn-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+.scn-pips i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+.scn-pips i.on {
+  background: var(--accent-fill);
+}
+.scn-state {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+}
+.scn-sp {
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+.scn-chk {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.scn-chk input {
+  accent-color: var(--clover);
+}
+.scn-cap {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  min-height: 17px;
+}
+.scn-cap .syn {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--bromine);
+  border: 1px solid color-mix(in srgb, var(--bromine) 50%, transparent);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+.ckbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 0 4px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  background: var(--surface-2);
+}

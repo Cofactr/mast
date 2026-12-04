@@ -1,0 +1,47 @@
+/* Concept A: the most "watch the system" of the five: dense, technical, everything visible. */
+.concept-mission {
+  height: 100%;
+}
+.concept-mission .agent {
+  padding: 8px 11px 9px;
+  gap: 3px;
+}
+.concept-mission .metric {
+  padding: 9px 12px 10px;
+}
+.concept-mission .eventtail {
+  margin-top: 16px;
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 8px 12px 10px;
+  font: 11.5px/1.7 var(--mono);
+}
+.concept-mission .eventtail h3 {
+  margin: 0 0 4px;
+  font: 600 11px var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.concept-mission .eventtail .ev {
+  display: flex;
+  gap: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.concept-mission .eventtail .ev time {
+  color: var(--ink-3);
+}
+.concept-mission .eventtail .ev.gate {
+  color: var(--gate);
+}
+.concept-mission .eventtail .ev.worker,
+.concept-mission .eventtail .ev.decision {
+  color: var(--ok);
+}

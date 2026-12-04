@@ -1,0 +1,547 @@
+.ix-root {
+  outline: none;
+  background: var(--bg);
+}
+.ix-count {
+  font: 600 11.5px var(--mono);
+  color: var(--gate);
+}
+.ix-main-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  background: var(--bg);
+}
+.ix-col {
+  width: 100%;
+  max-width: 900px;
+  padding: 14px 18px 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.ix-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.ix-views button {
+  padding: 4px 11px;
+  border-radius: 7px;
+  font-weight: 580;
+  color: var(--ink-2);
+}
+.ix-views button.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--steel) 12%, transparent);
+}
+.ix-views em {
+  font: 600 10.5px var(--mono);
+  font-style: normal;
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+.ix-hint {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.ix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+.ix-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--tc, var(--line-2));
+  border-radius: 10px;
+  transition:
+    opacity 0.4s var(--ease),
+    transform 0.45s var(--ease),
+    max-height 0.5s var(--ease),
+    margin 0.5s,
+    box-shadow 0.15s,
+    border-color 0.15s;
+  max-height: 900px;
+  overflow: hidden;
+}
+.ix-card.t-err {
+  --tc: var(--cadmium);
+}
+.ix-card.t-gate {
+  --tc: var(--bromine);
+}
+.ix-card.t-run {
+  --tc: var(--cobalt);
+}
+.ix-card.t-ok {
+  --tc: var(--clover);
+}
+.ix-card.t-idle {
+  --tc: var(--silicon);
+}
+.ix-card.sel {
+  border-color: var(--line-2);
+  border-left-color: var(--tc);
+  box-shadow: var(--shadow);
+  background: color-mix(in srgb, var(--tc) 5%, var(--surface));
+}
+.ix-card.leaving {
+  opacity: 0;
+  transform: translateX(48px);
+  max-height: 0;
+  margin-top: -6px;
+  border-width: 0;
+  pointer-events: none;
+  transition-delay: 0.12s;
+}
+.ix-card.auto {
+  opacity: 1;
+  transform: none;
+  max-height: 80px;
+  margin-top: 0;
+  border-width: 1px;
+  border-left-width: 3px;
+  --tc: var(--clover);
+  animation: ixauto 3s var(--ease) forwards;
+}
+@keyframes ixauto {
+  0%,
+  85% {
+    opacity: 1;
+    max-height: 80px;
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    transform: translateY(-6px);
+  }
+}
+.ix-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  flex-wrap: wrap;
+}
+.ix-k {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tc) 16%, transparent);
+  color: var(--ink);
+  flex: none;
+}
+.ix-k .i,
+.ix-ib .i {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ix-main {
+  flex: 1;
+  min-width: 220px;
+}
+.ix-t {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ix-t h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 620;
+}
+.ix-kl {
+  font: 600 10px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ix-s {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  margin-top: 1px;
+}
+.ix-s b {
+  color: var(--ok);
+  font-weight: 600;
+}
+.ix-rn {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+.ix-meta {
+  font: 11px var(--mono);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ix-acts {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ix-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  font-weight: 580;
+  font-size: 12.5px;
+}
+.ix-b:hover {
+  background: var(--surface-2);
+}
+.ix-b .cc-kbd {
+  opacity: 0.8;
+}
+.ix-b.p {
+  background: var(--clover);
+  border-color: color-mix(in srgb, var(--clover) 70%, var(--steel));
+  color: var(--steel);
+}
+.ix-b.p:hover {
+  background: color-mix(in srgb, var(--clover) 88%, #fff);
+}
+.ix-b.d {
+  color: var(--err);
+  border-color: var(--err-line);
+}
+.ix-b.d.armed {
+  background: var(--cadmium);
+  color: #fff;
+  border-color: var(--cadmium);
+  animation: pulse 1s infinite;
+}
+.ix-ib {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ink-3);
+}
+.ix-ib:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.ix-ib .open {
+  transform: rotate(90deg);
+}
+.ix-ctx {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px 12px 50px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: ixin 0.22s var(--ease);
+  background: var(--surface-2);
+}
+@keyframes ixin {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.ix-diff {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+  font: 11.5px/1.5 var(--mono);
+}
+.ix-df {
+  display: flex;
+  gap: 10px;
+  padding: 4px 10px;
+  background: var(--sunk);
+}
+.ix-df .add {
+  color: var(--ok);
+}
+.ix-df .del {
+  color: var(--err);
+}
+.ix-dl pre {
+  margin: 0;
+  padding: 0 10px;
+  white-space: pre-wrap;
+}
+.ix-dl.add {
+  background: var(--add);
+}
+.ix-dl.del {
+  background: var(--del);
+}
+.ix-dl.hunk {
+  color: var(--ink-3);
+}
+.ix-note {
+  margin: 2px 10px 4px 26px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--gate-soft);
+  border: 1px solid var(--gate-line);
+  font: 12px var(--font);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ix-note .i {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--gate);
+  stroke-width: 2;
+}
+.ix-mini {
+  max-width: 460px;
+}
+.ix-ex p {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+}
+.ix-ex b,
+.ix-thread b {
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-right: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.ix-plain {
+  margin: 0;
+  font-size: 12.5px;
+}
+.ix-plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+.ix-plan li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+.ix-plan .i {
+  width: 13px;
+  height: 13px;
+  stroke: var(--ok);
+  fill: none;
+  stroke-width: 2.4;
+}
+.ix-ba {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  max-width: 420px;
+}
+.ix-ba th {
+  text-align: right;
+  font: 600 10.5px var(--mono);
+  color: var(--ink-3);
+  text-transform: uppercase;
+  padding: 2px 10px;
+}
+.ix-ba td {
+  padding: 3px 10px;
+  border-top: 1px solid var(--line);
+  text-align: right;
+  font-family: var(--mono);
+}
+.ix-ba td:first-child {
+  text-align: left;
+  font-family: var(--font);
+  color: var(--ink-2);
+}
+.ix-ba td b {
+  color: var(--ok);
+}
+.ix-zero {
+  margin: auto;
+  text-align: center;
+  padding: 60px 0;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.ix-zero h2 {
+  margin: 8px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ix-zero p {
+  margin: 0;
+}
+.ix-strip {
+  position: sticky;
+  bottom: 0;
+  margin: 10px -18px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line-2);
+}
+.ix-strip[data-spot="status"],
+.ix-strip[data-spot="agents"],
+.ix-strip[data-spot="disk"] {
+  box-shadow: inset 0 2px 0 var(--cobalt);
+}
+.ix-sb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 18px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.ix-sb b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ix-sb .i {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.ix-sb .open {
+  transform: rotate(-90deg);
+}
+.ix-sx {
+  padding: 4px 18px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  max-height: 46vh;
+  overflow: auto;
+  animation: ixin 0.22s var(--ease);
+}
+.ix-ms {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ix-a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.ix-an {
+  width: 130px;
+  font-weight: 580;
+}
+.ix-av {
+  color: var(--ink-3);
+}
+.ix-ap {
+  margin-left: auto;
+  font: 11px var(--mono);
+  color: var(--ink-3);
+}
+.ix-done,
+.ix-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  flex: 1;
+  align-self: stretch;
+  max-height: 60vh;
+  overflow: auto;
+}
+.ix-done li,
+.ix-rules li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.ix-done .i {
+  width: 13px;
+  height: 13px;
+  stroke: var(--ok);
+  fill: none;
+  stroke-width: 2.4;
+}
+.ix-done em,
+.ix-rules em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.ix-done time {
+  font: 11px var(--mono);
+  color: var(--ink-3);
+  width: 70px;
+  text-align: right;
+}
+.ix-rules code {
+  font: 600 11.5px var(--mono);
+  color: var(--accent);
+  width: 200px;
+}
+.ix-thread {
+  width: 100%;
+  max-width: 720px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ix-thread p {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.ix-thread p.you {
+  background: var(--user);
+  align-self: flex-end;
+}
+.ix-th {
+  font: 600 11px var(--mono);
+  color: var(--ink-3);
+  text-transform: uppercase;
+}
+.ix-thread textarea {
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  background: var(--surface);
+  color: var(--ink);
+  resize: none;
+  height: 60px;
+}

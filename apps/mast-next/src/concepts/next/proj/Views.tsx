@@ -1,0 +1,146 @@
+import { VerbPill } from "../../../dots";
+import { Icon } from "../../../ui";
+import { useState } from "react";
+import { useProject, type Cell, type Stage } from "./mock";
+
+/** Watching a running project: the board. Every place where Michael acts opens its inbox item. */
+type Open = (askId: string) => void;
+const mark = (s: Cell["state"]) => (s === "done" ? "✓" : s === "needs" ? "" : s === "held" ? "" : s === "waiting" ? "…" : "");
+
+export function StageStrip({ stages }: { stages: Stage[] }) {
+  return (
+    <ol className="pj-strip" data-testid="stage-strip">
+      {stages.map((s, i) => (
+        <li key={s.id} className={s.state} data-testid={`stage-${s.id}`} data-state={s.state}>
+          {i > 0 && <i className="ln" />}
+          <span className="dt">{s.state === "done" ? <Icon n="check" /> : null}</span>
+          <b>{s.name}</b>
+          <small>{s.count}</small>
+        </li>
+      ))}
+    </ol>
+  );
+}
+export function Coordinator({ text }: { text?: string }) {
+  const [a, ...b] = (text ?? "Orchestrator: watching, never approves for you").split(": ");
+  return (
+    <div
+      className="pj-coord"
+      data-testid="coordinator"
+      title="A chat on the project. It starts a worker on each section, and replies with one status line per section and per item, plus what needs you."
+    >
+      <i className="pj-dot" />
+      <b>{a}:</b> {b.join(": ")}
+    </div>
+  );
+}
+
+export function BoardView({ onOpen, pid = "warehouse" }: { onOpen: Open; pid?: string }) {
+  const { p } = useProject(pid);
+  const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
+  const empty = p.tickets.length === 0;
+  const isOpen = (g: string) => open[g] ?? true;
+  return (
+    <div className="pj-board" data-testid="view-board" data-count={p.tickets.length} data-source={p.source.kind}>
+      <p className="pj-src" data-testid="board-source">
+        {p.source.text}
+      </p>
+      <StageStrip stages={p.stages} />
+      {empty && (
+        <p className="pj-empty" data-testid="board-empty">
+          No items yet. They appear here when the plan is approved.
+        </p>
+      )}
+      {!empty && (
+        <table className="pj-table">
+          <thead>
+            <tr>
+              <th>{p.source.kind === "linear" ? "Ticket" : p.source.kind === "github" ? "Issue" : "Work item"}</th>
+              {p.cols.map((c) => (
+                <th key={c.id} data-testid={`col-${c.id}`}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {p.groups.map((g) => {
+            const rows = p.tickets.filter((t) => t.group === g.id);
+            if (!rows.length) return null;
+            const need = rows.filter((t) => Object.values(t.cells).some((c) => c.state === "needs")).length;
+            return (
+              <tbody key={g.id} data-testid={`group-${g.id}`}>
+                <tr className="pj-grp">
+                  <th colSpan={p.cols.length + 1}>
+                    <button
+                      aria-expanded={isOpen(g.id)}
+                      data-testid={`group-toggle-${g.id}`}
+                      onClick={() => setOpen({ ...open, [g.id]: !isOpen(g.id) })}
+                    >
+                      <Icon n="chevron" className={isOpen(g.id) ? "open" : ""} />
+                      {g.label} <b>{rows.length}</b>
+                      {need > 0 && g.id !== "merged" && (
+                        <span className="pj-gneed">
+                          <i className="nx-wdot" />
+                          {need} need{need === 1 ? "s" : ""} you
+                        </span>
+                      )}
+                    </button>
+                  </th>
+                </tr>
+                {isOpen(g.id) &&
+                  rows.map((t) => (
+                    <tr key={t.id} data-testid={`row-${t.id}`}>
+                      <th scope="row">
+                        {p.source.link ? (
+                          <a className="pj-idl" href="#ext" title={p.source.link} onClick={(e) => e.preventDefault()}>
+                            {t.id}
+                          </a>
+                        ) : (
+                          <b>{t.id}</b>
+                        )}{" "}
+                        {t.title}
+                        {t.dep && <small>after {t.dep}</small>}
+                      </th>
+                      {p.cols.map((c) => {
+                        const cell = t.cells[c.id];
+                        return (
+                          <td key={c.id}>
+                            {cell.state === "needs" && cell.ask ? (
+                              <button
+                                className="cell pj-need"
+                                data-testid={`cell-${t.id}-${c.id}`}
+                                data-state="needs"
+                                onClick={() => onOpen(cell.ask!)}
+                              >
+                                <i className="nx-wdot" />
+                                {cell.text}
+                              </button>
+                            ) : (
+                              <div
+                                className={`cell ${cell.state === "needs" ? "pj-need" : cell.state}`}
+                                data-testid={`cell-${t.id}-${c.id}`}
+                                data-state={cell.state}
+                              >
+                                {cell.state === "working" ? (
+                                  <VerbPill verbs={cell.text} hue="cobalt" still />
+                                ) : (
+                                  <>
+                                    <i>{mark(cell.state)}</i>
+                                    {cell.text}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+              </tbody>
+            );
+          })}
+        </table>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,219 @@
+/* Concept picker, switcher, coming page. Cofactr palette on a neutral dark base. */
+.picker {
+  height: 100%;
+  overflow-y: auto;
+  padding: 40px 48px 60px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.picker header {
+  max-width: 860px;
+  margin: 0 auto 28px;
+}
+.picker h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+.picker header p {
+  margin: 0;
+  color: var(--ink-3);
+  line-height: 1.5;
+  font-size: 14px;
+}
+.cgrid {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 18px;
+}
+.ctile {
+  background: #121413;
+  border: 1px solid #ffffff17;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+}
+.ctile:not(.coming):hover {
+  border-color: #ffffff33;
+  transform: translateY(-2px);
+}
+.ctile.coming {
+  opacity: 0.62;
+}
+.cthumb {
+  position: relative;
+  background: #0a0b0b;
+  padding: 14px 18px;
+  border-bottom: 1px solid #ffffff12;
+}
+.thumb {
+  width: 100%;
+  height: 130px;
+  display: block;
+}
+.cbadge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  font: 700 10px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: var(--gate-soft);
+  color: var(--bromine);
+  border: 1px solid var(--gate-line);
+}
+.cbody {
+  padding: 14px 16px 6px;
+  flex: 1;
+}
+.chd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chd h3 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.cletter {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 12px var(--font);
+  background: color-mix(in srgb, var(--clover) 20%, #0c0d0d);
+  color: var(--clover);
+  border: 1px solid color-mix(in srgb, var(--clover) 55%, transparent);
+}
+.cbody p {
+  margin: 8px 0 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.cact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.cswitch {
+  position: fixed;
+  left: 10px;
+  bottom: 34px;
+  z-index: 120;
+}
+.cpill {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #0c0d0d;
+  border: 1px solid #ffffff33;
+  color: #f3f3f3;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px #0008;
+  opacity: 0.7;
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+.cpill:hover,
+.cpill[aria-expanded="true"] {
+  opacity: 1;
+  transform: scale(1.08);
+}
+.cpill b {
+  font: 700 12px var(--font);
+  color: var(--clover);
+}
+.cmenu {
+  position: absolute;
+  left: 0;
+  bottom: 36px;
+  width: 290px;
+  background: #121413;
+  border: 1px solid #ffffff2a;
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 20px 50px #000c;
+  animation: enter 0.15s var(--ease);
+}
+.cmenu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  color: #e9ecea;
+  font-size: 13px;
+}
+.cmenu button:hover,
+.cmenu button[aria-checked="true"] {
+  background: #ffffff12;
+}
+.cmenu b {
+  font: 700 11px var(--font);
+  color: var(--clover);
+  width: 14px;
+}
+.cmenu span {
+  flex: 1;
+}
+.cmenu kbd {
+  font-size: 10px;
+}
+.cmoment {
+  padding: 6px 9px 8px;
+  font-size: 11.5px;
+  color: #9aa09d;
+  border-bottom: 1px solid #ffffff14;
+  margin-bottom: 4px;
+}
+.comingpage {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ink-2);
+  text-align: center;
+}
+.comingpage h2 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--ink);
+}
+.comingpage p {
+  margin: 0;
+}
+
+.ctile.reco {
+  border-color: var(--clover);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--clover) 40%, transparent),
+    0 10px 40px -16px var(--clover);
+}
+.creco {
+  font: 700 10px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 8px;
+  border-radius: 20px;
+  background: var(--clover);
+  color: var(--steel);
+  margin-left: 8px;
+}
