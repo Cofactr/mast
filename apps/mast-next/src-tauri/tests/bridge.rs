@@ -14,7 +14,7 @@ fn outline() -> mast_proto::WorkOutlineSnapshot {
 
 #[test]
 fn maps_projects_items_and_open_requests() {
-    let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default());
+    let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default(), &Default::default());
     assert_eq!(snapshot["projects"][0]["id"], "project-a");
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
     assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
@@ -29,6 +29,15 @@ fn maps_projects_items_and_open_requests() {
         assert_eq!(object.len(), expected.len());
         for key in expected { assert!(object.contains_key(*key), "missing {collection}.{key}"); assert!(contract.contains(&format!("{key}:")), "contract missing {key}"); }
     }
+}
+
+#[test]
+fn maps_managed_account_usage_without_history() {
+    let managed: mast_proto::ManagedAccountsSnapshot = serde_json::from_value(json!({"accounts":[{"id":"account-a","harness":"codex","label":"Team","signedIn":true,"usageWindows":[{"label":"Weekly","usedFraction":0.5,"resetsAt":null}]}],"projectDefaults":[],"chatPins":[]})).unwrap();
+    let snapshot = map_snapshot(&[], &[], &[], &[], &Default::default(), &managed);
+    assert_eq!(snapshot["accounts"][0]["name"], "Team");
+    assert_eq!(snapshot["accounts"][0]["usagePercent"], 50.0);
+    assert!(snapshot["accounts"][0]["usageHistory"].is_null());
 }
 
 struct FakeEngine;

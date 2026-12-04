@@ -60,6 +60,7 @@ export interface Account {
   name: string;
   harness: string;
   usagePercent: number | null;
+  /** The engine does not retain usage history; the bridge returns null. */
   usageHistory: number[] | null;
 }
 export interface Snapshot {

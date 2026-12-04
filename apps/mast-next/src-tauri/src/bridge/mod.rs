@@ -2,7 +2,7 @@ use mast_rpc::{methods, RpcClient, RpcError};
 use serde_json::Value;
 use std::sync::Arc;
 use mast_rpc::RpcSubscription;
-use mast_proto::{AgentAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
+use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
 use tokio::sync::{broadcast, RwLock};
 use std::collections::{HashMap, HashSet};
 use futures::{stream, StreamExt};
@@ -56,7 +56,7 @@ pub async fn connect_url(url: &str) -> Result<Arc<RpcClient>, RpcError> {
 #[derive(Default)]
 struct State {
     spaces: Vec<Space>, chats: Vec<Chat>, sessions: Vec<Session>,
-    outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot,
+    outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot, managed: ManagedAccountsSnapshot,
     recovering: HashSet<String>, offline: bool,
 }
 
@@ -74,8 +74,10 @@ impl Bridge {
     pub async fn start_with_url(client: Arc<RpcClient>, engine_url: String) -> Result<Arc<Self>, RpcError> {
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
+        let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
+            .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,managed,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let client = bridge.client.read().await.clone();
             let stream = subscribe(&client, method, serde_json::json!({})).await?;
@@ -87,7 +89,7 @@ impl Bridge {
 
     pub async fn snapshot(&self) -> Value {
         let state = self.state.read().await;
-        let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts);
+        let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed);
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");

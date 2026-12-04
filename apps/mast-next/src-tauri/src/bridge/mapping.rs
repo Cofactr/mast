@@ -1,4 +1,4 @@
-use mast_proto::{AgentAccountsSnapshot, Chat, Session, SessionStatus, Space, WorkOutlineSnapshot};
+use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Session, SessionStatus, Space, WorkOutlineSnapshot};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -7,7 +7,7 @@ fn wire<T: serde::Serialize>(value: &T) -> String {
 }
 
 /// Rebuild a complete snapshot from the latest independent watch frames.
-pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &[Chat], sessions: &[Session], accounts: &AgentAccountsSnapshot) -> Value {
+pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &[Chat], sessions: &[Session], accounts: &AgentAccountsSnapshot, managed: &ManagedAccountsSnapshot) -> Value {
     let status: HashMap<_, _> = sessions.iter().map(|s| (s.chat_id.as_str(), match s.status {
         SessionStatus::Working => "working", SessionStatus::AwaitingInput => "waiting",
         SessionStatus::Idle => "idle", SessionStatus::Errored => "errored",
@@ -34,6 +34,7 @@ pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &
     }
     let chats = chats.iter().filter(|c| !c.archived).map(|c| json!({"id":c.id,"title":c.title.as_deref().unwrap_or("Untitled chat"),"status":status.get(c.id.as_str()).copied().unwrap_or("idle"),"model":c.actual_model.as_ref().or_else(||c.config.as_ref().and_then(|v|v.model.as_ref())),"harness":c.config.as_ref().map(|v|wire(&v.harness)),"parentId":c.parent_chat_id})).collect::<Vec<_>>();
     // The engine supplies current windows, not usage history.
-    let accounts = accounts.accounts.iter().map(|a| json!({"id":a.id,"name":a.display_name.as_deref().unwrap_or("Account"),"harness":wire(&a.harness),"usagePercent":a.usage_windows.first().map(|w|w.used_fraction * 100.0),"usageHistory":null})).collect::<Vec<_>>();
+    let accounts = accounts.accounts.iter().map(|a| json!({"id":a.id,"name":a.display_name.as_deref().unwrap_or("Account"),"harness":wire(&a.harness),"usagePercent":a.usage_windows.first().map(|w|w.used_fraction * 100.0),"usageHistory":null}))
+        .chain(managed.accounts.iter().map(|a| json!({"id":a.id,"name":a.label,"harness":wire(&a.harness),"usagePercent":a.usage_windows.first().map(|w|w.used_fraction * 100.0),"usageHistory":null}))).collect::<Vec<_>>();
     json!({"spaces":spaces,"projects":projects,"items":items,"decisions":decisions,"chats":chats,"accounts":accounts})
 }
