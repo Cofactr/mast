@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use mast_rpc::RpcSubscription;
 use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
-use tokio::sync::{broadcast, Mutex, RwLock};
+use tokio::sync::{broadcast, Mutex, RwLock, Semaphore};
 use std::collections::{HashMap, HashSet};
 use futures::{stream, StreamExt};
 
@@ -11,6 +11,7 @@ pub mod mapping;
 pub mod contract;
 pub mod links;
 pub mod actions;
+pub mod chat_titles;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -64,12 +65,14 @@ struct State {
     recovering: HashSet<String>, offline: bool,
     locator: Option<String>,
     spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
+    prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
 }
 
 pub struct Bridge {
     client: RwLock<Arc<RpcClient>>, state: Arc<RwLock<State>>, updates: broadcast::Sender<Value>,
     engine_url: String,
     policy: Mutex<actions::WritePolicy>,
+    title_reads: Arc<Semaphore>,
 }
 
 impl Bridge {
@@ -99,7 +102,7 @@ impl Bridge {
         let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), title_reads:Arc::new(Semaphore::new(2)), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let bridge = bridge.clone();
             tokio::spawn(async move {
@@ -121,6 +124,8 @@ impl Bridge {
         let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
+        let untitled:HashSet<_> = state.chats.iter().filter(|c|c.title.as_deref().is_none_or(|t|t.trim().is_empty())).map(|c|c.id.as_str()).collect();
+        if let Some(chats)=snapshot["chats"].as_array_mut() {for chat in chats {if let Some(id)=chat["id"].as_str().map(str::to_owned) && untitled.contains(id.as_str()) && let Some((Some(title),_))=state.prompt_titles.get(&id) {chat["displayTitle"]=serde_json::json!(title);}}}
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
         let mut loading = Vec::new();
         if !state.spaces_loaded {loading.push("spaces".to_string());}
@@ -252,6 +257,22 @@ impl Bridge {
 
     async fn publish(&self) { let _ = self.updates.send(serde_json::json!({"snapshot":self.snapshot().await})); }
 
+    async fn load_prompt_title(self:Arc<Self>, id:String, last_message_at:Option<i64>) {
+        let Ok(_permit)=self.title_reads.acquire().await else {return};
+        let client=self.client.read().await.clone();
+        let result=tokio::time::timeout(std::time::Duration::from_secs(8),async {
+            let mut stream=subscribe(&client,methods::WATCH_DOC_MESSAGES,serde_json::json!({"chatId":id})).await?;
+            let frame=stream.recv().await.ok_or(RpcError::Closed)?;
+            let entries:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(frame.get("reset").cloned().ok_or_else(||RpcError::Failed("transcript reset missing".into()))?).map_err(|e|RpcError::Failed(e.to_string()))?;
+            Ok::<_,RpcError>(chat_titles::first_prompt(&entries))
+        }).await;
+        let changed={let mut state=self.state.write().await;state.prompt_requests.remove(&id);
+            let still_untitled=state.chats.iter().any(|c|c.id==id && !c.archived && c.title.as_deref().is_none_or(|t|t.trim().is_empty()));
+            if still_untitled {if let Ok(Ok(title))=result {state.prompt_titles.insert(id,(title,last_message_at));true}else{false}}else{false}
+        };
+        if changed {self.publish().await;}
+    }
+
     async fn watch_auth(self: Arc<Self>) {
         let mut stream = {
             let client = self.client.read().await.clone();
@@ -315,7 +336,20 @@ impl Bridge {
                         }
                     }
                 },
-                methods::WATCH_CHATS => if let Ok(chats) = serde_json::from_value(value) {let mut state=self.state.write().await; state.chats = chats; state.chats_loaded=true;},
+                methods::WATCH_CHATS => if let Ok(chats) = serde_json::from_value::<Vec<Chat>>(value) {
+                    let requests={let mut state=self.state.write().await;
+                        let active:HashSet<_>=chats.iter().filter(|c|!c.archived).map(|c|c.id.as_str()).collect();
+                        state.prompt_titles.retain(|id,_|active.contains(id.as_str()));
+                        let mut requests=Vec::new();
+                        for chat in chats.iter().filter(|c|!c.archived && c.title.as_deref().is_none_or(|t|t.trim().is_empty())) {
+                            let last=chat.last_message_at.map(|t|t.timestamp_millis());
+                            let needs=state.prompt_titles.get(&chat.id).is_none_or(|(title,seen)|title.is_none() && *seen!=last);
+                            if needs && state.prompt_requests.insert(chat.id.clone()) {requests.push((chat.id.clone(),last));}
+                        }
+                        state.chats=chats;state.chats_loaded=true;requests
+                    };
+                    for (id,last) in requests {let bridge=self.clone();tokio::spawn(async move {bridge.load_prompt_title(id,last).await;});}
+                },
                 methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value(value) {let mut state=self.state.write().await; state.sessions = sessions; state.sessions_loaded=true;},
                 _ => {},
             }

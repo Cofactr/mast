@@ -76,6 +76,37 @@ fn maps_all_effective_status_labels() {
 fn fixture_chat(id:&str, parent:Option<&str>) -> mast_proto::Chat {
     serde_json::from_value(json!({"id":id,"deviceId":"device-a","spaceId":"space-a","title":"Chat","archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z","parentChatId":parent})).unwrap()
 }
+struct TitleEngine {reads:AtomicUsize}
+#[async_trait]
+impl RpcService for TitleEngine {
+    async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
+        if method==methods::WATCH_CHATS {
+            let named=fixture_chat("named",None);let mut untitled=fixture_chat("untitled",None);untitled.title=None;
+            return Ok(RpcReply::Stream(futures::stream::iter(vec![json!([named,untitled])]).chain(futures::stream::pending()).boxed()));
+        }
+        if method==methods::WATCH_DOC_MESSAGES {
+            self.reads.fetch_add(1,Ordering::SeqCst);
+            let value=json!({"reset":[{"id":"message","role":"user","parts":[{"kind":"text","id":"text","text":"[Message from Mast chat Harbor] # Verify the release"}],"createdAt":1,"deviceId":"device"}]});
+            return Ok(RpcReply::Stream(futures::stream::iter(vec![value]).chain(futures::stream::pending()).boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+#[tokio::test]
+async fn display_title_uses_engine_title_and_fetches_untitled_first_prompt() {
+    let engine=Arc::new(TitleEngine {reads:AtomicUsize::new(0)});
+    let bridge=Bridge::start(Arc::new(mast_rpc::memory_client(engine.clone()))).await.unwrap();
+    let mut updates=bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {
+        let snapshot=bridge.snapshot().await;
+        let chats=snapshot["chats"].as_array().unwrap();
+        if let Some(chat)=chats.iter().find(|c|c["id"]=="untitled") && chat["displayTitle"]=="Verify the release" {
+            assert_eq!(chats.iter().find(|c|c["id"]=="named").unwrap()["displayTitle"],"Chat");break;
+        }
+        updates.recv().await.unwrap();
+    }}).await.unwrap();
+    assert_eq!(engine.reads.load(Ordering::SeqCst),1);
+}
 #[test]
 fn chooses_decision_chat_in_fallback_order() {
     let mut tree = outline();

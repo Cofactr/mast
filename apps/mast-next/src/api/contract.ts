@@ -74,6 +74,7 @@ export interface DecisionDeepLink {
 export interface Chat {
   id: string;
   title: string;
+  displayTitle: string;
   status: string;
   model: string | null;
   harness: string | null;
