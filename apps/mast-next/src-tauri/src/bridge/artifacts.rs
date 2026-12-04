@@ -285,12 +285,13 @@ mod write_tests {
     impl RpcService for Engine {
         async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
             match method {
+                methods::WATCH_ARTIFACTS if self.mode=="watchfail" && self.writes.load(Ordering::SeqCst)>0 => Err(RpcError::Failed("watch unavailable".into())),
                 methods::WATCH_ARTIFACTS => Ok(RpcReply::Stream(futures::stream::iter(vec![json!({"spaceId":"space","artifacts":[self.view.lock().unwrap().clone()]})]).boxed())),
                 methods::WATCH_SPACES|methods::WATCH_CHATS|methods::WATCH_SESSIONS|methods::WATCH_DEVICES => Ok(RpcReply::Stream(futures::stream::pending().boxed())),
                 methods::ARTIFACT_DRIFT => Ok(RpcReply::Value(json!({"artifactId":"artifact","commitsSince":if self.mode=="drift" {1} else {0},"since":0}))),
                 methods::ARTIFACT_ANSWER_QUESTIONS|methods::ARTIFACT_ANSWER_QUESTION|methods::ARTIFACT_SUBMIT_SHEET_DECISIONS|methods::ARTIFACT_PICK_OPTION|methods::ARTIFACT_ADD_COMMENT|methods::ARTIFACT_RESOLVE_COMMENT => {
                     let count=self.writes.fetch_add(1,Ordering::SeqCst);
-                    if self.mode=="landed" || (self.mode=="retry" && count>0) {self.land(method,&params)}
+                    if self.mode=="landed" || (matches!(self.mode,"retry"|"retry_landed") && count>0) {self.land(method,&params)}
                     if self.mode=="stale" {self.view.lock().unwrap()["currentRevision"]=json!(2)}
                     if self.mode=="retry" && count>0 {Ok(RpcReply::Value(json!({})))} else {Err(RpcError::Failed("test transport failure".into()))}
                 },
@@ -319,12 +320,14 @@ mod write_tests {
         for mutation in mutations() {
             let engine=Arc::new(Engine::new("landed"));let dir=tempfile::tempdir().unwrap();let bridge=bridge(engine.clone(),dir.path()).await;
             let label=format!("{mutation:?}"); let result=bridge.artifact_action(action(mutation)).await.unwrap_or_else(|e|panic!("{label}: {e}"));
-            assert_eq!(result["status"],"done");assert_eq!(engine.writes.load(Ordering::SeqCst),1);
+            assert_eq!(result["status"],"done");
+            if !label.starts_with("ResolveComment") {assert_eq!(result["notified"],false);}
+            assert_eq!(engine.writes.load(Ordering::SeqCst),1);
         }
     }
     #[tokio::test]
     async fn ambiguous_batch_retries_once_or_refuses_stale() {
-        for (mode,code,count,mutation) in [("retry",None,2,batch()),("stale",Some("stale"),1,batch()),("absent",Some("unknown"),2,batch()),("retry",None,2,mutations().remove(0)),("stale",Some("stale"),1,mutations().remove(0))] {
+        for (mode,code,count,mutation) in [("retry",None,2,batch()),("stale",Some("stale"),1,batch()),("absent",Some("unknown"),2,batch()),("retry",None,2,mutations().remove(0)),("stale",Some("stale"),1,mutations().remove(0)),("retry_landed",None,2,batch()),("watchfail",Some("unknown"),1,batch())] {
             let engine=Arc::new(Engine::new(mode));let dir=tempfile::tempdir().unwrap();let bridge=bridge(engine.clone(),dir.path()).await;
             let result=bridge.artifact_action(action(mutation)).await;
             match code {Some(code)=>assert_eq!(result.unwrap_err()["code"],code),None=>assert_eq!(result.unwrap()["status"],"done")}
