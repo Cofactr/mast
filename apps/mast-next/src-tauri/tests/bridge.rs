@@ -110,6 +110,45 @@ impl RpcService for FakeEngine {
     }
 }
 
+struct DelayedOutline { release:Arc<tokio::sync::Notify> }
+#[async_trait]
+impl RpcService for DelayedOutline {
+    async fn handle(&self, method:&str, params:Value) -> Result<RpcReply,RpcError> {
+        if method == methods::WATCH_WORK_OUTLINE {
+            let release = self.release.clone();
+            let first = futures::stream::once(async move {release.notified().await;serde_json::to_value(outline()).unwrap()});
+            return Ok(RpcReply::Stream(first.chain(futures::stream::pending()).boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+#[tokio::test]
+async fn snapshot_is_partial_until_every_initial_watch_arrives() {
+    let release=Arc::new(tokio::sync::Notify::new());
+    let client=Arc::new(mast_rpc::memory_client(Arc::new(DelayedOutline {release:release.clone()})));
+    let bridge=Bridge::start(client).await.unwrap();
+    let mut updates=bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(3),async {
+        loop {
+            let snapshot=bridge.snapshot().await;
+            if snapshot["loading"].as_array().unwrap().iter().any(|v|v=="outline:space-a") && snapshot["loading"].as_array().unwrap().len()==1 {
+                assert_eq!(snapshot["ready"],false);
+                assert_eq!(snapshot["spaces"].as_array().unwrap().len(),1);
+                break;
+            }
+            updates.recv().await.unwrap();
+        }
+    }).await.unwrap();
+    release.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(3),async {
+        loop {
+            let snapshot=bridge.snapshot().await;
+            if snapshot["ready"] == true {assert!(snapshot["loading"].as_array().unwrap().is_empty());assert_eq!(snapshot["projects"].as_array().unwrap().len(),1);break;}
+            updates.recv().await.unwrap();
+        }
+    }).await.unwrap();
+}
+
 struct RestartingEngine { sessions: AtomicUsize }
 #[async_trait]
 impl RpcService for RestartingEngine {

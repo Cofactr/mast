@@ -87,6 +87,9 @@ export interface Account {
 }
 export interface Snapshot {
   connection: ConnectionStatus;
+  ready: boolean;
+  /** Sources still awaiting their first valid frame: spaces, chats, sessions, or outline:<spaceId>. */
+  loading: string[];
   spaces: Space[];
   projects: Project[];
   items: Item[];

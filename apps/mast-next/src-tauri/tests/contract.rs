@@ -7,7 +7,7 @@ fn check<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, fixture:
     let value = serde_json::to_value(typed).unwrap();
     let source = include_str!("../../src/api/contract.ts");
     let body = source.split_once(&format!("export interface {name} {{")).unwrap().1.split_once('}').unwrap().0;
-    let typescript: BTreeSet<_> = body.lines().filter_map(|line|line.trim().split_once(':').map(|(name,_)|name.trim())).collect();
+    let typescript: BTreeSet<_> = body.lines().map(str::trim).filter(|line|!line.starts_with('/') && !line.starts_with('*')).filter_map(|line|line.split_once(':').map(|(name,_)|name.trim())).collect();
     let rust: BTreeSet<_> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(rust, typescript, "{name} fields differ");
 }
@@ -24,7 +24,7 @@ fn serialized_records_match_typescript_fields() {
     check::<contract::Decision>("Decision",json!({"id":"d","itemId":"i","itemTitle":null,"createdAt":1,"chatId":null,"kind":"ask","text":"Review","info":null,"links":[],"facts":[],"deepLink":{"kind":"unavailable","chatId":null,"url":null,"note":"No chat"}}));
     check::<contract::Chat>("Chat",json!({"id":"c","title":"Chat","status":"idle","model":null,"harness":null,"parentId":null,"lastActivityAt":null,"isActive":false,"deepLink":null}));
     check::<contract::Account>("Account",json!({"id":"a","name":"Account","harness":"example","usagePercent":null,"usage":null,"usageUnavailableReason":"Unavailable","usageHistory":null}));
-    let snapshot=json!({"connection":"connected","spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
+    let snapshot=json!({"connection":"connected","ready":false,"loading":["spaces"],"spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
     check::<contract::Snapshot>("Snapshot",snapshot.clone());
     check::<contract::SnapshotDelta>("SnapshotDelta",json!({"snapshot":snapshot}));
     check::<contract::Transcript>("Transcript",json!({"chatId":"c","messages":[],"historyPending":false}));

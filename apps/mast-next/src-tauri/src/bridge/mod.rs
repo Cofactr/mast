@@ -62,6 +62,7 @@ struct State {
     outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot, managed: ManagedAccountsSnapshot,
     recovering: HashSet<String>, offline: bool,
     locator: Option<String>,
+    spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
 }
 
 pub struct Bridge {
@@ -85,10 +86,16 @@ impl Bridge {
         let (updates, _) = broadcast::channel(32);
         let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
-            let client = bridge.client.read().await.clone();
-            let stream = subscribe(&client, method, serde_json::json!({})).await?;
             let bridge = bridge.clone();
-            tokio::spawn(async move { bridge.watch(method, stream).await; });
+            tokio::spawn(async move {
+                let client = bridge.client.read().await.clone();
+                let stream = match subscribe(&client, method, serde_json::json!({})).await {
+                    Ok(stream)=>Some(stream),
+                    Err(RpcError::UnknownMethod(_))=>None,
+                    Err(_)=>bridge.resubscribe(method,serde_json::json!({})).await,
+                };
+                if let Some(stream)=stream {bridge.watch(method,stream).await;}
+            });
         }
         let auth_bridge = bridge.clone();
         tokio::spawn(async move { auth_bridge.watch_auth().await; });
@@ -99,6 +106,14 @@ impl Bridge {
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
+        let mut loading = Vec::new();
+        if !state.spaces_loaded {loading.push("spaces".to_string());}
+        if !state.chats_loaded {loading.push("chats".to_string());}
+        if !state.sessions_loaded {loading.push("sessions".to_string());}
+        let mut outlines:Vec<_> = state.spaces.iter().filter(|s|!state.outlines.contains_key(&s.id)).map(|s|format!("outline:{}",s.id)).collect();
+        outlines.sort(); loading.extend(outlines);
+        snapshot["ready"] = serde_json::json!(loading.is_empty());
+        snapshot["loading"] = serde_json::json!(loading);
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
         serde_json::to_value(typed).expect("bridge snapshot is serializable")
@@ -187,7 +202,8 @@ impl Bridge {
             match method {
                 methods::WATCH_SPACES => if let Ok(spaces) = serde_json::from_value::<Vec<Space>>(value) {
                     let ids: Vec<_> = spaces.iter().map(|s|s.id.clone()).collect();
-                    { let mut state = self.state.write().await; state.spaces = spaces; state.outlines.retain(|id,_|ids.contains(id)); }
+                    { let mut state = self.state.write().await; state.spaces = spaces; state.spaces_loaded = true; state.outlines.retain(|id,_|ids.contains(id)); }
+                    self.publish().await;
                     for id in ids {
                         let known = self.state.read().await.outlines.contains_key(&id);
                         if known { continue; }
@@ -206,8 +222,8 @@ impl Bridge {
                         }
                     }
                 },
-                methods::WATCH_CHATS => if let Ok(chats) = serde_json::from_value(value) {self.state.write().await.chats = chats;},
-                methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value(value) {self.state.write().await.sessions = sessions;},
+                methods::WATCH_CHATS => if let Ok(chats) = serde_json::from_value(value) {let mut state=self.state.write().await; state.chats = chats; state.chats_loaded=true;},
+                methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value(value) {let mut state=self.state.write().await; state.sessions = sessions; state.sessions_loaded=true;},
                 _ => {},
             }
             self.publish().await;
