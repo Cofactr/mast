@@ -448,3 +448,11 @@ button.mn-live-card:hover {
 .pal li em {
   flex: none;
 }
+.ix-src {
+  color: var(--mn-ink-3);
+  font: 12px var(--font);
+  margin: 2px 0 4px;
+}
+.ix-card:not(.sel):not(:hover) .ix-ib {
+  opacity: 0;
+}

@@ -1,5 +1,6 @@
 import { resolvedLocal } from "./bridge";
 import { groupOf } from "../live/groups";
+import { ago } from "../live/time";
 import { cleanTitle } from "../live/parseRequest";
 import type { Agent, Ask, World } from "../world";
 import { initialWorld } from "../world";
@@ -40,7 +41,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
     title: cleanTitle(d.text),
     detail: d.info ?? "",
     owner: chat?.title ?? item?.title ?? "",
-    age: "",
+    age: ago(d.createdAt),
     options: [{ key: "mast", label: "Decide in Mast", primary: true }],
     project: groupOf(snapshot, item).key,
     ticket: item?.title ?? d.itemTitle ?? undefined,

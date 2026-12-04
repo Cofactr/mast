@@ -206,6 +206,11 @@ export function Card({
               {it.title}
             </h3>
           </div>
+          {[it.owner, it.age].filter(Boolean).length > 0 && (
+            <div className="ix-src" data-testid="ix-src">
+              {[it.owner, it.age].filter(Boolean).join(" · ")}
+            </div>
+          )}
           <div className="ix-s">
             {it.res ? (
               <>
@@ -226,9 +231,6 @@ export function Card({
           {it.note && !it.res && <div className="ix-rn">{it.note}</div>}
           {extra}
         </div>
-        <span className="ix-meta">
-          {it.owner} · {it.age}
-        </span>
         {!it.res && (
           <div className="ix-acts">
             {it.ask?.bare ? (
