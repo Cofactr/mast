@@ -1221,6 +1221,54 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-04 ~12:15; coordinator a5ce7a34 handing off)
+
+- **Release 124 is not installed yet.** The integration branch is at a93692bdf, local only and **not pushed**: it's the merge of
+  `engine-mast-next-hooks` plus a fix (snapshot-feature fixtures set `revision`).
+  - Release tests passed (`/tmp/mast-release-hooks3.log`): nextest 2861/2861, UI 2962/2962, installed-build containment
+    clean.
+  - The binary is built at `zeron/target/installed/mast`.
+  - The install was refused by the perf gate (it needs a soak). The soak keeps aborting on machine load (the Docker VM,
+    Cursor's fileWatcher and FSEvents); a background loop starts it once load is under 9.
+  - Log: `/tmp/mast-soak-124.log`. To rerun: `scripts/perf-soak.sh target/installed/mast --baseline
+    /Applications/Mast.app/Contents/MacOS/mast --real`.
+  - Backup: `~/zeron-dev-app-backups/mast-release123-48fd25e6b`.
+  - Then install with `scripts/install-macos-app.sh target/installed/mast /Applications/Mast.app
+    computer.mikey.mast.dev` (run from `zeron/`), push, update this file and the submodule pointer, and tell Michael to restart.
+- **Mast Next app:** "Mast Next" in `~/Applications` (rebuilt 09:18 with the Tauri capability fix `a9a5363eb`; the old
+  build is kept as `Mast Next.app.old`). Michael is using it and says too much functionality is missing. The current workers
+  target that.
+- **Disk:** about 100 GB free, at the floor. 49 GB were freed today: Rust incremental dirs, and 55 Cofactr worktrees that were
+  clean, pushed and either untouched since before Nov 20 or merged.
+  - Not cleared: about 30 GB of app/tool caches (Claude VM bundles, conda pkgs, Xcode DerivedData/simulators,
+    `~/Library/Caches`). Michael didn't approve those.
+  - Also not cleared: 4 Cofactr worktrees with no PR, 3 with open PRs, and 35 old ones that are dirty or unpushed.
+  - Rule from Michael: remove worktrees only if they are truly stale.
+- **Workers:**
+  - **Engine workflow definitions** (Terra, a8a98f82; worktree/branch `engine-workflow-definitions`): definitions per space,
+    project attachment, overrides, effective definition plus problems in `WatchWorkOutline`, MCP tools, and the per-item
+    `workflowStep` (with `workflow_set_item_step`). Its wire shape is provisional. It pauses builds under 100 GB.
+  - **Mast Next bridge, workflows** (Terra, 852aefbb): done. The engine fields are isolated in `bridge/workflow.rs`, and the
+    contract has `Project.workflow` and `Item.workflowStep`. Waiting for the confirmed engine shape. It shares the
+    `mast-next-v1` worktree.
+  - **Gap audit** (Terra, 9a07af0d): writing `docs/mast-next-gaps.md` on `mast-next-v1`, a ranked list of what Mast Next lacks
+    versus current Mast. Use it to plan the next batches.
+  - **Chat and work actions** (Terra, 16e05ece; `mast-next-v1`, owns `src-tauri/`, `contract.ts`, `engine.ts`): GPUI-exact
+    guarded writes for send, interrupt, answer prompt, start chat (model/harness) and item actions. Read-only stays on
+    by default, and live writes are never tested.
+  - **Real evidence and review** (Terra, c8f8e673; worktree/branch `mast-next-review`, Playwright on 5184): engine
+    diff/review/PR/CI reads into the review screen and evidence. Merge it into `mast-next-v1` when done.
+  - **Mast Next UI** (Sonnet, 6f190e42; `mast-next-v1`, owns `src/` apart from the api files): the acting UI (composer, stop,
+    answer, start chat, item menu) against its own `src/api/actions.ts` mock, to be adapted to Terra's contract functions.
+- **Shared-worktree rules:**
+  - Path-limited commits (`git commit -m … -- <paths>`), nothing staged ahead of time.
+  - Ports: 5180 UI tests, 5181/5182 the dev bridge and `dev:real`, 5183 bridge adapter tests, 5184 review tests.
+- **Open decisions for Michael:**
+  - plan sheet f12640a8 (7 rows)
+  - merging `mast-next-v1`
+  - the optional approval rule for headless test runs
+  - older items: audit fixes 2–5, pinned tabs A, the iOS research
+
 ## In flight (snapshot 2026-12-04 05:45, after the overnight Mast Next build; coordinator a5ce7a34)
 
 - **Mast Next v1 exists:** branch `mast-next-v1`, pushed, not merged. Worktree `.worktrees/zeron/mast-next-v1`.
