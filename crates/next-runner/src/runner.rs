@@ -6,7 +6,7 @@ use mast_next_core::{
     RunCheckout, RunPanel, RunState, RunnerSnapshot, RunnerTransition, TicketStatus,
     TransitionResult,
 };
-use mast_next_runtime::runtime::{ChatId, Runtime};
+use mast_next_runtime::runtime::{ChatId, CommandStatus, Runtime};
 use mast_proto::{AgentEvent, ChatConfig, DoneStatus, HarnessId, RunRequest, SandboxLevel};
 use mast_workflow::{Definition, Node};
 use sha2::{Digest, Sha256};
@@ -16,6 +16,18 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+
+const COMMAND_ACCEPTANCE_WAIT_MS: i64 = 60_000;
+
+fn return_if_worktree_root_is_not_isolated(worktree: bool) -> Result<(), RunnerError> {
+    if worktree {
+        Err(RunnerError::Workflow(
+            "engine worktree root is not isolated from Mast.app".into(),
+        ))
+    } else {
+        Ok(())
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunnerError {
@@ -259,6 +271,34 @@ fn make_ask(
     }
 }
 
+fn acceptance_ask(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    node: &Node,
+    pending: bool,
+) -> Ask {
+    let mut ask = make_ask(snapshot, execution, node, true);
+    ask.id = stable_id(&[
+        "command-acceptance",
+        &execution.id,
+        &execution.deadline_ms.unwrap_or(0).to_string(),
+    ]);
+    ask.title = "The engine didn't accept the command".into();
+    ask.detail = if pending {
+        "The command is still pending or its status is unavailable. Check again; no new attempt will be started while its status is uncertain.".into()
+    } else {
+        "The engine rejected or expired the command. Retry to start a new attempt.".into()
+    };
+    ask.category = Some("command-acceptance".into());
+    ask.options = vec![AskOption {
+        key: "retry".into(),
+        label: "Retry".into(),
+        danger: false,
+        primary: true,
+    }];
+    ask
+}
+
 fn execution(snapshot: &RunnerSnapshot, node_id: &str) -> NodeExecution {
     let visit = snapshot
         .executions
@@ -348,6 +388,7 @@ pub struct Runner {
     store: Arc<dyn RunnerStore>,
     runtime: Arc<dyn Runtime>,
     active: Mutex<HashSet<String>>,
+    reported_branch_changes: Mutex<HashSet<String>>,
 }
 
 impl Runner {
@@ -356,6 +397,7 @@ impl Runner {
             store,
             runtime,
             active: Mutex::new(HashSet::new()),
+            reported_branch_changes: Mutex::new(HashSet::new()),
         })
     }
 
@@ -656,6 +698,11 @@ impl Runner {
             let mut transition = empty_transition(snapshot);
             let mut next = current.clone();
             next.state = NodeState::Running;
+            next.deadline_ms = Some(
+                chrono::Utc::now()
+                    .timestamp_millis()
+                    .saturating_add(COMMAND_ACCEPTANCE_WAIT_MS),
+            );
             next.chat = Some(ChatRef {
                 chat_id: stable_id(&["chat", &current.id]),
             });
@@ -686,8 +733,17 @@ impl Runner {
             return self.commit(snapshot, transition).await;
         }
         if current.state == NodeState::Waiting {
+            if current.deadline_ms.is_some() {
+                let ask_id = acceptance_ask(snapshot, current, node, true).id;
+                if snapshot.asks.iter().any(|ask| ask.id == ask_id) {
+                    return self
+                        .resolve_acceptance_ask(snapshot, current, node, &ask_id)
+                        .await;
+                }
+            }
             return self.resolve_ask(snapshot, current, node, true).await;
         }
+        self.report_checkout_branch_change(snapshot).await;
         let chat_id = ChatId(
             current
                 .chat
@@ -706,6 +762,7 @@ impl Runner {
             .as_ref()
             .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
         let worktree_node = node.workspace.as_deref() == Some("worktree");
+        return_if_worktree_root_is_not_isolated(worktree_node)?;
         if worktree_node && snapshot.run.ticket_id.is_none() {
             return Err(RunnerError::Workflow(
                 "worktree execution requires a ticket run".into(),
@@ -783,15 +840,42 @@ impl Runner {
             resume: None,
             instructions: None,
         };
-        self.runtime
+        // A lost reply can follow a successful enqueue. Check the durable
+        // command status even when the send call errors; never infer rejection
+        // from a transport failure.
+        let _ = self
+            .runtime
             .run(
                 &chat_id,
                 command,
                 request,
-                stable_id(&["message", &current.id]),
+                stable_id(&["message", &current.id, command]),
             )
-            .await
-            .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+            .await;
+        if let Some(deadline) = current.deadline_ms {
+            match self.runtime.command_status(&chat_id, command).await {
+                Ok(CommandStatus::Accepted) => {
+                    let mut transition = empty_transition(snapshot);
+                    let mut accepted = current.clone();
+                    accepted.deadline_ms = None;
+                    transition.executions.push(accepted);
+                    return self.commit(snapshot, transition).await;
+                }
+                Ok(CommandStatus::Rejected { .. }) | Ok(CommandStatus::Expired) => {
+                    return self
+                        .pause_for_acceptance(snapshot, current, node, false)
+                        .await;
+                }
+                Ok(CommandStatus::Pending) | Err(_)
+                    if chrono::Utc::now().timestamp_millis() >= deadline =>
+                {
+                    return self
+                        .pause_for_acceptance(snapshot, current, node, true)
+                        .await;
+                }
+                Ok(CommandStatus::Pending) | Err(_) => return Ok(()),
+            }
+        }
         if let Some(chats) = &mut chats {
             let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
             while let Ok(Some(rows)) = tokio::time::timeout_at(deadline, chats.recv()).await {
@@ -851,6 +935,156 @@ impl Runner {
             }
         }
         Ok(())
+    }
+
+    async fn report_checkout_branch_change(&self, snapshot: &RunnerSnapshot) {
+        let Some(checkout) = &snapshot.run.checkout else {
+            return;
+        };
+        let creator = snapshot.executions.iter().find(|execution| {
+            execution
+                .command_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("checkout-"))
+        });
+        let Some(chat_id) = creator
+            .and_then(|execution| execution.chat.as_ref())
+            .map(|chat| &chat.chat_id)
+        else {
+            return;
+        };
+        let Ok(mut chats) = self.runtime.watch_chats().await else {
+            return;
+        };
+        let Ok(Some(rows)) = tokio::time::timeout(Duration::from_millis(50), chats.recv()).await
+        else {
+            return;
+        };
+        let changed = rows
+            .iter()
+            .find(|chat| &chat.id == chat_id)
+            .and_then(|chat| chat.branch.as_deref())
+            .is_some_and(|branch| branch != checkout.branch);
+        if changed
+            && self
+                .reported_branch_changes
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert(snapshot.run.id.clone())
+        {
+            eprintln!(
+                "Mast Next: engine reported a different checkout branch; continuing with the stored path"
+            );
+        }
+    }
+
+    async fn pause_for_acceptance(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+        pending: bool,
+    ) -> Result<(), RunnerError> {
+        let mut transition = empty_transition(snapshot);
+        let mut waiting = current.clone();
+        waiting.state = NodeState::Waiting;
+        let ask = acceptance_ask(snapshot, &waiting, node, pending);
+        let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
+        chat.waiting_on_ask_id = Some(ask.id.clone());
+        transition.chats.push(chat);
+        transition.executions.push(waiting);
+        transition.asks.push(ask);
+        transition.run.state = RunState::Waiting;
+        self.commit(snapshot, transition).await
+    }
+
+    async fn resolve_acceptance_ask(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+        ask_id: &str,
+    ) -> Result<(), RunnerError> {
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.id == ask_id)
+            .ok_or_else(|| RunnerError::Workflow("missing command acceptance ask".into()))?;
+        let Some(answer) = &ask.resolution else {
+            return Ok(());
+        };
+        let mut transition = empty_transition(snapshot);
+        let mut next = current.clone();
+        if answer.key == "retry" {
+            let chat = ChatId(
+                current
+                    .chat
+                    .as_ref()
+                    .ok_or_else(|| RunnerError::Workflow("agent execution missing chat".into()))?
+                    .chat_id
+                    .clone(),
+            );
+            let command = current
+                .command_id
+                .as_deref()
+                .ok_or_else(|| RunnerError::Workflow("agent execution missing command".into()))?;
+            match self.runtime.command_status(&chat, command).await {
+                Ok(CommandStatus::Accepted) => {
+                    next.state = NodeState::Running;
+                    next.deadline_ms = None;
+                    transition.run.state = RunState::Running;
+                    transition.chats.push(stored_chat(
+                        snapshot,
+                        current,
+                        node,
+                        ChatState::Working,
+                    )?);
+                }
+                Ok(CommandStatus::Rejected { .. }) | Ok(CommandStatus::Expired) => {
+                    let fresh = stable_id(&[
+                        "command-retry",
+                        &current.id,
+                        &snapshot.run.generation.to_string(),
+                    ]);
+                    next.command_id = Some(if command.starts_with("checkout-") {
+                        format!("checkout-{}", fresh.trim_start_matches("next-"))
+                    } else {
+                        fresh
+                    });
+                    next.state = NodeState::Running;
+                    next.deadline_ms = Some(
+                        chrono::Utc::now()
+                            .timestamp_millis()
+                            .saturating_add(COMMAND_ACCEPTANCE_WAIT_MS),
+                    );
+                    transition.run.state = RunState::Running;
+                    transition.chats.push(stored_chat(
+                        snapshot,
+                        current,
+                        node,
+                        ChatState::Working,
+                    )?);
+                }
+                Ok(CommandStatus::Pending) | Err(_) => {
+                    let deadline = chrono::Utc::now()
+                        .timestamp_millis()
+                        .saturating_add(COMMAND_ACCEPTANCE_WAIT_MS)
+                        .max(current.deadline_ms.unwrap_or(0).saturating_add(1));
+                    next.deadline_ms = Some(deadline);
+                    let ask = acceptance_ask(snapshot, &next, node, true);
+                    let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
+                    chat.waiting_on_ask_id = Some(ask.id.clone());
+                    transition.chats.push(chat);
+                    transition.asks.push(ask);
+                }
+            }
+        } else {
+            return Err(RunnerError::Workflow(
+                "invalid command acceptance answer".into(),
+            ));
+        }
+        transition.executions.push(next);
+        self.commit(snapshot, transition).await
     }
 
     async fn gate(
@@ -1076,6 +1310,8 @@ mod tests {
         dispatches: Mutex<Vec<(String, String, bool)>>,
         requests: Mutex<HashMap<String, serde_json::Value>>,
         retries: std::sync::atomic::AtomicUsize,
+        command_status_override: std::sync::atomic::AtomicU8,
+        lost_send_reply: std::sync::atomic::AtomicBool,
         invalid_result: std::sync::atomic::AtomicBool,
         suppress_chat_updates: std::sync::atomic::AtomicBool,
     }
@@ -1208,7 +1444,38 @@ mod tests {
                     }
                 }
             }
-            Ok(operation_id.into())
+            if self
+                .lost_send_reply
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                Err(RuntimeError::Engine("mock lost reply".into()))
+            } else {
+                Ok(operation_id.into())
+            }
+        }
+        async fn command_status(&self, _: &ChatId, _: &str) -> Result<CommandStatus, RuntimeError> {
+            Ok(
+                match self
+                    .command_status_override
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    1 => CommandStatus::Pending,
+                    2 => CommandStatus::Rejected {
+                        reason: "mock rejection".into(),
+                    },
+                    3 => CommandStatus::Expired,
+                    _ => CommandStatus::Accepted,
+                },
+            )
+        }
+        async fn watch_command_status(
+            &self,
+            id: &ChatId,
+            command: &str,
+        ) -> Result<mpsc::Receiver<Result<CommandStatus, RuntimeError>>, RuntimeError> {
+            let (tx, rx) = mpsc::channel(1);
+            let _ = tx.send(self.command_status(id, command).await).await;
+            Ok(rx)
         }
         async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError> {
             let (tx, rx) = mpsc::channel(16);
@@ -1425,7 +1692,7 @@ mod tests {
             .invalid_result
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let runner = Runner::new(store.clone(), runtime);
-        for _ in 0..3 {
+        for _ in 0..4 {
             runner.advance("run").await.unwrap();
         }
         let snapshot = store.snapshot("run").await.unwrap();
@@ -1439,6 +1706,206 @@ mod tests {
             vec!["yes", "no"]
         );
         assert_eq!(snapshot.run.state, RunState::Waiting);
+    }
+
+    #[tokio::test]
+    async fn pending_command_waits_and_only_rejection_creates_a_new_attempt() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .command_status_override
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut execution = snapshot.executions[0].clone();
+        let original = execution.command_id.clone().unwrap();
+        execution.deadline_ms = Some(0);
+        let mut transition = empty_transition(&snapshot);
+        transition.executions.push(execution);
+        store
+            .transition("expire-wait", snapshot.run.generation, transition)
+            .await
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.resolution.is_none())
+            .unwrap();
+        assert_eq!(ask.title, "The engine didn't accept the command");
+        assert!(ask.detail.contains("pending"));
+        let answer = AskResolution {
+            key: "retry".into(),
+            label: "Retry".into(),
+            by: "test".into(),
+        };
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask("retry-pending", &ask.id, answer.clone())
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Waiting);
+        assert_eq!(
+            snapshot.executions[0].command_id.as_deref(),
+            Some(original.as_str())
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.resolution.is_none())
+            .unwrap();
+        assert!(ask.detail.contains("pending"));
+        runtime
+            .command_status_override
+            .store(2, std::sync::atomic::Ordering::SeqCst);
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask("retry-rejected", &ask.id, answer)
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Running);
+        assert_ne!(
+            snapshot.executions[0].command_id.as_deref(),
+            Some(original.as_str())
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn pending_command_that_was_accepted_resumes_without_new_attempt() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .command_status_override
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut execution = snapshot.executions[0].clone();
+        let original = execution.command_id.clone().unwrap();
+        execution.deadline_ms = Some(0);
+        let mut transition = empty_transition(&snapshot);
+        transition.executions.push(execution);
+        store
+            .transition("expire-wait", snapshot.run.generation, transition)
+            .await
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.resolution.is_none())
+            .unwrap();
+        runtime
+            .command_status_override
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "retry-accepted",
+                &ask.id,
+                AskResolution {
+                    key: "retry".into(),
+                    label: "Retry".into(),
+                    by: "test".into(),
+                },
+            )
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(
+            snapshot.executions[0].command_id.as_deref(),
+            Some(original.as_str())
+        );
+        assert_eq!(snapshot.executions[0].deadline_ms, None);
+        runner.advance("run").await.unwrap();
+        assert_eq!(
+            store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref(),
+            Some("gate")
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn lost_send_reply_checks_durable_acceptance() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .lost_send_reply
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..5 {
+            runner.advance("run").await.unwrap();
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.current_node.as_deref(), Some("gate"));
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn expired_command_can_create_a_new_attempt_after_confirmation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .command_status_override
+            .store(3, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..3 {
+            runner.advance("run").await.unwrap();
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let original = snapshot.executions[0].command_id.clone().unwrap();
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.resolution.is_none())
+            .unwrap();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "retry-expired",
+                &ask.id,
+                AskResolution {
+                    key: "retry".into(),
+                    label: "Retry".into(),
+                    by: "test".into(),
+                },
+            )
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_ne!(
+            snapshot.executions[0].command_id.as_deref(),
+            Some(original.as_str())
+        );
+        assert_eq!(snapshot.run.state, RunState::Running);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

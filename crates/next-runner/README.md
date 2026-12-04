@@ -28,9 +28,9 @@ CARGO_INCREMENTAL=0 MAST_NO_LOGIN_SHELL=1 cargo test -p mast-next-runner --lib f
 ```
 
 On this host, the scrubbed T6 ticket shapes were redistributed to eight projects
-with 30–37 tickets each: 268 tickets, 544 mock commands, 0.62 s setup and
-194.46 s execution. Existing fixture asks and dependencies were not replayed;
+with 30–37 tickets each: 268 tickets, 544 mock commands, 0.58 s setup and
+282.44 s execution with mock checkouts and command-status checks. Existing fixture asks and dependencies were not replayed;
 the separate Cofactr test covers a ticket dependency and concurrency limit.
-This measurement predates the final chat-panel and start validation changes; no
-performance threshold was applied. The embedded-engine
+This measurement predates the final branch-naming and rejection-recovery changes;
+no performance threshold was applied. The embedded-engine
 test uses the mock harness. A real harness step remains unverified.
