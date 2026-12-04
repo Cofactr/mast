@@ -7,6 +7,7 @@ import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./transcript";
+import { InterruptedNote } from "./interrupted";
 import { Composer } from "./Composer";
 import { AnswerInput } from "./AnswerInput";
 import { ItemActions } from "./ItemActions";
@@ -81,6 +82,7 @@ export function LiveChat({ id }: { id: string }) {
         <span className="grow" />
         <ItemActions chatId={id} />
       </header>
+      <InterruptedNote chatId={id} />
       <div className="mn-live-links-row">
         {parent && (
           <span>

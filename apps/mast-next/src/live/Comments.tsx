@@ -38,7 +38,10 @@ export function Comments({
               data-testid={`resolve-${c.id}`}
               onClick={() =>
                 void run
-                  .go(() => api.resolveComment(artifactId, c.id, !c.resolved), c.resolved ? "Reopened." : "Resolved.")
+                  .go(
+                    () => api.resolveComment(artifactId, c.id, !c.resolved),
+                    (w) => (w.notified === false ? "Saved; the owner chat wasn’t notified." : c.resolved ? "Reopened." : "Resolved."),
+                  )
                   .then((r) => r.ok && onChange())
               }
             >

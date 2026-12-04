@@ -117,3 +117,15 @@ test("retry passes the chat and error entry to the bridge and returns its answer
   assert.deepEqual(await a.retryTurn("c1", "e1"), { retried: false });
   assert.deepEqual(got, ["c1", "e1"]);
 });
+test("interrupted runs list, resume and dismiss go to the bridge", async () => {
+  const log: string[] = [];
+  const a = bridgeActions({
+    interruptedRuns: async () => [{ chatId: "c1", interruptedAtMs: 1, outcome: "exhausted" }],
+    resumeInterruptedRun: async (c) => (log.push(`resume ${c}`), { resumed: true }),
+    dismissInterruptedRun: async (c) => void log.push(`dismiss ${c}`),
+  });
+  assert.equal((await a.interruptedRuns()).length, 1);
+  assert.deepEqual(await a.resumeRun("c1"), { resumed: true });
+  await a.dismissRun("c1");
+  assert.deepEqual(log, ["resume c1", "dismiss c1"]);
+});

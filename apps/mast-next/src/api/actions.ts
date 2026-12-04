@@ -30,6 +30,12 @@ export const defaultOptions = (m: ModelChoice | undefined): Record<string, strin
 export const defaultHarness = (list: HarnessOption[]): string => (list.find((h) => h.id === "claude-code") ?? list[0])?.id ?? "";
 
 /** An image staged for a message. The uploadId is made once when the file is attached and stays the same across retries. */
+/** A run Mast's restart cut off. `exhausted`: Mast ran out of resume attempts; `stale`: too old to resume on its own; `resumed`: Mast already did. */
+export interface InterruptedRun {
+  chatId: string;
+  interruptedAtMs: number;
+  outcome: "resumed" | "exhausted" | "stale";
+}
 export interface Attachment {
   uploadId: string;
   fileName: string;
@@ -64,6 +70,10 @@ export interface ActionsApi {
   /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */
   /** Answer the agent's open prompt. A prompt that changed since it was shown is refused. */
   answerInput(chatId: string, requestId: string, answers: InputAnswer[]): Promise<{ status: "sent" }>;
+  /** Listing is a read and works with Read-only on; resuming and dismissing are writes. */
+  interruptedRuns(): Promise<InterruptedRun[]>;
+  resumeRun(chatId: string): Promise<{ resumed: boolean }>;
+  dismissRun(chatId: string): Promise<void>;
   /** Retry the turn that ended in an error. `retried: false` when Mast finds it can no longer be retried. */
   retryTurn(chatId: string, errorEntryId: string): Promise<{ retried: boolean }>;
   stopChat(chatId: string): Promise<{ status: "confirmationRequired" | "stopped" }>;
@@ -82,6 +92,8 @@ export interface ActionsApi {
 export const READ_ONLY_HINT = "Read-only: turn off in Layers to act here";
 
 /** Whether this window can act now, and the actions to do it with. `api` is null in read-only mode or when the bridge has none. */
+/** The actions even with Read-only on, for reads that are not writes. */
+export const readActions = () => transport.api?.actions ?? null;
 export function useActions(): { api: ActionsApi | null; readOnly: boolean; available: boolean } {
   const { snapshot } = useBridge();
   const api = transport.api?.actions ?? null;

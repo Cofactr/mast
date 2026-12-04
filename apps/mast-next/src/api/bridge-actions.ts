@@ -6,6 +6,7 @@ import type {
   Item,
   HarnessId,
   InterruptChatResult,
+  InterruptedRun,
   ModelDescriptor,
   ReasoningLevel,
   StartChatInput,
@@ -27,6 +28,9 @@ export interface BridgeWrites {
   createChildItem?(parentId: string, title: string, operationId: string): Promise<ItemActionResult>;
   renameItem?(itemId: string, title: string, operationId: string): Promise<ItemActionResult>;
   archiveChat?(chatId: string): Promise<ItemActionResult>;
+  interruptedRuns?(): Promise<InterruptedRun[]>;
+  resumeInterruptedRun?(chatId: string): Promise<{ resumed: boolean }>;
+  dismissInterruptedRun?(chatId: string): Promise<void>;
   retryErroredTurn?(chatId: string, errorEntryId: string): Promise<{ retried: boolean }>;
   respondToInput?(input: RespondToInput): Promise<RespondToInputResult>;
   interruptChat?(chatId: string): Promise<InterruptChatResult>;
@@ -70,6 +74,9 @@ export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => 
       return r;
     },
     answerInput: (chatId, requestId, answers) => (writes.respondToInput ? writes.respondToInput({ chatId, requestId, answers }) : notYet()),
+    interruptedRuns: async () => (writes.interruptedRuns ? await writes.interruptedRuns() : []),
+    resumeRun: (chatId) => (writes.resumeInterruptedRun ? writes.resumeInterruptedRun(chatId) : notYet()),
+    dismissRun: (chatId) => (writes.dismissInterruptedRun ? writes.dismissInterruptedRun(chatId) : notYet()),
     retryTurn: (chatId, errorEntryId) => (writes.retryErroredTurn ? writes.retryErroredTurn(chatId, errorEntryId) : notYet()),
     stopChat: (chatId) => (writes.interruptChat ? writes.interruptChat(chatId) : notYet()),
     harnesses: async () =>

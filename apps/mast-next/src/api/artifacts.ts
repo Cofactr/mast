@@ -67,17 +67,21 @@ export interface SheetDraft {
   overrideRecommendation: boolean;
   note?: string | null;
 }
+/** `notified: false`: saved, but the chat that owns the artifact was not told. */
+export interface WriteResult {
+  notified?: boolean;
+}
 /** What the views can do with an artifact. A write made against an old revision rejects with DRIFT. */
 export interface ArtifactsApi {
   /** False while the bridge has no write functions: the views show content and comments, and say "Use Mast" for the rest. */
   canWrite?: boolean;
   /** `spaceId` is the space of the item the artifact belongs to; the bridge's artifact stream is per space. */
   get(id: string, spaceId?: string): Promise<Artifact>;
-  submitSheet(id: string, revision: number, decisions: SheetDraft[]): Promise<void>;
-  answerQuestions(id: string, revision: number, answers: { questionId: string; answer: string }[]): Promise<void>;
-  pickOption(id: string, optionId: string | null, label: string, note?: string): Promise<void>;
+  submitSheet(id: string, revision: number, decisions: SheetDraft[]): Promise<WriteResult>;
+  answerQuestions(id: string, revision: number, answers: { questionId: string; answer: string }[]): Promise<WriteResult>;
+  pickOption(id: string, optionId: string | null, label: string, note?: string): Promise<WriteResult>;
   addComment(id: string, anchor: string, quote: string, text: string): Promise<ArtifactComment>;
-  resolveComment(id: string, commentId: string, resolved: boolean): Promise<void>;
+  resolveComment(id: string, commentId: string, resolved: boolean): Promise<WriteResult>;
 }
 /** The message for a write against an artifact that changed since it was loaded. */
 export const driftMessage = (kind: "sheet" | "plan") => `This ${kind} changed. Reload it.`;

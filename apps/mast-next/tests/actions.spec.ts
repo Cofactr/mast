@@ -185,6 +185,37 @@ test.describe("a turn that ended in an error", () => {
   });
 });
 
+test.describe("interrupted runs", () => {
+  test("the inbox lists them with Resume and Dismiss; read-only gives only the reason", async ({ page }) => {
+    await start(page, false);
+    await page.getByTestId("tab-inbox").click();
+    const list = page.getByTestId("interrupted-list");
+    await expect(list).toContainText("Interrupted runs");
+    await expect(list.getByTestId("read-only-hint").first()).toHaveText("Read-only: turn off in Layers to resume here");
+    await expect(list.getByRole("button", { name: "Resume" })).toHaveCount(0);
+  });
+  test("Resume and Dismiss from the inbox, and from the chat's own header", async ({ page }) => {
+    const w = watch(page);
+    await start(page, true);
+    await page.getByTestId("tab-inbox").click();
+    const rows = page.getByTestId("interrupted-list").locator(".mn-interrupted");
+    await expect(rows).toHaveCount(2);
+    await rows.first().getByRole("button", { name: "Resume" }).click();
+    await expect(rows).toHaveCount(1);
+    await rows.first().getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByTestId("interrupted-list")).toHaveCount(0);
+    w.clean();
+  });
+  test("the chat header carries the same note", async ({ page }) => {
+    await start(page, true);
+    await page.getByTestId("tab-inbox").click();
+    await page.getByTestId("interrupted-list").getByRole("button", { name: "card-polish" }).click();
+    await expect(page.getByTestId("interrupted-note")).toContainText("cut this run off");
+    await page.getByTestId("interrupted-note").getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByTestId("interrupted-note")).toHaveCount(0);
+  });
+});
+
 test.describe("start a chat", () => {
   test("project header: prompt, agent, model and worktree, then the chat opens", async ({ page }) => {
     const w = watch(page);

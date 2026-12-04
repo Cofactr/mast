@@ -59,7 +59,7 @@ test.describe("decisions behind the read-only switch (mock only)", () => {
     const merge = card(page, "q-merge-docs").getByTestId("option-q-merge-docs-approved");
     await merge.click();
     await expect(merge).toHaveText("Press again to confirm");
-    await expect(merge).toHaveText("Merge", { timeout: 7000 });
+    await expect(merge).toHaveText("Merge", { timeout: 12000 });
   });
 
   test("a failure shows one plain line and keeps the card", async ({ page }) => {

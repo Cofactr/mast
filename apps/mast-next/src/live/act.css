@@ -232,3 +232,25 @@
 .mn-turn-error p {
   margin: 0;
 }
+.mn-interrupted {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 6px 16px;
+  font-size: 13px;
+}
+.mn-interrupted-list {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 0 0 12px;
+  padding-bottom: 4px;
+}
+.mn-interrupted-list h3 {
+  margin: 8px 16px 0;
+  font-size: 13px;
+}
+.mn-interrupted-list h3 small {
+  color: var(--ink-3);
+  font-weight: 400;
+}

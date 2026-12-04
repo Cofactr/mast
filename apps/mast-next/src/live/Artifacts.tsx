@@ -41,6 +41,8 @@ const choicesOf = (r: SheetRow): Choice[] => {
 const same = (a: Choice | undefined, b: Choice) => !!a && a.outcome === b.outcome && a.optionId === b.optionId;
 
 /** The bridge's `stale` refusal reads as the same message the mock gives for a changed sheet or plan. */
+/** What to say after a save: the owner chat not being told is mentioned quietly. */
+const saved = (r: { notified?: boolean }, text: string) => (r.notified === false ? "Saved; the owner chat wasn’t notified." : text);
 const stale = <T,>(p: Promise<T>, kind: "sheet" | "plan") =>
   p.catch((e) => {
     throw (e as { code?: string } | null)?.code === "stale" ? new DriftError(kind) : e;
@@ -113,7 +115,7 @@ function Sheet({
     });
     const r = await run.go(
       () => stale(api.submitSheet(art.id, art.revision, decisions), "sheet"),
-      `Sent ${decisions.length} ${decisions.length === 1 ? "decision" : "decisions"}.`,
+      (w) => saved(w, `Sent ${decisions.length} ${decisions.length === 1 ? "decision" : "decisions"}.`),
     );
     if (r.ok) {
       setDraft({});
@@ -259,7 +261,7 @@ function Plan({
           art.revision,
           ready.map((q) => ({ questionId: q.id, answer: answers[q.id].trim() })),
         ),
-      `Sent ${ready.length} ${ready.length === 1 ? "answer" : "answers"}.`,
+      (w) => saved(w, `Sent ${ready.length} ${ready.length === 1 ? "answer" : "answers"}.`),
     );
     if (r.ok) {
       setAnswers({});
@@ -374,7 +376,10 @@ function Options({
 }) {
   const run = useRun(4000);
   const pick = async (o: Opt | null) => {
-    const r = await run.go(() => api.pickOption(art.id, o?.id ?? null, o?.label ?? ""), o ? "Picked." : "Pick cleared.");
+    const r = await run.go(
+      () => api.pickOption(art.id, o?.id ?? null, o?.label ?? ""),
+      (w) => saved(w, o ? "Picked." : "Pick cleared."),
+    );
     if (r.ok) await reload();
   };
   return (

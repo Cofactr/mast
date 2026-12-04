@@ -53,6 +53,7 @@ const busy = (c: Chat) => /work|run/i.test(c.status);
 let seq = 0;
 const asked = new Map<string, number>();
 const lastError = new Map<string, string>();
+const gone = new Set<string>();
 /** The first call of a risky action asks; the same call again within five seconds goes ahead. */
 const confirmed = (key: string) => {
   const first = asked.get(key);
@@ -96,6 +97,33 @@ export function createMockActions(host: MockHost): ActionsApi {
       if (!host.resolveInput(chatId, requestId)) throw new Error("The question changed. Review it again.");
       setTimeout(() => host.say(chatId, "assistant", "Thanks. Carrying on with that."), 400);
       return { status: "sent" };
+    },
+    interruptedRuns: async () => {
+      await wait(60);
+      // two chats that work on items were cut off by a restart: one ran out of attempts, one is old
+      const cut = host
+        .chats()
+        .slice(0, 2)
+        .filter((c) => !gone.has(c.id));
+      return cut.map((c, i) => ({
+        chatId: c.id,
+        interruptedAtMs: Date.now() - (i + 1) * 3_600_000,
+        outcome: i === 0 ? ("exhausted" as const) : ("stale" as const),
+      }));
+    },
+    resumeRun: async (chatId) => {
+      await wait();
+      const c = chatOf(chatId);
+      if (/final/i.test(c.title)) return { resumed: false };
+      gone.add(chatId);
+      host.setChats(host.chats().map((x) => (x.id === chatId ? { ...x, status: "working", isActive: true } : x)));
+      host.changed();
+      return { resumed: true };
+    },
+    dismissRun: async (chatId) => {
+      await wait();
+      gone.add(chatId);
+      host.changed();
     },
     retryTurn: async (chatId, errorEntryId) => {
       await wait();

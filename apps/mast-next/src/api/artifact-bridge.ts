@@ -1,12 +1,22 @@
 import type { Artifact, ArtifactComment, ArtifactsApi, PlanQuestion, PlanSection } from "./artifacts.ts";
-import type { ArtifactsSnapshot, ArtifactView, ParsedArtifactContent } from "./contract-artifacts.ts";
+import type {
+  ArtifactAction,
+  ArtifactActionResult,
+  ArtifactDrift,
+  ArtifactMutation,
+  ArtifactsSnapshot,
+  ArtifactView,
+  ParsedArtifactContent,
+} from "./contract-artifacts.ts";
 
 /** The bridge's artifact reads. The writes come later; until then the adapter says "Use Mast". */
 export interface ArtifactReads {
   getParsedArtifactContent(artifactId: string): Promise<ParsedArtifactContent>;
   watchArtifacts(spaceId: string, callback: (snapshot: ArtifactsSnapshot) => void): () => void;
+  getArtifactDrift?(artifactId: string): Promise<ArtifactDrift>;
+  artifactAction?(action: ArtifactAction): Promise<ArtifactActionResult>;
 }
-const notYet = () => Promise.reject(new Error("Mast can’t do that from here yet. Use Mast."));
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** The artifact's live state (comments, answers, decisions, pick) from the space's first stream frame. Null when it does not show up in time. */
 function viewOf(reads: ArtifactReads, spaceId: string | undefined, id: string, ms = 3000): Promise<ArtifactView | null> {
@@ -68,11 +78,36 @@ export function planSections(plan: NonNullable<ParsedArtifactContent["plan"]>): 
 
 /** Turn the bridge's reads into what the views draw. */
 export function artifactsFromBridge(reads: ArtifactReads): ArtifactsApi {
+  const spaces = new Map<string, string>();
+  const ops = new Map<string, string>();
+  const currentRevision = new Map<string, number>();
+  /** One write, under one operation id per artifact, revision and change: a retry after an unconfirmed save sends the same id. */
+  const write = async (id: string, revision: number, mutation: ArtifactMutation, needsDrift = false): Promise<{ notified: boolean }> => {
+    const spaceId = spaces.get(id);
+    if (!reads.artifactAction) throw new Error("Mast can’t do that from here yet. Use Mast.");
+    if (!spaceId) throw new Error("This artifact changed. Reload it.");
+    const key = `${id}\n${revision}\n${JSON.stringify(mutation)}`;
+    const operationId = ops.get(key) ?? newId();
+    ops.set(key, operationId);
+    const drift = needsDrift ? await reads.getArtifactDrift?.(id) : undefined;
+    const r = await reads.artifactAction({
+      spaceId,
+      artifactId: id,
+      revision,
+      operationId,
+      mutation,
+      ...(needsDrift ? { drift: drift ?? null } : {}),
+    });
+    ops.delete(key);
+    return { notified: r.notified };
+  };
   return {
-    canWrite: false,
+    canWrite: !!reads.artifactAction,
     get: async (id, spaceId) => {
+      if (spaceId) spaces.set(id, spaceId);
       const [parsed, view] = await Promise.all([reads.getParsedArtifactContent(id), viewOf(reads, spaceId, id)]);
       const base = { id, revision: view?.currentRevision ?? parsed.content.revision, comments: commentsOf(view) };
+      currentRevision.set(id, base.revision);
       if (parsed.sheet) {
         const latest = new Map((view?.decisions ?? []).map((d) => [d.rowId, d]));
         return {
@@ -120,10 +155,25 @@ export function artifactsFromBridge(reads: ArtifactReads): ArtifactsApi {
             : { text: c.content }),
       };
     },
-    submitSheet: notYet,
-    answerQuestions: notYet,
-    pickOption: notYet,
-    addComment: notYet,
-    resolveComment: notYet,
+    submitSheet: (id, revision, decisions) =>
+      write(id, revision, {
+        kind: "submitSheet",
+        decisions: decisions.map((d) => ({
+          rowId: d.rowId,
+          outcome: d.outcome,
+          ...(d.optionId ? { optionId: d.optionId } : {}),
+          ...(d.label ? { label: d.label } : {}),
+          overrideRecommendation: d.overrideRecommendation,
+          note: d.note ?? null,
+        })),
+      }),
+    answerQuestions: (id, revision, answers) => write(id, revision, { kind: "answerQuestions", answers }),
+    pickOption: (id, optionId, label, note) =>
+      write(id, currentRevision.get(id) ?? 0, { kind: "pickOption", optionId, label, note: note ?? null }, true),
+    addComment: async (id, anchor, quote, text) => {
+      await write(id, currentRevision.get(id) ?? 0, { kind: "addComment", anchor: { id: anchor }, quote, text });
+      return { id: `new-${Date.now()}`, anchor, quote, text, resolved: false, at: Date.now() };
+    },
+    resolveComment: (id, commentId, resolved) => write(id, currentRevision.get(id) ?? 0, { kind: "resolveComment", commentId, resolved }),
   };
 }

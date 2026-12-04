@@ -4,6 +4,7 @@ import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { Since } from "../../live/Since";
+import { InterruptedList } from "../../live/interrupted";
 import { resolveAsk } from "../../player";
 import { isLong, moreEvidence } from "../../live/parseRequest";
 import { evKind, EV_LABEL } from "./evidence/data";
@@ -409,6 +410,7 @@ export function InboxView({
       </div>
       <div className="mn-ixb">
         {variant === "tab" && view === "inbox" && <Since />}
+        {variant === "tab" && view === "inbox" && <InterruptedList />}
         {(variant === "panel" || view === "inbox") && list}
         {variant === "tab" && view === "done" && (
           <ul className="ix-done" data-testid="done-list">

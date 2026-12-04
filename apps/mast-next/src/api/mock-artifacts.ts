@@ -214,6 +214,7 @@ export function createMockArtifacts(): ArtifactsApi & { reads: ReturnType<typeof
         r.decided = { outcome: d.outcome, label: d.label ?? null, note: d.note ?? null };
       }
       a.revision += 1;
+      return { notified: true };
     },
     answerQuestions: async (id, revision, answers) => {
       await wait();
@@ -225,12 +226,14 @@ export function createMockArtifacts(): ArtifactsApi & { reads: ReturnType<typeof
         if (q) q.answer = x.answer;
       }
       a.revision += 1;
+      return { notified: true };
     },
     pickOption: async (id, optionId, label, note) => {
       await wait();
       const a = get(id);
       if (a.kind !== "options") throw new Error("This is not an options page.");
       a.picked = optionId ? { optionId, label, note: note ?? null } : null;
+      return { notified: true };
     },
     addComment: async (id, anchor, quote, text) => {
       await wait();
@@ -244,6 +247,7 @@ export function createMockArtifacts(): ArtifactsApi & { reads: ReturnType<typeof
       const c = get(id).comments.find((x) => x.id === commentId);
       if (!c) throw new Error("That comment is gone.");
       c.resolved = resolved;
+      return { notified: true };
     },
   };
 }

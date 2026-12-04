@@ -103,3 +103,34 @@ test("an options page shows the pick; no stream frame falls back to the content'
   const none = await artifactsFromBridge(reads(parsed({ options }), null)).get("a");
   assert.equal(none.revision, 3);
 });
+
+test("writes go through artifactAction with a stable operation id, the space, and drift where required", async () => {
+  const sent: { operationId: string; revision: number; spaceId: string; drift?: unknown; mutation: { kind: string } }[] = [];
+  let fail = true;
+  const sheet = { title: "S", rows: [] };
+  const options = { title: "O", options: [{ id: "a", label: "A", path: "a.html" }] };
+  let p = parsed({ sheet });
+  const api = artifactsFromBridge({
+    ...reads(p, { currentRevision: 7 }),
+    getParsedArtifactContent: async () => p,
+    getArtifactDrift: async (id) => ({ artifactId: id, commitsSince: 2, since: 1 }),
+    artifactAction: async (a) => {
+      sent.push(a);
+      if (fail) throw { code: "unknown", message: "x" };
+      return { status: "done", notified: false };
+    },
+  });
+  await api.get("a", "space1");
+  const d = [{ rowId: "r1", outcome: "decided" as const, overrideRecommendation: false }];
+  await assert.rejects(api.submitSheet("a", 7, d));
+  fail = false;
+  assert.deepEqual(await api.submitSheet("a", 7, d), { notified: false });
+  assert.equal(sent[0].operationId, sent[1].operationId);
+  assert.equal(sent[1].spaceId, "space1");
+  assert.equal(sent[1].drift, undefined);
+  p = parsed({ options });
+  await api.pickOption("a", "a", "A");
+  assert.deepEqual(sent[2].drift, { artifactId: "a", commitsSince: 2, since: 1 });
+  assert.equal(sent[2].mutation.kind, "pickOption");
+  assert.equal(api.canWrite, true);
+});
