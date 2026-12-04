@@ -22,6 +22,7 @@ impl RpcService for FakeEngine {
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
+            methods::WATCH_DOC_MESSAGES=>json!({"reset":[{"id":"entry-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"input","id":"part-a","requestId":"request-a","questions":[{"id":"question-a","header":"Choice","question":"Proceed?","options":["Yes","No"]}],"resolved":false}]}]}),
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.pause_reply.load(Ordering::SeqCst){self.reply_started.notify_one();self.reply_release.notified().await;}return Ok(RpcReply::Value(json!({"state":"started"})))},
             methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));if self.fail_queue.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated lost acknowledgement".into()))}return Ok(RpcReply::Value(json!({"id":id})))},
@@ -82,6 +83,18 @@ async fn interrupt_requires_confirmation_and_sends_gpui_payload_once() {
     assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"stopped");
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","command":{"kind":"interrupt"}}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("interruptSent"));
+}
+#[tokio::test]
+async fn input_answer_matches_wizard_and_refuses_stale_requests() {
+    let (dir,engine,bridge)=setup(true).await;
+    let answer=mast_proto::UserInputAnswer {question_id:"question-a".into(),labels:vec!["Yes".into()]};
+    assert!(bridge.respond_to_input("c","request-a",vec![answer.clone()]).await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(bridge.respond_to_input("c","stale",vec![answer.clone()]).await.unwrap_err().contains("changed"));
+    assert_eq!(bridge.respond_to_input("c","request-a",vec![answer.clone()]).await.unwrap()["status"],"sent");
+    assert_eq!(bridge.respond_to_input("c","request-a",vec![answer]).await.unwrap()["status"],"sent");
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","command":{"kind":"respondInput","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}]}}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("inputAnswerSent"));
 }
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await

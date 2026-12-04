@@ -92,6 +92,7 @@ struct State {
     spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
     interrupting:HashSet<String>,
+    answered_inputs:HashMap<String,std::time::Instant>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
     recent:Vec<Value>,
     workflow_frames:HashMap<String,Value>,
@@ -264,6 +265,32 @@ impl Bridge {
         self.state.write().await.interrupting.insert(chat_id.into());
         policy.audit(&serde_json::json!({"event":"interruptSent","chatId":chat_id})).map_err(|e|format!("Stop was sent but audit failed: {e}"))?;
         Ok(serde_json::json!({"status":"stopped"}))
+    }
+
+    /// Mirrors the last-assistant-entry selection and RespondInput command in
+    /// crates/ui/src/composer/question_wizard.rs `wizard_finish`.
+    pub async fn respond_to_input(&self,chat_id:&str,request_id:&str,answers:Vec<mast_proto::UserInputAnswer>) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let key=format!("{chat_id}\0{request_id}");
+        {let state=self.state.read().await;
+            if !state.chats.iter().any(|c|c.id==chat_id && !c.archived) {return Err("Chat is unavailable.".into())}
+            if state.answered_inputs.get(&key).is_some_and(|at|at.elapsed()<std::time::Duration::from_secs(2)) {return Ok(serde_json::json!({"status":"sent"}))}
+        }
+        let transcript=tokio::time::timeout(std::time::Duration::from_secs(5),self.transcript(chat_id)).await.map_err(|_|"Timed out reading the chat.".to_string())?.map_err(|e|e.to_string())?;
+        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(transcript["messages"].clone()).map_err(|e|e.to_string())?;
+        let pending=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::Assistant).and_then(|entry|entry.parts.iter().find_map(|part|match part {mast_doc::MessagePart::Input {request_id,questions,resolved:false,..}=>Some((request_id,questions)),_=>None})).ok_or("The question is no longer available.")?;
+        if pending.0!=request_id {return Err("The question changed. Review it again.".into())}
+        let command=mast_doc::SessionCommandPayload::RespondInput {request_id:request_id.into(),answers};
+        let params=serde_json::json!({"chatId":chat_id,"command":serde_json::to_value(command).map_err(|e|e.to_string())?});
+        policy.audit(&serde_json::json!({"event":"inputAnswerAttempt","chatId":chat_id,"requestId":request_id})).map_err(|e|e.to_string())?;
+        let client=self.client.read().await.clone();client.call(actions::write_method(actions::WriteOperation::RespondInput,false),params).await.map_err(|e|format!("Answer failed: {e}"))?;
+        {let mut state=self.state.write().await;state.answered_inputs.retain(|_,at|at.elapsed()<std::time::Duration::from_secs(2));state.answered_inputs.insert(key,std::time::Instant::now());}
+        policy.audit(&serde_json::json!({"event":"inputAnswerSent","chatId":chat_id,"requestId":request_id})).map_err(|e|format!("Answer was sent but audit failed: {e}"))?;
+        Ok(serde_json::json!({"status":"sent"}))
     }
 
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.

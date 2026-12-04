@@ -1,4 +1,4 @@
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, InterruptChatResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, InterruptChatResult, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -23,6 +23,14 @@ async function read<T>(path: string, input: Record<string, unknown>): Promise<T>
   return value as T;
 }
 export const engineApi = {
+  respondToInput: async (input: RespondToInput): Promise<RespondToInputResult> => {
+    const native = tauri();
+    if (native) return native.core.invoke<RespondToInputResult>("respond_to_input", { ...input });
+    const response = await fetch(`${base}/chats/respond-input`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const result = await response.json() as RespondToInputResult | ActionFailure;
+    if (!response.ok) throw result as ActionFailure;
+    return result as RespondToInputResult;
+  },
   interruptChat: async (chatId: string): Promise<InterruptChatResult> => {
     const native = tauri();
     if (native) return native.core.invoke<InterruptChatResult>("interrupt_chat", { chatId });
