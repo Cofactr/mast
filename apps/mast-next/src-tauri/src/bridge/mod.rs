@@ -18,6 +18,7 @@ pub mod recent;
 mod review;
 pub mod artifacts;
 pub mod search;
+pub mod checkouts;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -45,6 +46,8 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::WATCH_ARTIFACTS, methods::ARTIFACT_CONTENT,
     methods::SEARCH_WORKSPACE_FILES, methods::SEARCH_WORKSPACE_CONTENT,
     methods::QUERY_WORKSPACE_SYMBOLS, methods::SEARCH_GIT_HISTORY, methods::WATCH_WORKSPACE_SEARCH_FILES,
+    methods::WATCH_CHECKOUT_DIFFS, methods::WATCH_WORKSPACE_GIT_STATUS, methods::WATCH_CHECKOUT_CHANGE_REQUEST,
+    methods::PLAN_CHAT_WORKSPACE, methods::PLAN_CHAT_CLOSEOUT,
 ];
 
 pub fn validate_method(method: &str) -> Result<(), RpcError> {
