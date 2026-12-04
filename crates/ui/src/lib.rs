@@ -297,6 +297,7 @@ pub fn run_app(config: UiConfig) {
         appshots::set_enabled(ui_settings.appshots_enabled);
         terminal::panel::init(cx);
         app_menus::init(cx);
+        cx.register_url_scheme("mast").detach();
         cx.register_url_scheme("zeron").detach();
 
         let state = cx.new(|_| state::AppState::new());

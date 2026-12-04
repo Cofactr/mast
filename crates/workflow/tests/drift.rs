@@ -3,7 +3,7 @@
 //! `validate.test.ts` computes the same cases in TypeScript and compares them with the same file.
 //! Regenerate the fixture with `UPDATE_FIXTURES=1 cargo test -p mast-workflow --test drift`.
 use mast_workflow::*;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn fixture(name: &str) -> Definition {
     serde_json::from_str(&std::fs::read_to_string(format!("tests/fixtures/{name}.json")).unwrap())
@@ -75,5 +75,8 @@ fn validator_problems_match_the_checked_in_fixture() {
         std::fs::write(path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
     }
     let expected: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(actual, expected, "run with UPDATE_FIXTURES=1 to regenerate, then check the TypeScript test");
+    assert_eq!(
+        actual, expected,
+        "run with UPDATE_FIXTURES=1 to regenerate, then check the TypeScript test"
+    );
 }

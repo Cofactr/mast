@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/workflow",
     "crates/theme",
+    "crates/workflow",
+    "crates/next-core",
     "crates/proto",
     "crates/preview",
     "crates/doc",

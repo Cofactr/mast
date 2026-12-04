@@ -228,6 +228,8 @@ pub struct AppState {
     pub chats_synced: bool,
     pub spaces_synced: bool,
     pending_deep_link: Option<crate::links::ConversationDeepLink>,
+    pending_item_deep_link: Option<crate::links::ItemDeepLink>,
+    ready_item_deep_link: Option<crate::links::ItemDeepLink>,
     deep_link_notice: Option<String>,
     /// Joined transcript of the selected chat (continuations folded engine-side).
     pub transcript: Vec<SessionMessageEntry>,
@@ -460,6 +462,8 @@ impl AppState {
             chats_synced: false,
             spaces_synced: false,
             pending_deep_link: None,
+            pending_item_deep_link: None,
+            ready_item_deep_link: None,
             deep_link_notice: None,
         }
     }

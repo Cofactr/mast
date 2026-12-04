@@ -2224,6 +2224,7 @@ impl AgentToolsService {
         })?;
         let mutation =
             WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+                expected_revision: None,
                 outcome: args.outcome,
                 values: None,
                 via: Some("agent".into()),
@@ -2423,6 +2424,7 @@ impl AgentToolsService {
         self.workspace.ledger_mark(&ledger_key).map_err(ledger)?;
         let mutation =
             WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+                expected_revision: None,
                 outcome: Some("answered".into()),
                 values: None,
                 via: Some("chat".into()),

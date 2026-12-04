@@ -400,9 +400,9 @@ impl Shell {
         }
         if let Some(outcome) = self.activate_pinned_code_ref(activation, window, cx) { return outcome; }
         if matches!(activation.action, LinkAction::Primary | LinkAction::Internal) {
-            if crate::links::parse_mast_conversation_link(&activation.target.original).is_ok() {
+            if crate::links::parse_mast_conversation_link(&activation.target.original).is_ok() || crate::links::parse_mast_item_deep_link(&activation.target.original).is_ok() {
                 self.state.update(cx, |state, cx| state.open_deep_link(&activation.target.original, cx));
-                self.leave_overview_for_chat(cx);
+                if !activation.target.original.starts_with("mast://open/item/") { self.leave_overview_for_chat(cx); }
                 return LinkOutcome::Internal;
             }
             if activation.target.original.starts_with("mast-item:") {

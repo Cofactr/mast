@@ -6,6 +6,31 @@ fn fixture(name: &str) -> Definition {
         .unwrap()
 }
 #[test]
+fn cofactr_preset_round_trips_a_patch_without_losing_extensions() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/cofactr-project.json")).unwrap();
+    value["nodes"]["implement"]["extension"] = json!({"retained": true});
+    let d: Definition = serde_json::from_value(value).unwrap();
+    assert!(validate(&d).is_empty(), "{:?}", validate(&d));
+    assert!(!render_prose(&d).is_empty());
+    let changed = apply_patch(
+        &d,
+        &[PatchOperation {
+            op: "replace".into(),
+            path: "/nodes/implement/title".into(),
+            value: Some(json!("Build it")),
+        }],
+    )
+    .unwrap();
+    let round_trip: Definition =
+        serde_json::from_str(&serde_json::to_string(&changed).unwrap()).unwrap();
+    assert_eq!(round_trip.nodes["implement"].title, "Build it");
+    assert_eq!(
+        round_trip.nodes["implement"].extra["extension"],
+        json!({"retained": true})
+    );
+}
+#[test]
 fn prose_snapshots() {
     for name in ["project", "issues", "coordinator", "review"] {
         let d = fixture(name);

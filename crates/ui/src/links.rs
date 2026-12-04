@@ -9,6 +9,23 @@ pub struct ConversationDeepLink {
     pub workspace: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemDeepLink {
+    pub space_id: String,
+    pub item_id: String,
+    pub workspace: String,
+}
+
+pub fn parse_mast_item_deep_link(url: &str) -> Result<ItemDeepLink, &'static str> {
+    let rest = url.strip_prefix("mast://open/item/").ok_or("not a Mast item link")?;
+    let (path, query) = rest.split_once('?').ok_or("missing workspace locator")?;
+    let (space_id, item_id) = parse_mast_item_link(&format!("mast-item:{path}"))
+        .ok_or("invalid item link")?;
+    let workspace = query.split('&').find_map(|part| part.strip_prefix("workspace="))
+        .ok_or("missing workspace locator")?;
+    Ok(ItemDeepLink { space_id, item_id, workspace: decode_component(workspace)? })
+}
+
 pub fn parse_mast_item_link(url: &str) -> Option<(String, String)> {
     let (space, item) = url.strip_prefix("mast-item:")?.split_once('/')?;
     let valid = |value: &str| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
@@ -130,6 +147,13 @@ mod tests {
         assert_eq!(parse_mast_item_link("mast-item:space-1/item_2"), Some(("space-1".into(), "item_2".into())));
         assert_eq!(parse_mast_item_link("mast-item:space/../item"), None);
         assert_eq!(parse_mast_item_link("mast-item:/item"), None);
+    }
+
+    #[test]
+    fn item_deep_links_require_identifiers_and_workspace() {
+        assert_eq!(parse_mast_item_deep_link("mast://open/item/space/item?workspace=loc").unwrap(), ItemDeepLink { space_id: "space".into(), item_id: "item".into(), workspace: "loc".into() });
+        assert!(parse_mast_item_deep_link("mast://open/item/space/../item?workspace=loc").is_err());
+        assert!(parse_mast_item_deep_link("mast://open/item/space/item").is_err());
     }
 
     fn harness_chat(harness: HarnessId) -> Chat {
