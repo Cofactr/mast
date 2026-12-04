@@ -29,6 +29,8 @@ export interface Item {
   externalReferences: ExternalReference[];
   chatIds: string[];
   itemUrl: string | null;
+  /** Mast's internal reference, not an externally clickable URL. */
+  itemRef: string | null;
 }
 export type DecisionLinkTarget =
   | { type: "artifact" | "chat"; id: string }
@@ -54,6 +56,13 @@ export interface Decision {
   info: string | null;
   links: DecisionLink[];
   facts: DecisionFact[];
+  deepLink: DecisionDeepLink;
+}
+export interface DecisionDeepLink {
+  kind: "originChat" | "ancestorChat" | "projectCoordinator" | "unavailable";
+  chatId: string | null;
+  url: string | null;
+  note: string | null;
 }
 export interface Chat {
   id: string;
@@ -64,6 +73,7 @@ export interface Chat {
   parentId: string | null;
   lastActivityAt: number | null;
   isActive: boolean;
+  deepLink: string | null;
 }
 export interface Account {
   id: string;
@@ -105,6 +115,7 @@ export interface Vitals {
   accounts: Account[];
 }
 /** Board columns are derived from item status and open request kinds until workflow definitions are available. */
-export function decideInMast(chatId: string | null, itemUrl: string | null): string | null {
-  return chatId ? `mast://open/chat/${encodeURIComponent(chatId)}` : itemUrl;
+export function decideInMast(_chatId: string | null, _itemUrl: string | null): string | null {
+  // The UI should use Decision.deepLink.url. A workspace locator is required.
+  return null;
 }

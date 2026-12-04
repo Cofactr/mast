@@ -14,10 +14,11 @@ fn outline() -> mast_proto::WorkOutlineSnapshot {
 
 #[test]
 fn maps_projects_items_and_open_requests() {
-    let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default(), &Default::default());
+    let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default(), &Default::default(), None);
     assert_eq!(snapshot["projects"][0]["id"], "project-a");
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
-    assert_eq!(snapshot["items"][1]["itemUrl"], "mast-item:space-a/item-a");
+    assert_eq!(snapshot["items"][1]["itemRef"], "mast-item:space-a/item-a");
+    assert!(snapshot["items"][1]["itemUrl"].is_null());
     assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
     assert_eq!(snapshot["decisions"][0]["itemTitle"], "Review");
     assert_eq!(snapshot["decisions"][0]["createdAt"], 2000);
@@ -30,8 +31,8 @@ fn maps_projects_items_and_open_requests() {
     let contract = include_str!("../../src/api/contract.ts");
     for (collection, expected) in [
         ("projects", &["id","spaceId","name"][..]),
-        ("items", &["id","spaceId","projectId","parentId","depth","isProject","completedAt","createdAt","title","status","statusLabel","externalReferences","chatIds","itemUrl"][..]),
-        ("decisions", &["id","itemId","itemTitle","createdAt","chatId","kind","text","info","links","facts"][..]),
+        ("items", &["id","spaceId","projectId","parentId","depth","isProject","completedAt","createdAt","title","status","statusLabel","externalReferences","chatIds","itemUrl","itemRef"][..]),
+        ("decisions", &["id","itemId","itemTitle","createdAt","chatId","kind","text","info","links","facts","deepLink"][..]),
     ] {
         let object = snapshot[collection][0].as_object().unwrap();
         assert_eq!(object.len(), expected.len());
@@ -42,7 +43,7 @@ fn maps_projects_items_and_open_requests() {
 #[test]
 fn maps_managed_account_usage_without_history() {
     let managed: mast_proto::ManagedAccountsSnapshot = serde_json::from_value(json!({"accounts":[{"id":"account-a","harness":"codex","label":"Team","signedIn":true,"usageWindows":[{"label":"Weekly","usedFraction":0.5,"resetsAt":null}]},{"id":"account-b","harness":"codex","label":"Other","signedIn":false,"usageNote":"Not signed in"}],"projectDefaults":[],"chatPins":[]})).unwrap();
-    let snapshot = map_snapshot(&[], &[], &[], &[], &Default::default(), &managed);
+    let snapshot = map_snapshot(&[], &[], &[], &[], &Default::default(), &managed, None);
     assert_eq!(snapshot["accounts"][0]["name"], "Team");
     assert_eq!(snapshot["accounts"][0]["usagePercent"], 50.0);
     assert_eq!(snapshot["accounts"][0]["usage"], 50.0);
@@ -56,7 +57,7 @@ fn maps_managed_account_usage_without_history() {
 fn maps_chat_activity_and_timestamp() {
     let chat: mast_proto::Chat = serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":"Review","archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":"2026-01-01T00:00:00Z","createdAt":"2026-01-01T00:00:00Z"})).unwrap();
     let session: mast_proto::Session = serde_json::from_value(json!({"chatId":"chat-a","deviceId":"device-a","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:01:00Z"})).unwrap();
-    let snapshot = map_snapshot(&[], &[], &[chat], &[session], &Default::default(), &Default::default());
+    let snapshot = map_snapshot(&[], &[], &[chat], &[session], &Default::default(), &Default::default(), None);
     assert_eq!(snapshot["chats"][0]["isActive"], true);
     assert_eq!(snapshot["chats"][0]["lastActivityAt"], 1767225660000_i64);
 }
@@ -66,10 +67,33 @@ fn maps_all_effective_status_labels() {
     let mut outline = outline();
     for (status, expected) in [("active","In progress"),("pending","Not started"),("completed","Done"),("userActionRequired","Needs you")] {
         outline.items[1].effective_status = serde_json::from_value(json!(status)).unwrap();
-        let snapshot = map_snapshot(&[], &[outline.clone()], &[], &[], &Default::default(), &Default::default());
+        let snapshot = map_snapshot(&[], &[outline.clone()], &[], &[], &Default::default(), &Default::default(), None);
         assert_eq!(snapshot["items"][1]["status"], status);
         assert_eq!(snapshot["items"][1]["statusLabel"], expected);
     }
+}
+
+fn fixture_chat(id:&str, parent:Option<&str>) -> mast_proto::Chat {
+    serde_json::from_value(json!({"id":id,"deviceId":"device-a","spaceId":"space-a","title":"Chat","archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z","parentChatId":parent})).unwrap()
+}
+#[test]
+fn chooses_decision_chat_in_fallback_order() {
+    let mut tree = outline();
+    tree.items[0].chat_ids = vec!["worker".into(),"coordinator".into()];
+    tree.items[1].chat_ids = vec!["ancestor".into()];
+    let chats = vec![fixture_chat("chat-a",None),fixture_chat("ancestor",None),fixture_chat("worker",Some("coordinator")),fixture_chat("coordinator",None)];
+    let mapped = |tree:&mast_proto::WorkOutlineSnapshot,chats:&[mast_proto::Chat],locator|map_snapshot(&[], &[tree.clone()],chats,&[],&Default::default(),&Default::default(),locator);
+    let value = mapped(&tree,&chats,Some("fixture"));
+    assert_eq!(value["decisions"][0]["deepLink"]["kind"],"originChat");
+    assert_eq!(value["decisions"][0]["deepLink"]["url"],"mast://open/chat/chat-a?workspace=fixture");
+    tree.user_action_requests[0].chat_id.clear();
+    assert_eq!(mapped(&tree,&chats,Some("fixture"))["decisions"][0]["deepLink"]["kind"],"ancestorChat");
+    tree.items[1].chat_ids.clear();
+    let link = mapped(&tree,&chats,Some("fixture"))["decisions"][0]["deepLink"].clone();
+    assert_eq!(link["kind"],"projectCoordinator"); assert_eq!(link["chatId"],"coordinator");
+    assert_eq!(mapped(&tree,&chats,None)["decisions"][0]["deepLink"]["kind"],"unavailable");
+    tree.items[0].chat_ids.clear();
+    assert_eq!(mapped(&tree,&chats,Some("fixture"))["decisions"][0]["deepLink"]["kind"],"unavailable");
 }
 
 struct FakeEngine;

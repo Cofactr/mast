@@ -11,11 +11,12 @@ macro_rules! record {
 record!(Space { id:String, name:String });
 record!(Project { id:String, space_id:String, name:String });
 record!(ExternalReference { kind:String, url:String, label:Option<String> });
-record!(Item { id:String, space_id:String, project_id:Option<String>, parent_id:Option<String>, depth:u32, is_project:bool, completed_at:Option<i64>, created_at:i64, title:String, status:String, status_label:String, external_references:Vec<ExternalReference>, chat_ids:Vec<String>, item_url:Option<String> });
+record!(Item { id:String, space_id:String, project_id:Option<String>, parent_id:Option<String>, depth:u32, is_project:bool, completed_at:Option<i64>, created_at:i64, title:String, status:String, status_label:String, external_references:Vec<ExternalReference>, chat_ids:Vec<String>, item_url:Option<String>, item_ref:Option<String> });
 record!(DecisionLink { label:String, target:Value });
 record!(DecisionFact { label:String, value:String });
-record!(Decision { id:String, item_id:String, item_title:Option<String>, created_at:i64, chat_id:Option<String>, kind:String, text:String, info:Option<String>, links:Vec<DecisionLink>, facts:Vec<DecisionFact> });
-record!(Chat { id:String, title:String, status:String, model:Option<String>, harness:Option<String>, parent_id:Option<String>, last_activity_at:Option<i64>, is_active:bool });
+record!(DecisionDeepLink { kind:String, chat_id:Option<String>, url:Option<String>, note:Option<String> });
+record!(Decision { id:String, item_id:String, item_title:Option<String>, created_at:i64, chat_id:Option<String>, kind:String, text:String, info:Option<String>, links:Vec<DecisionLink>, facts:Vec<DecisionFact>, deep_link:DecisionDeepLink });
+record!(Chat { id:String, title:String, status:String, model:Option<String>, harness:Option<String>, parent_id:Option<String>, last_activity_at:Option<i64>, is_active:bool, deep_link:Option<String> });
 record!(Account { id:String, name:String, harness:String, usage_percent:Option<f32>, usage:Option<f32>, usage_unavailable_reason:Option<String>, usage_history:Option<Vec<f32>> });
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

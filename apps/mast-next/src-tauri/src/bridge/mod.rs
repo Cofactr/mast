@@ -9,6 +9,7 @@ use futures::{stream, StreamExt};
 
 pub mod mapping;
 pub mod contract;
+pub mod links;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -19,6 +20,8 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::LIST_MANAGED_ACCOUNTS,
     // Session state is the authoritative live source for agent status.
     methods::WATCH_SESSIONS,
+    // AuthStatus is a read-only stream used to compute the workspace locator.
+    methods::AUTH_STATUS,
 ];
 
 pub fn validate_method(method: &str) -> Result<(), RpcError> {
@@ -58,6 +61,7 @@ struct State {
     spaces: Vec<Space>, chats: Vec<Chat>, sessions: Vec<Session>,
     outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot, managed: ManagedAccountsSnapshot,
     recovering: HashSet<String>, offline: bool,
+    locator: Option<String>,
 }
 
 pub struct Bridge {
@@ -72,24 +76,28 @@ impl Bridge {
     }
 
     pub async fn start_with_url(client: Arc<RpcClient>, engine_url: String) -> Result<Arc<Self>, RpcError> {
+        let info: Option<mast_proto::EngineInfo> = call(&client, methods::ENGINE_INFO, serde_json::json!({})).await.ok().and_then(|v|serde_json::from_value(v).ok());
+        let locator = info.as_ref().and_then(|info|links::workspace_locator(info,None));
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,managed,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let client = bridge.client.read().await.clone();
             let stream = subscribe(&client, method, serde_json::json!({})).await?;
             let bridge = bridge.clone();
             tokio::spawn(async move { bridge.watch(method, stream).await; });
         }
+        let auth_bridge = bridge.clone();
+        tokio::spawn(async move { auth_bridge.watch_auth().await; });
         Ok(bridge)
     }
 
     pub async fn snapshot(&self) -> Value {
         let state = self.state.read().await;
-        let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed);
+        let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
@@ -135,6 +143,26 @@ impl Bridge {
     }
 
     async fn publish(&self) { let _ = self.updates.send(serde_json::json!({"snapshot":self.snapshot().await})); }
+
+    async fn watch_auth(self: Arc<Self>) {
+        let mut stream = {
+            let client = self.client.read().await.clone();
+            match subscribe(&client,methods::AUTH_STATUS,serde_json::json!({})).await {Ok(stream)=>stream,Err(_)=>return}
+        };
+        loop {
+            while let Some(value) = stream.recv().await {
+                let auth = mast_proto::view::parse_auth_state(&value);
+                let client = self.client.read().await.clone();
+                let info:Option<mast_proto::EngineInfo> = call(&client,methods::ENGINE_INFO,serde_json::json!({})).await.ok().and_then(|v|serde_json::from_value(v).ok());
+                self.state.write().await.locator = info.as_ref().and_then(|i|links::workspace_locator(i,auth.as_ref()));
+                self.publish().await;
+            }
+            self.state.write().await.locator = None;
+            self.publish().await;
+            let Some(next) = self.resubscribe(methods::AUTH_STATUS,serde_json::json!({})).await else {break};
+            stream = next;
+        }
+    }
 
     async fn resubscribe(&self, method: &'static str, params: Value) -> Option<RpcSubscription> {
         let mut delay = std::time::Duration::from_secs(1);

@@ -17,11 +17,12 @@ fn serialized_records_match_typescript_fields() {
     check::<contract::Space>("Space",json!({"id":"s","name":"Space"}));
     check::<contract::Project>("Project",json!({"id":"p","spaceId":"s","name":"Project"}));
     check::<contract::ExternalReference>("ExternalReference",json!({"kind":"pr","url":"https://example.com","label":null}));
-    check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"depth":0,"isProject":false,"completedAt":null,"createdAt":1,"title":"Item","status":"active","statusLabel":"In progress","externalReferences":[],"chatIds":[],"itemUrl":null}));
+    check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"depth":0,"isProject":false,"completedAt":null,"createdAt":1,"title":"Item","status":"active","statusLabel":"In progress","externalReferences":[],"chatIds":[],"itemUrl":null,"itemRef":null}));
     check::<contract::DecisionLink>("DecisionLink",json!({"label":"Evidence","target":{"type":"artifact","id":"a"}}));
     check::<contract::DecisionFact>("DecisionFact",json!({"label":"Result","value":"Passed"}));
-    check::<contract::Decision>("Decision",json!({"id":"d","itemId":"i","itemTitle":null,"createdAt":1,"chatId":null,"kind":"ask","text":"Review","info":null,"links":[],"facts":[]}));
-    check::<contract::Chat>("Chat",json!({"id":"c","title":"Chat","status":"idle","model":null,"harness":null,"parentId":null,"lastActivityAt":null,"isActive":false}));
+    check::<contract::DecisionDeepLink>("DecisionDeepLink",json!({"kind":"unavailable","chatId":null,"url":null,"note":"No chat"}));
+    check::<contract::Decision>("Decision",json!({"id":"d","itemId":"i","itemTitle":null,"createdAt":1,"chatId":null,"kind":"ask","text":"Review","info":null,"links":[],"facts":[],"deepLink":{"kind":"unavailable","chatId":null,"url":null,"note":"No chat"}}));
+    check::<contract::Chat>("Chat",json!({"id":"c","title":"Chat","status":"idle","model":null,"harness":null,"parentId":null,"lastActivityAt":null,"isActive":false,"deepLink":null}));
     check::<contract::Account>("Account",json!({"id":"a","name":"Account","harness":"example","usagePercent":null,"usage":null,"usageUnavailableReason":"Unavailable","usageHistory":null}));
     let snapshot=json!({"connection":"connected","spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
     check::<contract::Snapshot>("Snapshot",snapshot.clone());
