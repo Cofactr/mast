@@ -36,6 +36,14 @@ async fn get_transcript(state: State<'_, BridgeState>, chat_id: String) -> Resul
 #[tauri::command]
 async fn get_vitals(state: State<'_, BridgeState>) -> Result<Value,String> { Ok(state.bridge().await?.vitals().await) }
 #[tauri::command]
+async fn get_artifact_content(state: State<'_, BridgeState>, artifact_id: String) -> Result<Value,String> { state.bridge().await?.artifact_content(&artifact_id).await.map_err(|e|e.to_string()) }
+#[tauri::command]
+async fn get_review(state: State<'_, BridgeState>, chat_id:String, reference:String, since:bool) -> Result<Value,String> { state.bridge().await?.review(&chat_id,&reference,since).await.map_err(|e|e.to_string()) }
+#[tauri::command]
+async fn get_review_file(state: State<'_, BridgeState>, chat_id:String, reference:String, path:String, checksum:String) -> Result<Value,String> { state.bridge().await?.review_file(&chat_id,&reference,&path,&checksum).await.map_err(|e|e.to_string()) }
+#[tauri::command]
+async fn add_review_draft(state: State<'_, BridgeState>, chat_id:String, reference:String, path:String, checksum:String, line:u32, side:String, body:String) -> Result<Value,String> { state.bridge().await?.add_review_draft(&chat_id,&reference,&path,&checksum,line,&side,&body).await }
+#[tauri::command]
 async fn set_read_only(state: State<'_, BridgeState>, read_only:bool) -> Result<(),String> {state.bridge().await?.set_read_only(read_only).await}
 #[tauri::command]
 async fn resolve_decision(state: State<'_, BridgeState>, decision_id:String, option_id:String, note:Option<String>, revision:String) -> Result<Value,String> {
@@ -96,7 +104,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

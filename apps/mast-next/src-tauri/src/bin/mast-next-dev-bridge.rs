@@ -4,7 +4,7 @@ use futures::{stream,StreamExt};
 use mast_next_shell::bridge::{self,Bridge};
 
 fn origin(headers:&HeaderMap) -> Option<axum::http::HeaderValue> {
-    headers.get(header::ORIGIN).filter(|v|*v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182").cloned()
+    headers.get(header::ORIGIN).filter(|v|*v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182" || *v == "http://127.0.0.1:5184").cloned()
 }
 fn allowed(headers:&HeaderMap) -> bool { origin(headers).is_some() }
 fn response(headers:&HeaderMap, value:serde_json::Value) -> axum::response::Response {
@@ -16,6 +16,31 @@ fn response(headers:&HeaderMap, value:serde_json::Value) -> axum::response::Resp
 }
 async fn snapshot(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response { response(&headers,bridge.snapshot().await) }
 async fn vitals(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response { if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} response(&headers,bridge.vitals().await) }
+async fn artifact_content(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.artifact_content(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReviewRequest { chat_id:String, reference:String, since:bool }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReviewFileRequest { chat_id:String, reference:String, path:String, checksum:String }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReviewDraftRequest { chat_id:String, reference:String, path:String, checksum:String, line:u32, side:String, body:String }
+async fn review(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<ReviewRequest>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.review(&input.chat_id,&input.reference,input.since).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error.to_string()}));*reply.status_mut()=StatusCode::BAD_GATEWAY;reply}}
+}
+async fn review_file(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<ReviewFileRequest>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.review_file(&input.chat_id,&input.reference,&input.path,&input.checksum).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error.to_string()}));*reply.status_mut()=StatusCode::BAD_GATEWAY;reply}}
+}
+async fn add_review_draft(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<ReviewDraftRequest>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.add_review_draft(&input.chat_id,&input.reference,&input.path,&input.checksum,input.line,&input.side,&input.body).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error}));*reply.status_mut()=StatusCode::CONFLICT;reply}}
+}
 async fn transcript(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.transcript(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
@@ -96,7 +121,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }
@@ -110,7 +135,7 @@ mod tests {
         assert!(!allowed(&headers));
         headers.insert(header::ORIGIN, "http://localhost:5180".parse().unwrap());
         assert!(!allowed(&headers));
-        for value in ["http://127.0.0.1:5180", "http://127.0.0.1:5182"] {
+        for value in ["http://127.0.0.1:5180", "http://127.0.0.1:5182", "http://127.0.0.1:5184"] {
             headers.insert(header::ORIGIN, value.parse().unwrap());
             assert!(allowed(&headers));
             let response = response(&headers,serde_json::json!({}));

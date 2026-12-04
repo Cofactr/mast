@@ -1,4 +1,4 @@
-import type { ActionFailure, Decision, DecisionResult, InterruptChatResult, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, InterruptChatResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -15,6 +15,12 @@ async function get<T>(path: string): Promise<T> {
   const response = await fetch(base + path);
   if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
   return response.json() as Promise<T>;
+}
+async function read<T>(path: string, input: Record<string, unknown>): Promise<T> {
+  const response = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error ?? `Bridge request failed: ${response.status}`);
+  return value as T;
 }
 export const engineApi = {
   interruptChat: async (chatId: string): Promise<InterruptChatResult> => {
@@ -33,6 +39,18 @@ export const engineApi = {
     if (!response.ok) throw result as ActionFailure;
     return result as SendMessageResult;
   },
+  getArtifactContent: (artifactId: string): Promise<ArtifactContent> =>
+    tauri()?.core.invoke("get_artifact_content", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}`),
+  getReview: (chatId: string, reference: string, since: boolean): Promise<ReviewEvidence> => {
+    const input = { chatId, reference, since };
+    return tauri()?.core.invoke("get_review", input) ?? read("/review", input);
+  },
+  getReviewFile: (chatId: string, reference: string, path: string, checksum: string): Promise<ReviewFile> => {
+    const input = { chatId, reference, path, checksum };
+    return tauri()?.core.invoke("get_review_file", input) ?? read("/review/file", input);
+  },
+  addReviewDraft: (input: { chatId: string; reference: string; path: string; checksum: string; line: number; side: "left" | "right"; body: string }): Promise<{ status: string }> =>
+    tauri()?.core.invoke("add_review_draft", input) ?? read("/review/drafts", input),
   getSnapshot: async (): Promise<Snapshot> => {
     const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
     latestDecisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]));

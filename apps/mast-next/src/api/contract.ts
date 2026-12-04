@@ -1,4 +1,5 @@
 import type { Definition, Layout } from "../workflow/index";
+export type { ArtifactContent, ReviewEvidence, ReviewFile } from "./contract-review";
 
 /** Read-only bridge contract. All IDs and links come from the engine. */
 export interface Space {
