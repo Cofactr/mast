@@ -1,4 +1,5 @@
 import type { Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
+import type { MastApi } from "./types";
 
 interface TauriApi {
   core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
@@ -41,3 +42,9 @@ export const engineApi = {
     return () => events.close();
   },
 };
+
+/** Select the real bridge explicitly; browser development otherwise uses the mock. */
+export function selectMastApi(mock: MastApi): MastApi {
+  const env = (import.meta as ImportMeta & { env?: { VITE_MAST_API?: string } }).env;
+  return env?.VITE_MAST_API === 'bridge' || (env?.VITE_MAST_API !== 'mock' && tauri()) ? engineApi : mock;
+}
