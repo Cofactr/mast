@@ -194,6 +194,7 @@ impl EmbeddedRuntime {
                 lock,
                 EngineOptions {
                     external_session_import: false,
+                    worktrees_root: Some(path.join("worktrees")),
                 },
             )
             .map_err(failure)?,
@@ -512,6 +513,7 @@ mod tests {
         // Disabled at construction: both background import scheduling and the
         // explicit scan are gated by this same state, before inspecting homes.
         assert!(EngineOptions::default().external_session_import);
+        assert!(EngineOptions::default().worktrees_root.is_none());
         assert!(!runtime.core.external_import.enabled());
         assert!(runtime.core.external_import.scan().is_err());
         assert!(profile.join("engine.lock").is_file());

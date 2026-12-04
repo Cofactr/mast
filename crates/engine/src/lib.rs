@@ -174,15 +174,17 @@ pub struct EngineConfig {
 }
 
 /// Optional engine services, selected when assembling a profile.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EngineOptions {
     /// Permit importing and auto-adopting external harness sessions.
     pub external_session_import: bool,
+    /// Explicit root for worktrees; None preserves the existing default.
+    pub worktrees_root: Option<std::path::PathBuf>,
 }
 
 impl Default for EngineOptions {
     fn default() -> Self {
-        Self { external_session_import: true }
+        Self { external_session_import: true, worktrees_root: None }
     }
 }
 
@@ -365,7 +367,7 @@ impl EngineCore {
         // sessions kicks queue drains, and `recover_stale` spawns auto-resume
         // dispatches. Without repos, a bound Chat's auto-resume was rejected
         // as configInvalid and its resume attempt consumed.
-        let repos = Repos::new(data_dir, &device_id);
+        let repos = Repos::with_optional_worktrees_root(data_dir, &device_id, options.worktrees_root.clone());
         doc_host.set_repos(repos.clone());
         let orchestrator_wakes = orchestrator_wakes::OrchestratorWakes::new(
             sessions.clone(), doc_host.clone(), workspace.clone(),

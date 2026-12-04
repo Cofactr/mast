@@ -84,6 +84,10 @@ fn default_worktrees_root() -> PathBuf {
         })
 }
 
+fn resolve_worktrees_root(root: Option<PathBuf>, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
+    root.unwrap_or_else(fallback)
+}
+
 struct ReposInner {
     data_dir: PathBuf,
     device_id: String,
@@ -140,10 +144,15 @@ impl Repos {
     /// `data_dir` holds `repos.json` + cloned/created repos; the worktree root
     /// comes from `$MAST_WORKTREES_DIR` or `~/.zeron/worktrees`.
     pub fn new(data_dir: &Path, device_id: &str) -> Self {
-        Self::with_worktrees_root(data_dir, device_id, default_worktrees_root())
+        Self::with_optional_worktrees_root(data_dir, device_id, None)
     }
 
-    /// Explicit worktree root (tests).
+    /// An explicit profile root avoids resolving the Mast.app default.
+    pub fn with_optional_worktrees_root(data_dir: &Path, device_id: &str, root: Option<PathBuf>) -> Self {
+        Self::with_worktrees_root(data_dir, device_id, resolve_worktrees_root(root, default_worktrees_root))
+    }
+
+    /// Explicit worktree root.
     pub fn with_worktrees_root(data_dir: &Path, device_id: &str, worktrees_root: PathBuf) -> Self {
         Self {
             inner: std::sync::Arc::new(ReposInner {

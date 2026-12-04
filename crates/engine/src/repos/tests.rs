@@ -522,3 +522,29 @@ async fn concurrent_searches_of_one_checkout_do_not_cancel_each_other() {
     assert_eq!(alpha.unwrap()[0].path, "alpha.rs");
     assert_eq!(beta.unwrap()[0].path, "beta.rs");
 }
+
+#[test]
+fn worktree_root_override_does_not_resolve_the_default() {
+    let chosen=PathBuf::from("/example/profile/worktrees");
+    assert_eq!(resolve_worktrees_root(Some(chosen.clone()),||panic!("default resolver was called")),chosen);
+    let mut called=false;
+    assert_eq!(resolve_worktrees_root(None,||{called=true;PathBuf::from("/example/default")}),PathBuf::from("/example/default"));
+    assert!(called);
+    assert!(crate::EngineOptions::default().worktrees_root.is_none());
+}
+
+#[tokio::test]
+async fn engine_option_places_worktrees_under_profile() {
+    let dir=tempfile::tempdir().unwrap();let repo=dir.path().join("repo");std::fs::create_dir_all(&repo).unwrap();
+    for args in [&["init","-q","-b","main"][..],&["commit","-q","--allow-empty","-m","initial"][..]] {
+        let output=mast_harness::git_command().args(args).current_dir(&repo).env("GIT_AUTHOR_NAME","Test").env("GIT_AUTHOR_EMAIL","test@example.invalid").env("GIT_COMMITTER_NAME","Test").env("GIT_COMMITTER_EMAIL","test@example.invalid").output().unwrap();
+        assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
+    }
+    let profile_dir=dir.path().join("profile");std::fs::create_dir_all(&profile_dir).unwrap();
+    let profile=crate::EngineProfile::local(&profile_dir).unwrap();let lock=crate::InstanceLock::acquire(&profile_dir).unwrap();
+    let root=profile_dir.join("worktrees");
+    let core=crate::EngineCore::assemble_with_profile_locked_options(profile,std::sync::Arc::new(crate::HarnessRegistry::new()),mast_proto::HarnessId::Mock,None,lock,crate::EngineOptions {worktrees_root:Some(root.clone()),external_session_import:false,..Default::default()}).unwrap();
+    let worktree=core.repos.create_worktree(&repo,"main").await.unwrap();
+    assert!(Path::new(&worktree.path).starts_with(&root));
+    core.shutdown().await;
+}
