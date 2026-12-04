@@ -389,6 +389,8 @@ fn row_for(
                 by: resolution.map_or("Mast", |r| {
                     if r.answered_by_user() {
                         actor_label(WorkOutlineActorKind::User)
+                    } else if r.via.as_deref() == Some("mast-next") && r.by.kind == WorkOutlineActorKind::User {
+                        "Mast Next"
                     } else if r.via.as_deref() == Some("prMerged")
                         && r.by.kind == WorkOutlineActorKind::System
                     {

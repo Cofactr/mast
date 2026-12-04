@@ -832,8 +832,8 @@ impl RegistryDoc {
             }
         }
         if let Some(via) = p.via.as_deref()
-            && (!["card", "chat", "agent", "prMerged"].contains(&via)
-                || (via == "card" && actor.kind != WorkOutlineActorKind::User)
+            && (!["card", "mast-next", "chat", "agent", "prMerged"].contains(&via)
+                || (["card", "mast-next"].contains(&via) && actor.kind != WorkOutlineActorKind::User)
                 || (via == "chat" && p.answer.is_none())
                 || (via == "agent" && actor.kind != WorkOutlineActorKind::Agent)
                 || (via == "prMerged" && actor.kind != WorkOutlineActorKind::System))

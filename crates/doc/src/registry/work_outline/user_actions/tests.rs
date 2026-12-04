@@ -2019,7 +2019,7 @@ fn resolution_outcome_values_and_via_round_trip() {
     if let WorkOutlineMutation::ResolveUserActionRequest(p) = &mut mutation {
         p.outcome = Some("approved".into());
         p.values = Some(serde_json::json!({"selection": "a"}));
-        p.via = Some("card".into());
+        p.via = Some("mast-next".into());
     }
     apply(&mut doc, mutation).unwrap();
     let snapshot = snap(&doc);
@@ -2034,7 +2034,7 @@ fn resolution_outcome_values_and_via_round_trip() {
         resolution.values,
         Some(serde_json::json!({"selection": "a"}))
     );
-    assert_eq!(resolution.via.as_deref(), Some("card"));
+    assert_eq!(resolution.via.as_deref(), Some("mast-next"));
 }
 
 #[test]
@@ -2045,6 +2045,7 @@ fn agent_cannot_forge_user_decision_provenance() {
     for (index, (outcome, via)) in [
         ("approved", "agent"),
         ("declined", "card"),
+        ("declined", "mast-next"),
         ("answered", "chat"),
     ]
     .iter()
