@@ -16,6 +16,8 @@ fn outline() -> mast_proto::WorkOutlineSnapshot {
 fn maps_projects_items_and_open_requests() {
     let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default(), &Default::default(), None);
     assert_eq!(snapshot["projects"][0]["id"], "project-a");
+    assert!(snapshot["projects"][0].get("workflow").is_none());
+    assert!(snapshot["items"][0].get("workflowStep").is_none());
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
     assert_eq!(snapshot["items"][1]["itemRef"], "mast-item:space-a/item-a");
     assert!(snapshot["items"][1]["itemUrl"].is_null());
@@ -399,4 +401,49 @@ async fn fake_engine_publishes_snapshot_delta() {
     assert_eq!(bridge.snapshot().await["decisions"].as_array().unwrap().len(), 1);
     let vitals = bridge.vitals().await;
     for key in ["working","waiting","idle","cpuPercent","memoryUsedBytes","memoryTotalBytes","diskFreeBytes","accounts"] { assert!(!vitals.get(key).is_none(), "{key}"); }
+}
+
+struct WorkflowEngine;
+#[async_trait]
+impl RpcService for WorkflowEngine {
+    async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
+        if method==methods::WATCH_WORK_OUTLINE {
+            let mut first=serde_json::to_value(outline()).unwrap();
+            first["items"].as_array_mut().unwrap().push(json!({"id":"project-b","spaceId":"space-a","title":"Other","isProject":true,"workflowStep":null}));
+            first["workflowDefinitions"]=json!([{ "id":"flow", "spaceId":"space-a", "name":"Release", "version":1, "definition":{}, "layout":{"positions":{}}, "updatedAt":1, "createdBy":"actor" }]);
+            first["items"][0]["workflow"]=json!({"definitionId":"flow","version":1,"overrides":{"title":"Custom"}});
+            first["items"][0]["effectiveWorkflowDefinition"]=json!({"title":"Custom"});
+            first["items"][0]["workflowValidationProblems"]=json!([{"code":"missing","node":null,"message":"Missing step"}]);
+            first["items"][1]["workflowStep"]=json!({"nodeId":"review","updatedAt":123,"setBy":"actor"});
+            let mut next=first.clone(); next["workflowDefinitions"].as_array_mut().unwrap().push(json!({"id":"flow","spaceId":"space-a","name":"Release","version":2,"definition":{},"updatedAt":2,"createdBy":"actor"}));
+            let stream=futures::stream::iter(vec![first]).chain(futures::stream::once(async move {tokio::time::sleep(std::time::Duration::from_millis(100)).await;next})).chain(futures::stream::pending());
+            return Ok(RpcReply::Stream(stream.boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+#[tokio::test]
+async fn workflow_frames_map_and_version_bumps_emit_project_patches() {
+    let bridge=Bridge::start(Arc::new(mast_rpc::memory_client(Arc::new(WorkflowEngine)))).await.unwrap();
+    let mut updates=bridge.updates();
+    let mut previous=None;
+    tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {
+        let s=bridge.snapshot().await;
+        if s["projects"].as_array().is_some_and(|p|!p.is_empty()) {
+            let w=&s["projects"][0]["workflow"];
+            assert_eq!(w["name"],"Release"); assert_eq!(w["definitionId"],"flow"); assert_eq!(w["version"],1);
+            assert_eq!(w["hasOverrides"],true); assert_eq!(w["definition"]["title"],"Custom");
+            assert_eq!(w["problems"][0]["code"],"missing"); assert!(w["layout"].is_object());
+            assert_eq!(s["items"][1]["workflowStep"]["nodeId"],"review");
+            assert!(s["projects"][1].get("workflow").is_none());
+            assert!(s["items"][2]["workflowStep"].is_null());
+            if w["latestVersion"]==2 {
+                let patch=mast_next_shell::bridge::deltas::patch(1,previous.as_ref().unwrap(),&s);
+                assert_eq!(patch["upserts"]["projects"][0]["workflow"]["latestVersion"],2);
+                break;
+            }
+            previous=Some(s.clone());
+        }
+        updates.recv().await.unwrap();
+    }}).await.unwrap();
 }

@@ -70,9 +70,11 @@ struct State {
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
     recent:Vec<Value>,
+    workflow_frames:HashMap<String,Value>,
 }
 impl State {
-    fn set_outline(&mut self,id:String,outline:WorkOutlineSnapshot,revisions:HashMap<String,u64>) {
+    fn set_outline(&mut self,id:String,outline:WorkOutlineSnapshot,revisions:HashMap<String,u64>,frame:Value) {
+        self.workflow_frames.insert(id.clone(),frame);
         if let Some(previous)=self.outlines.get(&id) {self.recent.extend(recent::item_transitions(previous,&outline,recent::now()));}
         self.outlines.insert(id.clone(),outline);self.request_revisions.insert(id,revisions);
         if self.recent.len()>400 {self.recent.drain(..self.recent.len()-200);}
@@ -149,6 +151,7 @@ impl Bridge {
         let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
+        mapping::apply_workflows(&mut snapshot, &state.workflow_frames);
         if let Some(decisions)=snapshot["decisions"].as_array_mut() {for decision in decisions {
             if let Some(id)=decision["id"].as_str() && let Some(revision)=state.request_revisions.values().find_map(|r|r.get(id)) {
                 decision["revision"]=serde_json::json!(format!("{}:{revision}",decision["revision"].as_str().unwrap_or_default()));
@@ -363,18 +366,18 @@ impl Bridge {
             match method {
                 methods::WATCH_SPACES => if let Ok(spaces) = serde_json::from_value::<Vec<Space>>(value) {
                     let ids: Vec<_> = spaces.iter().map(|s|s.id.clone()).collect();
-                    { let mut state = self.state.write().await; state.spaces = spaces; state.spaces_loaded = true; state.outlines.retain(|id,_|ids.contains(id)); state.request_revisions.retain(|id,_|ids.contains(id)); }
+                    { let mut state = self.state.write().await; state.spaces = spaces; state.spaces_loaded = true; state.outlines.retain(|id,_|ids.contains(id)); state.request_revisions.retain(|id,_|ids.contains(id)); state.workflow_frames.retain(|id,_|ids.contains(id)); }
                     self.publish().await;
                     for id in ids {
                         let known = self.state.read().await.outlines.contains_key(&id);
                         if known { continue; }
                         let client = self.client.read().await.clone();
                         if let Ok(mut outline_stream) = subscribe(&client, methods::WATCH_WORK_OUTLINE, serde_json::json!({"spaceId":id})).await {
-                            if let Some((first,revisions)) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v.clone()).ok().map(|outline|(outline,request_revisions(&v)))) {
-                                self.state.write().await.set_outline(id.clone(),first,revisions);
+                            if let Some((first,revisions,frame)) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v.clone()).ok().map(|outline|(outline,request_revisions(&v),v))) {
+                                self.state.write().await.set_outline(id.clone(),first,revisions,frame);
                                 let bridge = self.clone();
                                 tokio::spawn(async move { loop {
-                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value.clone()) {bridge.state.write().await.set_outline(id.clone(),outline,request_revisions(&value));bridge.publish().await;} }
+                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value.clone()) {bridge.state.write().await.set_outline(id.clone(),outline,request_revisions(&value),value);bridge.publish().await;} }
                                     if !bridge.state.read().await.spaces.iter().any(|s|s.id==id) { break; }
                                     let Some(next) = bridge.resubscribe(methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":id})).await else {break};
                                     outline_stream = next;

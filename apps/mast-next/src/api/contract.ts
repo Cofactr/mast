@@ -1,3 +1,5 @@
+import type { Definition, Layout } from "../workflow/index";
+
 /** Read-only bridge contract. All IDs and links come from the engine. */
 export interface Space {
   id: string;
@@ -7,6 +9,27 @@ export interface Project {
   id: string;
   spaceId: string;
   name: string;
+  workflow?: ProjectWorkflow;
+}
+export interface ProjectWorkflow {
+  name: string;
+  definitionId: string;
+  version: number;
+  latestVersion: number;
+  hasOverrides: boolean;
+  definition: Definition;
+  problems: WorkflowProblem[];
+  layout?: Layout;
+}
+export interface WorkflowProblem {
+  code: string;
+  node: string | null;
+  message: string;
+}
+export interface WorkflowStep {
+  nodeId: string;
+  updatedAt: number;
+  setBy: string;
 }
 export interface ExternalReference {
   kind: string;
@@ -31,6 +54,7 @@ export interface Item {
   itemUrl: string | null;
   /** Mast's internal reference, not an externally clickable URL. */
   itemRef: string | null;
+  workflowStep?: WorkflowStep | null;
 }
 export type DecisionLinkTarget =
   | { type: "artifact" | "chat"; id: string }

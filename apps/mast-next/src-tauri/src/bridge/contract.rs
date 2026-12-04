@@ -9,9 +9,19 @@ macro_rules! record {
     };
 }
 record!(Space { id:String, name:String });
-record!(Project { id:String, space_id:String, name:String });
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Project { pub id:String, pub space_id:String, pub name:String, #[serde(default, skip_serializing_if = "Option::is_none")] pub workflow:Option<ProjectWorkflow> }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectWorkflow { pub name:String, pub definition_id:String, pub version:u64, pub latest_version:u64, pub has_overrides:bool, pub definition:Value, pub problems:Vec<WorkflowProblem>, #[serde(default, skip_serializing_if = "Option::is_none")] pub layout:Option<Value> }
+record!(WorkflowProblem { code:String, node:Option<String>, message:String });
+record!(WorkflowStep { node_id:String, updated_at:i64, set_by:String });
+fn present_value<'de, D: serde::Deserializer<'de>>(d:D) -> Result<Option<Value>, D::Error> { Value::deserialize(d).map(Some) }
 record!(ExternalReference { kind:String, url:String, label:Option<String> });
-record!(Item { id:String, space_id:String, project_id:Option<String>, parent_id:Option<String>, depth:u32, is_project:bool, completed_at:Option<i64>, created_at:i64, title:String, status:String, status_label:String, external_references:Vec<ExternalReference>, chat_ids:Vec<String>, item_url:Option<String>, item_ref:Option<String> });
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Item { pub id:String, pub space_id:String, pub project_id:Option<String>, pub parent_id:Option<String>, pub depth:u32, pub is_project:bool, pub completed_at:Option<i64>, pub created_at:i64, pub title:String, pub status:String, pub status_label:String, pub external_references:Vec<ExternalReference>, pub chat_ids:Vec<String>, pub item_url:Option<String>, pub item_ref:Option<String>, #[serde(default, deserialize_with = "present_value", skip_serializing_if = "Option::is_none")] pub workflow_step:Option<Value> }
 record!(DecisionLink { label:String, target:Value });
 record!(DecisionFact { label:String, value:String });
 record!(DecisionDeepLink { kind:String, chat_id:Option<String>, url:Option<String>, note:Option<String> });

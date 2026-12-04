@@ -7,7 +7,7 @@ fn check<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, fixture:
     let value = serde_json::to_value(typed).unwrap();
     let source = include_str!("../../src/api/contract.ts");
     let body = source.split_once(&format!("export interface {name} {{")).unwrap().1.split_once('}').unwrap().0;
-    let typescript: BTreeSet<_> = body.lines().map(str::trim).filter(|line|!line.starts_with('/') && !line.starts_with('*')).filter_map(|line|line.split_once(':').map(|(name,_)|name.trim())).collect();
+    let typescript: BTreeSet<_> = body.lines().map(str::trim).filter(|line|!line.starts_with('/') && !line.starts_with('*')).filter_map(|line|line.split_once(':').map(|(name,_)|name.trim().trim_end_matches('?'))).collect();
     let rust: BTreeSet<_> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(rust, typescript, "{name} fields differ");
 }
@@ -15,9 +15,12 @@ fn check<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, fixture:
 #[test]
 fn serialized_records_match_typescript_fields() {
     check::<contract::Space>("Space",json!({"id":"s","name":"Space"}));
-    check::<contract::Project>("Project",json!({"id":"p","spaceId":"s","name":"Project"}));
+    check::<contract::Project>("Project",json!({"id":"p","spaceId":"s","name":"Project","workflow":{"name":"Flow","definitionId":"flow","version":1,"latestVersion":2,"hasOverrides":false,"definition":{},"problems":[],"layout":{}}}));
+    check::<contract::ProjectWorkflow>("ProjectWorkflow",json!({"name":"Flow","definitionId":"flow","version":1,"latestVersion":2,"hasOverrides":false,"definition":{},"problems":[],"layout":{}}));
+    check::<contract::WorkflowProblem>("WorkflowProblem",json!({"code":"missing","node":null,"message":"Missing"}));
+    check::<contract::WorkflowStep>("WorkflowStep",json!({"nodeId":"review","updatedAt":1,"setBy":"actor"}));
     check::<contract::ExternalReference>("ExternalReference",json!({"kind":"pr","url":"https://example.com","label":null}));
-    check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"depth":0,"isProject":false,"completedAt":null,"createdAt":1,"title":"Item","status":"active","statusLabel":"In progress","externalReferences":[],"chatIds":[],"itemUrl":null,"itemRef":null}));
+    check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"depth":0,"isProject":false,"completedAt":null,"createdAt":1,"title":"Item","status":"active","statusLabel":"In progress","externalReferences":[],"chatIds":[],"itemUrl":null,"itemRef":null,"workflowStep":null}));
     check::<contract::DecisionLink>("DecisionLink",json!({"label":"Evidence","target":{"type":"artifact","id":"a"}}));
     check::<contract::DecisionFact>("DecisionFact",json!({"label":"Result","value":"Passed"}));
     check::<contract::DecisionDeepLink>("DecisionDeepLink",json!({"kind":"unavailable","chatId":null,"url":null,"note":"No chat"}));
