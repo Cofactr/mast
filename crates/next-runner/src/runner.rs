@@ -1,10 +1,10 @@
 //! Workflow execution against a durable store and an agent runtime.
 
-use crate::{routing, store::RunnerStore};
+use crate::{evidence, routing, store::RunnerStore};
 use mast_next_core::{
-    Ask, AskKind, AskOption, Chat as StoredChat, ChatRef, ChatState, NodeExecution, NodeState, Run,
-    RunCheckout, RunPanel, RunState, RunnerSnapshot, RunnerTransition, TicketStatus,
-    TransitionResult,
+    Ask, AskKind, AskOption, Chat as StoredChat, ChatRef, ChatState, Evidence, NodeExecution,
+    NodeState, Review, ReviewerKind, ReviewerRef, Run, RunCheckout, RunPanel, RunState,
+    RunnerSnapshot, RunnerTransition, TicketStatus, TransitionResult,
 };
 use mast_next_runtime::runtime::{ChatId, CommandStatus, Runtime};
 use mast_proto::{AgentEvent, ChatConfig, DoneStatus, HarnessId, RunRequest, SandboxLevel};
@@ -100,6 +100,8 @@ fn empty_transition(snapshot: &RunnerSnapshot) -> RunnerTransition {
         child_runs: vec![],
         chats: vec![],
         tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
     }
 }
 
@@ -131,7 +133,11 @@ fn selected_outcome(node: &Node, result: Option<&str>) -> Option<String> {
 }
 
 fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
-    let harness = match node.harness.as_deref() {
+    let reviewer = node.reviewer.as_ref().filter(|_| node.kind == "review");
+    let harness = match reviewer
+        .and_then(|r| r.harness.as_deref())
+        .or(node.harness.as_deref())
+    {
         None | Some("claude") | Some("claude-code") => HarnessId::ClaudeCode,
         Some("codex") => HarnessId::Codex,
         Some("mock") => HarnessId::Mock,
@@ -159,7 +165,12 @@ fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
         .unwrap_or_default();
     Ok(ChatConfig {
         harness,
-        model: mast_proto::resolve_model(harness, node.model.as_deref()),
+        model: mast_proto::resolve_model(
+            harness,
+            reviewer
+                .and_then(|r| r.model.as_deref())
+                .or(node.model.as_deref()),
+        ),
         reasoning,
         model_options,
         sandbox: SandboxLevel::WorkspaceWrite,
@@ -193,7 +204,14 @@ fn stored_chat(
             .clone(),
         project_id: Some(snapshot.run.project_id.clone()),
         ticket_id: snapshot.run.ticket_id.clone(),
-        role: Some("agent".into()),
+        role: Some(
+            if node.kind == "review" {
+                "reviewer"
+            } else {
+                "agent"
+            }
+            .into(),
+        ),
         name: node.title.clone(),
         harness: harness.as_str().map(str::to_owned),
         model: config.model,
@@ -346,6 +364,7 @@ fn execution(snapshot: &RunnerSnapshot, node_id: &str) -> NodeExecution {
         chat: None,
         visit,
         command_id: None,
+        checkout_base: None,
         outcome: None,
         started_at: Some(chrono::Utc::now().to_rfc3339()),
         deadline_ms: None,
@@ -700,6 +719,9 @@ impl Runner {
         }
         match node.kind.as_str() {
             "agent" => self.agent(&snapshot, current, node).await?,
+            "review" if node.reviewer.as_ref().is_some_and(|r| r.kind != "human") => {
+                self.agent(&snapshot, current, node).await?
+            }
             "gate" | "review" | "ask" => self.gate(&snapshot, current, node).await?,
             "fanout" => return self.fanout(&snapshot, current, node).await,
             "end" => {
@@ -736,6 +758,24 @@ impl Runner {
         if current.state == NodeState::Planned {
             let mut transition = empty_transition(snapshot);
             let mut next = current.clone();
+            if node.kind == "review" && snapshot.run.checkout.is_none() {
+                return Err(RunnerError::Workflow(
+                    "agent review requires a ticket checkout".into(),
+                ));
+            }
+            if node.workspace.as_deref() == Some("worktree") && snapshot.run.checkout.is_none() {
+                let cwd = snapshot
+                    .run
+                    .cwd
+                    .as_deref()
+                    .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
+                let base = evidence::git_text(
+                    std::path::Path::new(cwd),
+                    &["rev-parse", "--verify", "HEAD"],
+                )
+                .map_err(RunnerError::Workflow)?;
+                next.checkout_base = Some(base.trim().to_owned());
+            }
             next.state = NodeState::Running;
             next.deadline_ms = Some(
                 chrono::Utc::now()
@@ -779,6 +819,9 @@ impl Runner {
                         .resolve_acceptance_ask(snapshot, current, node, &ask_id)
                         .await;
                 }
+            }
+            if node.kind == "review" {
+                return self.gate(snapshot, current, node).await;
             }
             return self.resolve_ask(snapshot, current, node, true).await;
         }
@@ -859,11 +902,24 @@ impl Runner {
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
         let choices = outcomes(node).join(", ");
-        let prompt = format!(
-            "{}\n\nFinish with a JSON object containing an outcome field. Choose exactly one of: {}.",
-            node.prompt.as_deref().unwrap_or(""),
-            choices
-        );
+        let prompt = if node.kind == "review" {
+            format!(
+                "Review the ticket checkout. {}\n{}\nReturn JSON with outcome (choose one of: {}) and findings, each with file, line, severity and text.",
+                node.prompt.as_deref().unwrap_or(""),
+                node.reviewer
+                    .as_ref()
+                    .and_then(|r| r.skill.as_deref())
+                    .map(|s| format!("Review skill: {s}"))
+                    .unwrap_or_default(),
+                choices
+            )
+        } else {
+            format!(
+                "{}\n\nFinish with a JSON object containing an outcome field. Choose exactly one of: {}.",
+                node.prompt.as_deref().unwrap_or(""),
+                choices
+            )
+        };
         let request = RunRequest {
             prompt,
             harness: Some(config.harness),
@@ -882,7 +938,10 @@ impl Runner {
             attachments: vec![],
             worktree: create_checkout.then(|| mast_proto::WorktreeSpec {
                 repo_path: cwd.clone(),
-                base: "HEAD".into(),
+                base: current
+                    .checkout_base
+                    .clone()
+                    .expect("checkout base persisted"),
                 branch: branch.clone(),
                 space_id: None,
             }),
@@ -948,6 +1007,7 @@ impl Runner {
                     transition.run.checkout = Some(RunCheckout {
                         path,
                         branch: expected_branch.clone(),
+                        base_commit: current.checkout_base.clone(),
                     });
                     return self.commit(snapshot, transition).await;
                 }
@@ -970,6 +1030,22 @@ impl Runner {
                     transition.executions.push(failed);
                     transition.run.state = RunState::Failed;
                     return self.commit(snapshot, transition).await;
+                }
+                if node.kind == "review" {
+                    let result = match result.filter(|text| !text.trim().is_empty()) {
+                        Some(text) => text,
+                        None => {
+                            let message_id = stable_id(&["message", &current.id, command]);
+                            let Some(text) = self.review_transcript(&chat_id, &message_id).await?
+                            else {
+                                return Ok(());
+                            };
+                            text
+                        }
+                    };
+                    return self
+                        .complete_review(snapshot, current, node, Some(&result))
+                        .await;
                 }
                 if let Some(outcome) = selected_outcome(node, result.as_deref()) {
                     let mut transition = complete(snapshot, current, &outcome)?;
@@ -1145,6 +1221,175 @@ impl Runner {
         self.commit(snapshot, transition).await
     }
 
+    async fn review_transcript(
+        &self,
+        chat_id: &ChatId,
+        message_id: &str,
+    ) -> Result<Option<String>, RunnerError> {
+        let mut watch = self
+            .runtime
+            .watch_transcript(chat_id)
+            .await
+            .map_err(|e| RunnerError::Runtime(e.to_string()))?;
+        let mut entries = Vec::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        while let Ok(Some(value)) = tokio::time::timeout_at(deadline, watch.recv()).await {
+            let update: mast_doc::TranscriptUpdate =
+                serde_json::from_value(value).map_err(|e| RunnerError::Runtime(e.to_string()))?;
+            mast_doc::apply_transcript_frame(&mut entries, update.frame)
+                .map_err(|e| RunnerError::Runtime(e.to_string()))?;
+            let Some(start) = entries.iter().position(|entry| {
+                entry.id == message_id && entry.role == mast_doc::MessageRole::User
+            }) else {
+                continue;
+            };
+            let last = entries[start + 1..]
+                .iter()
+                .take_while(|entry| entry.role != mast_doc::MessageRole::User)
+                .filter(|entry| entry.role == mast_doc::MessageRole::Assistant)
+                .last();
+            if let Some(message) =
+                last.filter(|entry| entry.status == Some(mast_doc::MessageStatus::Complete))
+            {
+                let text = message
+                    .parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        mast_doc::MessagePart::Text { text, .. } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<String>();
+                if !text.trim().is_empty() {
+                    return Ok(Some(text));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    async fn complete_review(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+        result: Option<&str>,
+    ) -> Result<(), RunnerError> {
+        let reviewer = node
+            .reviewer
+            .as_ref()
+            .ok_or_else(|| RunnerError::Workflow("reviewer is missing".into()))?;
+        let outcome = if reviewer.kind == "agent" {
+            selected_outcome(node, result)
+        } else {
+            None
+        };
+        let mut transition = if let Some(outcome) = &outcome {
+            complete(snapshot, current, outcome)?
+        } else {
+            let mut transition = empty_transition(snapshot);
+            let mut waiting = current.clone();
+            waiting.state = NodeState::Waiting;
+            waiting.deadline_ms = node
+                .timeout
+                .as_ref()
+                .map(|timeout| {
+                    let duration = duration_ms(&timeout.after).ok_or_else(|| {
+                        RunnerError::Workflow(format!("invalid timeout {}", timeout.after))
+                    })?;
+                    chrono::Utc::now()
+                        .timestamp_millis()
+                        .checked_add(duration)
+                        .ok_or_else(|| RunnerError::Workflow("timeout overflow".into()))
+                })
+                .transpose()?;
+            transition.executions.push(waiting);
+            let mut ask = make_ask(snapshot, current, node, false);
+            ask.round = Some(current.visit + 1);
+            transition.run.panels.push(RunPanel::Gate {
+                id: stable_id(&["panel-review", &current.id]),
+                node_id: current.node_id.clone(),
+                ask_id: ask.id.clone(),
+                title: ask.title.clone(),
+                detail: ask.detail.clone(),
+            });
+            transition.asks.push(ask);
+            transition.run.state = RunState::Waiting;
+            transition
+        };
+        let review_id = stable_id(&["review", &current.id]);
+        transition.reviews.push(Review {
+            id: review_id.clone(),
+            project_id: snapshot.run.project_id.clone(),
+            ticket_id: snapshot.run.ticket_id.clone(),
+            state: if outcome.is_some() {
+                "completed".into()
+            } else {
+                "pending".into()
+            },
+            title: node.title.clone(),
+            comments: vec![],
+            round: current.visit + 1,
+            reviewer: Some(ReviewerRef {
+                kind: if reviewer.kind == "human" {
+                    ReviewerKind::Human
+                } else {
+                    ReviewerKind::Agent
+                },
+                chat_id: current.chat.as_ref().map(|chat| chat.chat_id.clone()),
+                role: reviewer.skill.clone(),
+            }),
+        });
+        if node
+            .inputs
+            .as_ref()
+            .is_some_and(|inputs| inputs.iter().any(|input| input == "diff"))
+        {
+            let checkout = snapshot.run.checkout.as_ref().ok_or_else(|| {
+                RunnerError::Workflow("review diff requires a ticket checkout".into())
+            })?;
+            let base = checkout.base_commit.as_deref().ok_or_else(|| {
+                RunnerError::Workflow("review checkout has no base commit".into())
+            })?;
+            let (content, details) = evidence::diff(std::path::Path::new(&checkout.path), base)
+                .map_err(RunnerError::Workflow)?;
+            transition.evidence.push(Evidence {
+                id: stable_id(&["review-diff", &current.id]),
+                project_id: snapshot.run.project_id.clone(),
+                ticket_id: snapshot.run.ticket_id.clone(),
+                kind: "diff".into(),
+                title: "Ticket diff".into(),
+                content,
+                details: Some(details),
+            });
+        }
+        if let Some(result) = result {
+            transition.evidence.push(Evidence {
+                id: stable_id(&["review-findings", &current.id]),
+                project_id: snapshot.run.project_id.clone(),
+                ticket_id: snapshot.run.ticket_id.clone(),
+                kind: "findings".into(),
+                title: "Review findings".into(),
+                content: result.into(),
+                details: Some(evidence::findings(result, &review_id)),
+            });
+            let mut chat = stored_chat(
+                snapshot,
+                current,
+                node,
+                if outcome.is_some() {
+                    ChatState::Idle
+                } else {
+                    ChatState::Needs
+                },
+            )?;
+            if let Some(ask) = transition.asks.last() {
+                chat.waiting_on_ask_id = Some(ask.id.clone());
+            }
+            transition.chats.push(chat);
+        }
+        self.commit(snapshot, transition).await
+    }
+
     async fn gate(
         &self,
         snapshot: &RunnerSnapshot,
@@ -1152,6 +1397,9 @@ impl Runner {
         node: &Node,
     ) -> Result<(), RunnerError> {
         if current.state == NodeState::Planned {
+            if node.kind == "review" {
+                return self.complete_review(snapshot, current, node, None).await;
+            }
             let mut transition = empty_transition(snapshot);
             let mut waiting = current.clone();
             waiting.state = NodeState::Waiting;
@@ -1371,6 +1619,8 @@ mod tests {
         command_status_override: std::sync::atomic::AtomicU8,
         lost_send_reply: std::sync::atomic::AtomicBool,
         invalid_result: std::sync::atomic::AtomicBool,
+        review_result: Mutex<Option<String>>,
+        message_ids: Mutex<HashMap<String, String>>,
         suppress_chat_updates: std::sync::atomic::AtomicBool,
     }
     #[async_trait]
@@ -1415,7 +1665,15 @@ mod tests {
             operation_id: &str,
             command: mast_doc::SessionCommandPayload,
         ) -> Result<String, RuntimeError> {
-            if let mast_doc::SessionCommandPayload::Run { request, .. } = &command {
+            if let mast_doc::SessionCommandPayload::Run {
+                request,
+                message_id,
+            } = &command
+            {
+                self.message_ids
+                    .lock()
+                    .unwrap()
+                    .insert(id.0.clone(), message_id.clone());
                 let value = serde_json::to_value(request).unwrap();
                 let mut requests = self.requests.lock().unwrap();
                 if let Some(previous) = requests.get(operation_id) {
@@ -1436,8 +1694,24 @@ mod tests {
                         let chat = chats.get_mut(&id.0).unwrap();
                         if let Some(spec) = &request.worktree {
                             if chat.cwd.as_deref() == Some(spec.repo_path.as_str()) {
-                                chat.cwd =
-                                    Some(format!("{}/.fake-worktrees/{}", spec.repo_path, id.0));
+                                let path = format!("{}/.fake-worktrees/{}", spec.repo_path, id.0);
+                                std::fs::create_dir_all(
+                                    std::path::Path::new(&path).parent().unwrap(),
+                                )
+                                .unwrap();
+                                evidence::git_text(
+                                    std::path::Path::new(&spec.repo_path),
+                                    &[
+                                        "worktree",
+                                        "add",
+                                        "-b",
+                                        spec.branch.as_deref().unwrap(),
+                                        &path,
+                                        &spec.base,
+                                    ],
+                                )
+                                .unwrap();
+                                chat.cwd = Some(path);
                                 chat.branch = spec.branch.clone();
                             }
                         }
@@ -1478,6 +1752,14 @@ mod tests {
                     .load(std::sync::atomic::Ordering::SeqCst)
                 {
                     None
+                } else if let Some(result) = self
+                    .review_result
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .filter(|_| outcome == "ready")
+                {
+                    Some(result)
                 } else {
                     Some(serde_json::json!({"outcome":outcome}).to_string())
                 };
@@ -1547,9 +1829,44 @@ mod tests {
         }
         async fn watch_transcript(
             &self,
-            _: &ChatId,
+            id: &ChatId,
         ) -> Result<mpsc::Receiver<serde_json::Value>, RuntimeError> {
-            Ok(mpsc::channel(1).1)
+            let (tx, rx) = mpsc::channel(1);
+            if let (Some(message_id), Some(result)) = (
+                self.message_ids.lock().unwrap().get(&id.0).cloned(),
+                self.review_result.lock().unwrap().clone(),
+            ) {
+                let entries = vec![
+                    mast_doc::SessionMessageEntry {
+                        id: message_id,
+                        role: mast_doc::MessageRole::User,
+                        parts: vec![],
+                        created_at: 0,
+                        device_id: "fake".into(),
+                        status: None,
+                        continuation_of: None,
+                    },
+                    mast_doc::SessionMessageEntry {
+                        id: "assistant".into(),
+                        role: mast_doc::MessageRole::Assistant,
+                        parts: vec![mast_doc::MessagePart::Text {
+                            id: "text".into(),
+                            text: result,
+                        }],
+                        created_at: 1,
+                        device_id: "fake".into(),
+                        status: Some(mast_doc::MessageStatus::Complete),
+                        continuation_of: None,
+                    },
+                ];
+                let update = mast_doc::TranscriptUpdate {
+                    frame: mast_doc::TranscriptFrame::reset(&entries),
+                    context_usage: None,
+                    replay_baseline: None,
+                };
+                let _ = tx.try_send(serde_json::to_value(update).unwrap());
+            }
+            Ok(rx)
         }
         async fn watch_events(
             &self,
@@ -1580,6 +1897,25 @@ mod tests {
 
     fn definition() -> Definition {
         mast_workflow::parse_definition(r#"{"version":1,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"agent","nodes":{"agent":{"kind":"agent","title":"Agent","harness":"mock","model":"mock-1","reasoning":"high","modelOptions":{"context":"test"},"prompt":"Plan","outcomes":["ready"]},"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"agent","on":"ready","to":"gate"},{"from":"gate","on":"approved","to":"done"}]}"#).unwrap()
+    }
+
+    fn initialize_repository(path: &std::path::Path) {
+        evidence::git_text(path, &["init"]).unwrap();
+        std::fs::write(path.join("seed.txt"), "seed\n").unwrap();
+        evidence::git_text(path, &["add", "seed.txt"]).unwrap();
+        evidence::git_text(
+            path,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "seed",
+            ],
+        )
+        .unwrap();
     }
 
     fn setup_workflow(directory: &std::path::Path, definition: Definition) -> Arc<CoreStore> {
@@ -1645,6 +1981,121 @@ mod tests {
             .unwrap()
             .by = "agent".into();
         assert!(runner.validate(&definition).is_err());
+    }
+
+    #[tokio::test]
+    async fn agent_review_records_checkout_diff_and_findings_with_ask() {
+        let directory = tempfile::tempdir().unwrap();
+        let repository = directory.path().join("repository");
+        let checkout_path = directory.path().join("checkout");
+        let data = directory.path().join("store");
+        std::fs::create_dir(&repository).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        initialize_repository(&repository);
+        let base = evidence::git_text(&repository, &["rev-parse", "HEAD"])
+            .unwrap()
+            .trim()
+            .to_owned();
+        evidence::git_text(
+            &repository,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "review-test",
+                checkout_path.to_str().unwrap(),
+                &base,
+            ],
+        )
+        .unwrap();
+        std::fs::write(
+            checkout_path.join("seed.txt"),
+            "seed\nchanged in checkout\n",
+        )
+        .unwrap();
+        evidence::git_text(&checkout_path, &["add", "seed.txt"]).unwrap();
+        evidence::git_text(
+            &checkout_path,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "change",
+            ],
+        )
+        .unwrap();
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"review","title":"Review","trigger":{"kind":"manual"},"start":"review","nodes":{"review":{"kind":"review","title":"Review","inputs":["diff"],"reviewer":{"type":"agent-then-human","harness":"mock","model":"mock-1","skill":"security"},"outcomes":["approved","changes_requested"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"review","on":"approved","to":"done"},{"from":"review","on":"changes_requested","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(&data, definition);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .add_ticket("ticket", ticket, vec![])
+            .unwrap();
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "ticket-run".into();
+        run.ticket_id = Some("ticket".into());
+        run.cwd = Some(repository.to_string_lossy().into_owned());
+        store
+            .0
+            .lock()
+            .unwrap()
+            .start_run("ticket-run", run)
+            .unwrap();
+        let snapshot = store.snapshot("ticket-run").await.unwrap();
+        let mut transition = empty_transition(&snapshot);
+        transition.run.checkout = Some(RunCheckout {
+            path: checkout_path.to_string_lossy().into_owned(),
+            branch: "review-test".into(),
+            base_commit: Some(base),
+        });
+        store
+            .transition("checkout", snapshot.run.generation, transition)
+            .await
+            .unwrap();
+        let runtime = Arc::new(FakeRuntime::default());
+        *runtime.review_result.lock().unwrap() = Some(r#"{"outcome":"approved","findings":[{"file":"seed.txt","line":2,"severity":"major","text":"Check this line"}]}"#.into());
+        runtime
+            .invalid_result
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..10 {
+            runner.advance("ticket-run").await.unwrap();
+            if !store.snapshot("ticket-run").await.unwrap().asks.is_empty() {
+                break;
+            }
+        }
+        let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        assert_eq!(project.reviews.len(), 1);
+        assert_eq!(project.reviews[0].round, 1);
+        assert_eq!(project.asks.len(), 1);
+        let diff = project
+            .evidence
+            .iter()
+            .find(|item| item.kind == "diff")
+            .unwrap();
+        assert!(diff.content.contains("+changed in checkout"));
+        assert!(
+            matches!(&diff.details, Some(mast_next_core::EvidenceDetails::Diff { files }) if files.iter().any(|file| file.path == "seed.txt"))
+        );
+        let findings = project
+            .evidence
+            .iter()
+            .find(|item| item.kind == "findings")
+            .unwrap();
+        assert!(
+            matches!(&findings.details, Some(mast_next_core::EvidenceDetails::Findings { findings }) if findings.len() == 1 && findings[0].text == "Check this line" && findings[0].severity == Some(mast_next_core::FindingSeverity::Major))
+        );
+        let dispatched = runtime.dispatches.lock().unwrap();
+        assert_eq!(dispatched.len(), 1);
+        assert_eq!(dispatched[0].1, checkout_path.to_string_lossy());
+        assert!(!dispatched[0].2);
+        let configs = runtime.configs.lock().unwrap();
+        assert_eq!(configs.values().next().unwrap().harness, HarnessId::Mock);
     }
 
     #[tokio::test]
@@ -2124,6 +2575,7 @@ mod tests {
     #[tokio::test]
     async fn cofactr_fanout_runs_tickets_and_waits_for_humans() {
         let directory = tempfile::tempdir().unwrap();
+        initialize_repository(directory.path());
         let mut store = Store::open(directory.path()).unwrap();
         let project: Project = serde_json::from_value(
             serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"}),
@@ -2267,7 +2719,7 @@ mod tests {
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
-        assert_eq!(runtime.commands.lock().unwrap().len(), 15);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 22);
         let dispatches = runtime.dispatches.lock().unwrap().clone();
         assert_eq!(
             dispatches.iter().filter(|(_, _, creates)| *creates).count(),

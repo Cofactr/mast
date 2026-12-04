@@ -20,6 +20,8 @@ the ticket set at entry, respects dependencies and limits concurrent children.
 Open loops require a human node on every cycle; capped loops route to `onCap`.
 Gate deadlines and timeout resolutions are stored and race human answers
 through a single store transaction.
+Approval rules are not evaluated in v1: non-destructive gates assigned to a
+rule raise a human Ask, just like gates assigned to "you".
 
 ## Review evidence contract
 
@@ -31,11 +33,13 @@ contains the full diff as content and typed file and line details.
 
 An agent reviewer is prompted to return JSON such as
 `{"outcome":"approved","findings":[{"file":"src/example.rs","line":12,"severity":"high","text":"Explain the issue"}]}`.
-The runner maps each finding to typed findings evidence. Severity is retained in
-the finding text when present. If the output is not structured findings JSON,
+The runner maps each finding to typed findings evidence. Severity accepts
+`info`, `minor`, `major` and `blocker`; `high` maps to `major`. If the output is not structured findings JSON,
 the complete result is kept as a plain-text finding. Human reviewers receive
 the diff without agent findings. The review, evidence and human Ask are stored
 together; the review round and reviewer identify the decision being requested.
+When the turn's result is empty, findings come from the final completed
+assistant message following that turn's user message in the chat transcript.
 
 The fixture-scale test is ignored by default and runs with:
 

@@ -10,6 +10,8 @@ mast-workflow = { path = "../workflow" }
 mast-next-core = { path = "../next-core" }
 mast-next-runtime = { path = "../next-runtime" }
 mast-proto.workspace = true
+mast-harness.workspace = true
+mast-doc.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -20,4 +22,3 @@ chrono.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-mast-doc.workspace = true

@@ -5273,6 +5273,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "mast-doc",
+ "mast-harness",
  "mast-next-core",
  "mast-next-runtime",
  "mast-proto",
