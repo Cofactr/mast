@@ -155,4 +155,24 @@ test.describe("frame, tabs and vitals", () => {
     await page.getByTestId("tab-map").click();
     expect(Number(await page.evaluate(() => localStorage.getItem("mast-next-last-visit")))).toBeGreaterThan(Date.now() - 10_000);
   });
+
+  for (const width of [1280, 1440, 1725]) {
+    test(`the top bar stays on one row at ${width} px with real-length labels`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 890 });
+      await page.goto("/?bare=1&long=1");
+      await expect(page.getByTestId("next-app")).toBeVisible();
+      await page.getByTestId("tab-inbox").click();
+      const top = page.locator("header.mn-top");
+      expect((await top.boundingBox())!.height).toBeLessThan(60);
+      const layers = (await page.getByTestId("layers-btn").boundingBox())!;
+      const inbox = (await page.getByTestId("panel-toggle").boundingBox())!;
+      expect(Math.abs(layers.y - inbox.y)).toBeLessThan(4);
+      expect(inbox.x + inbox.width).toBeLessThanOrEqual(width);
+      // nothing in the bar runs past the window
+      const over = await page
+        .locator("header.mn-top *")
+        .evaluateAll((els, w) => els.filter((e) => e.getBoundingClientRect().right > (w as number) + 1).length, width);
+      expect(over).toBe(0);
+    });
+  }
 });

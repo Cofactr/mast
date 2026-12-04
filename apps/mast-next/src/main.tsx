@@ -14,6 +14,7 @@ const api = selectMastApi(
     bare: new URLSearchParams(location.search).has("bare"),
     loading: new URLSearchParams(location.search).has("loading"),
     patch: new URLSearchParams(location.search).has("patch"),
+    long: new URLSearchParams(location.search).has("long"),
   }),
 );
 connect(api).then(() => createRoot(document.getElementById("root")!).render(<NextApp />));

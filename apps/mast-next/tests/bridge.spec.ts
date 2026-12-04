@@ -14,6 +14,10 @@ test.describe("contract only", () => {
       .evaluateAll((e) => e.map((x) => Number((x.textContent ?? "").match(/^(\d+) waiting/)?.[1] ?? 0)));
     expect(counts[0]).toBeGreaterThan(0);
     await expect(page.getByRole("button", { name: "Open project" })).toHaveCount(0);
+    // items outside a project are a card named for their container, not "No project"
+    await expect(page.getByTestId("open-project-i:reviews")).toContainText("PR reviews");
+    await expect(page.getByTestId("state-i:reviews")).toHaveText(/\d+ waiting on you/);
+    await expect(page.getByText("No project")).toHaveCount(0);
     await expect(page.getByTestId("state-depot")).toHaveText(/\d+ waiting on you/);
     await page.getByTestId("open-project-depot").click();
     // "Open in Mast" on a ticket card uses its chat's link, else an ancestor's, else nothing
@@ -143,6 +147,8 @@ test.describe("contract only", () => {
     const toggle = page.locator("[data-testid^=ix-group-toggle-]", { hasText: "PR reviews" });
     if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
     await expect(page.getByTestId("pane-inbox").getByTestId("evidence-rev-d3")).toHaveCount(0);
+    // Details only when there is evidence beyond the text: rev-d1 has a link and a fact, rev-d2 has neither
+    await expect(page.getByTestId("pane-inbox").getByTestId("evidence-rev-d2")).toHaveCount(0);
     await page.getByTestId("pane-inbox").getByTestId("evidence-rev-d1").click();
     await expect(page.getByTestId("evidence-body").locator("ol li")).toHaveCount(3);
     await expect(page.getByTestId("evidence-body")).not.toContainText("1. The empty state. 2.");
@@ -168,5 +174,21 @@ test.describe("contract only", () => {
     const box = await page.getByTestId("msg-agent").last().boundingBox();
     const scroller = (await page.locator(".cx-scroll").boundingBox())!;
     expect(box!.y).toBeLessThan(scroller.y + scroller.height);
+  });
+
+  test("with many waiting chats, ⌘K shows 8 then counts the rest, and the workers popover stops at 20", async ({ page }) => {
+    await page.goto("/?bare=1&long=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    const waiting = page.locator(".pal li:has(.mn-pd.waiting)");
+    await expect(waiting).toHaveCount(8);
+    await expect(page.getByTestId("cmd-more-waiting")).toHaveText(/\d+ more waiting/);
+    await page.getByTestId("cmd-more-waiting").click();
+    expect(await page.locator(".pal li:has(.mn-pd.waiting)").count()).toBeGreaterThan(8);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("vital-agents").click();
+    await expect(page.getByTestId("workers-popover").locator(".mn-wrow")).toHaveCount(20);
+    await page.getByTestId("workers-show-all").click();
+    await expect(page.getByTestId("pane-map")).toBeVisible();
   });
 });

@@ -21,7 +21,9 @@ export function groupOf(s: Snapshot, item: Item | undefined): { key: string; lab
     if (!up) break;
     top = up;
   }
-  if (top !== item) return { key: `i:${top.id}`, label: top.title, space: spaceName(top.spaceId) };
+  // a container is its own group when it has children
+  if (top !== item || s.items.some((x) => x.parentId === item.id))
+    return { key: `i:${top.id}`, label: top.title, space: spaceName(top.spaceId) };
   return { key: NO_GROUP, label: "Other", space: "" };
 }
 /** Inbox groups: by space, then most recent open request first; the no-container group is last. */

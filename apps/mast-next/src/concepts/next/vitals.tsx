@@ -274,10 +274,11 @@ function WorkersPopover({ idle }: { idle: number }) {
     })
     .filter((r) => r.state !== "idle")
     .sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || (b.c.lastActivityAt ?? 0) - (a.c.lastActivityAt ?? 0));
+  const shown = rows.slice(0, 20);
   return (
     <div className="vt-card mn-workers" data-testid="workers-popover">
       {rows.length === 0 && <span className="mut">Nobody is working or waiting.</span>}
-      {rows.map(({ c, state, project, line }) => (
+      {shown.map(({ c, state, project, line }) => (
         <button key={c.id} className="mn-wrow" data-testid={`worker-${c.id}`} data-state={state} onClick={() => tabs.open(`chat:${c.id}`)}>
           <i className={`mn-wd ${state}`} />
           <b>{c.title}</b>
@@ -285,6 +286,11 @@ function WorkersPopover({ idle }: { idle: number }) {
           <span className="mut mn-wproj">{project}</span>
         </button>
       ))}
+      {rows.length > shown.length && (
+        <button className="mn-link mn-wmore" data-testid="workers-show-all" onClick={() => tabs.open("map")}>
+          Show all in Map ({rows.length - shown.length} more)
+        </button>
+      )}
       {idle > 0 && <span className="mut mn-widle">{idle} idle</span>}
     </div>
   );
@@ -353,16 +359,17 @@ export function Vitals() {
       </Item>
       <Item id="tokens" open={open === "tokens"} onToggle={() => toggle("tokens")} pop={<UsageCard accounts={accounts} />}>
         <Icon n="spark" />
-        {[...new Set(accounts.map((a) => a.provider))].map((p) => (
-          <span key={p} className="vt-prov">
-            {p}{" "}
-            {accounts
-              .filter((a) => a.provider === p && a.pct !== null)
-              .map((a) => (
-                <Bar key={a.key} id={`v-tok-${p}-${a.label}`} pct={a.pct!} title={`${p} · ${a.label}: ${a.pct}% of the limit`} />
-              ))}
-          </span>
-        ))}
+        Usage
+        {accounts
+          .filter((a) => a.pct !== null)
+          .map((a) => (
+            <Bar
+              key={a.key}
+              id={`v-tok-${a.provider}-${a.label}`}
+              pct={a.pct!}
+              title={`${a.provider} · ${a.label}: ${a.pct}% of the limit`}
+            />
+          ))}
       </Item>
       {diskGb !== null && (
         <Item
@@ -373,7 +380,7 @@ export function Vitals() {
           pop={<MetricCard m={diskMetric(w, diskGb)} />}
         >
           <Icon n="cube" />
-          <b data-testid="v-disk">{diskGb} GB</b> free
+          <b data-testid="v-disk">{diskGb} GB</b>
         </Item>
       )}
       {cpu !== null && (

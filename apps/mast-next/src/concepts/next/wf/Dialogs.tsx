@@ -110,6 +110,12 @@ const rank = (c: Cmd) => GROUPS.indexOf(c.group ?? "Everything else");
 export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose: () => void; initial?: string }) {
   const [q, setQ] = useState(initial);
   const [i, setI] = useState(0);
+  useEffect(() => {
+    // Escape closes the palette even when the input has lost focus
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
   const list = useMemo(
     () =>
       cmds

@@ -255,6 +255,7 @@ export default function NextApp() {
   }, []);
   const WEEK = 7 * 86_400_000;
   const [allChats, setAllChats] = useState(false);
+  const [allWaiting, setAllWaiting] = useState(false);
   const ago = (t: number | null) => {
     if (!t) return "";
     const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
@@ -268,6 +269,7 @@ export default function NextApp() {
       return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
     });
   let recentLeft = 15;
+  let waitingLeft = 8;
   const chatCmds: Cmd[] = [
     ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
     ...chatRows.map(({ c, waiting, project }) => {
@@ -280,11 +282,16 @@ export default function NextApp() {
         age: ago(c.lastActivityAt),
         dot: waiting ? ("waiting" as const) : c.isActive ? ("working" as const) : ("idle" as const),
         group: waiting ? "Waiting" : recent ? "Recent" : "Everything else",
-        hidden: !waiting && !recent && !allChats,
+        hidden: waiting ? waitingLeft-- <= 0 && !allWaiting : !recent && !allChats,
         run: () => tabs.open(`chat:${c.id}`),
       };
     }),
   ];
+  const moreWaiting = chatCmds.filter((c) => c.group === "Waiting" && c.hidden).length;
+  const showMoreWaiting: Cmd[] =
+    !allWaiting && moreWaiting > 0
+      ? [{ id: "more-waiting", label: `${moreWaiting} more waiting`, group: "Waiting", run: () => (setAllWaiting(true), setPal("")) }]
+      : [];
   const showAllChats: Cmd[] =
     !allChats && chatCmds.some((c) => c.hidden)
       ? [{ id: "show-all-chats", label: `Show all ${chatCmds.length} chats`, run: () => (setAllChats(true), setPal("")) }]
@@ -314,6 +321,7 @@ export default function NextApp() {
   const cmds: Cmd[] = [
     ...libraryCmds,
     ...chatCmds,
+    ...showMoreWaiting,
     ...showAllChats,
     ...projectCmds,
     {

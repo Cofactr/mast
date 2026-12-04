@@ -164,7 +164,11 @@ function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; deci
   return {
     items: [...tickets, ...shaped],
     decisions: [
-      decision("rev-d1", "rev-1", "Review requested: PR 5812, stop duplicate alerts", long),
+      {
+        ...decision("rev-d1", "rev-1", "Review requested: PR 5812, stop duplicate alerts", long),
+        links: [{ label: "Diff and CI", target: { type: "diff" as const, branch: "alert-tile" } }],
+        facts: [{ label: "Checks", value: "failing" }],
+      },
       {
         ...decision(
           "rev-d3",
@@ -297,10 +301,14 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   };
 }
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
-export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean } = {}): MastApi {
+export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean; long?: boolean } = {}): MastApi {
   const model = buildMockModel();
   const full = mockSnapshot(model, !!opts.bare);
-  const snapshot: Snapshot = opts.loading ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] } : full;
+  const many = (x: Snapshot): Snapshot =>
+    opts.long ? { ...x, chats: x.chats.map((c, i) => (i < 30 ? { ...c, status: "waiting", isActive: true } : c)) } : x;
+  const snapshot: Snapshot = opts.loading
+    ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] }
+    : many(full);
   let readOnly = true;
   let decisions = snapshot.decisions;
   const asked = new Map<string, number>();
@@ -358,7 +366,27 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       readOnly = next;
       emit([]);
     },
-    getVitals: async () => mockVitals(model),
+    getVitals: async () => {
+      const v = mockVitals(model);
+      // labels as long as the real bridge's: several accounts, no usage figures
+      return opts.long
+        ? {
+            ...v,
+            working: 14,
+            diskFreeBytes: 128e9,
+            memoryUsedBytes: 36.9e9,
+            accounts: ["claude-code", "Codex", "cursor", "Claude Personal"].map((name, i) => ({
+              id: `l${i}`,
+              name,
+              harness: i === 1 ? "codex" : "claude",
+              usagePercent: null,
+              usage: null,
+              usageUnavailableReason: "No usage figure from this account",
+              usageHistory: null,
+            })),
+          }
+        : v;
+    },
     getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
     watchTranscript: (chatId, callback) => {
       const part = (id: string, kind: string, extra: object) => ({ id, kind, ...extra });

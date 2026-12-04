@@ -1,7 +1,7 @@
 import { useBridge } from "../api/bridge";
 import { agentState } from "../api/fromContract";
 import type { Snapshot } from "../api/contract";
-import { projectsOf, type LiveProject } from "./derive";
+import { NO_PROJECT, projectsOf, type LiveProject } from "./derive";
 import "./live.css";
 
 /** A space slug as a name: "personal-workspace" becomes "Personal workspace". */
@@ -30,7 +30,10 @@ export function LiveMap({ onOpenProject }: { onOpenProject: (id: string) => void
   const { snapshot } = useBridge();
   const cards = projectsOf(snapshot)
     .map((p) => cardOf(snapshot, p))
-    .sort((a, b) => b.p.decisions.length - a.p.decisions.length || b.recent - a.recent);
+    .sort(
+      (a, b) =>
+        Number(a.p.id === NO_PROJECT) - Number(b.p.id === NO_PROJECT) || b.p.decisions.length - a.p.decisions.length || b.recent - a.recent,
+    );
   if (!cards.length)
     return (
       <div className="mn-empty" data-testid="live-map-empty">
