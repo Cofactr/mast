@@ -193,6 +193,7 @@ function CardImpl({
       data-kind={it.kind}
       aria-current={sel ? "true" : undefined}
       onClick={onSel}
+      onFocus={(e) => e.target === e.currentTarget && onSel()}
     >
       <div className="ix-row">
         <span className="ix-k">

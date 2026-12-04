@@ -76,11 +76,12 @@ function groupItems(items: Item[], meta: Map<string, Group>): Grp[] {
     const p = it.ask?.project ?? (it.ask?.bare ? NO_GROUP : "mast");
     by.set(p, [...(by.get(p) ?? []), it]);
   }
+  const order = compareGroups([...meta.values()]);
   return [...by.entries()]
     .sort((a, b) => {
       const ga = meta.get(a[0]);
       const gb = meta.get(b[0]);
-      if (ga && gb) return compareGroups(ga, gb);
+      if (ga && gb) return order(ga, gb);
       return PROJECT_ORDER.indexOf(a[0]) - PROJECT_ORDER.indexOf(b[0]) || b[1].length - a[1].length;
     })
     .map(([project, its]) => {

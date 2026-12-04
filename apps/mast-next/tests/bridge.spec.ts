@@ -50,7 +50,13 @@ test.describe("contract only", () => {
     const groups = await page.locator("[data-testid^=ix-group-toggle-]").evaluateAll((e) => e.map((x) => x.textContent ?? ""));
     const at = (name: string) => groups.findIndex((g) => g.includes(name));
     expect(at("PR reviews")).toBeGreaterThan(-1);
-    expect(at("PR reviews")).toBeLessThan(at("Depot dashboard"));
+    // the Inbox lists groups in the Map's order
+    const mapOrder = await page.locator("[data-testid^=open-project-] h3").allInnerTexts();
+    const inboxOrder = await page.locator("[data-testid=inbox-panel] [data-testid^=ix-group-toggle-] b").allInnerTexts();
+    const uniq = (xs: string[]) => xs.filter((x, i) => xs.indexOf(x) === i);
+    const shared = uniq(inboxOrder.filter((n) => mapOrder.includes(n)));
+    expect(shared.length).toBeGreaterThan(1);
+    expect(shared).toEqual(uniq(mapOrder).filter((n) => shared.includes(n)));
     expect(groups.some((g) => g.startsWith("No project"))).toBe(false);
     const other = groups.findIndex((g) => g.startsWith("Other"));
     if (other >= 0) expect(other).toBeGreaterThan(Math.max(at("PR reviews"), at("Depot dashboard")));
@@ -276,7 +282,9 @@ test.describe("contract only", () => {
     await expect(rule).not.toContainText("{");
     await expect(rule).toContainText("Command npx playwright test");
     // quiet verbs: no "in Mast" on an unfocused card
-    const merge = page.locator("[data-id=q-merge-docs]");
+    const closed = page.getByTestId("pane-inbox").locator('[data-testid^="ix-group-toggle-"][aria-expanded=false]');
+    while (await closed.count()) await closed.first().click();
+    const merge = page.locator("[data-testid=inbox-tab] [data-id=q-merge-docs]");
     await expect(merge.getByTestId("decide-q-merge-docs")).toHaveText("Merge");
     // the focused card says it once, in its hint
     await merge.focus();

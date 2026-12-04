@@ -41,5 +41,14 @@ export function groupsOf(s: Snapshot): Map<string, Group> {
   }
   return out;
 }
-export const compareGroups = (a: Group, b: Group) =>
-  Number(a.key === NO_GROUP) - Number(b.key === NO_GROUP) || a.space.localeCompare(b.space) || b.latest - a.latest || b.count - a.count;
+/** The same order as the Map: spaces by their busiest group, then groups by how many decisions wait, then the most recent; loose items last. */
+export function compareGroups(all: Group[]): (a: Group, b: Group) => number {
+  const busiest = new Map<string, number>();
+  for (const g of all) busiest.set(g.space, Math.max(busiest.get(g.space) ?? 0, g.count));
+  return (a, b) =>
+    Number(a.key === NO_GROUP) - Number(b.key === NO_GROUP) ||
+    (busiest.get(b.space) ?? 0) - (busiest.get(a.space) ?? 0) ||
+    a.space.localeCompare(b.space) ||
+    b.count - a.count ||
+    b.latest - a.latest;
+}
