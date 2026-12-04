@@ -96,6 +96,7 @@ pub struct WorkOutlineInputs {
     pub approval_audit: Vec<mast_proto::FrictionReport>,
     /// Live `workItemTemplates` rows of this Space (project templates).
     pub templates: Vec<RegistryRow>,
+    pub workflow_definitions: Vec<RegistryRow>,
 }
 
 // ── lenient row decoding ────────────────────────────────────────────────────
@@ -172,6 +173,7 @@ pub(crate) struct DecodedItem {
     /// `containerTemplate` / `templateNodeId` (container templates).
     pub container_template: Option<mast_proto::work_outline_container_templates::ContainerTemplate>,
     pub template_node_id: Option<String>,
+    pub workflow: Option<mast_proto::work_outline_workflows::ProjectWorkflow>,
 }
 
 impl DecodedItem {
@@ -247,6 +249,7 @@ pub(crate) fn decode_item(row: &RegistryRow) -> Result<DecodedItem, WorkOutlineR
             .filter(|v| v.is_object())
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
         template_node_id: str_field(row, "templateNodeId").filter(|id| !id.is_empty()),
+        workflow: row.fields.get("workflow").and_then(|v| serde_json::from_value(v.clone()).ok()),
     })
 }
 
@@ -684,6 +687,9 @@ pub(crate) fn bare_view(
         template_revision: None,
         container_template: None,
         template_node_id: None,
+        workflow: None,
+        effective_workflow_definition: None,
+        workflow_validation_problems: Vec::new(),
     }
 }
 
@@ -939,6 +945,9 @@ pub fn materialize_work_outline(space_id: &str, inputs: &WorkOutlineInputs) -> W
             template_revision: item.template_revision,
             container_template: item.container_template.clone(),
             template_node_id: item.template_node_id.clone(),
+            workflow: item.workflow.clone(),
+            effective_workflow_definition: None,
+            workflow_validation_problems: Vec::new(),
         });
     }
     for index in (0..views.len()).rev() {
@@ -989,6 +998,7 @@ pub fn materialize_work_outline(space_id: &str, inputs: &WorkOutlineInputs) -> W
         &mut repairs,
     );
 
+    let workflow_definitions = super::workflows::materialize(space_id, &inputs.workflow_definitions, &mut views);
     let templates = super::templates::decode_templates(space_id, &inputs.templates, &mut repairs);
     WorkOutlineSnapshot {
         space_id: space_id.into(),
@@ -1026,6 +1036,7 @@ pub fn materialize_work_outline(space_id: &str, inputs: &WorkOutlineInputs) -> W
             settings
         },
         templates,
+        workflow_definitions,
     }
 }
 

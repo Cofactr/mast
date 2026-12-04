@@ -5116,6 +5116,7 @@ dependencies = [
  "ctor",
  "loro",
  "mast-proto",
+ "mast-workflow",
  "serde",
  "serde_json",
  "sha2",
@@ -5513,6 +5514,16 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mast-workflow"
+version = "0.2.82"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

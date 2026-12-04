@@ -49,6 +49,7 @@ pub mod linear;
 mod materialize;
 pub mod pr_review_sync;
 pub mod templates;
+pub mod workflows;
 pub mod user_actions;
 
 use materialize::{DecodedItem, OutlineTree, build_tree, cycle_victim, decode_item};
@@ -82,6 +83,7 @@ pub const WORK_OUTLINE_KINDS: &[&str] = &[
     pr_review_sync::KIND_APPROVAL_RULES,
     crate::registry::friction::KIND_FRICTION_REPORTS,
     KIND_WORK_ITEM_TEMPLATES,
+    workflows::KIND_WORKFLOW_DEFINITIONS,
     // Planning artifacts carry `spaceId` too: the Space cascade and the
     // orphan sweep cover them.
     mast_proto::artifacts::KIND_ARTIFACTS,
@@ -420,6 +422,7 @@ impl RegistryDoc {
             space_settings: self.overlay_row(KIND_WORK_OUTLINE_SPACE_SETTINGS, space_id),
             approval_rules: self.overlay_rows(pr_review_sync::KIND_APPROVAL_RULES),
             approval_audit: self.friction_reports(space_id),
+            workflow_definitions: self.overlay_rows(workflows::KIND_WORKFLOW_DEFINITIONS),
             templates: self
                 .overlay_rows(KIND_WORK_ITEM_TEMPLATES)
                 .into_iter()
@@ -959,6 +962,25 @@ impl RegistryDoc {
             }
             WorkOutlineMutation::DeleteWorkItemTemplate(p) => {
                 self.delete_work_item_template(p).map(|_| empty)
+            }
+            WorkOutlineMutation::SaveWorkflowDefinition(p) => {
+                let (id, version) = self.save_workflow_definition(p, actor, now_ms)?;
+                Ok(WorkOutlineMutateReply { workflow_definition_id: Some(id), workflow_version: Some(version), ..Default::default() })
+            }
+            WorkOutlineMutation::AttachWorkflowToProject(p) => {
+                let workflow = mast_proto::work_outline_workflows::ProjectWorkflow { definition_id: p.definition_id.clone(), version: p.version, overrides: None };
+                self.set_project_workflow(&p.project_work_item_id, Some(workflow), &p.operation_id, now_ms).map(|_| empty)
+            }
+            WorkOutlineMutation::SetProjectWorkflowOverrides(p) => {
+                let mut workflow = self.project_workflow(&p.project_work_item_id)?;
+                workflow.overrides = p.overrides.clone();
+                self.set_project_workflow(&p.project_work_item_id, Some(workflow), &p.operation_id, now_ms).map(|_| empty)
+            }
+            WorkOutlineMutation::DetachWorkflowFromProject(p) => self.set_project_workflow(&p.project_work_item_id, None, &p.operation_id, now_ms).map(|_| empty),
+            WorkOutlineMutation::UpgradeProjectWorkflow(p) => {
+                let mut workflow = self.project_workflow(&p.project_work_item_id)?;
+                workflow.version = p.version;
+                self.set_project_workflow(&p.project_work_item_id, Some(workflow), &p.operation_id, now_ms).map(|_| empty)
             }
             WorkOutlineMutation::SetContainerTemplate(p) => {
                 self.set_container_template(p, actor, now_ms).map(|_| empty)

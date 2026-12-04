@@ -28,6 +28,7 @@ publish = false
 
 [workspace.dependencies]
 mast-proto = { path = "crates/proto" }
+mast-workflow = { path = "crates/workflow" }
 mast-preview = { path = "crates/preview" }
 mast-doc = { path = "crates/doc" }
 mast-sync = { path = "crates/sync" }

@@ -37,6 +37,7 @@ pub mod work_outline_instructions;
 pub mod work_outline_launch;
 pub mod work_outline_order;
 pub mod work_outline_templates;
+pub mod work_outline_workflows;
 pub mod work_outline_user_actions;
 pub mod workflow_pack;
 pub mod message_source;

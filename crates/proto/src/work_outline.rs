@@ -429,6 +429,12 @@ pub struct WorkItemView {
     /// reviewed (`workItems.templateRevision`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_revision: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<crate::work_outline_workflows::ProjectWorkflow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_workflow_definition: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflow_validation_problems: Vec<crate::work_outline_workflows::WorkflowProblem>,
     /// Container templates: the rules this item's DIRECT children follow
     /// (`workItems.containerTemplate`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -925,6 +931,8 @@ pub struct WorkOutlineSnapshot {
     /// then id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<crate::work_outline_templates::WorkItemTemplateView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflow_definitions: Vec<crate::work_outline_workflows::WorkflowDefinitionView>,
 }
 
 impl WorkOutlineSnapshot {
@@ -1650,6 +1658,11 @@ pub enum WorkOutlineMutation {
     SaveWorkItemTemplate(crate::work_outline_templates::SaveWorkItemTemplateParams),
     ImportWorkItemTemplate(crate::work_outline_templates::ImportWorkItemTemplateParams),
     DeleteWorkItemTemplate(crate::work_outline_templates::DeleteWorkItemTemplateParams),
+    SaveWorkflowDefinition(crate::work_outline_workflows::SaveWorkflowDefinitionParams),
+    AttachWorkflowToProject(crate::work_outline_workflows::AttachWorkflowToProjectParams),
+    SetProjectWorkflowOverrides(crate::work_outline_workflows::SetProjectWorkflowOverridesParams),
+    DetachWorkflowFromProject(crate::work_outline_workflows::DetachWorkflowFromProjectParams),
+    UpgradeProjectWorkflow(crate::work_outline_workflows::UpgradeProjectWorkflowParams),
     // ── Container templates ──
     SetContainerTemplate(crate::work_outline_container_templates::SetContainerTemplateParams),
     ApplyContainerTemplate(crate::work_outline_container_templates::ApplyContainerTemplateParams),
@@ -1697,6 +1710,11 @@ impl WorkOutlineMutation {
             Self::SaveWorkItemTemplate(p) => &p.operation_id,
             Self::ImportWorkItemTemplate(p) => &p.operation_id,
             Self::DeleteWorkItemTemplate(p) => &p.operation_id,
+            Self::SaveWorkflowDefinition(p) => &p.operation_id,
+            Self::AttachWorkflowToProject(p) => &p.operation_id,
+            Self::SetProjectWorkflowOverrides(p) => &p.operation_id,
+            Self::DetachWorkflowFromProject(p) => &p.operation_id,
+            Self::UpgradeProjectWorkflow(p) => &p.operation_id,
             Self::SetContainerTemplate(p) => &p.operation_id,
             Self::ApplyContainerTemplate(p) => &p.operation_id,
         }
@@ -1743,6 +1761,11 @@ impl WorkOutlineMutation {
             Self::SaveWorkItemTemplate(_) => "saveWorkItemTemplate",
             Self::ImportWorkItemTemplate(_) => "importWorkItemTemplate",
             Self::DeleteWorkItemTemplate(_) => "deleteWorkItemTemplate",
+            Self::SaveWorkflowDefinition(_) => "saveWorkflowDefinition",
+            Self::AttachWorkflowToProject(_) => "attachWorkflowToProject",
+            Self::SetProjectWorkflowOverrides(_) => "setProjectWorkflowOverrides",
+            Self::DetachWorkflowFromProject(_) => "detachWorkflowFromProject",
+            Self::UpgradeProjectWorkflow(_) => "upgradeProjectWorkflow",
             Self::SetContainerTemplate(_) => "setContainerTemplate",
             Self::ApplyContainerTemplate(_) => "applyContainerTemplate",
         }
@@ -1806,6 +1829,10 @@ pub struct WorkOutlineMutateReply {
     /// `saveWorkItemTemplate`: the saved template's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_definition_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_version: Option<u32>,
 }
 
 impl WorkOutlineMutateReply {
