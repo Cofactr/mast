@@ -35,6 +35,10 @@ async fn artifact_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,
         Err(_)=>StatusCode::BAD_GATEWAY.into_response(),
     }
 }
+async fn artifact_action(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(action):Json<bridge::artifacts::ArtifactAction>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.artifact_action(action).await {Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,error);*reply.status_mut()=StatusCode::CONFLICT;reply}}
+}
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct ReviewRequest { chat_id:String, reference:String, since:bool }
@@ -168,7 +172,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/action",post(artifact_action).options(preflight)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

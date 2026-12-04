@@ -1,4 +1,4 @@
-import type { ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
+import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
 import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
@@ -80,6 +80,14 @@ export const engineApi = {
     const result = await response.json() as SendMessageResult | ActionFailure;
     if (!response.ok) throw result as ActionFailure;
     return result as SendMessageResult;
+  },
+  artifactAction: async (action: ArtifactAction): Promise<ArtifactActionResult> => {
+    const native = tauri();
+    if (native) return native.core.invoke("artifact_action", { action });
+    const response = await fetch(`${base}/artifacts/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action) });
+    const value = await response.json() as ArtifactActionResult | ArtifactActionFailure;
+    if (!response.ok) throw value;
+    return value as ArtifactActionResult;
   },
   getParsedArtifactContent: (artifactId: string): Promise<ParsedArtifactContent> =>
     tauri()?.core.invoke("get_parsed_artifact_content", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}/parsed`),

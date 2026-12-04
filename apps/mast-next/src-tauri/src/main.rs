@@ -49,6 +49,11 @@ async fn watch_artifacts<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:
     state.transcripts.lock().await.insert(id,task);Ok(id)
 }
 #[tauri::command]
+async fn artifact_action(state:State<'_,BridgeState>,action:bridge::artifacts::ArtifactAction) -> Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
+    bridge.artifact_action(action).await
+}
+#[tauri::command]
 async fn get_review(state: State<'_, BridgeState>, chat_id:String, reference:String, since:bool) -> Result<Value,String> { state.bridge().await?.review(&chat_id,&reference,since).await.map_err(|e|e.to_string()) }
 #[tauri::command]
 async fn get_review_file(state: State<'_, BridgeState>, chat_id:String, reference:String, path:String, checksum:String) -> Result<Value,String> { state.bridge().await?.review_file(&chat_id,&reference,&path,&checksum).await.map_err(|e|e.to_string()) }
@@ -134,7 +139,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 
