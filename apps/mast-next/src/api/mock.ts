@@ -99,6 +99,8 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
   const chatOf = (ticket: string) => w.agents.filter((a) => a.name.startsWith(ticket)).map((a) => a.id);
   const snap: Snapshot = {
     connection: "connected",
+    ready: true,
+    loading: [],
     spaces: [
       { id: "northwind", name: "Northwind" },
       { id: "mast", name: "Mast" },
@@ -200,13 +202,42 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   };
 }
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
-export function createMockApi(opts: { bare?: boolean } = {}): MastApi {
+export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}): MastApi {
   const model = buildMockModel();
-  const snapshot = mockSnapshot(model, !!opts.bare);
+  const full = mockSnapshot(model, !!opts.bare);
+  const snapshot: Snapshot = opts.loading ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] } : full;
   return {
     getSnapshot: async () => snapshot,
     getVitals: async () => mockVitals(model),
     getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
+    watchTranscript: (chatId, callback) => {
+      const part = (id: string, kind: string, extra: object) => ({ id, kind, ...extra });
+      callback({
+        chatId,
+        historyPending: false,
+        messages: [
+          {
+            id: "m1",
+            role: "user",
+            createdAt: NOW,
+            status: "done",
+            parts: [part("p1", "text", { text: "Where are we on the alert tile?" })],
+          },
+          {
+            id: "m2",
+            role: "assistant",
+            createdAt: NOW,
+            status: "done",
+            parts: [
+              part("p2", "tool", { call: { kind: "command", command: "git status --short" }, output: "", isError: false }),
+              part("p3", "tool", { call: { kind: "command", command: "npm test -- alert-tile" }, output: "", isError: false }),
+              part("p4", "text", { text: "The tile is built and its tests pass. One question is open about the empty state." }),
+            ],
+          },
+        ],
+      });
+      return () => {};
+    },
     subscribe: () => () => {},
   };
 }

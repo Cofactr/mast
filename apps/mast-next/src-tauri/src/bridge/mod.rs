@@ -10,6 +10,7 @@ use futures::{stream, StreamExt};
 pub mod mapping;
 pub mod contract;
 pub mod links;
+pub mod actions;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.

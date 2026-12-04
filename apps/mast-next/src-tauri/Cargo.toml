@@ -27,6 +27,7 @@ tauri-build = { version = "2", features = [] }
 async-trait = "0.1"
 tokio-tungstenite = "0.24"
 tauri = { version = "2", features = ["test"] }
+tempfile = "3"
 
 [lib]
 name = "mast_next_shell"

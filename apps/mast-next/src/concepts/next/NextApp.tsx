@@ -1,4 +1,5 @@
 import { useBridge } from "../../api/bridge";
+import { Loading } from "../../live/Loading";
 import { LiveMap } from "../../live/LiveMap";
 import { LiveProject } from "../../live/LiveProject";
 import { projectsOf } from "../../live/derive";
@@ -112,6 +113,7 @@ export default function NextApp() {
   const w = useWorld();
   const { snapshot, hasWorkflows } = useBridge();
   const live = !hasWorkflows;
+  const loading = snapshot.ready === false;
   const L = layers.use();
   const S = settings.use();
   const { open } = useItems({ noStale: true });
@@ -349,7 +351,11 @@ export default function NextApp() {
           <main className="mn-main">
             <div className={`mn-pane${tab === "map" ? "" : " off"}`} data-testid="pane-map">
               {live ? (
-                <LiveMap onOpenProject={(id) => tabs.open(`project:${id}`)} />
+                loading ? (
+                  <Loading />
+                ) : (
+                  <LiveMap onOpenProject={(id) => tabs.open(`project:${id}`)} />
+                )
               ) : (
                 <CanvasMap
                   spacious
@@ -376,7 +382,7 @@ export default function NextApp() {
             </div>
             {tab === "inbox" && (
               <div className="mn-pane" data-testid="pane-inbox">
-                <InboxView variant="tab" onLocate={locate} onThread={openThread} />
+                {loading ? <Loading /> : <InboxView variant="tab" onLocate={locate} onThread={openThread} />}
               </div>
             )}
             {tab === "chat:a-coord" && (
@@ -431,7 +437,7 @@ export default function NextApp() {
         </div>
         {S.panelOpen && !tab.startsWith("wf:") && tab !== "inbox" && (
           <aside className="mn-panel" data-testid="inbox-panel-wrap">
-            <InboxView variant="panel" onLocate={locate} onThread={openThread} onHide={togglePanel} />
+            {loading ? <Loading /> : <InboxView variant="panel" onLocate={locate} onThread={openThread} onHide={togglePanel} />}
           </aside>
         )}
       </div>

@@ -53,4 +53,27 @@ test.describe("contract only", () => {
     await page.getByText(/^Show all \d+ chats/).click();
     expect(await page.locator("[data-testid^=cmd-chat-]").count()).toBeGreaterThan(15);
   });
+
+  test("a chat tab streams the transcript as cards, read-only", async ({ page }) => {
+    const w = watch(page);
+    await page.goto("/?bare=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("msg-you")).toContainText("alert tile");
+    await expect(page.getByTestId("msg-agent")).toContainText("tile is built");
+    await page.getByTestId("log-fold").getByRole("button").click();
+    await expect(page.getByTestId("log-fold")).toContainText("git status --short");
+    await expect(page.getByTestId("continue-in-mast")).toHaveAttribute("href", /^mast:\/\//);
+    w.clean();
+  });
+
+  test("until the first complete snapshot it says it is loading, never an empty state", async ({ page }) => {
+    await page.goto("/?bare=1&loading=1");
+    await expect(page.getByTestId("loading").first()).toHaveText("Loading your projects…");
+    await expect(page.getByTestId("live-map-empty")).toHaveCount(0);
+    await page.getByTestId("tab-inbox").click();
+    await expect(page.getByTestId("pane-inbox").getByTestId("loading")).toBeVisible();
+  });
 });

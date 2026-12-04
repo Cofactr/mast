@@ -1,7 +1,7 @@
 import { setProjectItems } from "../concepts/next/proj/sim";
 import { wf } from "../concepts/next/wf/store";
 import { store } from "../world";
-import { bridge } from "./bridge";
+import { bridge, transport } from "./bridge";
 import type { Snapshot } from "./contract";
 import { toViewModel } from "./fromContract";
 import type { Extras, MastApi, ViewModel } from "./types";
@@ -16,6 +16,7 @@ export function hydrate(model: ViewModel) {
 
 /** Read the first model, then keep the stores up to date. Resolves once the UI can render. */
 export async function connect(api: MastApi): Promise<() => void> {
+  transport.api = api;
   const extras: Extras | null = (await api.getExtras?.()) ?? null;
   const load = async (snapshot?: Snapshot) => {
     try {

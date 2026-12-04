@@ -171,3 +171,14 @@
   cursor: default;
   pointer-events: auto;
 }
+.mn-live-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--mn-line, #0000001a);
+  padding-top: 12px;
+}
+.mn-live-loading {
+  padding: 32px;
+  font: 13px var(--font);
+}

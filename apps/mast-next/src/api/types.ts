@@ -1,7 +1,7 @@
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
 import type { World } from "../world";
-import type { Snapshot, SnapshotDelta, Vitals } from "./contract";
+import type { Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
 
 /**
  * Not served by the bridge in slice 1. The views that need more than the contract gives (workflow definitions for the Graph and the
@@ -22,6 +22,8 @@ export interface MastApi {
   getVitals(): Promise<Vitals>;
   /** Absent or null when the bridge has nothing beyond the contract. */
   getExtras?(): Promise<Extras | null>;
+  /** Stream one chat's transcript while its tab is open. Returns a function that stops the stream. */
+  watchTranscript?(chatId: string, callback: (transcript: Transcript) => void): () => void;
   /** Each delta replaces the snapshot. Returns a function that stops the subscription. */
   subscribe(callback: (delta: SnapshotDelta) => void): () => void;
 }

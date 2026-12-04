@@ -3,6 +3,7 @@ import { DecideLink } from "../decide";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { projectById } from "./derive";
+import { Loading } from "./Loading";
 import "./live.css";
 
 function CardView({ c }: { c: Card }) {
@@ -44,6 +45,7 @@ function CardView({ c }: { c: Card }) {
 export function LiveProject({ pid }: { pid: string }) {
   const { snapshot } = useBridge();
   const p = projectById(snapshot, pid);
+  if (snapshot.ready === false) return <Loading />;
   if (!p)
     return (
       <div className="nx-empty" data-testid="project-missing">

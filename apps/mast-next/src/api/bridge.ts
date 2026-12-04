@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { Snapshot, Vitals } from "./contract";
+import type { MastApi } from "./types";
+
+/** The API in use, for views that open their own streams. */
+export const transport: { api: MastApi | null } = { api: null };
 
 /** The last snapshot and vitals the bridge served, for the views that read them directly. */
 interface Bridge {
@@ -8,7 +12,17 @@ interface Bridge {
   hasWorkflows: boolean;
 }
 const empty: Bridge = {
-  snapshot: { connection: "reconnecting", spaces: [], projects: [], items: [], decisions: [], chats: [], accounts: [] },
+  snapshot: {
+    connection: "reconnecting",
+    ready: false,
+    loading: [],
+    spaces: [],
+    projects: [],
+    items: [],
+    decisions: [],
+    chats: [],
+    accounts: [],
+  },
   vitals: {
     working: 0,
     waiting: 0,

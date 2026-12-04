@@ -1,11 +1,14 @@
 import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
+import { Transcript } from "../concepts/next/chatpane";
+import { useTranscript } from "./transcript";
 import "./live.css";
 
 /** A chat when the bridge serves only the contract: what Mast says about it, and the way into the conversation. */
 export function LiveChat({ id }: { id: string }) {
   const { snapshot } = useBridge();
   const chat = snapshot.chats.find((c) => c.id === id);
+  const { msgs, pending, ready } = useTranscript(id);
   if (!chat)
     return (
       <div className="mn-empty" data-testid="chat-missing">
@@ -59,7 +62,14 @@ export function LiveChat({ id }: { id: string }) {
           </div>
         ))}
       </dl>
-      <p className="mut">The conversation isn’t shown here yet.</p>
+      {!ready ? (
+        <p className="mut">Loading the conversation…</p>
+      ) : (
+        <div className="mn-live-transcript">
+          {pending && <p className="mut">Earlier messages are still loading…</p>}
+          <Transcript msgs={msgs} empty="No messages yet." />
+        </div>
+      )}
       <footer className="mn-chatfoot">
         {chat.deepLink ? (
           <a className="btn sm primary" href={chat.deepLink} data-testid="continue-in-mast">

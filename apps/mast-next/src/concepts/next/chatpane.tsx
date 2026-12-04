@@ -5,7 +5,7 @@ import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
 /** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
-function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
+export function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
   const w = useWorld();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
