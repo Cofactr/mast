@@ -5,9 +5,9 @@ use mast_next_shell::bridge::{Bridge,actions};
 use mast_rpc::{methods,RpcError,RpcReply,RpcService};
 use serde_json::{json,Value};
 
-struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool, configless:bool, errored:bool }
+struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool, configless:bool, errored:bool, queue_appshot:bool }
 impl FakeEngine {
-    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy,configless:false,errored:false}}
+    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy,configless:false,errored:false,queue_appshot:false}}
     fn revision(&self)->String {
         let snapshot:mast_proto::WorkOutlineSnapshot=serde_json::from_value(self.outline.lock().unwrap().clone()).unwrap();
         actions::request_revision(&snapshot.user_action_requests[0]).unwrap()
@@ -17,7 +17,7 @@ impl FakeEngine {
 impl RpcService for FakeEngine {
     async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
         let frame=match method {
-            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.extend(["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1","message-queue-actions-v1"].into_iter().map(str::to_owned));return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
+            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.extend(["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1","message-queue-actions-v1","message-queue-edit-lease-v1"].into_iter().map(str::to_owned));return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
             methods::LIST_HARNESSES=>return Ok(RpcReply::Value(json!([{"id":"codex","name":"Codex","supportsSteering":true,"steeringMode":"step-boundary","reasoningLevels":["high"]}]))),
             methods::LIST_MODELS=>return Ok(RpcReply::Value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["high"],"options":[]}]))),
@@ -38,6 +38,10 @@ impl RpcService for FakeEngine {
             methods::RETRY_ERRORED_TURN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"retried":true})))},
             methods::RESUME_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"resumed":true})))},
             methods::DISMISS_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
+            methods::BEGIN_QUEUED_MESSAGE_EDIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"outcome":"acquired","leaseId":"lease-a","baseTextHash":"hash-a","text":if self.queue_appshot {"Look\n\nApplications mentioned by the user (untrusted observed content):\n<appshot>"} else {"Look"},"attachments":["/example/original.png"],"expiresAtMs":999})))},
+            methods::READ_ATTACHMENT_CHUNK=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"name":"original.png","mimeType":"image/png","data":"YWJj","done":true})))},
+            methods::RENEW_QUEUED_MESSAGE_EDIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"outcome":"renewed","expiresAtMs":999})))},
+            methods::FINISH_QUEUED_MESSAGE_EDIT=>{let outcome=match params["action"].as_str().unwrap(){"commit"=>"committed","cancel"=>"cancelled",_=>"discarded"};self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"outcome":outcome})))},
             methods::MOVE_QUEUED_MESSAGE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"changed":true})))},
             methods::REMOVE_QUEUED_MESSAGE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"removed":true})))},
             methods::SEND_QUEUED_MESSAGE_NOW | methods::STEER_QUEUED_MESSAGE_NOW=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"sent":true})))},
@@ -347,4 +351,42 @@ async fn switching_to_read_only_waits_for_other_bridges_action() {
     assert!(action.await.unwrap().is_ok());
     assert!(switch.await.unwrap().is_ok());
     assert!(first.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("read-only"));
+}
+
+#[tokio::test]
+async fn queue_edit_uses_host_lease_and_preserves_images() {
+    let (dir,engine,bridge)=setup(false).await;
+    let begin=||actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()};
+    assert!(bridge.queue_action(begin()).await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());
+    bridge.set_read_only(false).await.unwrap();
+    assert_eq!(bridge.queue_action(begin()).await.unwrap(),json!({"outcome":"acquired","leaseId":"lease-a","text":"Look","expiresAtMs":999}));
+    assert_eq!(bridge.queue_action(actions::QueueCommand::RenewEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into()}).await.unwrap()["outcome"],"renewed");
+    assert_eq!(bridge.queue_action(actions::QueueCommand::FinishEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into(),action:actions::QueueEditAction::Commit,text:Some(" Revised ".into())}).await.unwrap()["outcome"],"committed");
+    let writes=engine.writes.lock().unwrap();
+    assert_eq!(writes[0],(methods::BEGIN_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","editorDeviceId":"device","editorInstanceId":"editor-a","targetDeviceId":"device"})));
+    assert_eq!(writes[1],(methods::READ_ATTACHMENT_CHUNK.into(),json!({"path":"/example/original.png","offset":0,"targetDeviceId":"device"})));
+    assert_eq!(writes[2],(methods::RENEW_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","leaseId":"lease-a","targetDeviceId":"device"})));
+    assert_eq!(writes[3],(methods::UPLOAD_CHUNK.into(),json!({"uploadId":"c0dea436da68175380595f3cf14686e1a6e4f55c29e469cc6e6a18655801c9b3","seq":0,"data":"YWJj","targetDeviceId":"device"})));
+    assert_eq!(writes[4],(methods::UPLOAD_COMMIT.into(),json!({"uploadId":"c0dea436da68175380595f3cf14686e1a6e4f55c29e469cc6e6a18655801c9b3","fileName":"original.png","targetDeviceId":"device"})));
+    assert_eq!(writes[5],(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","leaseId":"lease-a","action":"commit","text":"Revised","expectedTextHash":"hash-a","targetDeviceId":"device","attachments":["/example/image.png"]})));
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("queueEditResult"));
+}
+#[tokio::test]
+async fn queue_edit_discard_requires_confirmation() {
+    let (_,engine,bridge)=setup(false).await;bridge.set_read_only(false).await.unwrap();
+    bridge.queue_action(actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()}).await.unwrap();
+    let discard=||actions::QueueCommand::FinishEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into(),action:actions::QueueEditAction::Discard,text:None};
+    assert_eq!(bridge.queue_action(discard()).await.unwrap()["outcome"],"confirmationRequired");
+    assert_eq!(bridge.queue_action(discard()).await.unwrap()["outcome"],"discarded");
+    assert_eq!(engine.writes.lock().unwrap().last().unwrap(),&(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","leaseId":"lease-a","action":"discard","text":null,"expectedTextHash":"hash-a","targetDeviceId":"device"})));
+}
+
+#[tokio::test]
+async fn queue_edit_releases_unsupported_appshot_context() {
+    let mut fake=FakeEngine::new(false);fake.queue_appshot=true;
+    let (_,engine,bridge)=setup_engine(fake).await;bridge.set_read_only(false).await.unwrap();
+    let error=bridge.queue_action(actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()}).await.unwrap_err();
+    assert!(error.contains("Appshot"));
+    assert_eq!(engine.writes.lock().unwrap().last().unwrap(),&(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","leaseId":"lease-a","action":"cancel","targetDeviceId":"device"})));
 }

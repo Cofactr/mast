@@ -25,7 +25,7 @@ pub mod checkouts;
 const ALLOWED_METHODS: &[&str] = &[
     methods::ENGINE_INFO, methods::ENGINE_READY, methods::WATCH_SPACES,
     methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
-    methods::WATCH_QUEUE,
+    methods::WATCH_QUEUE, methods::READ_ATTACHMENT_CHUNK,
     methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
     methods::LIST_MANAGED_ACCOUNTS,
     methods::LIST_MODELS, methods::LIST_HARNESSES,
@@ -121,6 +121,7 @@ struct State {
     interrupting:HashSet<String>,
     answered_inputs:HashMap<String,std::time::Instant>,
     completion_conflicts:HashMap<String,String>,
+    queue_edit_leases:HashMap<String,actions::QueueEditLease>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
     recent:Vec<Value>,
     workflow_frames:HashMap<String,Value>,

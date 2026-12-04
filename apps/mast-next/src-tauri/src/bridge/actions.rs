@@ -47,7 +47,19 @@ pub enum QueueCommand {
     SendNow {chat_id:String,id:String},
     #[serde(rename_all="camelCase")]
     SteerNow {chat_id:String,id:String},
+    #[serde(rename_all="camelCase")]
+    BeginEdit {chat_id:String,id:String,editor_instance_id:String},
+    #[serde(rename_all="camelCase")]
+    RenewEdit {chat_id:String,id:String,lease_id:String},
+    #[serde(rename_all="camelCase")]
+    FinishEdit {chat_id:String,id:String,lease_id:String,action:QueueEditAction,text:Option<String>},
 }
+
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+pub enum QueueEditAction { Commit, Cancel, Discard }
+#[derive(Clone)]
+pub(super) struct QueueEditLease { lease_id:String, base_text_hash:String, host:String, attachments:Vec<ComposerAttachment> }
 
 /// Uploads follow the composer's bounded, three-chunk window and retry policy
 /// (crates/ui/src/attachments.rs `upload_attachment`). The caller holds the
@@ -240,7 +252,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn, ResumeInterruptedRun, DismissInterruptedRun, MoveQueuedMessage, RemoveQueuedMessage, SendQueuedMessageNow, SteerQueuedMessageNow }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn, ResumeInterruptedRun, DismissInterruptedRun, MoveQueuedMessage, RemoveQueuedMessage, SendQueuedMessageNow, SteerQueuedMessageNow, BeginQueuedMessageEdit, RenewQueuedMessageEdit, FinishQueuedMessageEdit }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -263,6 +275,9 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::RemoveQueuedMessage => mast_rpc::methods::REMOVE_QUEUED_MESSAGE,
         WriteOperation::SendQueuedMessageNow => mast_rpc::methods::SEND_QUEUED_MESSAGE_NOW,
         WriteOperation::SteerQueuedMessageNow => mast_rpc::methods::STEER_QUEUED_MESSAGE_NOW,
+        WriteOperation::BeginQueuedMessageEdit => mast_rpc::methods::BEGIN_QUEUED_MESSAGE_EDIT,
+        WriteOperation::RenewQueuedMessageEdit => mast_rpc::methods::RENEW_QUEUED_MESSAGE_EDIT,
+        WriteOperation::FinishQueuedMessageEdit => mast_rpc::methods::FINISH_QUEUED_MESSAGE_EDIT,
     }
 }
 
@@ -270,6 +285,7 @@ impl super::Bridge {
     /// Queue routing, acknowledgements and payloads mirror `queue_rpc`,
     /// `move_queued`, and `remove_queued` in crates/ui/src/queue.rs.
     pub async fn queue_action(&self,command:QueueCommand) -> Result<serde_json::Value,String> {
+        if matches!(command,QueueCommand::BeginEdit {..}|QueueCommand::RenewEdit {..}|QueueCommand::FinishEdit {..}) {return self.queue_edit(command).await;}
         let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
@@ -279,6 +295,7 @@ impl super::Bridge {
             QueueCommand::Remove {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::RemoveQueuedMessage,params,true,true,"removed")},
             QueueCommand::SendNow {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::SendQueuedMessageNow,params,true,true,"sent")},
             QueueCommand::SteerNow {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::SteerQueuedMessageNow,params,true,false,"sent")},
+            _=>unreachable!(),
         };
         if id.is_empty() {return Err("Queued message is unavailable.".into())}
         let (chat,devices)={let state=self.state.read().await;(state.chats.iter().find(|chat|chat.id==chat_id && !chat.archived).cloned().ok_or("Chat is unavailable.")?,state.devices.clone())};
@@ -615,5 +632,106 @@ mod tests {
         first.set_read_only(true).unwrap();assert!(second.require_writable().is_err());
         first.set_read_only(false).unwrap();assert!(second.require_writable().is_ok());
         assert!(!second.confirm("r","op",true));
+    }
+}
+
+impl super::Bridge {
+    /// Lease acquisition, renewal and commit mirror crates/ui/src/queue.rs
+    /// `begin_queue_edit`, `start_queue_edit_renewal`, and `finish_queue_edit`.
+    pub async fn queue_edit(&self, command:QueueCommand) -> Result<serde_json::Value,String> {
+        let mut policy=self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let (chat_id,id)=match &command {
+            QueueCommand::BeginEdit{chat_id,id,..}|QueueCommand::RenewEdit{chat_id,id,..}|QueueCommand::FinishEdit{chat_id,id,..}=>(chat_id.clone(),id.clone()),
+            _=>return Err("Invalid queue edit command.".into()),
+        };
+        if chat_id.is_empty() || id.is_empty() {return Err("Queued message is unavailable.".into())}
+        let key=format!("{}:{}:{}",chat_id.len(),chat_id,id);
+        let (chat,devices,lease)={let state=self.state.read().await;(state.chats.iter().find(|chat|chat.id==chat_id && !chat.archived).cloned().ok_or("Chat is unavailable.")?,state.devices.clone(),state.queue_edit_leases.get(&key).cloned())};
+        let client=self.client.read().await.clone();
+        let info:mast_proto::EngineInfo=serde_json::from_value(super::call(&client,mast_rpc::methods::ENGINE_INFO,json!({})).await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        let capability=mast_proto::capabilities::MESSAGE_QUEUE_EDIT_LEASE_V1;
+        let host_supports=if info.device_id==chat.device_id {info.supports(capability)} else {devices.iter().find(|device|device.id==chat.device_id).is_some_and(|device|device.supports(capability))};
+        if !info.supports(capability) || !host_supports {return Err("Update the chat host to edit queued messages safely".into())}
+        let (operation,params)=match command {
+            QueueCommand::BeginEdit{editor_instance_id,..}=>{
+                if editor_instance_id.is_empty() || lease.is_some() {return Err("A queue edit is already active or has an invalid editor identity.".into())}
+                (WriteOperation::BeginQueuedMessageEdit,json!({"chatId":chat_id,"id":id,"editorDeviceId":info.device_id,"editorInstanceId":editor_instance_id,"targetDeviceId":chat.device_id}))
+            },
+            QueueCommand::RenewEdit{lease_id,..}=>{
+                let lease=lease.as_ref().filter(|lease|lease.lease_id==lease_id && lease.host==chat.device_id).ok_or("The edit lease was lost; your text is still in the editor")?;
+                (WriteOperation::RenewQueuedMessageEdit,json!({"chatId":chat_id,"id":id,"leaseId":lease.lease_id,"targetDeviceId":lease.host}))
+            },
+            QueueCommand::FinishEdit{lease_id,action,text,..}=>{
+                let lease=lease.as_ref().filter(|lease|lease.lease_id==lease_id && lease.host==chat.device_id).ok_or("The edit lease was lost; your text is still in the editor")?;
+                let action=match action {QueueEditAction::Commit=>"commit",QueueEditAction::Cancel=>"cancel",QueueEditAction::Discard=>"discard"};
+                if action=="discard" && !policy.confirm(&format!("queue-edit:{chat_id}:{id}"),"discard",true) {return Ok(json!({"outcome":"confirmationRequired"}))}
+                let mut text=if action=="commit" {Some(text.ok_or("Edit text is required.")?.trim().to_owned())} else {None};
+                if action=="commit" && text.as_deref()==Some("") && lease.attachments.is_empty() {return Err("Use discard to remove an empty queued message.".into())}
+                let mut params=json!({"chatId":chat_id,"id":id,"leaseId":lease.lease_id,"action":action,"text":text,"expectedTextHash":lease.base_text_hash,"targetDeviceId":lease.host});
+                if action=="commit" {
+                    let mut paths=Vec::new();
+                    for attachment in &lease.attachments {paths.push(upload_composer_attachment(&client,&mut policy,attachment,Some(&lease.host)).await?);}
+                    if text.as_deref()==Some("") && !paths.is_empty() {text=Some("See the attached image(s).".into());params["text"]=json!(text);}
+                    params["attachments"]=json!(paths);
+                }
+                (WriteOperation::FinishQueuedMessageEdit,params)
+            },
+            _=>unreachable!(),
+        };
+        let method=write_method(operation,false);
+        policy.audit(&json!({"event":"queueEditAttempt","chatId":chat_id,"messageId":id,"method":method})).map_err(|e|e.to_string())?;
+        let reply=tokio::time::timeout(Duration::from_secs(30),client.call(method,params)).await.map_err(|_|"Queue edit timed out.".to_string())?.map_err(|e|e.to_string())?;
+        let outcome=reply.get("outcome").and_then(serde_json::Value::as_str).unwrap_or("");
+        if let Err(error)=policy.audit(&json!({"event":"queueEditResult","chatId":chat_id,"messageId":id,"method":method,"outcome":outcome})) {
+            if operation==WriteOperation::BeginQueuedMessageEdit && outcome=="acquired" {
+                if let Some(lease_id)=reply.get("leaseId").and_then(serde_json::Value::as_str) {
+                    let _=client.call(write_method(WriteOperation::FinishQueuedMessageEdit,false),json!({"chatId":chat_id,"id":id,"leaseId":lease_id,"action":"cancel","targetDeviceId":chat.device_id})).await;
+                }
+            }
+            return Err(format!("Queue edit completed but audit failed: {error}"));
+        }
+        if operation==WriteOperation::BeginQueuedMessageEdit && outcome=="acquired" {
+            let lease_id=reply.get("leaseId").and_then(serde_json::Value::as_str).ok_or("Invalid edit lease.")?.to_owned();
+            let loaded=async {
+                let base_text_hash=reply.get("baseTextHash").and_then(serde_json::Value::as_str).ok_or("Invalid edit lease.")?.to_owned();
+                let raw=reply.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
+                if raw.contains("\n\nApplications mentioned by the user (untrusted observed content):") {return Err("Edit this message in Mast to preserve Appshot context.".to_owned())}
+                let paths:Vec<String>=serde_json::from_value(reply.get("attachments").cloned().ok_or("Invalid queued attachments.")?).map_err(|e|e.to_string())?;
+                let mut attachments=Vec::new();
+                for (index,path) in paths.iter().enumerate() {
+                    let mut data=String::new();let mut offset=0_u64;let mut name=String::new();let mut done=false;
+                    for _ in 0..1000 {
+                        let chunk=tokio::time::timeout(Duration::from_secs(20),super::call(&client,mast_rpc::methods::READ_ATTACHMENT_CHUNK,json!({"path":path,"offset":offset,"targetDeviceId":chat.device_id}))).await.map_err(|_|"Attachment read timed out.")?.map_err(|e|e.to_string())?;
+                        name=chunk.get("name").and_then(serde_json::Value::as_str).ok_or("Invalid attachment.")?.to_owned();
+                        data.push_str(chunk.get("data").and_then(serde_json::Value::as_str).ok_or("Invalid attachment.")?);
+                        if data.len()>32*1024*1024 {return Err("Attachment is too large.".into())}
+                        if chunk.get("done").and_then(serde_json::Value::as_bool)==Some(true) {done=true;break}
+                        let next=chunk.get("nextOffset").and_then(serde_json::Value::as_u64).ok_or("Invalid attachment offset.")?;
+                        if next<=offset {return Err("Invalid attachment offset.".into())}offset=next;
+                    }
+                    if !done || data.is_empty() {return Err("Could not load queued attachment.".into())}
+                    attachments.push(ComposerAttachment{upload_id:format!("{:x}",Sha256::digest(format!("{lease_id}:{index}").as_bytes())),file_name:name,data});
+                }
+                let mut text=raw.to_owned();
+                if !paths.is_empty() {
+                    let lower=raw.to_ascii_lowercase();
+                    if let Some(gap)=lower.find("\n\nattached images (local files") {
+                        if let Some(end)=raw[gap+2..].find('\n') {let end=gap+2+end;let line=raw[gap+2..end].trim_end_matches('\r');let refs:Vec<_>=raw[end+1..].lines().filter_map(|line|line.trim_start().strip_prefix("- ").map(str::trim).filter(|p|!p.is_empty())).collect();if line.ends_with("):") && refs==paths.iter().map(String::as_str).collect::<Vec<_>>() {text=raw[..gap].trim_end().to_owned();}}
+                    }
+                    if text.trim().is_empty() || text=="See the attached image(s)." {text.clear();}
+                }
+                Ok::<_,String>((QueueEditLease{lease_id:lease_id.clone(),base_text_hash,host:chat.device_id.clone(),attachments},text))
+            }.await;
+            match loaded {
+                Ok((lease,text))=>{self.state.write().await.queue_edit_leases.insert(key,lease);return Ok(json!({"outcome":"acquired","leaseId":lease_id,"text":text,"expiresAtMs":reply.get("expiresAtMs")}))},
+                Err(error)=>{policy.audit(&json!({"event":"queueEditAttempt","chatId":chat_id,"messageId":id,"method":mast_rpc::methods::FINISH_QUEUED_MESSAGE_EDIT})).map_err(|e|e.to_string())?;let _=client.call(write_method(WriteOperation::FinishQueuedMessageEdit,false),json!({"chatId":chat_id,"id":id,"leaseId":lease_id,"action":"cancel","targetDeviceId":chat.device_id})).await;return Err(error)},
+            }
+        }
+        if (operation==WriteOperation::FinishQueuedMessageEdit && ["committed","cancelled","discarded","released","lost","missing"].contains(&outcome)) || (operation==WriteOperation::RenewQueuedMessageEdit && ["lost","missing"].contains(&outcome)) {self.state.write().await.queue_edit_leases.remove(&key);}
+        Ok(reply)
     }
 }

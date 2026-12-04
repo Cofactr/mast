@@ -1,7 +1,7 @@
 import type { CheckoutList, CheckoutWatch, CheckoutEvent, WorkspacePlan, CloseoutPlan, SelectCheckout, CheckoutSelectionResult, CloseCheckoutResult } from "./contract-checkouts";
 import type { WorkspaceSearchRequest, WorkspaceSearchEvent } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueActionResult, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueActionResult, QueueEditResult, QueueEditAction, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -50,14 +50,17 @@ async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
 }
 type QueueCommand =
   | { type: "move"; chatId: string; id: string; toIndex: number }
-  | { type: "remove" | "sendNow" | "steerNow"; chatId: string; id: string };
-async function queueAction(command: QueueCommand): Promise<QueueActionResult> {
+  | { type: "remove" | "sendNow" | "steerNow"; chatId: string; id: string }
+  | { type: "beginEdit"; chatId: string; id: string; editorInstanceId: string }
+  | { type: "renewEdit"; chatId: string; id: string; leaseId: string }
+  | { type: "finishEdit"; chatId: string; id: string; leaseId: string; action: QueueEditAction; text: string | null };
+async function queueAction<T extends QueueActionResult | QueueEditResult = QueueActionResult>(command: QueueCommand): Promise<T> {
   const native = tauri();
-  if (native) return native.core.invoke<QueueActionResult>("queue_action", { command });
+  if (native) return native.core.invoke<T>("queue_action", { command });
   const response = await fetch(`${base}/queue/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
-  const result = await response.json() as QueueActionResult | ActionFailure;
+  const result = await response.json() as T | ActionFailure;
   if (!response.ok) throw result as ActionFailure;
-  return result as QueueActionResult;
+  return result as T;
 }
 /** Stop the previous search before replacing its query. */
 function watchWorkspaceSearch(request: WorkspaceSearchRequest, onEvent: (event: WorkspaceSearchEvent) => void, onError: (error: string) => void): () => void {
@@ -137,6 +140,9 @@ async function checkoutWrite<T>(command: string, path: string, payload: Record<s
   const value = await response.json(); if (!response.ok) throw value as ActionFailure; return value as T;
 }
 export const engineApi = {
+  beginQueuedMessageEdit: (chatId: string, id: string, editorInstanceId: string): Promise<QueueEditResult> => queueAction<QueueEditResult>({ type: "beginEdit", chatId, id, editorInstanceId }),
+  renewQueuedMessageEdit: (chatId: string, id: string, leaseId: string): Promise<QueueEditResult> => queueAction<QueueEditResult>({ type: "renewEdit", chatId, id, leaseId }),
+  finishQueuedMessageEdit: (chatId: string, id: string, leaseId: string, action: QueueEditAction, text: string | null): Promise<QueueEditResult> => queueAction<QueueEditResult>({ type: "finishEdit", chatId, id, leaseId, action, text }),
   moveQueuedMessage: (chatId: string, id: string, toIndex: number): Promise<QueueActionResult> => queueAction({ type: "move", chatId, id, toIndex }),
   removeQueuedMessage: (chatId: string, id: string): Promise<QueueActionResult> => queueAction({ type: "remove", chatId, id }),
   sendQueuedMessageNow: (chatId: string, id: string): Promise<QueueActionResult> => queueAction({ type: "sendNow", chatId, id }),
