@@ -333,7 +333,7 @@ export default function NextApp() {
         return W.docs[e.id.slice(3)] ? [{ id: e.id, title: `${e.id.slice(3)}.json`, icon: "file", pinned: e.pinned }] : [];
       if (e.id.startsWith("evidence:")) {
         const t2 = evTitle(w, e.id.slice(9));
-        return t2 ? [{ id: e.id, title: t2, icon: "file", pinned: e.pinned }] : [];
+        return t2 ? [{ id: e.id, title: t2, icon: "file", pinned: e.pinned, preview: !e.pinned }] : [];
       }
       return [];
     }),

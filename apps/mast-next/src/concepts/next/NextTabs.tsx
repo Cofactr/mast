@@ -8,6 +8,8 @@ export interface NTab {
   dot?: "working" | "waiting" | "idle";
   badge?: number;
   pinned?: boolean;
+  /** The one replaceable evidence tab: italic title. */
+  preview?: boolean;
   fixed?: boolean;
 }
 const Pin = ({ on }: { on: boolean }) => (
@@ -68,7 +70,7 @@ export function NextTabs({
           key={t.id}
           role="tab"
           aria-selected={active === t.id}
-          className={`cc-tab mn-tab${active === t.id ? " on" : ""}${t.pinned ? " mn-pinned" : ""}${t.fixed ? " mn-fixed" : ""}`}
+          className={`cc-tab mn-tab${active === t.id ? " on" : ""}${t.pinned ? " mn-pinned" : ""}${t.preview ? " mn-preview" : ""}${t.fixed ? " mn-fixed" : ""}`}
           data-testid={`tab-${t.id}`}
           data-pinned={!!t.pinned}
           onContextMenu={(e) => {

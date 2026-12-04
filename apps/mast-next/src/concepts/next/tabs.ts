@@ -28,7 +28,7 @@ const subs = new Set<() => void>();
 const set = (p: Partial<typeof st>) => {
   st = { ...st, ...p };
   try {
-    localStorage.setItem(KEY, JSON.stringify(st.list));
+    localStorage.setItem(KEY, JSON.stringify(st.list.filter((t) => t.pinned)));
   } catch {
     /* ignore */
   }
@@ -44,6 +44,7 @@ export const useTabs = () =>
     },
     () => st,
   );
+export const isPreview = (id: string) => id.startsWith("evidence:");
 export const isFixed = (id: string) => (FIXED as readonly string[]).includes(id);
 /** Display order: pinned first (in the order they were pinned), then the rest in the order they were opened. */
 export const orderOf = (list: TabEntry[]) => [...list.filter((t) => t.pinned), ...list.filter((t) => !t.pinned)];
@@ -52,7 +53,19 @@ export const tabs = {
   /** Open a tab (if it is not open yet) and switch to it. */
   open(id: string) {
     if (isFixed(id)) return set({ active: id });
+    if (isPreview(id) && !st.list.some((t) => t.id === id)) {
+      // evidence shares one replaceable preview tab; pin it to keep it
+      const i = st.list.findIndex((t) => isPreview(t.id) && !t.pinned);
+      if (i >= 0) return set({ list: st.list.map((t, k) => (k === i ? { id, pinned: false } : t)), active: id });
+    }
     set({ list: st.list.some((t) => t.id === id) ? st.list : [...st.list, { id, pinned: false }], active: id });
+  },
+  /** Point the preview tab at another piece of evidence, if one is open, keeping the active tab as it is. */
+  movePreview(id: string) {
+    const i = st.list.findIndex((t) => isPreview(t.id) && !t.pinned);
+    if (i < 0 || st.list[i].id === id || st.list.some((t) => t.id === id)) return;
+    const old = st.list[i].id;
+    set({ list: st.list.map((t, k) => (k === i ? { id, pinned: false } : t)), active: st.active === old ? id : st.active });
   },
   activate(id: string) {
     set({ active: id });

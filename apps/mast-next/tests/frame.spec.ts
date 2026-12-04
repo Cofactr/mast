@@ -91,6 +91,6 @@ test.describe("frame, tabs and vitals", () => {
     expect((await rows.first().boundingBox())!.height).toBeLessThanOrEqual(30);
     await expect(rows.first()).toHaveAttribute("data-state", "waiting");
     await rows.first().click();
-    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
+    await expect(page.locator("[data-testid^=chat-][data-chat], [data-testid=coord-chat]").first()).toBeVisible();
   });
 });

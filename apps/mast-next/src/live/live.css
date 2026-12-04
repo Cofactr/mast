@@ -282,3 +282,6 @@
   padding: 6px 8px 2px;
   font-size: 12px;
 }
+.mn-tab.mn-preview .cc-tabb span {
+  font-style: italic;
+}

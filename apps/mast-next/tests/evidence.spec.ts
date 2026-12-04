@@ -92,4 +92,33 @@ test.describe("flows", () => {
     await expect(page.getByTestId("evidence-pane")).toHaveAttribute("data-kind", "review");
     await expect(page.locator("[data-testid=ev-decide], [data-testid^=decide-]").first()).toHaveAttribute("href", /^mast:\/\//);
   });
+
+  test("evidence opens in one replaceable preview tab; pin keeps it; J and K move it; unpinned previews do not survive a reload", async ({
+    page,
+  }) => {
+    await open(page);
+    const ev = page.locator('[role=tab][data-pinned][id], [data-testid^="tab-evidence:"]');
+    await page.getByTestId("evidence-q-depot-ask-pr-101").first().click();
+    await expect(page.getByTestId("tab-evidence:q-depot-ask-pr-101")).toBeVisible();
+    await page.getByTestId("evidence-q-depot-ask-row-102").first().click();
+    await expect(page.getByTestId("tab-evidence:q-depot-ask-row-102")).toBeVisible();
+    await expect(page.getByTestId("tab-evidence:q-depot-ask-pr-101")).toHaveCount(0);
+    await expect(page.getByTestId("tab-evidence:q-depot-ask-row-102")).toHaveClass(/mn-preview/);
+    expect(await ev.count()).toBe(1);
+    // J moves the preview with the focused card
+    await page.getByTestId("tab-inbox").click();
+    await page.getByTestId("inbox-tab").focus();
+    const before = await page.locator('[data-testid^="tab-evidence:"]').getAttribute("data-testid");
+    await page.keyboard.press("j");
+    await expect.poll(() => page.locator('[data-testid^="tab-evidence:"]').getAttribute("data-testid")).not.toBe(before);
+    // pinning keeps it; the next evidence opens beside it
+    const id = (await page.locator('[data-testid^="tab-evidence:"]').getAttribute("data-testid"))!.replace("tab-", "");
+    await page.getByTestId(`pin-${id}`).click({ force: true });
+    await page.getByTestId("evidence-q-depot-ask-pr-105").first().click();
+    expect(await page.locator('[data-testid^="tab-evidence:"]').count()).toBe(2);
+    // only the pinned one comes back after a reload
+    await page.reload();
+    expect(await page.locator('[data-testid^="tab-evidence:"]').count()).toBe(1);
+    await expect(page.getByTestId(`tab-${id}`)).toBeVisible();
+  });
 });

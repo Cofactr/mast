@@ -133,6 +133,15 @@ export function InboxView({
   );
   const cur = rows[Math.min(sel, rows.length - 1)];
   const toggleGroup = (p: string) => ixGroups.toggle(p);
+  // J and K move the preview tab along with the focused card
+  const firstFocus = useRef(true);
+  useEffect(() => {
+    if (firstFocus.current) {
+      firstFocus.current = false;
+      return;
+    }
+    if (cur && !cur.res) tabs.movePreview(evTabId(cur.id));
+  }, [cur?.id]); // eslint-disable-line
   useEffect(() => {
     setSel((s) => Math.min(s, Math.max(0, rows.length - 1)));
   }, [rows.length]);
