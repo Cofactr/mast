@@ -32,3 +32,17 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
     let listener=tokio::net::TcpListener::bind("127.0.0.1:5181").await?;axum::serve(listener,app).await?;Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn browser_origins_are_restricted() {
+        let mut headers=HeaderMap::new();
+        assert!(origin(&headers).is_none());
+        headers.insert(header::ORIGIN,"http://localhost:5180".parse().unwrap());
+        assert!(origin(&headers).is_none());
+        headers.insert(header::ORIGIN,"http://127.0.0.1:5180".parse().unwrap());
+        assert!(origin(&headers).is_some());
+    }
+}
