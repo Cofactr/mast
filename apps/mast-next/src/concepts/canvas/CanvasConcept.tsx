@@ -194,7 +194,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     if (props.jumpRef) props.jumpRef.current = jump;
   });
   const press = (id: string, key: string) => {
-    const a = w.decisions.find((x) => x.id === id);
+    const a = w.standIn.decisions.find((x) => x.id === id);
     const o = a?.options.find((x) => x.key === key);
     if (!a || !o) return;
     const k = `${id}:${key}`;
@@ -277,7 +277,9 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
       const h = askHome(a, w);
       jump(h.project, h.wf, h.node);
     } else if (nav.level >= 3 && nav.wf && nav.node) {
-      const a = views[nav.wf].nodes[nav.node]?.ask ? w.decisions.find((x) => x.id === views[nav.wf!].nodes[nav.node!].ask) : undefined;
+      const a = views[nav.wf].nodes[nav.node]?.ask
+        ? w.standIn.decisions.find((x) => x.id === views[nav.wf!].nodes[nav.node!].ask)
+        : undefined;
       if (a && !a.res && (k === "a" || /^[1-9]$/.test(k)))
         press(a.id, k === "a" ? (a.options.find((o) => o.primary)?.key ?? a.options[0].key) : a.options[Number(k) - 1]?.key);
       else used = false;
@@ -290,7 +292,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     cy = cam.y + pan.y;
   const selWf = nav.wf;
   const selNode = selWf && nav.node ? DEFS[selWf].nodes.find((n) => n.id === nav.node) : undefined;
-  const sheetAsk = selWf && selNode ? w.decisions.find((a) => a.id === views[selWf].nodes[selNode.id].ask) : undefined;
+  const sheetAsk = selWf && selNode ? w.standIn.decisions.find((a) => a.id === views[selWf].nodes[selNode.id].ask) : undefined;
   const crumbs = [
     { t: "All projects", f: () => go({ level: 1 }) },
     ...(nav.level >= 2 ? [{ t: REGIONS.find((r) => r.id === nav.project)!.name, f: () => go({ level: 2 }) }] : []),
@@ -531,8 +533,8 @@ function Region({
   const { RW, RH } = useContext(GeoCtx);
   const st = regionStatus(r, w);
   const sel = nav.project === r.id;
-  const agents = w.chats.filter((a) => regionOf2(a.name) === r.id);
-  const loose = w.decisions.filter((a) => !a.res && !a.project && askHome(a, w).project === r.id && !askHome(a, w).node);
+  const agents = w.standIn.chats.filter((a) => regionOf2(a.name) === r.id);
+  const loose = w.standIn.decisions.filter((a) => !a.res && !a.project && askHome(a, w).project === r.id && !askHome(a, w).node);
   const label =
     st.status === "needs" ? `${st.needs} need${st.needs === 1 ? "s" : ""} you` : st.status === "working" ? `${st.live} running` : "idle";
   return (
@@ -810,7 +812,7 @@ function AgentChip({ a, verbs }: { a: import("../../world").Agent; verbs?: strin
   );
 }
 function GateBtns({ askId }: { askId: string; armed?: string | null; onPress?: (id: string, key: string) => void }) {
-  const a = useDomain().decisions.find((x) => x.id === askId) as Ask | undefined;
+  const a = useDomain().standIn.decisions.find((x) => x.id === askId) as Ask | undefined;
   if (!a || a.res) return null;
   return (
     <span className="gb">

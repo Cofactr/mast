@@ -104,7 +104,7 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
   }, [p.chapter, p.i]);
   const all = useMemo(() => {
     const out: Item[] = [];
-    for (const a of w.decisions) {
+    for (const a of w.standIn.decisions) {
       const kind = kindOf(a);
       out.push({
         id: a.id,
@@ -120,15 +120,15 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
         note: a.id === "q-merge-docs" ? "Rule allow-docs-merge did not apply: crates/ui/src/lib.rs is outside docs/." : undefined,
       });
     }
-    const relShown = chapter !== "pipeline" || w.runs["r-pipe"]?.state === "done";
-    if (relShown && w.release.restart !== "building") {
-      const pending = w.release.restart !== "ready";
+    const relShown = chapter !== "pipeline" || w.standIn.runs["r-pipe"]?.state === "done";
+    if (relShown && w.standIn.release.restart !== "building") {
+      const pending = w.standIn.release.restart !== "ready";
       out.push({
         id: "rel",
         kind: "release",
-        title: `${w.release.title} is ready to restart`,
+        title: `${w.standIn.release.title} is ready to restart`,
         sub:
-          w.release.title === "Release 124"
+          w.standIn.release.title === "Release 124"
             ? "Build, tests 2866/2866, soak CPU 12.0 vs 12.2 %, installed."
             : "Build, tests 2860/2860, soak CPU 12.1 vs 12.2 %, installed.",
         owner: "release",
@@ -146,7 +146,7 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
         res: pending ? { label: "Restart queued (simulated)", by: "you" } : undefined,
       });
     }
-    const bench = w.chats.find((a) => a.id === "a-bench");
+    const bench = w.standIn.chats.find((a) => a.id === "a-bench");
     if (!opts.noStale && chapter !== "pipeline" && bench && bench.state === "working")
       out.push({
         id: "stale-bench",
@@ -168,7 +168,7 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
         ],
         res: L.done["stale-bench"],
       });
-    const inst = w.runs["r-pipe"]?.panels.find((x) => x.k === "deck" && x.id === "p-rel");
+    const inst = w.standIn.runs["r-pipe"]?.panels.find((x) => x.k === "deck" && x.id === "p-rel");
     if (
       chapter === "pipeline" &&
       inst?.k === "deck" &&

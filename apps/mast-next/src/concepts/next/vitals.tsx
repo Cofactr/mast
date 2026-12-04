@@ -236,7 +236,7 @@ function Item({
 }
 /** Disk card: the live figure, with the history the mock world has when it has one. */
 const diskMetric = (w: Domain, gb: number): Metric => ({
-  ...(w.metrics.disk ?? {
+  ...(w.standIn.metrics.disk ?? {
     id: "disk",
     title: "Disk free",
     icon: "cube",
@@ -255,7 +255,7 @@ const cpuMetric = (w: Domain, cpu: number): Metric => ({
   hue: "cobalt",
   value: String(cpu),
   unit: "%",
-  delta: { text: `${w.chats.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
+  delta: { text: `${w.standIn.chats.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
   context: "Mast and the agent processes, on 8 cores",
   range: "20 min",
   band: [10, 45],
@@ -337,15 +337,15 @@ export function Vitals() {
   const dTone = diskGb !== null && diskGb < 50 ? "err" : "ok";
   const cpu = vitals.cpuPercent === null ? null : Math.round(vitals.cpuPercent);
   const mem = vitals.memoryUsedBytes === null ? null : (vitals.memoryUsedBytes / 1e9).toFixed(1);
-  const relDeck = w.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel");
-  const relRunning = relDeck?.k === "deck" && w.runs["r-pipe"].state !== "done" ? relDeck : null;
-  const building = w.release.restart === "building";
+  const relDeck = w.standIn.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel");
+  const relRunning = relDeck?.k === "deck" && w.standIn.runs["r-pipe"].state !== "done" ? relDeck : null;
+  const building = w.standIn.release.restart === "building";
   const job = building
     ? {
-        name: w.release.title,
-        steps: w.release.steps,
+        name: w.standIn.release.title,
+        steps: w.standIn.release.steps,
         base: 2 * 60 + 10,
-        note: w.release.steps.find((x) => x.state === "running")?.title ?? "Release",
+        note: w.standIn.release.steps.find((x) => x.state === "running")?.title ?? "Release",
       }
     : relRunning
       ? {

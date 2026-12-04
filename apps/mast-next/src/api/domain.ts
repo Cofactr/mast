@@ -3,35 +3,183 @@
  * this and nothing else: no `useWorld`, no mock "extras", no thin view for a bridge without detail. The synthetic world is one
  * implementation of it, for the walkthrough only. Mast Next's own store will be the other.
  *
- * Names follow Mast Next's domain (chats, decisions, items), not the prototype's (agents, asks). The record shapes are the prototype's
- * today and are meant to be aligned to the record and view types of crates/next-core when they are published; each group below says who
- * reads it, from the inventory in DOMAIN.md.
+ * Two parts. `core` is Mast Next's own model, field for field as crates/next-core/src/model.rs publishes it (branch next-core at
+ * 18f5195e4): the plan generates these TypeScript types from the Rust ones later, so names and shapes here must not drift from them.
+ * `standIn` holds the records the screens still need that the model does not have. Each one is listed in DOMAIN.md under "Gaps". It is
+ * stand-in data, and it shrinks as the model grows; nothing in it is a promise about the model.
  */
 import { useSyncExternalStore } from "react";
-import type { Agent, Ask, Banner, DeckStep, Ev, Metric, Run } from "../world";
+import type { Agent, Ask as WorldAsk, Banner, DeckStep, Ev, Metric, Run as WorldRun } from "../world";
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
 import type { RegionDef } from "../concepts/canvas/layout";
 import type { DFile } from "../concepts/common/data";
+import type { Definition, Layout } from "../workflow/index";
 
-/** Records: the prototype's shapes under domain names. */
+/* ---------- core: crates/next-core/src/model.rs, field for field ---------- */
+export interface Project {
+  id: string;
+  name: string;
+  workflowId: string;
+}
+export interface Workflow {
+  id: string;
+  name: string;
+}
+export interface WorkflowVersion {
+  id: string;
+  workflowId: string;
+  definition: Definition;
+  layout: Layout | null;
+}
+export type TicketStatus = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
+/** Tickets are flat: a dependency list and no parent. */
+export interface Ticket {
+  id: string;
+  projectId: string;
+  title: string;
+  nodeId: string | null;
+  group: string;
+  status: TicketStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface TicketDependency {
+  ticketId: string;
+  dependsOnTicketId: string;
+}
+export interface Run {
+  id: string;
+  projectId: string;
+  ticketId: string | null;
+  workflowVersionId: string;
+  title: string;
+  state: string;
+  currentNode: string | null;
+}
+export interface ChatRef {
+  chatId: string;
+}
+export interface NodeExecution {
+  id: string;
+  runId: string;
+  nodeId: string;
+  state: string;
+  chat: ChatRef | null;
+}
+export interface AskOption {
+  key: string;
+  label: string;
+  danger: boolean;
+  primary: boolean;
+}
+export interface AskResolution {
+  key: string;
+  label: string;
+  by: string;
+}
+export interface Ask {
+  id: string;
+  projectId: string;
+  ticketId: string | null;
+  runId: string | null;
+  nodeId: string | null;
+  kind: string;
+  title: string;
+  detail: string;
+  options: AskOption[];
+  resolution: AskResolution | null;
+}
+export interface Evidence {
+  id: string;
+  projectId: string;
+  ticketId: string | null;
+  kind: string;
+  title: string;
+  content: string;
+}
+export interface ReviewComment {
+  id: string;
+  author: string;
+  text: string;
+}
+export interface Review {
+  id: string;
+  projectId: string;
+  ticketId: string | null;
+  state: string;
+  title: string;
+  comments: ReviewComment[];
+}
+export interface Event {
+  id: string;
+  projectId: string;
+  kind: string;
+  text: string;
+  timestamp: string;
+}
+export interface BoardColumn {
+  label: string;
+  tickets: Ticket[];
+}
+export interface BoardView {
+  projectId: string;
+  columns: BoardColumn[];
+}
+export interface InboxGroup {
+  projectId: string;
+  asks: Ask[];
+}
+export interface InboxView {
+  groups: InboxGroup[];
+}
+export interface MapProject {
+  project: Project;
+  ticketCount: number;
+  openAskCount: number;
+  runningCount: number;
+}
+export interface MapView {
+  projects: MapProject[];
+}
+export interface ProjectSnapshot {
+  revision: number;
+  project: Project;
+  workflows: Workflow[];
+  workflowVersions: WorkflowVersion[];
+  tickets: Ticket[];
+  dependencies: TicketDependency[];
+  runs: Run[];
+  nodeExecutions: NodeExecution[];
+  asks: Ask[];
+  evidence: Evidence[];
+  reviews: Review[];
+  events: Event[];
+  board: BoardView;
+}
+export interface GlobalSnapshot {
+  revision: number;
+  map: MapView;
+  inbox: InboxView;
+}
+
+/* ---------- stand-in: what the screens read that the model does not have yet (see DOMAIN.md, Gaps) ---------- */
 export type ChatRecord = Agent;
-export type DecisionRecord = Ask;
-export type RunRecord = Run;
+export type DecisionRecord = WorldAsk;
+export type RunRecord = WorldRun;
 export type MetricRecord = Metric;
 export type ActivityEvent = Ev;
 export type ReleaseStep = DeckStep;
 export type ItemRecord = ItemSeed;
 export type WorkflowFile = WfFile;
 export type CanvasRegion = RegionDef;
-
 export interface ReleaseRecord {
   id: string;
   title: string;
   steps: ReleaseStep[];
   restart: "ready" | "pending" | "building";
 }
-export interface ProjectRecord {
+export interface ProjectMeta {
   id: string;
   name: string;
   /** The workflow document this project's board, lanes and views are drawn from, and the library workflow it was copied from. */
@@ -39,11 +187,10 @@ export interface ProjectRecord {
   preset: string;
   /** Prefix for item ids ("DEP"), or a lane name when there is no tracker id. */
   idPrefix: string;
-  /** Set in the walkthrough: the project has been started or planned. */
   started?: boolean;
   planned?: boolean;
 }
-/** What a decision's Evidence screen shows beyond the decision itself. Read by evidence/Evidence.tsx, Review.tsx and the Inbox. */
+/** What a decision's Evidence screen shows beyond the decision itself: structured, where the model keeps one `content` string. */
 export interface EvidenceRecord {
   decisionId: string;
   diff?: DFile[];
@@ -56,19 +203,15 @@ export interface EvidenceRecord {
   findings?: { id: string; file: string; line: number; text: string; real: boolean }[];
   planSteps?: string[];
 }
-/** A workflow in a space's library, the versions it has, and where it is used. Read by lib/LibraryUi.tsx and the project setup screens. */
 export interface LibraryWorkflow {
   id: string;
   space: string;
   name: string;
   label: string;
-  /** The preset or workflow it was made from. */
   from: string;
   skills: string[];
-  /** Latest version number, and the first one in this library. */
   latest: number;
   first: number;
-  /** Version -> file. */
   versions: Record<number, WorkflowFile>;
   usedBy: string[];
 }
@@ -82,8 +225,27 @@ export interface Trigger {
 export interface SpaceRecord {
   id: string;
   name: string;
-  /** Standing approval rules of the space. */
   rules: { id: string; text: string }[];
+}
+export interface StandIn {
+  spaces: SpaceRecord[];
+  projectMeta: ProjectMeta[];
+  /** Items by project id, as the prototype keeps them: step, flags, dependency, PR, asks, side-gate question. */
+  items: Record<string, ItemRecord[]>;
+  /** Project workflows as files, by document name. */
+  workflows: Record<string, WorkflowFile>;
+  library: { workflows: LibraryWorkflow[]; triggers: Trigger[]; links: Record<string, { workflow: string; version: number }> };
+  chats: ChatRecord[];
+  decisions: DecisionRecord[];
+  runs: Record<string, RunRecord>;
+  events: ActivityEvent[];
+  metrics: Record<string, MetricRecord>;
+  release: ReleaseRecord;
+  banner: Banner | null;
+  approvalRules: { id: string; text: string }[];
+  canvas: { regions: CanvasRegion[]; size: { w: number; h: number } };
+  /** The evidence behind one decision, structured; null when it has none. */
+  evidence(decisionId: string): EvidenceRecord | null;
 }
 
 export interface Domain {
@@ -91,39 +253,14 @@ export interface Domain {
   readonly source: "stand-in" | "next";
   /** The time everything is shown relative to, in milliseconds. */
   readonly now: number;
-
-  // Work: what exists. Read by NextApp, the canvas map, the project hub, the Board and the lanes.
-  spaces: SpaceRecord[];
-  projects: ProjectRecord[];
-  /** Standing approval rules the user added. */
-  approvalRules: { id: string; text: string }[];
-  /** Items by project id. */
-  items: Record<string, ItemRecord[]>;
-  /** Project workflows by document name. */
-  workflows: Record<string, WorkflowFile>;
-  library: { workflows: LibraryWorkflow[]; triggers: Trigger[]; links: Record<string, { workflow: string; version: number }> };
-
-  // Chats and decisions. Read by the Inbox, chats, vitals, ⌘K, the canvas and the lanes.
-  chats: ChatRecord[];
-  decisions: DecisionRecord[];
-
-  // Runs and activity. Read by the workflow lanes, the canvas and vitals.
-  runs: Record<string, RunRecord>;
-  events: ActivityEvent[];
-  metrics: Record<string, MetricRecord>;
-  release: ReleaseRecord;
-  banner: Banner | null;
-
-  // The canvas map: regions, where each workflow sits, and the drawn workflows.
-  canvas: { regions: CanvasRegion[]; size: { w: number; h: number } };
-
-  /** The evidence behind one decision; null when it has none. */
-  evidence(decisionId: string): EvidenceRecord | null;
+  /** Mast Next's model: the map and the inbox across projects, and each project's snapshot. */
+  core: { global: GlobalSnapshot; projects: Record<string, ProjectSnapshot> };
+  standIn: StandIn;
 }
 
 /** What the screens can change. Every change goes through the store, never into the records. */
 export interface DomainActions {
-  /** Answer a decision with one of its options. */
+  /** Answer an ask with one of its options. */
   resolveDecision(id: string, optionKey: string, by: string): void;
   startProject(id: string): void;
   planProject(id: string): void;
@@ -167,24 +304,24 @@ export const domainActions = (): DomainActions => need().actions;
 export const domainNow = (): Domain => need().get();
 
 /** Decisions still waiting for an answer. */
-export const openDecisions = (d: Domain) => d.decisions.filter((a) => !a.res);
+export const openDecisions = (d: Domain) => d.standIn.decisions.filter((a) => !a.res);
 /** The one-line state of everything: counts and the lamp. Read by the header, vitals and the chat cards. */
 export function summary(d: Domain, win?: 1 | 2) {
-  const ag = win ? d.chats.filter((a) => a.win === win) : d.chats;
+  const ag = win ? d.standIn.chats.filter((a) => a.win === win) : d.standIn.chats;
   const working = ag.filter((a) => a.state !== "idle").length;
   const asks = openDecisions(d).length;
   const err = ag.some((a) => a.state === "error");
-  const disk = d.metrics.disk?.value;
+  const disk = d.standIn.metrics.disk?.value;
   const lamp: "error" | "needs" | "ready" | "working" | "idle" = err
     ? "error"
     : asks
       ? "needs"
-      : d.release.restart === "ready"
+      : d.standIn.release.restart === "ready"
         ? "ready"
         : working
           ? "working"
           : "idle";
-  return { total: ag.length, working, asks, disk, lamp, release: d.release.restart };
+  return { total: ag.length, working, asks, disk, lamp, release: d.standIn.release.restart };
 }
 /** One project's record, with its started and planned state. */
-export const projectOf = (d: Domain, id: string) => d.projects.find((p) => p.id === id);
+export const projectOf = (d: Domain, id: string) => d.standIn.projectMeta.find((p) => p.id === id);

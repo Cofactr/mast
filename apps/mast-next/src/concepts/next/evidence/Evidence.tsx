@@ -15,7 +15,7 @@ import { LinkedReview } from "../review/LinkedReview";
 
 export const evTabId = (id: string) => `evidence:${id}`;
 export function evTitle(w: Domain, id: string): string | null {
-  const a = w.decisions.find((x) => x.id === id);
+  const a = w.standIn.decisions.find((x) => x.id === id);
   if (!a && id !== "rel") return null;
   return `${EV_TAB[evKind(a, id)]} · ${a?.ticket ?? a?.owner ?? "Mast"}`;
 }
@@ -64,7 +64,7 @@ function Decide({ a }: { a: Ask }) {
 export function EvidencePane({ id }: { id: string }) {
   const [picked, setPicked] = useState<string[]>(FINDINGS.filter((x) => x.real).map((x) => x.id));
   const w = useDomain();
-  const a = w.decisions.find((x) => x.id === id);
+  const a = w.standIn.decisions.find((x) => x.id === id);
   const kind: EvKind = evKind(a, id);
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
@@ -85,7 +85,7 @@ export function EvidencePane({ id }: { id: string }) {
     );
   if (a?.cat === "review" && !(a.inputs ?? []).includes("theirpr")) return <Review key={id} ask={a} close={close} kind={kind} />;
   const ticket = a?.ticket ?? a?.owner ?? "Mast";
-  const head = a?.title ?? `${w.release.title} is ready to restart`;
+  const head = a?.title ?? `${w.standIn.release.title} is ready to restart`;
   const seed = a?.project && a.ticket ? itemOf(w, a.project, a.ticket) : undefined;
   const ui = !!seed?.flags?.ui;
   const handled = has("options") || has("notes") || (has("theirpr") && a?.step === "pick-findings");
@@ -324,7 +324,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("disk") && a && (
           <Sec title="Disk free" id="ev-disk">
             <div className="mn-evm">
-              <MetricCard m={w.metrics.disk} />
+              <MetricCard m={w.standIn.metrics.disk} />
             </div>
             <p>{a.detail}</p>
           </Sec>
@@ -340,16 +340,16 @@ export function EvidencePane({ id }: { id: string }) {
                 </ul>
               </Sec>
             )}
-            {(w.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).length > 0 && (
+            {(w.standIn.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).length > 0 && (
               <Sec title="Latest from the chat" id="ev-chat">
-                {(w.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).slice(-2).map((line, i) => (
+                {(w.standIn.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).slice(-2).map((line, i) => (
                   <p key={i}>{line}</p>
                 ))}
               </Sec>
             )}
             <Sec title="Recent activity" id="ev-activity">
               <ul className="mn-evlist">
-                {w.events
+                {w.standIn.events
                   .filter((e) => e.text.includes(a.owner))
                   .slice(0, 3)
                   .map((e) => `${e.t} ${e.text}`)
@@ -363,17 +363,17 @@ export function EvidencePane({ id }: { id: string }) {
         )}
         {has("notes") && (
           <>
-            <Sec title={`${w.release.title}: what changed`} id="ev-notes">
+            <Sec title={`${w.standIn.release.title}: what changed`} id="ev-notes">
               <ul className="mn-evlist">
-                {(RELEASE_NOTES[w.release.title] ?? ["Small fixes."]).map((n) => (
+                {(RELEASE_NOTES[w.standIn.release.title] ?? ["Small fixes."]).map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
             </Sec>
             <Sec title="Build, tests, soak, install" id="ev-deck">
-              <Deck title={w.release.title} steps={w.release.steps} />
+              <Deck title={w.standIn.release.title} steps={w.standIn.release.steps} />
             </Sec>
-            {a ? null : w.release.restart === "ready" ? (
+            {a ? null : w.standIn.release.restart === "ready" ? (
               <div className="mn-evact">
                 <DecideLink askId="rel" className="btn primary" testid="ev-decide" full />
               </div>

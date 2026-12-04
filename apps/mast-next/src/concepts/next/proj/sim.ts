@@ -70,10 +70,10 @@ const n3 = (id: string) => {
 };
 export const askId = (pid: string, item: string, step: string, round = 1) =>
   `q-${PROJECTS[pid].idp}-${step}-${n3(item)}${round > 1 ? `-${round}` : ""}`;
-const get = (w: Domain, id: string) => w.decisions.find((a) => a.id === id);
+const get = (w: Domain, id: string) => w.standIn.decisions.find((a) => a.id === id);
 const idOf = (pid: string, seed: ItemSeed, step: string, round = 1) =>
   (round === 1 && seed.ask?.[step]) || askId(pid, seed.id, step, round);
-export const seedsOf = (w: Domain, pid: string) => w.items[pid] ?? [];
+export const seedsOf = (w: Domain, pid: string) => w.standIn.items[pid] ?? [];
 export const itemOf = (w: Domain, pid: string, id: string) => (PROJECTS[pid] ? seedsOf(w, pid).find((s) => s.id === id) : undefined);
 const resolveInputs = (M: Model, step: Step) =>
   (step.node.inputs ?? []).map((i) => (i === "work" ? (M.body.slice(0, step.idx).some((s) => s.node.makes) ? "pr" : "branch") : i));
@@ -332,7 +332,7 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
         cells[c.id] = {
           state: "working",
           text: st.fixing
-            ? `Fixing ${w.decisions.find((a) => a.project === pid && a.ticket === seed.id && a.res?.key === "changes" && a.reviewComments)?.reviewComments?.length ?? ""} comments (round ${st.fixing} of 3)`.replace(
+            ? `Fixing ${w.standIn.decisions.find((a) => a.project === pid && a.ticket === seed.id && a.res?.key === "changes" && a.reviewComments)?.reviewComments?.length ?? ""} comments (round ${st.fixing} of 3)`.replace(
                 "Fixing  comments",
                 "Fixing comments",
               )
@@ -380,7 +380,7 @@ export function project(w: Domain, pid = "depot"): Project {
   const gateCol = M.body.find((s) => s.node.when && s.node.board);
   const withFlag = tickets.filter((t) => flag && t.flags[flag]);
   const designDone = gateCol ? withFlag.filter((t) => t.cells[gateCol.id]?.state === "done").length : 0;
-  const need = w.decisions.filter((a) => !a.res && a.project === pid).length;
+  const need = w.standIn.decisions.filter((a) => !a.res && a.project === pid).length;
   const hasPre = M.pre.length > 0 && pid !== "mast";
   const planned = !hasPre || pid === "depot" || !!projectOf(w, pid)?.planned;
   const started = pid !== "quotes" || !!projectOf(w, "quotes")?.started;
@@ -443,7 +443,7 @@ export const groupLabel = (p: Project, id: string) => p.groups.find((g) => g.id 
 /** After the workflow is edited, the open asks of generated items follow the new file: their title and what their evidence shows. */
 export function refreshedAsks(w: Domain): { id: string; title: string; inputs: string[] }[] {
   const out: { id: string; title: string; inputs: string[] }[] = [];
-  for (const a of w.decisions) {
+  for (const a of w.standIn.decisions) {
     if (a.res || !a.project || !a.step || !a.ticket || !PROJECTS[a.project]) continue;
     const seed = itemOf(w, a.project, a.ticket);
     if (!seed || a.id !== askId(a.project, a.ticket, a.step, a.round ?? 1)) continue;

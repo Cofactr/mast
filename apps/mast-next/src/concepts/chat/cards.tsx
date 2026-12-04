@@ -17,19 +17,19 @@ export function Card({ c, w, onWalk }: { c: CardRef; w: Domain; onWalk: () => vo
     case "status":
       return <StatusCard w={w} />;
     case "metric":
-      return w.metrics[c.ref ?? ""] ? (
+      return w.standIn.metrics[c.ref ?? ""] ? (
         <div className="cx-metric">
-          <MetricCard m={w.metrics[c.ref ?? ""]} />
+          <MetricCard m={w.standIn.metrics[c.ref ?? ""]} />
         </div>
       ) : null;
     case "deck": {
       const steps =
         c.ref === "pipe"
-          ? (w.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel") as { steps: never[] } | undefined)?.steps
-          : w.release.steps;
+          ? (w.standIn.runs["r-pipe"]?.panels.find((p) => p.k === "deck" && p.id === "p-rel") as { steps: never[] } | undefined)?.steps
+          : w.standIn.release.steps;
       return steps ? (
         <div className="cx-deck">
-          <Deck title={c.ref === "pipe" ? "Release 123" : w.release.title} steps={steps} />
+          <Deck title={c.ref === "pipe" ? "Release 123" : w.standIn.release.title} steps={steps} />
         </div>
       ) : null;
     }
@@ -49,8 +49,8 @@ export function Card({ c, w, onWalk }: { c: CardRef; w: Domain; onWalk: () => vo
 }
 function StatusCard({ w }: { w: Domain }) {
   const s = summary(w);
-  const idle = w.chats.filter((a) => a.state === "idle").length;
-  const waiting = w.chats.filter((a) => a.state === "waiting").length;
+  const idle = w.standIn.chats.filter((a) => a.state === "idle").length;
+  const waiting = w.standIn.chats.filter((a) => a.state === "waiting").length;
   return (
     <section className="cx-card cx-status" data-testid="card-status">
       <header>
@@ -98,9 +98,9 @@ function WorkersCard({ w }: { w: Domain }) {
     <section className="cx-card" data-testid="card-workers">
       <header>
         <b>Workers</b>
-        {chip(`${w.chats.filter((a) => a.state === "working").length} working`, "run")}
+        {chip(`${w.standIn.chats.filter((a) => a.state === "working").length} working`, "run")}
       </header>
-      {w.chats.map((a) => (
+      {w.standIn.chats.map((a) => (
         <div key={a.id} className="cx-wr">
           <span className="cx-wn">{a.name}</span>
           {a.state === "working" ? <VerbPill verbs={a.verb} hue={a.hue} still /> : <span className={`cx-st ${a.state}`}>{a.verb}</span>}
@@ -121,10 +121,10 @@ function Questions({ ids, w, walk }: { ids: string[]; w: Domain; walk?: () => vo
     <section className="cx-card" data-testid="card-questions">
       <header>
         <b>{walk ? "Review" : "Needs you"}</b>
-        <small>{ids.filter((i) => w.decisions.find((a) => a.id === i && !a.res)).length} open</small>
+        <small>{ids.filter((i) => w.standIn.decisions.find((a) => a.id === i && !a.res)).length} open</small>
       </header>
       {ids.slice(0, 3).map((id) => {
-        const a = w.decisions.find((x) => x.id === id);
+        const a = w.standIn.decisions.find((x) => x.id === id);
         if (!a) return null;
         return (
           <div key={id} className="cx-q" data-ask={id} data-testid={`ask-${id}`}>
@@ -157,7 +157,7 @@ function Questions({ ids, w, walk }: { ids: string[]; w: Domain; walk?: () => vo
   );
 }
 function Report({ w, id }: { w: Domain; id: string }) {
-  const a = w.chats.find((x) => x.id === id);
+  const a = w.standIn.chats.find((x) => x.id === id);
   if (!a) return null;
   return (
     <section className="cx-card" data-testid="card-report">

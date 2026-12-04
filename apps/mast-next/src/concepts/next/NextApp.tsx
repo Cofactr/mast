@@ -44,7 +44,7 @@ function EventTail({ w }: { w: Domain }) {
   return (
     <div className="mn-tail" data-testid="event-tail" aria-label="Recent events">
       <b>Events</b>
-      {w.events.slice(0, 8).map((e) => (
+      {w.standIn.events.slice(0, 8).map((e) => (
         <span key={e.id} className={`ev ${e.kind}`}>
           <time>{e.t}</time>
           {e.text}
@@ -240,7 +240,8 @@ export default function NextApp() {
       e.preventDefault();
       return;
     }
-    if (e.defaultPrevented || (tab.startsWith("evidence:") && w.decisions.find((a) => a.id === tab.slice(9))?.cat === "review")) return;
+    if (e.defaultPrevented || (tab.startsWith("evidence:") && w.standIn.decisions.find((a) => a.id === tab.slice(9))?.cat === "review"))
+      return;
     const t = e.target as HTMLElement;
     if (t.matches?.("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
@@ -561,7 +562,7 @@ export default function NextApp() {
       </div>
       {L.eventTail && <EventTail w={w} />}
       <footer className="mn-foot" data-testid="shortcuts">
-        {tab.startsWith("evidence:") && w.decisions.find((a) => a.id === tab.slice(9))?.cat === "review" ? (
+        {tab.startsWith("evidence:") && w.standIn.decisions.find((a) => a.id === tab.slice(9))?.cat === "review" ? (
           <>
             <span>J / K Next / previous file</span>
             <span>N / P Next / previous comment</span>

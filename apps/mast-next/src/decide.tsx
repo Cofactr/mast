@@ -4,12 +4,12 @@ import { domainNow } from "./api/domain";
 /** Mast Next is read-only in v1: a decision is made in Mast itself. This builds the deep link for an ask. */
 export function chatIdForAsk(askId: string): string | undefined {
   const w = domainNow();
-  const a = w.decisions.find((x) => x.id === askId);
+  const a = w.standIn.decisions.find((x) => x.id === askId);
   if (!a) return undefined;
-  const byName = w.chats.find((x) => x.name === a.owner || x.id === a.owner);
+  const byName = w.standIn.chats.find((x) => x.name === a.owner || x.id === a.owner);
   if (byName) return byName.id;
   if (a.project) return `orch-${a.project}`;
-  return w.chats[0]?.id;
+  return w.standIn.chats[0]?.id;
 }
 /** The link that opens a decision in Mast. From the bridge it is the engine's own deep link, or null when none is available. */
 export const mastLink = (askId: string): string | null => {
@@ -22,7 +22,7 @@ export const mastLink = (askId: string): string | null => {
 /** What the decision asks of you, as a verb: "Merge", "Review", "Answer", "Decide". "in Mast" is said once, on the focused card. */
 export function verbFor(askId: string): string {
   const d = bridge.get().snapshot.decisions.find((x) => x.id === askId);
-  const a = domainNow().decisions.find((x) => x.id === askId);
+  const a = domainNow().standIn.decisions.find((x) => x.id === askId);
   const text = a?.title ?? d?.text ?? "";
   const ids = d?.options.map((o) => o.id) ?? [];
   if (a?.kind === "Ready to merge" || /^Ready to merge/i.test(text)) return "Merge";

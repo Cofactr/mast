@@ -16,13 +16,13 @@ export function chatInfo(id: string, w: Domain): { name: string; dot: Dot } | nu
       name: o.name,
       dot: project(w, o.project).need > 0 ? "waiting" : o.project === "quotes" && !projectOf(w, "quotes")?.started ? "idle" : "working",
     };
-  const a = w.chats.find((x) => x.id === id);
+  const a = w.standIn.chats.find((x) => x.id === id);
   if (!a) return null;
   return { name: a.name, dot: a.state === "working" ? "working" : a.state === "needs" || a.state === "waiting" ? "waiting" : "idle" };
 }
 /** The chat an inbox item belongs to: its owning agent, the project orchestrator, or Mast Dev. */
 export function chatForOwner(owner: string, w: Domain): string {
-  const a = w.chats.find((x) => x.name === owner || x.id === owner);
+  const a = w.standIn.chats.find((x) => x.name === owner || x.id === owner);
   if (a) return a.id;
   if (/^DEP-|^Depot/i.test(owner)) return "orch-depot";
   if (/^QTE-|^Supplier/i.test(owner)) return "orch-quotes";
@@ -31,7 +31,7 @@ export function chatForOwner(owner: string, w: Domain): string {
 
 function OrchStatus({ w, pid, onOpenAsk }: { w: Domain; pid: string; onOpenAsk: (id: string) => void }) {
   const p = project(w, pid);
-  const needs = w.decisions.filter((a) => !a.res && a.project === pid);
+  const needs = w.standIn.decisions.filter((a) => !a.res && a.project === pid);
   const planned = pid === "depot" || !!projectOf(w, pid)?.planned;
   const started = pid === "depot" || !!projectOf(w, pid)?.started;
   return (
@@ -55,11 +55,11 @@ function OrchStatus({ w, pid, onOpenAsk }: { w: Domain; pid: string; onOpenAsk: 
 export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: string) => void }) {
   const w = useDomain();
   const info = chatInfo(id, w);
-  const a = w.chats.find((x) => x.id === id);
+  const a = w.standIn.chats.find((x) => x.id === id);
   const orch = ORCHESTRATORS.find((x) => x.id === id);
   const seed = useMemo<Msg[]>(() => {
     if (orch) {
-      const ids = w.decisions.filter((q) => !q.res && q.project === orch.project).map((q) => q.id);
+      const ids = w.standIn.decisions.filter((q) => !q.res && q.project === orch.project).map((q) => q.id);
       const cards: CardRef[] = ids.length ? [{ k: "questions", ref: ids.join(",") }] : [];
       return [
         {
@@ -75,14 +75,14 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
     const cards: CardRef[] = [];
     if (a.ask) cards.push({ k: "questions", ref: a.ask });
     cards.push({ k: "report", ref: a.id });
-    const recent = w.events
+    const recent = w.standIn.events
       .filter((e) => e.text.includes(a.name))
       .slice(0, 3)
       .map((e) => `${e.t} ${e.text}`);
     return [
       { id: -1, who: "agent", text: `${a.verb}${a.sub ? ` · ${a.sub}` : ""}`, cards, log: recent.length ? recent : ["read agent state"] },
     ];
-  }, [id, a?.state, a?.verb, a?.ask, w.decisions.length, w.events.length]); // eslint-disable-line
+  }, [id, a?.state, a?.verb, a?.ask, w.standIn.decisions.length, w.standIn.events.length]); // eslint-disable-line
   if (a?.bare) return <LiveChat id={id} />;
   if (!info)
     return (

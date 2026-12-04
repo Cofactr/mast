@@ -125,11 +125,11 @@ const base = (def: WorkflowDef, ns: Record<string, NS>, extra: Partial<WfView> =
 });
 export function wfView(id: string, w: Domain): WfView {
   const def = DEFS[id];
-  const ag = (i: string) => w.chats.find((a) => a.id === i);
-  const ask = (i: string) => w.decisions.find((a) => a.id === i);
+  const ag = (i: string) => w.standIn.chats.find((a) => a.id === i);
+  const ask = (i: string) => w.standIn.decisions.find((a) => a.id === i);
   if (id === "pipeline") {
-    const run = w.runs["r-pipe"] ??
-      w.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
+    const run = w.standIn.runs["r-pipe"] ??
+      w.standIn.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
     const v = base(
       def,
       { ...run.ns },
@@ -138,7 +138,7 @@ export function wfView(id: string, w: Domain): WfView {
     for (const n of def.nodes) {
       const nv = v.nodes[n.id];
       nv.panels = run.panels.filter((p) => p.node === n.id);
-      nv.agent = w.chats.find((a) => a.node === n.id);
+      nv.agent = w.standIn.chats.find((a) => a.node === n.id);
       const g = nv.panels.find((p) => p.k === "gate");
       if (g?.k === "gate" && ask(g.ask)) nv.ask = g.ask;
       if (n.id === "review" && run.ns.review === "waiting") {
@@ -238,7 +238,7 @@ export function wfView(id: string, w: Domain): WfView {
     return base(
       def,
       { t: "done", chk: "done", clean: "pending", end: "pending" },
-      { runTitle: `last check 14:10 · ${w.metrics.disk?.value ?? "?"} GB free` },
+      { runTitle: `last check 14:10 · ${w.standIn.metrics.disk?.value ?? "?"} GB free` },
     );
   if (id === "link-check")
     return base(
@@ -263,7 +263,7 @@ export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node
   return { project: /bench/.test(a.owner) ? "bench" : /docs|d6|fix/.test(a.owner) ? "mast" : "nextgen" };
 }
 export function regionStatus(r: RegionDef, w: Domain) {
-  const asks = w.decisions.filter((a) => !a.res && askHome(a, w).project === r.id).length;
+  const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id).length;
   const live = r.wfs.filter((x) => wfView(x.id, w).live).length;
   return { needs: asks, live, status: (asks ? "needs" : live ? "working" : "idle") as "needs" | "working" | "idle" };
 }

@@ -81,9 +81,9 @@ export function Context({ it, w }: { it: Item; w: ReturnType<typeof useItems>["w
       {it.kind === "review" && (
         <>
           <Diff files={round2 ? DIFF_R2 : DIFF_R1} />
-          {w.metrics["run-tests"] && (
+          {w.standIn.metrics["run-tests"] && (
             <div className="ix-mini">
-              <MetricCard m={w.metrics["run-tests"]} />
+              <MetricCard m={w.standIn.metrics["run-tests"]} />
             </div>
           )}
           <Excerpt lines={round2 ? [{ who: "agent", text: "Renamed pick() to next_tab(). Tests 2860/2860." }] : EXCERPT_IMPL.slice(0, 1)} />
@@ -106,7 +106,7 @@ export function Context({ it, w }: { it: Item; w: ReturnType<typeof useItems>["w
         <>
           <Diff files={DIFF_R1.slice(2)} />
           <div className="ix-mini">
-            <MetricCard m={w.metrics.tests} />
+            <MetricCard m={w.standIn.metrics.tests} />
           </div>
         </>
       )}
@@ -128,14 +128,14 @@ export function Context({ it, w }: { it: Item; w: ReturnType<typeof useItems>["w
       {it.kind === "failure" && (
         <>
           <div className="ix-mini">
-            <MetricCard m={w.metrics.disk} />
+            <MetricCard m={w.standIn.metrics.disk} />
           </div>
           <p className="ix-plain">Stopped by the disk guard at 50 GB free. 91 of 120 recordings were kept. Nothing was deleted.</p>
         </>
       )}
       {it.kind === "release" && (
         <>
-          <Deck title={w.release.title} steps={w.release.steps} />
+          <Deck title={w.standIn.release.title} steps={w.standIn.release.steps} />
           <BA />
         </>
       )}

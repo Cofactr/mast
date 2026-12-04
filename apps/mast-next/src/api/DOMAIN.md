@@ -29,3 +29,41 @@ constants. Nothing here has been checked against Mast Next's own records yet.
 - `live = !hasWorkflows` in `NextApp.tsx`, and `src/live/*` (the thin views over the contract).
 - `getExtras` and `toViewModel` in `src/api/`.
 - The synthetic world stays, as `createSyntheticDomain`, for the walkthrough only.
+
+## Alignment with the model (crates/next-core/src/model.rs at 18f5195e4)
+
+`domain.ts` has two parts. `core` is the model, field for field: Project, Workflow, WorkflowVersion, Ticket, TicketDependency, Run,
+NodeExecution, Ask (AskOption, AskResolution), Evidence, Review (ReviewComment), Event, ChatRef, and the views BoardView, InboxView,
+MapView, ProjectSnapshot, GlobalSnapshot. `standIn` is what the screens still read that the model lacks. The synthetic world builds both;
+the stand-in side shrinks as the model grows. Stand-in data only.
+
+## Gaps: what a screen needs that the model does not have
+
+Do not invent these in the UI. Each needs a decision from the model's owner.
+
+1. **Chat.** `ChatRef` is only `{ chatId }`. Screens show a chat's name, state (working, waiting, needs, idle, error), verb, model, tools,
+   subagents, started, call count and the ask it waits on. Without a chat record the Inbox grouping, the canvas "working" dots, vitals and
+   the chat tabs have nothing to read.
+2. **Ask detail.** The model's `Ask` has no owner (which chat or role raised it), no age or raised-at time, no `rule` (the approval rule
+   that auto-answered it), no `destructive` flag, no round number for repeated reviews, no `inputs` (which evidence panels to show) and no
+   batch label. `kind` is a free string; the screens use "Question", "Approval" and "Ready to merge" and a category (review, choose, row,
+   pr, plan, merge, docs).
+3. **Ticket detail.** `Ticket` now has `status`, `createdAt` and `updatedAt`; it still has no flags (for example "has a UI"), no PR number and no side-gate question with
+   options. Dependencies are covered by `TicketDependency`.
+4. **Run detail.** `Run` has no started or elapsed time, no loop counters and no panels (agent summary, gate, review round, release deck,
+   metrics, note) that the lanes draw per node. `NodeExecution` covers per-node state; its states are free strings.
+5. **Evidence structure.** `Evidence` has one `content` string. The screens draw diffs, test and CI tables, decision-sheet rows, release
+   notes, findings and plan steps. Either `content` is defined per `kind` as JSON, or the model gets typed variants.
+6. **Review detail.** `ReviewComment` has no file, line or side. Review rounds and the reviewer and position (before or after the PR) come
+   from the workflow today.
+7. **Project meta.** `Project` has no preset or source workflow, no ticket-id prefix, no started or planned state, and no space.
+8. **Spaces and rules.** No Space record and no approval rules.
+9. **Workflow library.** `Workflow` and `WorkflowVersion` cover versions, but not the library's spaces, skills, "used by" links between
+   projects and library versions, or triggers (the screens show "When I am asked to review on GitHub, start Review someone's PR").
+10. **Canvas map.** No region records (name, subtitle, position, size) and no position of a project or workflow on the map. `Layout` is
+    per workflow only.
+11. **Events.** `Event.projectId` is required; release-level and machine-level events have no project. `timestamp` is a string.
+12. **Vitals.** Metrics (disk, tests pass rate, soak CPU, tokens), the release deck and its restart state, and a banner have no records.
+    They look like machine and release state of Mast itself, not of a project.
+13. **Board.** `BoardView` columns are `{ label, tickets }`. The screens also need the column's node, the done column folded, an "Other"
+    column and per-column decision counts. These are derivable from tickets, asks and the workflow, so they may not need new fields.

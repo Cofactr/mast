@@ -21,7 +21,8 @@ export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArg
     const cards: CardRef[] = [];
     if (ask && !ask.res) cards.push({ k: "questions", ref: ask.id });
     if (agent) cards.push({ k: "report", ref: agent.id });
-    for (const p of nv.panels) if (p.k === "metrics") for (const m of p.metrics) if (w.metrics[m]) cards.push({ k: "metric", ref: m });
+    for (const p of nv.panels)
+      if (p.k === "metrics") for (const m of p.metrics) if (w.standIn.metrics[m]) cards.push({ k: "metric", ref: m });
     return [
       {
         id: -1,

@@ -198,7 +198,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     }
   };
   const runState = (id: string) => run?.nodes[id];
-  const ask = (id: string) => w.decisions.find((a) => a.id === `q-wf-${name}-${id}-${run?.visits[id]}`);
+  const ask = (id: string) => w.standIn.decisions.find((a) => a.id === `q-wf-${name}-${id}-${run?.visits[id]}`);
   const fakeAgent = (id: string, nd: NodeF) => ({
     id,
     name: nd.title,

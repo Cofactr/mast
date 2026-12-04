@@ -8,7 +8,7 @@ export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: s
   const r = REGIONS.find((x) => x.id === id);
   if (!r) return <div className="mn-empty">This project is no longer on the map.</div>;
   const st = regionStatus(r, w);
-  const asks = w.decisions.filter((a) => !a.res && askHome(a, w).project === r.id);
+  const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id);
   return (
     <div className="mn-regionproj" data-testid={`project-page-${id}`}>
       <header>
