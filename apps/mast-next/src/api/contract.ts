@@ -1,0 +1,19 @@
+/** Read-only bridge contract. All IDs and links come from the engine. */
+export interface Space { id: string; name: string }
+export interface Project { id: string; spaceId: string; name: string }
+export interface ExternalReference { kind: string; url: string; label: string | null }
+export interface Item { id: string; spaceId: string; projectId: string | null; parentId: string | null; title: string; status: string; externalReferences: ExternalReference[]; chatIds: string[]; itemUrl: string | null }
+export interface DecisionLink { label: string; url: string }
+export interface DecisionFact { label: string; value: string }
+export interface Decision { id: string; itemId: string; chatId: string | null; kind: string; text: string; info: string | null; links: DecisionLink[]; facts: DecisionFact[] }
+export interface Chat { id: string; title: string; status: string; model: string | null; harness: string | null; parentId: string | null }
+export interface Account { id: string; name: string; harness: string; usagePercent: number | null; usageHistory: number[] | null }
+export interface Snapshot { spaces: Space[]; projects: Project[]; items: Item[]; decisions: Decision[]; chats: Chat[]; accounts: Account[] }
+/** A delta replaces the snapshot; this keeps reconnects and missed events unambiguous. */
+export interface SnapshotDelta { snapshot: Snapshot }
+export interface Transcript { chatId: string; messages: unknown[]; historyPending: boolean }
+export interface Vitals { working: number; waiting: number; idle: number; cpuPercent: number | null; memoryUsedBytes: number | null; memoryTotalBytes: number | null; diskFreeBytes: number | null; accounts: Account[] }
+/** Board columns are derived from item status and open request kinds until workflow definitions are available. */
+export function decideInMast(chatId: string | null, itemUrl: string | null): string | null {
+  return chatId ? `mast://open/chat/${encodeURIComponent(chatId)}` : itemUrl;
+}
