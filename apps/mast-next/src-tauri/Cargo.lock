@@ -3515,6 +3515,8 @@ version = "0.2.82"
 dependencies = [
  "async-trait",
  "chrono",
+ "mast-doc",
+ "mast-harness",
  "mast-next-core",
  "mast-next-runtime",
  "mast-proto",
@@ -3551,6 +3553,7 @@ dependencies = [
  "axum",
  "dirs",
  "futures",
+ "mast-harness",
  "mast-next-core",
  "mast-next-runner",
  "mast-next-runtime",

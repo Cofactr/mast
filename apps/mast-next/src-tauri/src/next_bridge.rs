@@ -97,6 +97,9 @@ impl NextBridge {
         let runner=Arc::new(RunnerAdapter(mast_next_runner::runner::Runner::new(Arc::new(mast_next_runner::store::CoreStore::new(store)),runtime.clone())));
         Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await
     }
+    pub async fn run_fixture_scenario(&self)->Result<crate::fixture_scenario::ScenarioSummary,String>{
+        crate::fixture_scenario::run(&self.directory,self.runner.as_ref()).await
+    }
     pub async fn open_default()->Result<Self,String>{Self::start_embedded(mast_next_core::data_dir().map_err(|e|e.to_string())?).await}
     /// Pin the run to its persisted workflow and project execution root.
     fn prepare_run(&self,mut run:Run)->Result<Run,String> {

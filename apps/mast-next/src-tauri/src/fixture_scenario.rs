@@ -1,0 +1,396 @@
+//! Optional, isolated T6 scenario driven by the real workflow runner.
+use crate::next_bridge::RunExecutor;
+use mast_next_core::{Ask, AskResolution, Run, Store, WorkflowVersion};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const PROJECT: &str = "project-00008";
+const VERSION: &str = "fixture-cofactr-version";
+const RUN: &str = "fixture-cofactr-run";
+const MARKER: &str = "fixture-cofactr-scenario";
+const EXAMPLE_FILE: &str = "example.txt";
+
+/// Check before T6 seeding. A marker permits recovery of our own interrupted
+/// setup, while any pre-existing store without one is left untouched.
+pub fn prepare(directory: &Path) -> Result<bool, String> {
+    let store = Store::open(directory).map_err(|e| e.to_string())?;
+    let marker = directory.join(MARKER);
+    match std::fs::read_to_string(&marker) {
+        Ok(value) if value == "running" => return Ok(true),
+        Ok(value) if value == "complete" => return Ok(false),
+        Ok(_) => return Err("Invalid fixture scenario marker".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    if store.global_snapshot().map_err(|e| e.to_string())?.revision != 0 {
+        return Ok(false);
+    }
+    std::fs::write(marker, "running").map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+fn scenario_definition() -> Result<Value, String> {
+    let mut value: Value = serde_json::from_str(include_str!(
+        "../../../../crates/workflow/tests/fixtures/cofactr-project.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    value["title"] = json!("Example project");
+    value["trigger"]["source"] = json!("Example project");
+    let nodes = value["nodes"]
+        .as_object_mut()
+        .ok_or("Invalid fixture workflow")?;
+    for node in nodes.values_mut() {
+        if node.get("kind").and_then(Value::as_str) == Some("agent") {
+            node["harness"] = json!("mock");
+            node["model"] = json!("mock-1");
+            node["prompt"] = json!("Complete the example task.");
+        }
+        if node.get("kind").and_then(Value::as_str) == Some("review") {
+            node["reviewer"]["harness"] = json!("mock");
+            node["reviewer"]["model"] = json!("mock-1");
+        }
+        if let Some(text) = node.get_mut("ask").and_then(|ask| ask.get_mut("text")) {
+            if let Some(old) = text.as_str() {
+                *text = json!(old
+                    .replace("Michael", "Reviewer")
+                    .replace("Linear", "the tracker"));
+            }
+        }
+    }
+    nodes.get_mut("ready").ok_or("Missing merge gate")?["approve"] =
+        json!({"by":"you","destructive":true});
+    Ok(value)
+}
+fn git(directory: &Path, args: &[&str]) -> Result<(), String> {
+    let output = mast_harness::git_command()
+        .args(args)
+        .current_dir(directory)
+        .env("GIT_AUTHOR_NAME", "Example User")
+        .env("GIT_AUTHOR_EMAIL", "example@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Example User")
+        .env("GIT_COMMITTER_EMAIL", "example@example.invalid")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Fixture git failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
+fn fixture_repo(directory: &Path) -> Result<PathBuf, String> {
+    let repo = directory.join("fixture-repo");
+    std::fs::create_dir_all(&repo).map_err(|e| e.to_string())?;
+    if !repo.join(".git").exists() {
+        git(&repo, &["init", "-q", "-b", "main"])?;
+    }
+    if !repo.join(EXAMPLE_FILE).exists() {
+        std::fs::write(repo.join(EXAMPLE_FILE), "Initial example\n").map_err(|e| e.to_string())?;
+    }
+    let head = mast_harness::git_command()
+        .args(["rev-parse", "--verify", "HEAD"])
+        .current_dir(&repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !head.status.success() {
+        git(&repo, &["add", "--", EXAMPLE_FILE])?;
+        git(&repo, &["commit", "-q", "-m", "Initial example"])?;
+    }
+    std::fs::canonicalize(repo).map_err(|e| e.to_string())
+}
+fn commit_example(directory: &Path, checkout: &str, ticket: &str) -> Result<(), String> {
+    let root =
+        std::fs::canonicalize(directory.join("runtime/worktrees")).map_err(|e| e.to_string())?;
+    let path = std::fs::canonicalize(checkout).map_err(|e| e.to_string())?;
+    if !path.starts_with(&root) || path == root {
+        return Err("Fixture checkout is outside its runtime worktree root".into());
+    }
+    std::fs::write(
+        path.join(EXAMPLE_FILE),
+        format!("Example change for {ticket}\n"),
+    )
+    .map_err(|e| e.to_string())?;
+    git(&path, &["add", "--", EXAMPLE_FILE])?;
+    let staged = mast_harness::git_command()
+        .args(["diff", "--cached", "--quiet", "--", EXAMPLE_FILE])
+        .current_dir(&path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .map_err(|e| e.to_string())?;
+    match staged.code() {
+        Some(0) => Ok(()),
+        Some(1) => git(&path, &["commit", "-q", "-m", "Example change"]),
+        _ => Err("Could not inspect fixture change".into()),
+    }
+}
+fn answer(store: &mut Store, ask: &Ask, key: &str) -> Result<(), String> {
+    let option = ask
+        .options
+        .iter()
+        .find(|option| option.key == key)
+        .ok_or_else(|| format!("Fixture outcome unavailable: {key}"))?;
+    let op = format!(
+        "{:x}",
+        Sha256::digest(format!("fixture-answer:{}:{key}", ask.id).as_bytes())
+    );
+    store
+        .resolve_ask(
+            &op,
+            &ask.id,
+            AskResolution {
+                key: option.key.clone(),
+                label: option.label.clone(),
+                by: "Fixture".into(),
+            },
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenarioSummary {
+    pub projects: usize,
+    pub runs: usize,
+    pub run_states: std::collections::BTreeMap<String, usize>,
+    pub chats: usize,
+    pub chat_states: std::collections::BTreeMap<String, usize>,
+    pub executions: usize,
+    pub evidence: usize,
+    pub reviews: usize,
+    pub approval: usize,
+    pub review: usize,
+    pub merge: usize,
+}
+
+pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioSummary, String> {
+    let repo = fixture_repo(directory)?;
+    let mut store = Store::open(directory).map_err(|e| e.to_string())?;
+    let snapshot = store.project_snapshot(PROJECT).map_err(|e| e.to_string())?;
+    let version:WorkflowVersion=serde_json::from_value(json!({"id":VERSION,"workflowId":snapshot.project.workflow_id,"definition":scenario_definition()?,"layout":null})).map_err(|e|e.to_string())?;
+    store
+        .add_workflow_version("fixture-cofactr-version", PROJECT, version)
+        .map_err(|e| e.to_string())?;
+    let run:Run=serde_json::from_value(json!({"id":RUN,"projectId":PROJECT,"ticketId":null,"workflowVersionId":VERSION,"title":"Example workflow","state":"running","currentNode":"planning","cwd":repo})).map_err(|e|e.to_string())?;
+    runner.start_run("fixture-cofactr-run", run).await?;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let snapshot = store.project_snapshot(PROJECT).map_err(|e| e.to_string())?;
+        let mut children: Vec<_> = snapshot
+            .runs
+            .iter()
+            .filter(|run| run.parent_run_id.as_deref() == Some(RUN))
+            .collect();
+        children.sort_by(|a, b| a.ticket_id.cmp(&b.ticket_id));
+        let selected: Vec<String> = children
+            .iter()
+            .take(3)
+            .filter_map(|run| run.ticket_id.clone())
+            .collect();
+        if children.len() >= 4 && selected.len() >= 3 {
+            for ask in snapshot.asks.iter().filter(|ask| ask.resolution.is_none()) {
+                let Some(run_id) = ask.run_id.as_deref() else {
+                    continue;
+                };
+                let related = run_id == RUN || children.iter().any(|run| run.id == run_id);
+                if !related {
+                    continue;
+                }
+                let role = ask
+                    .ticket_id
+                    .as_ref()
+                    .and_then(|id| selected.iter().position(|selected| selected == id));
+                let node = ask.node_id.as_deref().unwrap_or("");
+                if node == "ask-pr" {
+                    if let Some(ticket) = ask.ticket_id.as_deref() {
+                        let child = children
+                            .iter()
+                            .find(|run| run.id == run_id)
+                            .ok_or("Missing fixture run")?;
+                        if let Some(checkout) = child.checkout.as_ref() {
+                            commit_example(directory, &checkout.path, ticket)?;
+                        }
+                    }
+                }
+                let preserve = matches!(
+                    (node, role),
+                    ("ask-pr", Some(0)) | ("review", Some(1)) | ("ready", Some(2))
+                ) || (node == "ask-pr" && role.is_none());
+                if preserve {
+                    continue;
+                }
+                let desired = match node {
+                    "planning" => "plan_ready",
+                    "implement" => "pushed",
+                    "review" => "approved",
+                    _ => ask
+                        .options
+                        .first()
+                        .map(|option| option.key.as_str())
+                        .ok_or("Fixture ask has no options")?,
+                };
+                answer(&mut store, ask, desired)?;
+            }
+        } else {
+            // Wait for the full fan-out before assigning stable roles to tickets.
+            for ask in snapshot
+                .asks
+                .iter()
+                .filter(|ask| ask.run_id.as_deref() == Some(RUN) && ask.resolution.is_none())
+            {
+                let desired = if ask.node_id.as_deref() == Some("planning") {
+                    "plan_ready"
+                } else {
+                    ask.options
+                        .first()
+                        .map(|option| option.key.as_str())
+                        .ok_or("Fixture ask has no options")?
+                };
+                answer(&mut store, ask, desired)?;
+            }
+        }
+        let count = |node: &str, role: usize| {
+            snapshot
+                .asks
+                .iter()
+                .filter(|ask| {
+                    ask.resolution.is_none()
+                        && ask.node_id.as_deref() == Some(node)
+                        && ask.ticket_id.as_ref() == selected.get(role)
+                })
+                .count()
+        };
+        let (approval, review, merge) = (count("ask-pr", 0), count("review", 1), count("ready", 2));
+        let evidence = snapshot
+            .evidence
+            .iter()
+            .filter(|item| {
+                item.ticket_id.as_ref() == selected.get(1)
+                    && matches!(&item.details, Some(mast_next_core::EvidenceDetails::Diff { files }) if files.iter().any(|file| file.path == EXAMPLE_FILE && !file.lines.is_empty()))
+            })
+            .count();
+        let dangerous = snapshot.asks.iter().any(|ask| {
+            ask.resolution.is_none()
+                && ask.node_id.as_deref() == Some("ready")
+                && ask.ticket_id.as_ref() == selected.get(2)
+                && ask.options.iter().any(|option| option.danger)
+        });
+        if approval > 0 && review > 0 && merge > 0 && evidence > 0 && dangerous {
+            let global = store.global_snapshot().map_err(|e| e.to_string())?;
+            let mut run_states = std::collections::BTreeMap::new();
+            for run in &snapshot.runs {
+                *run_states
+                    .entry(
+                        serde_json::to_value(run.state)
+                            .map_err(|e| e.to_string())?
+                            .as_str()
+                            .unwrap_or("unknown")
+                            .to_owned(),
+                    )
+                    .or_insert(0) += 1;
+            }
+            let mut chat_states = std::collections::BTreeMap::new();
+            let chats: Vec<_> = global
+                .chats
+                .iter()
+                .filter(|chat| chat.project_id.as_deref() == Some(PROJECT))
+                .collect();
+            for chat in &chats {
+                *chat_states
+                    .entry(
+                        serde_json::to_value(&chat.state)
+                            .map_err(|e| e.to_string())?
+                            .as_str()
+                            .unwrap_or("unknown")
+                            .to_owned(),
+                    )
+                    .or_insert(0) += 1;
+            }
+            let summary = ScenarioSummary {
+                projects: global.map.projects.len(),
+                runs: snapshot.runs.len(),
+                run_states,
+                chats: chats.len(),
+                chat_states,
+                executions: snapshot.node_executions.len(),
+                evidence: snapshot.evidence.len(),
+                reviews: snapshot.reviews.len(),
+                approval,
+                review,
+                merge,
+            };
+            std::fs::write(directory.join(MARKER), "complete").map_err(|e| e.to_string())?;
+            return Ok(summary);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("Fixture scenario timed out: approval={approval}, review={review}, merge={merge}, evidence={evidence}, dangerous={dangerous}"));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scenario_preserves_preset_and_uses_only_mock_agents() {
+        let definition = scenario_definition().unwrap();
+        let nodes = definition["nodes"].as_object().unwrap();
+        assert_eq!(definition["name"], "cofactr-project");
+        assert_eq!(nodes["ready"]["approve"]["destructive"], true);
+        for node in nodes.values() {
+            if node["kind"] == "agent" {
+                assert_eq!(node["harness"], "mock");
+                assert_eq!(node["model"], "mock-1");
+            }
+            if node["kind"] == "review" {
+                assert_eq!(node["reviewer"]["harness"], "mock");
+            }
+        }
+    }
+    #[test]
+    fn scenario_skips_existing_stores_and_resumes_its_own_marker() {
+        let existing = tempfile::tempdir().unwrap();
+        let mut store = Store::open(existing.path()).unwrap();
+        store
+            .put_space(
+                "space",
+                mast_next_core::Space {
+                    id: "space".into(),
+                    name: "Example".into(),
+                },
+            )
+            .unwrap();
+        drop(store);
+        assert!(!prepare(existing.path()).unwrap());
+        assert!(!existing.path().join(MARKER).exists());
+        let fresh = tempfile::tempdir().unwrap();
+        assert!(prepare(fresh.path()).unwrap());
+        assert!(prepare(fresh.path()).unwrap());
+        std::fs::write(fresh.path().join(MARKER), "complete").unwrap();
+        assert!(!prepare(fresh.path()).unwrap());
+    }
+
+    #[test]
+    fn fixture_change_refuses_a_checkout_outside_the_runtime() {
+        let fixture = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(fixture.path().join("runtime/worktrees")).unwrap();
+        let error = commit_example(fixture.path(), outside.path().to_str().unwrap(), "ticket")
+            .unwrap_err();
+        assert!(error.contains("outside its runtime worktree root"));
+        assert!(!outside.path().join(EXAMPLE_FILE).exists());
+    }
+}

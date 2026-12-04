@@ -31,8 +31,16 @@ fn bridge_port(value:Option<&str>)->Result<u16,String> {
 #[tokio::main]
 async fn main()->Result<(),Box<dyn std::error::Error>> {
     let directory=match std::env::var_os("MAST_NEXT_DATA_DIR"){Some(path)=>std::path::PathBuf::from(path),None=>mast_next_core::data_dir()?.join("dev-fixture")};
+    let scenario=std::env::var("MAST_NEXT_FIXTURE_SCENARIO").ok();
+    let run_scenario=match scenario.as_deref() {
+        None|Some("")=>false,
+        Some("cofactr") if std::env::var_os("MAST_NEXT_DATA_DIR").is_some()=>mast_next_shell::fixture_scenario::prepare(&directory)?,
+        Some("cofactr")=>return Err("Fixture scenario requires an explicit MAST_NEXT_DATA_DIR".into()),
+        Some(_)=>return Err("Unknown fixture scenario".into()),
+    };
     next_bridge::seed_fixture(&directory)?;
     let bridge=Arc::new(NextBridge::start_embedded(directory).await?);
+    if run_scenario {let summary=bridge.run_fixture_scenario().await?;eprintln!("fixture scenario: {}",serde_json::to_string(&summary)?);}
     let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
     let port=bridge_port(std::env::var("MAST_NEXT_BRIDGE_PORT").ok().as_deref())?;
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;axum::serve(listener,app).await?;Ok(())
