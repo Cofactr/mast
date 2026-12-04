@@ -5,3 +5,4 @@ test-results
 src-tauri
 src/api/contract.ts
 src/api/engine.ts
+src/api/generated
