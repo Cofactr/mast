@@ -76,7 +76,7 @@ export function NextTabs({
     e.preventDefault();
   };
   return (
-    <nav className="cc-tabs mn-tabs" aria-label="Tabs" data-testid="tabs">
+    <nav className="cc-tabs mn-tabs" id="tabs" aria-label="Tabs" data-testid="tabs">
       <div role="tablist" aria-label="Open tabs" style={{ display: "contents" }}>
         {tabs.map((t) => (
           <div

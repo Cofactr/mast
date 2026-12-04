@@ -269,6 +269,7 @@ export default function NextApp() {
   const ago = (t: number | null) => {
     if (!t) return "";
     const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
+    if (m < 1) return "now";
     return m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
   };
   const chatCmds: Cmd[] = useMemo(() => {
@@ -391,6 +392,17 @@ export default function NextApp() {
   const openThread = (it: Item) => tabs.open(`chat:${chatForOwner(it.owner, w)}`);
   return (
     <div className="mn cx-root" ref={root} tabIndex={-1} data-testid="next-app" data-tab={tab}>
+      <a
+        className="mn-skip"
+        href="#tabs"
+        data-testid="skip-to-tabs"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById(`tabbtn-${tab}`)?.focus();
+        }}
+      >
+        Skip to the tabs
+      </a>
       <header className="mn-top">
         <div className="mn-brand" title={PITCH}>
           <b>Mast</b>

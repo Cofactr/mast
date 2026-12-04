@@ -73,9 +73,20 @@ const emptyWorld = (): World => {
 
 /** Adapt the bridge data to what the screens read. Contract data decides which chats and decisions exist; extras add the detail the contract lacks. */
 /** The engine's display title; the cleaned raw title only for an older snapshot that lacks it. */
-const displayOf = (c: Chat) => c.displayTitle?.trim() || cleanTitle(c.title);
+const displayOf = (c: Chat, prefixes: string[]) => {
+  const t = c.displayTitle?.trim() || cleanTitle(c.title);
+  // the space or project name before a colon is already on screen elsewhere
+  const m = t.match(/^([^:]{2,40}):\s+(\S.*)$/);
+  return m && prefixes.includes(m[1].toLowerCase()) ? m[2] : t;
+};
 export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
-  const snapshot: Snapshot = { ...raw, chats: raw.chats.map((c) => ({ ...c, title: displayOf(c) })) };
+  const snapshot: Snapshot = {
+    ...raw,
+    chats: raw.chats.map((c) => ({
+      ...c,
+      title: displayOf(c, [...raw.spaces.map((s) => s.name.toLowerCase()), ...raw.projects.map((p) => p.name.toLowerCase())]),
+    })),
+  };
   const base = extras?.world ?? emptyWorld();
   const asking = (id: string) => snapshot.decisions.some((d) => d.chatId === id);
   const richAgent = new Map(base.agents.map((a) => [a.id, a]));

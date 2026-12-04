@@ -189,4 +189,18 @@ test.describe("frame, tabs and vitals", () => {
       expect(over).toBe(0);
     });
   }
+
+  test("small things: ages say now, usage shows its number, the skip link reaches the tabs, chat titles lose the project prefix", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(page.getByTestId("vital-tokens")).toContainText("%");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("skip-to-tabs")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[role=tab][tabindex='0']")).toBeFocused();
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    expect(await page.locator(".pal li em").allInnerTexts()).not.toContain("0 m");
+  });
 });

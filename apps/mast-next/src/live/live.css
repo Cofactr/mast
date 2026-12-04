@@ -702,3 +702,21 @@ button.mn-live-card:hover {
   box-shadow: none;
   color: var(--mn-ink-3);
 }
+.mn-uses {
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.mn-skip {
+  position: absolute;
+  left: -9999px;
+  top: 4px;
+  background: var(--mn-ink);
+  color: #fff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  z-index: 100;
+  font: 13px var(--font);
+}
+.mn-skip:focus {
+  left: 8px;
+}

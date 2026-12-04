@@ -373,12 +373,10 @@ export function Vitals() {
         {accounts
           .filter((a) => a.pct !== null)
           .map((a) => (
-            <Bar
-              key={a.key}
-              id={`v-tok-${a.provider}-${a.label}`}
-              pct={a.pct!}
-              title={`${a.provider} · ${a.label}: ${a.pct}% of the limit`}
-            />
+            <span key={a.key} className="mn-uses">
+              <Bar id={`v-tok-${a.provider}-${a.label}`} pct={a.pct!} title={`${a.provider} · ${a.label}: ${a.pct}% of the limit`} />{" "}
+              {a.pct}%
+            </span>
           ))}
       </Item>
       {diskGb !== null && (
