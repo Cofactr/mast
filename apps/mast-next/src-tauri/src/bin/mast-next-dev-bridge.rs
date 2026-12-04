@@ -53,7 +53,7 @@ struct ReadOnlySetting {read_only:bool}
 struct ResolveDecision { decision_id:String, option_id:String, note:Option<String>, revision:String }
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-struct SendMessage { chat_id:String, text:String, message_id:String }
+struct SendMessage { chat_id:String, text:String, message_id:String, #[serde(default)] attachments:Vec<bridge::actions::ComposerAttachment> }
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct InterruptChat { chat_id:String }
@@ -98,7 +98,7 @@ async fn interrupt_chat(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(
 }
 async fn send_message(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<SendMessage>) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
-    match bridge.send_message(&input.chat_id,&input.text,&input.message_id).await {
+    match bridge.send_message(&input.chat_id,&input.text,&input.message_id,input.attachments).await {
         Ok(value)=>response(&headers,value),
         Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}
     }

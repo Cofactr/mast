@@ -50,9 +50,9 @@ async fn resolve_decision(state: State<'_, BridgeState>, decision_id:String, opt
     state.bridge().await?.resolve_decision(&decision_id,&option_id,note.as_deref(),&revision).await
 }
 #[tauri::command]
-async fn send_message(state:State<'_,BridgeState>,chat_id:String,text:String,message_id:String) -> Result<Value,Value> {
+async fn send_message(state:State<'_,BridgeState>,chat_id:String,text:String,message_id:String,attachments:Option<Vec<bridge::actions::ComposerAttachment>>) -> Result<Value,Value> {
     let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
-    bridge.send_message(&chat_id,&text,&message_id).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
+    bridge.send_message(&chat_id,&text,&message_id,attachments.unwrap_or_default()).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
 async fn interrupt_chat(state:State<'_,BridgeState>,chat_id:String) -> Result<Value,Value> {

@@ -17,7 +17,7 @@ impl FakeEngine {
 impl RpcService for FakeEngine {
     async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
         let frame=match method {
-            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.push("message-queue-v1".into());return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
+            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.extend(["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1"].into_iter().map(str::to_owned));return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
             methods::LIST_HARNESSES=>return Ok(RpcReply::Value(json!([{"id":"codex","name":"Codex","supportsSteering":true,"steeringMode":"step-boundary","reasoningLevels":["high"]}]))),
             methods::LIST_MODELS=>return Ok(RpcReply::Value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["high"],"options":[]}]))),
@@ -69,12 +69,27 @@ async fn composer_dispatch_refuses_read_only_and_matches_gpui() {
 async fn send_message_uses_composer_envelopes() {
     for busy in [false,true] {
         let (_dir,engine,bridge)=setup(busy).await;
-        assert!(bridge.send_message("c","Hello","message-a").await.unwrap_err().contains("read-only"));
+        assert!(bridge.send_message("c","Hello","message-a",vec![]).await.unwrap_err().contains("read-only"));
         assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
-        assert_eq!(bridge.send_message("c","Hello","message-a").await.unwrap()["status"],if busy {"queued"} else {"sent"});
+        assert_eq!(bridge.send_message("c","Hello","message-a",vec![]).await.unwrap()["status"],if busy {"queued"} else {"sent"});
         let writes=engine.writes.lock().unwrap();
         let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})};
         assert_eq!(writes[0],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
+    }
+}
+#[tokio::test]
+async fn send_message_stages_images_before_composer_dispatch() {
+    for busy in [false,true] {
+        let (_dir,engine,bridge)=setup(busy).await;
+        let image=||actions::ComposerAttachment {upload_id:"upload-a".into(),file_name:"image.png".into(),data:"YWJj".into()};
+        assert!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap_err().contains("read-only"));
+        assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+        assert_eq!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap()["status"],if busy {"queued"} else {"sent"});
+        let writes=engine.writes.lock().unwrap();assert_eq!(writes.len(),3);
+        assert_eq!(writes[0],(methods::UPLOAD_CHUNK.into(),json!({"uploadId":"upload-a","seq":0,"data":"YWJj","targetDeviceId":"device"})));
+        assert_eq!(writes[1],(methods::UPLOAD_COMMIT.into(),json!({"uploadId":"upload-a","fileName":"image.png","targetDeviceId":"device"})));
+        let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Look","attachments":["/example/image.png"],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Look\n\nAttached images (local files — open them to view):\n- /example/image.png","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null,"attachments":["/example/image.png"]}}})};
+        assert_eq!(writes[2],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
     }
 }
 #[tokio::test]

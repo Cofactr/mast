@@ -155,7 +155,9 @@ export type ConnectionStatus = "connected" | "reconnecting" | "offline";
 export interface DecisionResult {
   status: "resolved" | "confirmationRequired";
 }
-export interface SendMessageInput { chatId: string; text: string; messageId: string }
+/** Base64-encoded image bytes; retain uploadId for retries of the same message. */
+export interface ComposerAttachment { uploadId: string; fileName: string; data: string }
+export interface SendMessageInput { chatId: string; text: string; messageId: string; attachments?: ComposerAttachment[] }
 export interface SendMessageResult { status: "sent" | "queued" }
 export interface InterruptChatResult { status: "confirmationRequired" | "stopped" }
 export interface UserInputAnswer { questionId: string; labels: string[] }

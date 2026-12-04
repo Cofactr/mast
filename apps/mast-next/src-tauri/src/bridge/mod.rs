@@ -16,6 +16,7 @@ pub mod chat_titles;
 pub mod deltas;
 pub mod recent;
 mod review;
+pub mod artifacts;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -232,15 +233,21 @@ impl Bridge {
         Ok(())
     }
 
-    /// Text composer path. GPUI constructs the Run command in
-    /// `crates/ui/src/composer/send.rs::queue_send`.
-    pub async fn send_message(&self,chat_id:&str,text:&str,message_id:&str) -> Result<Value,String> {
+    /// Attachment staging and dispatch mirror `stage_send_attachments` and
+    /// `queue_send` in crates/ui/src/composer/send.rs.
+    pub async fn send_message(&self,chat_id:&str,text:&str,message_id:&str,attachments:Vec<actions::ComposerAttachment>) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
         policy.require_writable().map_err(str::to_owned)?;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
         policy.require_writable().map_err(str::to_owned)?;
-        if text.trim().is_empty() {return Err("Enter a message.".into())}
+        let text=text.trim();
+        if text.is_empty() && attachments.is_empty() {return Err("Enter a message.".into())}
+        let mut upload_ids=HashSet::new();
+        for attachment in &attachments {
+            if !upload_ids.insert(&attachment.upload_id) {return Err("Attachment upload IDs must be unique.".into())}
+            actions::attachment_upload_payloads(&attachment.upload_id,&attachment.file_name,&attachment.data,None)?;
+        }
         let (chat,devices,busy)={let state=self.state.read().await;
             if !state.chats_loaded || !state.sessions_loaded {return Err("Chat state is still loading.".into())}
             let chat=state.chats.iter().find(|c|c.id==chat_id && !c.archived).cloned().ok_or("Chat is unavailable.")?;
@@ -249,17 +256,32 @@ impl Bridge {
         };
         let client=self.client.read().await.clone();
         let info:mast_proto::EngineInfo=serde_json::from_value(call(&client,methods::ENGINE_INFO,serde_json::json!({})).await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-        let transport=actions::composer_transport(&info,&devices,&chat,busy,false)?;
-        let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
-        let mut model_params=serde_json::json!({"harness":config.harness,"force":false});
-        let mut harness_params=serde_json::json!({});
-        if info.device_id!=chat.device_id {model_params["targetDeviceId"]=serde_json::json!(chat.device_id);harness_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
-        let (models,harnesses)=tokio::join!(tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_MODELS,model_params)),tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_HARNESSES,harness_params)));
-        let models:Option<Vec<mast_proto::Model>>=models.ok().and_then(Result::ok).and_then(|v|serde_json::from_value(v).ok());
-        let harness_name=serde_json::to_value(config.harness).map_err(|e|e.to_string())?;
-        let ladder:Option<Vec<mast_proto::ReasoningLevel>>=harnesses.ok().and_then(Result::ok).and_then(|value|value.as_array()?.iter().find(|row|row.get("id")==Some(&harness_name)).and_then(|row|row.get("reasoningLevels")).cloned()).and_then(|value|serde_json::from_value(value).ok());
-        let request=actions::composer_run_request(text,&chat,models.as_deref(),ladder.as_deref())?;
-        let send=actions::ComposerSend {chat_id:chat_id.to_owned(),message_id:message_id.to_owned(),text:text.to_owned(),attachments:vec![],request,transfers:vec![],busy:transport.queue,clean_queue_attachment_text:true};
+        let transport=actions::composer_transport(&info,&devices,&chat,busy,!attachments.is_empty())?;
+        let mut request=if busy {
+            // The queued-message envelope does not carry a Run request.
+            mast_proto::RunRequest {prompt:text.into(),harness:None,model:None,reasoning:None,model_options:Default::default(),cwd:String::new(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None}
+        } else {
+            let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
+            let mut model_params=serde_json::json!({"harness":config.harness,"force":false});
+            let mut harness_params=serde_json::json!({});
+            if info.device_id!=chat.device_id {model_params["targetDeviceId"]=serde_json::json!(chat.device_id);harness_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
+            let (models,harnesses)=tokio::join!(tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_MODELS,model_params)),tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_HARNESSES,harness_params)));
+            let models:Option<Vec<mast_proto::Model>>=models.ok().and_then(Result::ok).and_then(|v|serde_json::from_value(v).ok());
+            let harness_name=serde_json::to_value(config.harness).map_err(|e|e.to_string())?;
+            let ladder:Option<Vec<mast_proto::ReasoningLevel>>=harnesses.ok().and_then(Result::ok).and_then(|value|value.as_array()?.iter().find(|row|row.get("id")==Some(&harness_name)).and_then(|row|row.get("reasoningLevels")).cloned()).and_then(|value|serde_json::from_value(value).ok());
+            actions::composer_run_request(text,&chat,models.as_deref(),ladder.as_deref())?
+        };
+        let mut paths=Vec::new();let mut transfers=Vec::new();
+        for attachment in &attachments {
+            let target=if transport.queued_attachments {None} else {transport.target_device_id.as_deref()};
+            let path=actions::upload_composer_attachment(&client,&mut policy,attachment,target).await.map_err(|_|if transport.queued_attachments {"Couldn't stage the attachment locally."} else {"Couldn't upload the attachment — the device may be offline."}.to_owned())?;
+            if transport.queued_attachments {
+                paths.push(format!("pending://{}/{}",attachment.upload_id,attachment.file_name));
+                transfers.push(actions::AttachmentTransfer {upload_id:attachment.upload_id.clone(),file_name:attachment.file_name.clone()});
+            } else {paths.push(path);}
+        }
+        request.prompt=actions::composer_attachment_text(text,&paths);request.attachments=paths.clone();
+        let send=actions::ComposerSend {chat_id:chat_id.to_owned(),message_id:message_id.to_owned(),text:text.to_owned(),attachments:paths,request,transfers,busy:transport.queue,clean_queue_attachment_text:transport.clean_queue_attachment_text};
         let status=actions::dispatch_composer_send(&client,&mut policy,send).await?;
         Ok(serde_json::json!({"status":status}))
     }
