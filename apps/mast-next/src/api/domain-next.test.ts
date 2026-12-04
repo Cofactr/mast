@@ -41,6 +41,9 @@ const apiOf = (snaps: Record<string, ProjectSnapshot>): NextApi & { pushed: stri
     pushed,
     getGlobal: async () => ({
       revision: 1,
+      spaces: [],
+      events: [],
+      chats: [],
       map: {
         projects: Object.values(snaps).map((s) => ({
           project: s.project,
@@ -48,6 +51,7 @@ const apiOf = (snaps: Record<string, ProjectSnapshot>): NextApi & { pushed: stri
           openAskCount: s.asks.filter((a) => !a.resolution).length,
           runningCount: 0,
         })),
+        layout: { regions: [], projectPositions: {}, workflowPositions: {} },
       },
       inbox: { groups: [] },
     }),
