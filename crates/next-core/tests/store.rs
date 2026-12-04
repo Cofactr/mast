@@ -381,6 +381,7 @@ fn chats_and_map_layout_persist_and_notify_subscribers() {
         state: ChatState::Working,
         started_at: None,
         waiting_on_ask_id: None,
+        archived: false,
     };
     store.put_chat("chat", chat.clone()).unwrap();
     store.put_chat("chat", chat.clone()).unwrap();
@@ -494,6 +495,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         state: ChatState::Working,
         started_at: None,
         waiting_on_ask_id: None,
+        archived: false,
     };
     let transition = RunnerTransition {
         run: waiting.clone(),
@@ -1266,4 +1268,78 @@ fn import_new_project_can_be_undone_and_global_subscriber_notified() {
         Err(std::sync::mpsc::TryRecvError::Disconnected)
     ));
     assert!(store.project_snapshot("new-project").is_err());
+}
+
+#[test]
+fn item_commands_preserve_state_and_refuse_active_run_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("item-add", ticket(), vec![]).unwrap();
+    store
+        .rename_ticket("item-rename", "ENG-1", " Renamed ")
+        .unwrap();
+    store
+        .rename_ticket("item-rename", "ENG-1", " Renamed ")
+        .unwrap();
+    assert_eq!(
+        store.project_snapshot("p").unwrap().tickets[0].title,
+        "Renamed"
+    );
+    let run = Run {
+        id: "active".into(),
+        project_id: "p".into(),
+        ticket_id: Some("ENG-1".into()),
+        workflow_version_id: "v1".into(),
+        title: "Run".into(),
+        state: RunState::Running,
+        current_node: None,
+        default_chat_config: None,
+        checkout: None,
+        cwd: None,
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    store.start_run("item-run", run).unwrap();
+    assert!(
+        store
+            .set_ticket_status("item-done", "ENG-1", TicketStatus::Done)
+            .unwrap_err()
+            .to_string()
+            .contains("run is active")
+    );
+    assert_eq!(
+        store.project_snapshot("p").unwrap().tickets[0].status,
+        TicketStatus::Running
+    );
+}
+#[test]
+fn archive_chat_hides_it_and_cannot_be_undone_by_runtime_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let chat = Chat {
+        id: "archived".into(),
+        project_id: Some("p".into()),
+        ticket_id: None,
+        role: None,
+        name: "Chat".into(),
+        harness: None,
+        model: None,
+        reasoning: None,
+        model_options: Default::default(),
+        state: ChatState::Idle,
+        started_at: None,
+        waiting_on_ask_id: None,
+        archived: false,
+    };
+    store.put_chat("chat-add", chat.clone()).unwrap();
+    store.archive_chat("archive", "archived").unwrap();
+    store.archive_chat("archive", "archived").unwrap();
+    assert!(store.global_snapshot().unwrap().chats.is_empty());
+    assert!(store.project_snapshot("p").unwrap().chats.is_empty());
+    assert!(store.put_chat("chat-sync", chat).is_err());
 }

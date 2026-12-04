@@ -1,3 +1,4 @@
+import { ItemActions } from "../../../acting/ItemActions";
 import { VerbPill } from "../../../dots";
 import { Icon } from "../../../ui";
 import { useState } from "react";
@@ -102,6 +103,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                         <b className="pj-idl" title={p.source.link || undefined}>
                           {t.id}
                         </b>{" "}
+                        <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}
                         {chatOf(t.id) ? (
                           <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
                             {t.title}

@@ -526,6 +526,9 @@ pub struct Chat {
     pub state: ChatState,
     pub started_at: Option<String>,
     pub waiting_on_ask_id: Option<String>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

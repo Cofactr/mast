@@ -83,6 +83,19 @@ impl WritePolicy {
     pub fn record_recovery(&self,id:&str,intent:&str,done:bool)->io::Result<()> {
         let mut ledger=self.recovery_ledger()?;ledger.insert(id.to_owned(),(intent.to_owned(),done));self.save_recovery_ledger(&ledger)
     }
+    fn extension_ledger(&self)->io::Result<HashMap<String,(String,bool,serde_json::Value)>> {
+        let path=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?.join("extension-operations.json");
+        match fs::read(path) {Ok(bytes)=>serde_json::from_slice(&bytes).map_err(io::Error::other),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(HashMap::new()),Err(e)=>Err(e)}
+    }
+    pub fn extension_status(&self,id:&str,kind:&str)->io::Result<Option<Option<serde_json::Value>>> {
+        match self.extension_ledger()?.get(id) {Some((stored,done,value)) if stored==kind=>Ok(Some(if *done {Some(value.clone())} else {None})),Some(_)=>Err(io::Error::other("Operation ID was already used for another command")),None=>Ok(None)}
+    }
+    pub fn record_extension(&self,id:&str,kind:&str,value:Option<serde_json::Value>)->io::Result<()> {
+        let mut ledger=self.extension_ledger()?;let done=value.is_some();ledger.insert(id.to_owned(),(kind.to_owned(),done,value.unwrap_or(serde_json::Value::Null)));
+        let directory=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
+        let pending=directory.join("extension-operations.pending");let mut file=OpenOptions::new().write(true).create(true).truncate(true).open(&pending)?;
+        serde_json::to_writer(&mut file,&ledger)?;file.sync_all()?;fs::rename(pending,directory.join("extension-operations.json"))
+    }
     pub fn lock_directory(directory:&Path) -> io::Result<fs::File> {
         fs::create_dir_all(directory)?;
         let file=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(directory.join("write-policy.lock"))?;

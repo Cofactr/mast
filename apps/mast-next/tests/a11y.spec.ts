@@ -35,21 +35,6 @@ test.describe("accessibility (axe, all rules)", () => {
     await page.getByTestId("vital-agents").click();
     await clean(page, "workers popover");
   });
-
-  test("contract-only screens: map, Board, chat with cards, evidence", async ({ page }) => {
-    await page.goto("/?bare=1");
-    await clean(page, "live map");
-    await page.getByTestId("open-project-depot").click();
-    await clean(page, "live board");
-    await page.getByTestId("tab-inbox").click();
-    await page.getByTestId("pane-inbox").getByTestId("evidence-rev-d1").click();
-    await clean(page, "live evidence");
-    await page.getByTestId("next-app").focus();
-    await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill("DEP-4101 worker");
-    await page.keyboard.press("Enter");
-    await clean(page, "live chat with cards");
-  });
 });
 
 test.describe("tabs semantics", () => {

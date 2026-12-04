@@ -1,3 +1,4 @@
+import { ItemActions } from "../../../acting/ItemActions";
 import { projectOf, useDomain } from "../../../api/domain";
 import { boardKeys, focusOnOpen } from "../../../acting/boardKeys";
 import { ProjectPrompts, VersionLine } from "../lib/LibraryUi";
@@ -56,6 +57,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
         </div>
         {!(mode === "watch" && view === "graph") && <Coordinator text={W.docs[doc]?.good.orchestrator} />}
         <span className="grow" />
+        <ItemActions projectId={pid} label={`Actions for ${PROJECT}`} />
         {p.need > 0 && (
           <span className="pj-need" data-testid="project-need">
             {p.need} {p.need === 1 ? "decision" : "decisions"}
