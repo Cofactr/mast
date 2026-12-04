@@ -777,6 +777,7 @@ impl Runner {
             worktree: create_checkout.then(|| mast_proto::WorktreeSpec {
                 repo_path: cwd.clone(),
                 base: "HEAD".into(),
+                branch: None,
                 space_id: None,
             }),
             resume: None,
