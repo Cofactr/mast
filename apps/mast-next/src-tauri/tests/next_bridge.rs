@@ -1,5 +1,5 @@
 use std::{sync::{Arc,Mutex},future::Future,pin::Pin};
-use mast_next_core::{Ask,AskOption,AskResolution,Change,Project,Workflow,WorkflowVersion};
+use mast_next_core::{Ask,AskResolution,Change,Project,Workflow,WorkflowVersion};
 use mast_next_shell::next_bridge::{AnswerAsk,Command,Interrupt,NextBridge,Runtime,SendMessage};
 use serde_json::json;
 
@@ -13,7 +13,7 @@ fn seed(path:&std::path::Path) {
     let mut store=mast_next_core::Store::open(path).unwrap();
     let definition=serde_json::from_value(json!({"version":1,"name":"sample","title":"Sample","trigger":{"kind":"manual"},"start":"work","nodes":{"work":{"kind":"end","title":"Work"}},"edges":[]})).unwrap();
     store.create_project("project",serde_json::from_value::<Project>(json!({"id":"project-a","name":"Example","workflowId":"workflow-a"})).unwrap(),Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
-    store.raise_ask("ask",Ask{id:"ask-a".into(),project_id:"project-a".into(),ticket_id:None,run_id:None,node_id:None,kind:"choose".into(),title:"Proceed?".into(),detail:"Choose".into(),options:vec![AskOption{key:"yes".into(),label:"Yes".into(),danger:false,primary:true},AskOption{key:"stop".into(),label:"Stop".into(),danger:true,primary:false}],resolution:None}).unwrap();
+    store.raise_ask("ask",serde_json::from_value::<Ask>(json!({"id":"ask-a","projectId":"project-a","ticketId":null,"runId":null,"nodeId":null,"kind":"choose","title":"Proceed?","detail":"Choose","options":[{"key":"yes","label":"Yes","danger":false,"primary":true},{"key":"stop","label":"Stop","danger":true,"primary":false}],"resolution":null})).unwrap()).unwrap();
 }
 #[tokio::test]
 async fn snapshots_and_guarded_commands_use_the_independent_store() {
@@ -75,4 +75,15 @@ async fn dangerous_ask_option_requires_the_same_intent_twice() {
     assert_eq!(bridge.execute(answer()).await.unwrap()["status"],"confirmationRequired");
     assert!(bridge.project("project-a").unwrap().asks[0].resolution.is_none());
     assert_eq!(bridge.execute(answer()).await.unwrap()["status"],"done");
+}
+
+#[test]
+fn fixture_does_not_modify_space_only_store() {
+    let directory=tempfile::tempdir().unwrap();
+    let mut store=mast_next_core::Store::open(directory.path()).unwrap();
+    store.put_space("space-a",mast_next_core::Space{id:"space-a".into(),name:"Example".into()}).unwrap();
+    let revision=store.global_snapshot().unwrap().revision;drop(store);
+    mast_next_shell::next_bridge::seed_fixture(directory.path()).unwrap();
+    let snapshot=mast_next_core::Store::open(directory.path()).unwrap().global_snapshot().unwrap();
+    assert_eq!(snapshot.revision,revision);assert!(snapshot.map.projects.is_empty());assert_eq!(snapshot.spaces.len(),1);
 }
