@@ -17,6 +17,7 @@ const empty: Bridge = {
     ready: false,
     readOnly: true,
     loading: [],
+    recent: [],
     spaces: [],
     projects: [],
     items: [],

@@ -7,6 +7,7 @@ import type { Ask } from "../world";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
+import type { StreamMessage } from "./stream";
 import type { MastApi, ViewModel } from "./types";
 
 /** The mock Mast: invented projects, items, chats and decisions at about the size of a real workload. */
@@ -133,6 +134,7 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
     ready: true,
     readOnly: true,
     loading: [],
+    recent: [],
     spaces: [
       { id: "northwind", name: "Northwind" },
       { id: "mast", name: "Mast" },
@@ -237,14 +239,44 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   };
 }
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
-export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}): MastApi {
+export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean } = {}): MastApi {
   const model = buildMockModel();
   const full = mockSnapshot(model, !!opts.bare);
   const snapshot: Snapshot = opts.loading ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] } : full;
   let readOnly = true;
   let decisions = snapshot.decisions;
   const asked = new Map<string, number>();
-  const listeners = new Set<(d: { snapshot: Snapshot }) => void>();
+  const listeners = new Map<(m: StreamMessage) => void, number>();
+  const current = (): Snapshot => ({ ...snapshot, readOnly, decisions });
+  const metadata = () => ({
+    connection: snapshot.connection,
+    ready: snapshot.ready,
+    readOnly,
+    loading: snapshot.loading,
+    recent: snapshot.recent,
+    spaces: snapshot.spaces,
+  });
+  const none = { projects: [], items: [], decisions: [], chats: [], accounts: [] };
+  /** Tell every subscriber what changed: a full snapshot in the legacy mode, a sequenced patch in patch mode. */
+  const emit = (removedDecisions: string[], skip = 0) => {
+    for (const [cb, seq] of [...listeners]) {
+      if (!opts.patch) {
+        cb({ snapshot: current() });
+        continue;
+      }
+      const next = seq + 1 + skip;
+      listeners.set(cb, next);
+      cb({
+        contractVersion: 1,
+        type: "patch",
+        seq: next,
+        upserts: none,
+        removes: { ...none, decisions: removedDecisions },
+        metadata: metadata(),
+      });
+    }
+  };
+  if (typeof window !== "undefined") (window as unknown as { __mockInjectGap: () => void }).__mockInjectGap = () => emit([], 1);
   return {
     getSnapshot: async () => ({ ...snapshot, readOnly, decisions }),
     resolveDecision: async (decisionId: string, optionId: string) => {
@@ -261,13 +293,13 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
         }
       }
       decisions = decisions.filter((x) => x.id !== decisionId);
-      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly, decisions } }));
+      emit([decisionId]);
       return { status: "resolved" as const };
     },
     setReadOnly: async (next: boolean) => {
       await new Promise((r) => setTimeout(r, 150));
       readOnly = next;
-      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly, decisions } }));
+      emit([]);
     },
     getVitals: async () => mockVitals(model),
     getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
@@ -316,8 +348,12 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
       return () => {};
     },
     subscribe: (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
+      if (opts.patch) {
+        // a new stream starts with a full snapshot
+        listeners.set(cb, 1);
+        setTimeout(() => listeners.has(cb) && cb({ contractVersion: 1, type: "snapshot", seq: 1, snapshot: current() }), 0);
+      } else listeners.set(cb, 0);
+      return () => void listeners.delete(cb);
     },
   };
 }

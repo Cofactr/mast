@@ -3,6 +3,7 @@ import { wf } from "../concepts/next/wf/store";
 import { store } from "../world";
 import { bridge, transport } from "./bridge";
 import type { Snapshot } from "./contract";
+import { SnapshotStream } from "./stream";
 import { toViewModel } from "./fromContract";
 import type { Extras, MastApi, ViewModel } from "./types";
 
@@ -27,8 +28,19 @@ export async function connect(api: MastApi): Promise<() => void> {
     }
   };
   await load();
-  const stop = api.subscribe((delta) => void load(delta.snapshot));
-  const poll = setInterval(() => void load(), 10_000);
+  const stream = new SnapshotStream();
+  let stop = () => {};
+  const start = () => {
+    stop();
+    stop = api.subscribe((msg) => {
+      const next = stream.apply(msg);
+      if (next === "gap") start();
+      else void load(next);
+    });
+  };
+  start();
+  // vitals change without a snapshot update, so refresh them against the snapshot already held
+  const poll = setInterval(() => void load(bridge.get().snapshot), 10_000);
   return () => {
     stop();
     clearInterval(poll);
