@@ -1026,6 +1026,7 @@ async fn bound_chats_cannot_be_retargeted() {
     request.worktree = Some(mast_proto::WorktreeSpec {
         repo_path: rig.repo.to_string_lossy().into_owned(),
         base: "main".into(),
+        branch: None,
         space_id: None,
     });
     let id = rig

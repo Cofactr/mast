@@ -568,6 +568,7 @@ impl Composer {
                         run_worktree = Some(mast_proto::WorktreeSpec {
                             repo_path: repo_path.clone(),
                             base,
+                            branch: None,
                             space_id: space_id.clone(),
                         });
                     }

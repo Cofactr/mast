@@ -176,6 +176,9 @@ pub struct WorktreeSpec {
     pub repo_path: String,
     /// Base ref the fresh `zeron/<name>` branch is created off.
     pub base: String,
+    /// Optional explicit branch name for this worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// Owning project used to resolve host-local setup Actions. Optional for
     /// wire compatibility with clients that only request worktree creation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -714,6 +717,7 @@ mod tests {
             worktree: Some(WorktreeSpec {
                 repo_path: "/repos/comet".into(),
                 base: "main".into(),
+                branch: None,
                 space_id: Some("space-1".into()),
             }),
             ..req
@@ -721,8 +725,14 @@ mod tests {
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["worktree"]["repoPath"], "/repos/comet");
         assert_eq!(json["worktree"]["spaceId"], "space-1");
+        assert!(json["worktree"].get("branch").is_none());
         let round: RunRequest = serde_json::from_value(json).unwrap();
         assert_eq!(round.worktree, req.worktree);
+        let mut named = req.clone();
+        named.worktree.as_mut().unwrap().branch = Some("mast/example".into());
+        let value = serde_json::to_value(&named).unwrap();
+        assert_eq!(value["worktree"]["branch"], "mast/example");
+        assert_eq!(serde_json::from_value::<RunRequest>(value).unwrap().worktree, named.worktree);
     }
 
     #[test]
