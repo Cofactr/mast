@@ -71,3 +71,34 @@ impl NextBridge {
         Ok(json!({"status":"done"}))
     }
 }
+
+#[derive(Deserialize)]
+struct Fixture {version:u32,projects:Vec<mast_next_core::Project>,tickets:Vec<mast_next_core::Ticket>,dependencies:Vec<mast_next_core::TicketDependency>,asks:Vec<mast_next_core::Ask>}
+/// Seed only a dedicated empty dev store. The fixture is scrubbed and contains no runtime history.
+pub fn seed_fixture(directory:impl AsRef<Path>)->Result<(),String> {
+    let mut store=Store::open(directory).map_err(|e|e.to_string())?;
+    if !store.global_snapshot().map_err(|e|e.to_string())?.map.projects.is_empty() {return Ok(())}
+    let fixture:Fixture=serde_json::from_str(include_str!("../../../../crates/next-core/tests/fixtures/real/fixture.json")).map_err(|e|format!("Invalid fixture: {e}"))?;
+    if fixture.version!=1 {return Err("Unsupported fixture version".into())}
+    let definition=json!({"version":1,"name":"sample","title":"Sample workflow","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]});
+    for project in fixture.projects {
+        let workflow=mast_next_core::Workflow{id:project.workflow_id.clone(),name:"Sample workflow".into()};
+        let version:mast_next_core::WorkflowVersion=serde_json::from_value(json!({"id":format!("version-{}",project.id),"workflowId":workflow.id,"definition":definition,"layout":null})).map_err(|e|format!("Invalid fixture workflow: {e}"))?;
+        store.create_project(&format!("fixture-project-{}",project.id),project,workflow,version).map_err(|e|e.to_string())?;
+    }
+    for ticket in fixture.tickets {store.add_ticket(&format!("fixture-ticket-{}",ticket.id),ticket,vec![]).map_err(|e|e.to_string())?;}
+    for (index,dependency) in fixture.dependencies.into_iter().enumerate() {store.add_dependency(&format!("fixture-dependency-{index}"),dependency).map_err(|e|e.to_string())?;}
+    for mut ask in fixture.asks {let resolution=ask.resolution.take();let id=ask.id.clone();store.raise_ask(&format!("fixture-ask-{id}"),ask).map_err(|e|e.to_string())?;if let Some(resolution)=resolution {store.resolve_ask(&format!("fixture-resolution-{id}"),&id,resolution).map_err(|e|e.to_string())?;}}
+    Ok(())
+}
+
+impl NextBridge {
+    pub async fn vitals(&self)->serde_json::Value {
+        let running=self.global().map(|snapshot|snapshot.map.projects.iter().map(|project|project.running_count).sum::<usize>()).unwrap_or(0);
+        let mut system=sysinfo::System::new_all();system.refresh_memory();system.refresh_cpu_usage();
+        tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;system.refresh_cpu_usage();
+        let disks=sysinfo::Disks::new_with_refreshed_list();
+        let free=disks.list().iter().find(|disk|disk.mount_point()==Path::new("/")).map(|disk|disk.available_space());
+        json!({"working":running,"waiting":0,"idle":0,"cpuPercent":system.global_cpu_usage(),"memoryUsedBytes":system.used_memory(),"memoryTotalBytes":system.total_memory(),"diskFreeBytes":free,"accounts":[]})
+    }
+}

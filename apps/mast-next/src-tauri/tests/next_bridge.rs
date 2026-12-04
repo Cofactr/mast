@@ -34,3 +34,16 @@ async fn snapshots_and_guarded_commands_use_the_independent_store() {
     bridge.set_read_only(true).await.unwrap();assert_eq!(bridge.execute(stop()).await.unwrap_err().code,"readOnly");
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("commandCompleted"));
 }
+
+#[test]
+fn real_fixture_populates_empty_store_without_overwriting_existing_data() {
+    let directory=tempfile::tempdir().unwrap();
+    mast_next_shell::next_bridge::seed_fixture(directory.path()).unwrap();
+    let store=mast_next_core::Store::open(directory.path()).unwrap();
+    let snapshot=store.global_snapshot().unwrap();
+    assert_eq!(snapshot.map.projects.len(),8);
+    assert!(snapshot.map.projects.iter().map(|project|project.ticket_count).sum::<usize>()>0);
+    drop(store);
+    mast_next_shell::next_bridge::seed_fixture(directory.path()).unwrap();
+    assert_eq!(mast_next_core::Store::open(directory.path()).unwrap().global_snapshot().unwrap().revision,snapshot.revision);
+}
