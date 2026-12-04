@@ -1221,6 +1221,56 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-04 05:45, after the overnight Mast Next build; coordinator a5ce7a34)
+
+- **Mast Next v1 exists:** branch `mast-next-v1`, pushed, not merged. Worktree `.worktrees/zeron/mast-next-v1`.
+  - **`apps/mast-next/`** is a Vite/React UI ported from the prototype's concept F, with the Rust/Tauri shell in
+    `apps/mast-next/src-tauri` (its own Cargo workspace; build with `scripts/build-mast-next.sh`). It has:
+    - Map, Inbox (panel and tab), evidence in a preview tab, the project Board and read-only workflow views
+    - live chat transcripts with display cards, and the code review screen
+    - vitals, ⌘K, attached tabs with pinning, and the "Since you were last here" strip
+  - **`crates/workflow`** (new workspace member) holds workflow definitions, Stage A: the format, a validator, a deterministic prose
+    renderer plus the managed instruction block, patches and request keys. A TypeScript mirror in
+    `apps/mast-next/src/workflow` has a drift guard against `crates/workflow/tests/fixtures/problems.json`.
+  - **Bridge:** it connects to the running engine's WebSocket RPC (127.0.0.1:`MAST_IPC_PORT`, default 27654) through a read
+    allowlist (`EngineInfo`, `WatchSpaces`, `WatchChats`, `WatchSessions`, `WatchDocMessages`, `WatchWorkOutline`, `PrStatus`,
+    `WatchTrackerPrCache`, `ListAgentAccounts`).
+    - Updates are sequenced patches (`MAST_NEXT_DELTA_MODE=legacy` for full snapshots), with reconnect and a `ready` flag.
+    - The browser dev bridge is on 5181 (`npm run dev:real`, which serves 5182).
+  - **Acting (slice 2):** built and guarded, and **the Read-only switch is on by default**.
+    - Writes are exactly `WorkOutlineMutate` `ResolveUserActionRequest` plus the chat reply (`QueueMessage` /
+      `ContinueChatForWorkItem`), mirroring GPUI byte for byte (`via: "card"`, choose → `{action:"done", optionId}`).
+    - `expectedRevision` and `via: "mast-next"` are used only when `EngineInfo.capabilities` lists
+      `work-outline-resolve-expected-revision-v1` / `work-outline-via-mast-next-v1`.
+    - Never tested against the live engine with writes.
+  - **App:** "Mast Next.app" (bundle id `computer.mikey.mast.next.dev`, 0.1.0) is built and copied to `~/Applications`. Agents never
+    launched it.
+  - **Checkpoints:** tags `ckpt-2026-12-04-overnight-start` (in all three repos), then `ckpt-mast-next-*` on the branch, last
+    `ckpt-mast-next-morning`.
+- **Ready to merge: `engine-mast-next-hooks`** (32585bb10). It adds:
+  - `via: "mast-next"` as a human provenance
+  - optional `expectedRevision` on resolve, with a typed `revisionConflict`
+  - `mast://open/item/<space>/<item>?workspace=`
+  - `EngineInfo.capabilities` tokens
+
+  It needs a release (full build plus install); deliberately not done overnight.
+- **Plan:** plan rev 17 (mast-artifact:35d836f8) and the slice-2+ doc (mast-artifact:06ae6c64). The sheet (f12640a8) has 7 open rows.
+  The coordinator built on the planner's recommendations, all marked to revisit, but left the sheet for Michael to decide.
+- **Design critiques:** two rounds (`/tmp/mast-next-critique*/critique.md`, local only), both acted on. Left open:
+  - richer real Map cards
+  - umbrella decisions nested on the real Board (the contract has no decision parent link)
+  - mock Map thumbnails
+  - the footer bar
+  - the "v3 · v4 available" wording
+- **Gaps:**
+  - Board columns are derived (no engine workflow runtime yet).
+  - No usage history.
+  - No PR-merge feed.
+  - `recent` item changes are only seen while the bridge runs.
+  - Native window, menus and focus are unverified (no GUI launches).
+- **Prototype:** `prototypes/next-gen/chat-proto` main has the workflow library, the four setup editors (Tree, Form, Prose and
+  Graph over one model), modular workflows and code review. It is reference only now.
+
 ## In flight (snapshot 2026-12-03 afternoon; coordinator a5ce7a34, took over from 9ca67830)
 
 - **Direction: Mast Next (concept F) is the chosen app.** Michael is honing it in the prototype
