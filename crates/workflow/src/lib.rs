@@ -1,10 +1,11 @@
 //! Workflow definitions and validation. This crate does not execute workflows.
+use ts_rs::TS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Definition {
     pub version: u32,
@@ -28,7 +29,7 @@ pub struct Definition {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Document {
     pub id: String,
     pub title: String,
@@ -38,7 +39,7 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<bool>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct StateField {
     #[serde(rename = "type")]
     pub kind: String,
@@ -70,7 +71,7 @@ fn deserialize_nodes<'de, D: serde::Deserializer<'de>>(
     }
     deserializer.deserialize_map(Nodes)
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Trigger {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,7 +91,7 @@ pub struct Trigger {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Node {
     pub kind: String,
@@ -170,22 +171,23 @@ pub struct Node {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Timeout {
     pub after: String,
     pub outcome: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Assistant {
     pub harness: String,
     pub model: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Condition {
     pub flag: String,
     pub text: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[ts(rename = "WorkflowAsk")]
 pub struct Ask {
     pub kind: String,
     pub text: String,
@@ -194,18 +196,18 @@ pub struct Ask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Choice {
     pub id: String,
     pub label: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Approval {
     pub by: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destructive: Option<bool>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Reviewer {
     #[serde(rename = "type")]
     pub kind: String,
@@ -216,11 +218,11 @@ pub struct Reviewer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Body {
     pub entry: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Board {
     pub col: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -234,7 +236,7 @@ pub struct Board {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Edge {
     pub from: String,
     pub on: String,
@@ -242,23 +244,23 @@ pub struct Edge {
     #[serde(rename = "loop", default, skip_serializing_if = "Option::is_none")]
     pub loop_rule: Option<LoopRule>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LoopRule {
     pub cap: Option<u32>,
     pub on_cap: Option<String>,
     pub open: Option<bool>,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq)]
 pub struct Layout {
     pub positions: BTreeMap<String, Position>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Position {
     pub x: f64,
     pub y: f64,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 pub struct Problem {
     pub code: String,
     pub node: Option<String>,

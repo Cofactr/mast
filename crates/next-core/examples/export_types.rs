@@ -1,0 +1,17 @@
+use mast_next_core::model::*;
+use std::path::Path;
+use ts_rs::TS;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let destination = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/mast-next/src/api/generated");
+    std::fs::create_dir_all(&destination)?;
+    macro_rules! export {
+        ($($type:ty),* $(,)?) => { $(<$type>::export_all_to(&destination)?;)* };
+    }
+    export!(Project, Workflow, WorkflowVersion, Ticket, TicketStatus, TicketDependency,
+        Run, NodeExecution, AskOption, AskResolution, Ask, Evidence, Review,
+        ReviewComment, Event, ChatRef, BoardColumn, BoardView, InboxGroup, InboxView,
+        MapProject, MapView, ProjectSnapshot, GlobalSnapshot, mast_workflow::Problem);
+    Ok(())
+}

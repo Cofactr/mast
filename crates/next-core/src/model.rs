@@ -1,19 +1,20 @@
+use ts_rs::TS;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: String,
     pub name: String,
     pub workflow_id: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Workflow {
     pub id: String,
     pub name: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowVersion {
     pub id: String,
@@ -21,7 +22,7 @@ pub struct WorkflowVersion {
     pub definition: mast_workflow::Definition,
     pub layout: Option<mast_workflow::Layout>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
     pub id: String,
@@ -33,7 +34,7 @@ pub struct Ticket {
     pub created_at: String,
     pub updated_at: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TicketStatus {
     Queued,
@@ -43,13 +44,13 @@ pub enum TicketStatus {
     Failed,
     Stopped,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TicketDependency {
     pub ticket_id: String,
     pub depends_on_ticket_id: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     pub id: String,
@@ -60,7 +61,7 @@ pub struct Run {
     pub state: String,
     pub current_node: Option<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeExecution {
     pub id: String,
@@ -69,7 +70,7 @@ pub struct NodeExecution {
     pub state: String,
     pub chat: Option<ChatRef>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AskOption {
     pub key: String,
@@ -77,14 +78,14 @@ pub struct AskOption {
     pub danger: bool,
     pub primary: bool,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AskResolution {
     pub key: String,
     pub label: String,
     pub by: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ask {
     pub id: String,
@@ -98,7 +99,7 @@ pub struct Ask {
     pub options: Vec<AskOption>,
     pub resolution: Option<AskResolution>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Evidence {
     pub id: String,
@@ -108,7 +109,7 @@ pub struct Evidence {
     pub title: String,
     pub content: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub id: String,
@@ -118,14 +119,14 @@ pub struct Review {
     pub title: String,
     pub comments: Vec<ReviewComment>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewComment {
     pub id: String,
     pub author: String,
     pub text: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub id: String,
@@ -134,36 +135,36 @@ pub struct Event {
     pub text: String,
     pub timestamp: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRef {
     pub chat_id: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardColumn {
     pub label: String,
     pub tickets: Vec<Ticket>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardView {
     pub project_id: String,
     pub columns: Vec<BoardColumn>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxGroup {
     pub project_id: String,
     pub asks: Vec<Ask>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxView {
     pub groups: Vec<InboxGroup>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MapProject {
     pub project: Project,
@@ -171,14 +172,15 @@ pub struct MapProject {
     pub open_ask_count: usize,
     pub running_count: usize,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MapView {
     pub projects: Vec<MapProject>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
+    #[ts(type = "number")]
     pub revision: u64,
     pub project: Project,
     pub workflows: Vec<Workflow>,
@@ -193,9 +195,10 @@ pub struct ProjectSnapshot {
     pub events: Vec<Event>,
     pub board: BoardView,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSnapshot {
+    #[ts(type = "number")]
     pub revision: u64,
     pub map: MapView,
     pub inbox: InboxView,
