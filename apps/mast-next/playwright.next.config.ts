@@ -1,3 +1,5 @@
+// Fixture ports (bridge/runtime): UI 5185/27656; search 5186/27658;
+// import 5187/27659; runner 5188/27660; T1b 5189/27661; bridge 5191/27657.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
