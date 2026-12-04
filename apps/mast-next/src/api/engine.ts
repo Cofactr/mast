@@ -1,4 +1,5 @@
-import type { DecisionResult, Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
+import type { Decision, DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
 interface TauriApi {
@@ -7,7 +8,8 @@ interface TauriApi {
 }
 const tauri = () => (window as Window & { __TAURI__?: TauriApi }).__TAURI__;
 const base = "http://127.0.0.1:5181";
-let latestSnapshot: Snapshot | undefined;
+let latestDecisions = new Map<string, Decision>();
+let decisionCacheValid = false;
 const decisionAttempts = new Map<string, { optionId: string; note: string | null; revision: string; at: number }>();
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(base + path);
@@ -17,7 +19,8 @@ async function get<T>(path: string): Promise<T> {
 export const engineApi = {
   getSnapshot: async (): Promise<Snapshot> => {
     const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
-    latestSnapshot = snapshot;
+    latestDecisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]));
+    decisionCacheValid = true;
     return snapshot;
   },
   getTranscript: (chatId: string): Promise<Transcript> =>
@@ -30,7 +33,8 @@ export const engineApi = {
     if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
   },
   resolveDecision: async (decisionId: string, optionId: string, note?: string): Promise<DecisionResult> => {
-    const decision = latestSnapshot?.decisions.find(item => item.id === decisionId);
+    if (!decisionCacheValid) throw new Error('The request is no longer available.');
+    const decision = latestDecisions.get(decisionId);
     const noteValue = note ?? null;
     const previous = decisionAttempts.get(decisionId);
     const retry = previous && Date.now() - previous.at < 600_000 && previous.optionId === optionId && previous.note === noteValue ? previous : undefined;
@@ -71,13 +75,31 @@ export const engineApi = {
     events.onmessage = event => callback(JSON.parse(event.data) as Transcript);
     return () => events.close();
   },
-  subscribe(callback: (delta: SnapshotDelta) => void): () => void {
+  subscribe(callback: (message: StreamMessage) => void): () => void {
+    let sequence: number | null = null;
+    const receive = (message: StreamMessage) => {
+      if (!("type" in message) || message.type === "snapshot") {
+        latestDecisions = new Map(message.snapshot.decisions.map(decision => [decision.id, decision]));
+        decisionCacheValid = true;
+        sequence = "type" in message ? message.seq : null;
+      } else if (sequence === null || message.seq !== sequence + 1) {
+        // The subscriber must reconnect for a full snapshot; refuse stale actions meanwhile.
+        latestDecisions.clear();
+        decisionCacheValid = false;
+        sequence = null;
+      } else {
+        for (const id of message.removes.decisions) latestDecisions.delete(id);
+        for (const decision of message.upserts.decisions) latestDecisions.set(decision.id, decision);
+        sequence = message.seq;
+      }
+      callback(message);
+    };
     const native = tauri();
     if (native) {
       let disposed = false;
       let unlisten: (() => void) | undefined;
       void native.event
-        .listen<SnapshotDelta>("mast-snapshot", (event) => { latestSnapshot = event.payload.snapshot; callback(event.payload); })
+        .listen<StreamMessage>("mast-snapshot", (event) => receive(event.payload))
         .then(async (stop) => {
           if (disposed) {
             stop();
@@ -92,7 +114,7 @@ export const engineApi = {
       };
     }
     const events = new EventSource(`${base}/events`);
-    events.onmessage = (event) => { const delta = JSON.parse(event.data) as SnapshotDelta; latestSnapshot = delta.snapshot; callback(delta); };
+    events.onmessage = (event) => receive(JSON.parse(event.data) as StreamMessage);
     return () => events.close();
   },
 };
