@@ -25,12 +25,18 @@ pub trait Runtime:Send+Sync {
     fn queue_action<'a>(&'a self,_command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async {Err("Queue controls are unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
+    fn queue_edit<'a>(&'a self,_command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async {Err("Queue editing is unavailable.".into())})}
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
     fn queue_action<'a>(&'a self,command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;
+    fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
+        use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
+        let action=match command.action {QueueEditKind::Begin=>QueueAction::BeginEdit{id,editor_instance_id:command.editor_instance_id.clone().ok_or("Editor identity is required.")?},QueueEditKind::Renew=>QueueAction::RenewEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?},QueueEditKind::Commit|QueueEditKind::Cancel|QueueEditKind::Discard=>QueueAction::FinishEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?,action:match command.action {QueueEditKind::Commit=>"commit",QueueEditKind::Cancel=>"cancel",_=>"discard"}.into(),text:command.text.clone()}};
+        self.0.queue_action(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),action).await.map_err(|e|e.to_string())
+    })}
         let id=command.id.clone();let action=match command.action {QueueMutationKind::Move=>QueueAction::Move{id,to_index:command.to_index.ok_or("Queue position is required.")?},QueueMutationKind::Remove=>QueueAction::Remove{id},QueueMutationKind::SendNow=>QueueAction::SendNow{id},QueueMutationKind::SteerNow=>QueueAction::SteerNow{id}};
         self.0.queue_action(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),action).await.map_err(|e|e.to_string())
     })}
@@ -149,6 +155,15 @@ pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steer
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct ModelChoice {pub id:String,pub label:String}
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub enum QueueEditKind {Begin,Renew,Commit,Cancel,Discard}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct QueueEdit {pub chat_id:String,pub id:String,pub action:QueueEditKind,pub editor_instance_id:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct QueueEditResult {pub status:String,pub outcome:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,#[ts(type="number | null")] pub expires_at_ms:Option<i64>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct ModelOption {pub id:String,pub label:String,pub choices:Vec<ModelChoice>,pub default_choice:String}
@@ -158,7 +173,7 @@ pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Opt
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation)}
+pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation),QueueEdit(QueueEdit)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -219,7 +234,7 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         policy.require_writable().map_err(refused)?;
-        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id)};
+        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));
         let intent=if recovery {Some(serde_json::to_string(&command).map_err(failed)?)} else {None};
@@ -233,6 +248,7 @@ impl NextBridge {
                 let option=ask.options.iter().find(|option|option.key==v.resolution.key && option.label==v.resolution.label).ok_or_else(||failed("Resolution is not an ask option."))?;
                 let intent=format!("{}:{}:{}",op,v.resolution.key,v.resolution.label);
                 if !policy.confirm(&v.ask_id,&intent,option.danger || ask.destructive) {return Ok(json!({"status":"confirmationRequired"}))}
+        if let Command::QueueEdit(v)=&command {if v.chat_id.is_empty() || v.id.is_empty(){return Err(failed("Queued message is unavailable."))}if matches!(v.action,QueueEditKind::Discard) && !policy.confirm(&format!("queue-edit:{}:{}",v.chat_id,v.id),op,true){return Ok(json!({"status":"confirmationRequired"}))}}
             }
         }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
@@ -253,6 +269,7 @@ impl NextBridge {
         Ok(result)
     }
 }
+            Command::QueueEdit(v)=>{result=self.runtime.queue_edit(v).await.map_err(failed)?;let object=result.as_object_mut().ok_or_else(||failed("Invalid queue edit result."))?;object.insert("status".into(),json!("done"));let typed:QueueEditResult=serde_json::from_value(result).map_err(failed)?;result=serde_json::to_value(typed).map_err(failed)?;},
 
 #[derive(Deserialize)]
 struct Fixture {version:u32,projects:Vec<mast_next_core::Project>,tickets:Vec<mast_next_core::Ticket>,dependencies:Vec<mast_next_core::TicketDependency>,asks:Vec<mast_next_core::Ask>}
