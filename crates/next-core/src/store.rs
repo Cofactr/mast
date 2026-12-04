@@ -242,7 +242,9 @@ impl Store {
                 .ok_or_else(|| Error::Invalid("chat requires a project or ticket".into()))?;
             if !s.projects.contains_key(&project_id)
                 || s.chats.get(&chat.id).is_some_and(|previous| {
-                    previous.project_id != chat.project_id || previous.ticket_id != chat.ticket_id
+                    previous.project_id != chat.project_id
+                        || previous.ticket_id != chat.ticket_id
+                        || (previous.archived && !chat.archived)
                 })
             {
                 return Err(Error::Invalid(
@@ -250,6 +252,29 @@ impl Store {
                 ));
             }
             s.chats.insert(chat.id.clone(), chat.clone());
+            Ok(project_id)
+        })
+    }
+    pub fn archive_chat(&mut self, op: &str, chat_id: &str) -> Result<()> {
+        let payload = ("archive_chat", chat_id);
+        self.change(op, &payload, |state| {
+            let chat = state
+                .chats
+                .get(chat_id)
+                .ok_or_else(|| Error::Invalid("chat not found".into()))?;
+            let project_id = chat
+                .project_id
+                .clone()
+                .or_else(|| {
+                    chat.ticket_id.as_ref().and_then(|id| {
+                        state
+                            .tickets
+                            .get(id)
+                            .map(|ticket| ticket.project_id.clone())
+                    })
+                })
+                .ok_or_else(|| Error::Invalid("chat project not found".into()))?;
+            state.chats.get_mut(chat_id).unwrap().archived = true;
             Ok(project_id)
         })
     }
@@ -375,6 +400,53 @@ impl Store {
             state.undo_import(project_id)
         })
     }
+    pub fn set_ticket_status(
+        &mut self,
+        op: &str,
+        ticket_id: &str,
+        status: TicketStatus,
+    ) -> Result<()> {
+        let payload = ("set_ticket_status", ticket_id, &status);
+        self.change(op, &payload, |state| {
+            let ticket = state
+                .tickets
+                .get(ticket_id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if ticket.status != status
+                && state.runs.values().any(|run| {
+                    run.ticket_id.as_deref() == Some(ticket_id)
+                        && matches!(
+                            run.state,
+                            RunState::Queued | RunState::Running | RunState::Waiting
+                        )
+                })
+            {
+                return Err(Error::Invalid(
+                    "Cannot change ticket status while its run is active.".into(),
+                ));
+            }
+            let ticket = state.tickets.get_mut(ticket_id).unwrap();
+            ticket.status = status.clone();
+            ticket.updated_at = chrono::Utc::now().to_rfc3339();
+            Ok(ticket.project_id.clone())
+        })
+    }
+    pub fn rename_ticket(&mut self, op: &str, ticket_id: &str, title: &str) -> Result<()> {
+        let payload = ("rename_ticket", ticket_id, title);
+        self.change(op, &payload, |state| {
+            let title = title.trim();
+            if title.is_empty() {
+                return Err(Error::Invalid("ticket title must not be empty".into()));
+            }
+            let ticket = state
+                .tickets
+                .get_mut(ticket_id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            ticket.title = title.into();
+            ticket.updated_at = chrono::Utc::now().to_rfc3339();
+            Ok(ticket.project_id.clone())
+        })
+    }
     pub fn update_ticket(&mut self, op: &str, ticket: Ticket) -> Result<()> {
         let payload = ("update_ticket", &ticket);
         self.change(op, &payload, |s| {
@@ -382,6 +454,19 @@ impl Store {
                 .tickets
                 .get(&ticket.id)
                 .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if previous.status != ticket.status
+                && s.runs.values().any(|run| {
+                    run.ticket_id.as_deref() == Some(&ticket.id)
+                        && matches!(
+                            run.state,
+                            RunState::Queued | RunState::Running | RunState::Waiting
+                        )
+                })
+            {
+                return Err(Error::Invalid(
+                    "Cannot change ticket status while its run is active.".into(),
+                ));
+            }
             if previous.project_id != ticket.project_id || previous.created_at != ticket.created_at
             {
                 return Err(Error::Invalid(
@@ -1099,7 +1184,9 @@ impl State {
                 || ticket_project.is_some_and(|project| project != Some(project_id.as_str()))
                 || (chat.project_id.is_none() && chat.ticket_id.is_none())
                 || self.chats.get(&chat.id).is_some_and(|old| {
-                    old.project_id != chat.project_id || old.ticket_id != chat.ticket_id
+                    old.project_id != chat.project_id
+                        || old.ticket_id != chat.ticket_id
+                        || (old.archived && !chat.archived)
                 })
             {
                 return Err(Error::Invalid("invalid or duplicate runner chat".into()));
@@ -1372,10 +1459,11 @@ impl State {
             .chats
             .values()
             .filter(|chat| {
-                chat.project_id.as_deref() == Some(id)
-                    || chat.ticket_id.as_ref().is_some_and(|ticket_id| {
-                        tickets.iter().any(|ticket| &ticket.id == ticket_id)
-                    })
+                !chat.archived
+                    && (chat.project_id.as_deref() == Some(id)
+                        || chat.ticket_id.as_ref().is_some_and(|ticket_id| {
+                            tickets.iter().any(|ticket| &ticket.id == ticket_id)
+                        }))
             })
             .cloned()
             .collect();
@@ -1438,7 +1526,12 @@ impl State {
                 projects,
                 layout: self.map_layout.clone(),
             },
-            chats: self.chats.values().cloned().collect(),
+            chats: self
+                .chats
+                .values()
+                .filter(|chat| !chat.archived)
+                .cloned()
+                .collect(),
             inbox: InboxView { groups },
         }
     }
