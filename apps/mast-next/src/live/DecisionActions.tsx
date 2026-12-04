@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { bridge, resolvedLocal, transport, useBridge } from "../api/bridge";
-import { DecideLink, mastLink } from "../decide";
+import { DecideLink, mastLink, verbFor } from "../decide";
 import { store, type Ask } from "../world";
 import "./live.css";
 
@@ -28,7 +28,7 @@ export function DecisionActions({
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
   const api = transport.api;
   if (snapshot.readOnly || !d || d.options.length === 0 || !api?.resolveDecision)
-    return <DecideLink askId={askId} className={linkClass} testid={linkTestId} />;
+    return <DecideLink askId={askId} className={linkClass} testid={linkTestId} full={linkClass.includes("primary")} />;
   const withNote = d.options.some((o) => o.id === "answered");
   const press = async (optionId: string) => {
     if (timer.current) clearTimeout(timer.current);
@@ -84,7 +84,7 @@ export function DecisionActions({
           </button>
         ))}
         <a className="mn-link" href={mastLink(askId) ?? undefined} data-testid={`decide-${askId}`}>
-          Decide in Mast
+          {verbFor(askId)} in Mast
         </a>
       </div>
       {phase.t === "error" && (

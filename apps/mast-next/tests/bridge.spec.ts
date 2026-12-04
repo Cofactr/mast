@@ -256,4 +256,44 @@ test.describe("contract only", () => {
       .evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(bg).not.toBe("rgba(0, 0, 0, 0)");
   });
+
+  test("copy: verbs only on the cards, 'in Mast' once on the focused card, rules as a plain question, no word cut in half", async ({
+    page,
+  }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    const toggle = page.locator("[data-testid^=ix-group-toggle-]", { hasText: "PR reviews" });
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    const rule = page.locator("[data-id=rule-1]");
+    await expect(rule.locator("h3")).toHaveText("Allow Codex to run headless Playwright tests in prototype worktrees?");
+    await expect(rule).not.toContainText("{");
+    await expect(rule).toContainText("Command npx playwright test");
+    // quiet verbs: no "in Mast" on an unfocused card
+    const merge = page.locator("[data-id=q-merge-docs]");
+    await expect(merge.getByTestId("decide-q-merge-docs")).toHaveText("Merge");
+    // the focused card says it once, in its hint
+    await merge.focus();
+    await expect(merge.getByTestId("card-keys")).toContainText("Merge in Mast");
+    expect(await page.locator("[data-testid=inbox-tab] a", { hasText: /in Mast/ }).count()).toBeLessThanOrEqual(3);
+    // no description ends in a half word: a clipped text ends at a space boundary plus an ellipsis
+    const clipped = await page
+      .locator("[data-testid=inbox-tab] .mn-rich-text")
+      .evaluateAll((els) => els.map((e) => e.textContent ?? "").filter((t) => t.endsWith("…")));
+    for (const t of clipped) expect(t.slice(0, -1)).toMatch(/[\w.,;:!?)]$/);
+  });
+
+  test("no blue: links are ink with an underline", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    const colours = await page
+      .locator("[data-testid=inbox-tab] a:not(.btn):not(.ix-b):not(.mn-quiet):not(.mn-batch), [data-testid=inbox-tab] .mn-ev-link")
+      .evaluateAll((els) => els.map((e) => getComputedStyle(e).color + "|" + getComputedStyle(e).textDecorationLine));
+    expect(colours.length).toBeGreaterThan(0);
+    for (const c of colours) {
+      const [rgb, deco] = c.split("|");
+      const [r, g, b] = rgb.match(/\d+/g)!.map(Number);
+      expect(b - Math.max(r, g)).toBeLessThan(25);
+      expect(deco).toContain("underline");
+    }
+  });
 });

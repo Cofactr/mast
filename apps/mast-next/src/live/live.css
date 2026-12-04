@@ -579,3 +579,15 @@ button.mn-live-card:hover {
 .mn-decision-text:hover {
   text-decoration: underline;
 }
+/* no blue: links are ink with an underline, quiet actions are grey */
+.mn {
+  --mn-link: var(--mn-ink);
+}
+.mn a:not(.btn):not(.ix-b):not(.mn-batch):not(.mn-quiet),
+.mn .mn-link:not(.mn-quiet),
+.mn .mn-ev-link,
+.mn .mn-rule {
+  color: var(--mn-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

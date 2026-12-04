@@ -2,7 +2,7 @@ import { resolvedLocal } from "./bridge";
 import { groupOf } from "../live/groups";
 import { toWfFile } from "../workflow/adapter.ts";
 import { ago } from "../live/time";
-import { cleanTitle } from "../live/parseRequest";
+import { cleanTitle, plainQuestion } from "../live/parseRequest";
 import type { Agent, Ask, World } from "../world";
 import { initialWorld } from "../world";
 import type { Chat, Decision, Snapshot, Vitals } from "./contract";
@@ -40,7 +40,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
   return {
     id: d.id,
     kind: "Question",
-    title: cleanTitle(d.text),
+    title: plainQuestion(cleanTitle(d.text)),
     detail: d.info ?? "",
     owner: chat?.title ?? item?.title ?? "",
     age: ago(d.createdAt),

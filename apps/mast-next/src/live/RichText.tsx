@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Inline } from "./Markdown";
-import { parseRequest } from "./parseRequest";
+import { clipWords, CLIP, parseRequest } from "./parseRequest";
 import "./live.css";
 
 /** A request's description, kept short: two lines until expanded, web addresses as links, and Author, Requested and CI as quiet metadata. With `expanded` the caller owns the More control. */
@@ -8,12 +8,12 @@ export function RichText({ text, clamp = true, expanded }: { text: string; clamp
   const [own, setOwn] = useState(false);
   const open = expanded ?? own;
   const p = parseRequest(text);
-  const long = p.text.length > 140;
+  const long = p.text.length > CLIP;
   return (
     <div className="mn-rich" data-testid="rich-text">
       {p.text && (
-        <p className={clamp && long && !open ? "mn-rich-text clamp" : "mn-rich-text"}>
-          <Inline text={p.text} />
+        <p className="mn-rich-text">
+          <Inline text={clamp && long && !open ? clipWords(p.text, CLIP) : p.text} />
         </p>
       )}
       {expanded === undefined && clamp && long && (

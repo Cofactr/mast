@@ -186,7 +186,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           </p>
         </div>
         <div className="mn-cr-actions">
-          <DecideLink askId={ask.id} className="btn primary" testid="ev-decide" />
+          <DecideLink askId={ask.id} className="btn primary" testid="ev-decide" full />
           <button onClick={close}>Close</button>
         </div>
       </header>

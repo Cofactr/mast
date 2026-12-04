@@ -1,9 +1,10 @@
 import { DecisionActions } from "../../live/DecisionActions";
+import { clipWords } from "../../live/parseRequest";
 import { since } from "../../live/visit";
 import { RichText } from "../../live/RichText";
 import { memo, useEffect, useRef } from "react";
 import { Icon } from "../../ui";
-import { DecideLink } from "../../decide";
+import { DecideLink, verbFor } from "../../decide";
 import { MetricCard, Deck } from "../../cards2";
 import { BEFORE_AFTER, DIFF_R1, DIFF_R2, EXCERPT_IMPL, PLAN_STEPS, type DFile } from "../common/data";
 import { useItems, type Item, type Kind } from "./store";
@@ -204,12 +205,13 @@ function CardImpl({
               {it.ask?.createdAt !== undefined && it.ask.createdAt > since && (
                 <i className="mn-newdot" data-testid="new-dot" title="New since you were last here" />
               )}
-              {it.title}
+              {it.ask?.bare ? clipWords(it.title, 130) : it.title}
             </h3>
           </div>
           {sel && !it.res && (
             <div className="mn-keys" data-testid="card-keys" aria-hidden="true">
-              <kbd className="cc-kbd">v</kbd> evidence <kbd className="cc-kbd">o</kbd> chat <kbd className="cc-kbd">e</kbd> more
+              <kbd className="cc-kbd">v</kbd> evidence <kbd className="cc-kbd">o</kbd> chat <kbd className="cc-kbd">e</kbd> more{" "}
+              <kbd className="cc-kbd">Enter</kbd> {verbFor(it.id)} in Mast
             </div>
           )}
           {[it.owner, it.age].filter(Boolean).length > 0 && (

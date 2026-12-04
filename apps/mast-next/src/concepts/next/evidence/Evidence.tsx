@@ -53,7 +53,7 @@ function Decide({ a }: { a: Ask }) {
     );
   return (
     <div className="mn-evact">
-      <DecideLink askId={a.id} testid="ev-decide" />
+      <DecideLink askId={a.id} testid="ev-decide" full />
     </div>
   );
 }
@@ -175,7 +175,7 @@ export function EvidencePane({ id }: { id: string }) {
                 </p>
               ) : (
                 <div className="mn-evact">
-                  <DecideLink askId={a.id} className="btn primary" testid="ev-post" />
+                  <DecideLink askId={a.id} className="btn primary" testid="ev-post" full />
                 </div>
               )
             ) : (
@@ -352,7 +352,7 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
             {a ? null : w.release.restart === "ready" ? (
               <div className="mn-evact">
-                <DecideLink askId="rel" className="btn primary" label="Decide in Mast" testid="ev-decide" />
+                <DecideLink askId="rel" className="btn primary" testid="ev-decide" full />
               </div>
             ) : (
               <p className="mn-evdone" data-testid="ev-decided">

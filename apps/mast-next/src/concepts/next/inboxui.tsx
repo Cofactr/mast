@@ -4,6 +4,7 @@ import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { Since } from "../../live/Since";
+import { resolveAsk } from "../../player";
 import { isLong, moreEvidence } from "../../live/parseRequest";
 import { evKind, EV_LABEL } from "./evidence/data";
 import { evTabId } from "./evidence/Evidence";
@@ -220,7 +221,8 @@ export function InboxView({
       inboxNav.rememberReturn(tabs.get().active, cur.id, variant);
       tabs.open(evTabId(cur.id));
     } else if (k === "e") setExp(exp === cur.id ? null : cur.id);
-    else if (k === "o" || k === "Enter") onLocate(cur);
+    else if (k === "o") onThread(cur);
+    else if (k === "Enter" && t.matches("article")) resolveAsk(cur.id);
     else if (k === "Escape") {
       if (exp || armed) {
         setExp(null);
