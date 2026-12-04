@@ -138,6 +138,11 @@ mod tests {
             let (bridge,engine)=setup().await;
             let mut results=bridge.workspace_search(SearchRequest {chat_id:"chat".into(),kind}).await.unwrap();
             assert_eq!(results.next().await.unwrap()["source"]["checkoutId"],"checkout");drop(results);
+            let calls=engine.calls.lock().unwrap();
+            let (_,params)=calls.iter().find(|(method,_)|method==methods::WATCH_WORKSPACE_SEARCH_FILES || method==methods::SEARCH_WORKSPACE_CONTENT).unwrap();
+            assert_eq!(params["chatId"],"chat");assert_eq!(params["checkoutPath"],"/example/feature");
+            if params.get("query").is_some() {assert_eq!(params["query"],"example");assert_eq!(params["caseSensitive"],false);assert_eq!(params["include"],json!([]));}
+            drop(calls);
             tokio::time::timeout(std::time::Duration::from_secs(2),async {while !engine.cancelled.load(Ordering::SeqCst) {tokio::task::yield_now().await}}).await.unwrap();
         }
     }
