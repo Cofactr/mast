@@ -42,7 +42,7 @@ export function NewWorkflowDialog() {
             Each template is copied into <code>.mast/workflows/</code>, so you can edit your copy.
           </span>
           <span className="grow" />
-          <button className="nx-ib" aria-label="Close" onClick={() => wf.dialog(false)}>
+          <button className="mn-ib" aria-label="Close" onClick={() => wf.dialog(false)}>
             <Icon n="x" />
           </button>
         </header>

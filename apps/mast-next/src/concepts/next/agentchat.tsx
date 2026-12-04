@@ -36,7 +36,7 @@ function OrchStatus({ w, pid, onOpenAsk }: { w: World; pid: string; onOpenAsk: (
   const started = pid === "depot" || !!w.proj?.[pid]?.started;
   const building = p.tickets.filter((t) => t.group === "build" && t.cells.build.state === "working");
   return (
-    <section className="cx-card nx-orch" data-testid="orch-status">
+    <section className="cx-card mn-orch" data-testid="orch-status">
       <header>
         <b>Status</b>
         <span className="cx-chip run">{started ? "watching" : "not started"}</span>
@@ -45,28 +45,28 @@ function OrchStatus({ w, pid, onOpenAsk }: { w: World; pid: string; onOpenAsk: (
       </header>
       <ul>
         <li>
-          <i className={`nx-sd nx-sd-${planned ? "done" : started ? "working" : "idle"}`} />
+          <i className={`mn-sd mn-sd-${planned ? "done" : started ? "working" : "idle"}`} />
           Planning
           <span>
             {planned ? "plan approved · 12 of 12 sheet rows decided" : started ? "working on the Human Doc questions" : "waiting to start"}
           </span>
         </li>
         <li>
-          <i className={`nx-sd nx-sd-${planned ? "working" : "idle"}`} />
+          <i className={`mn-sd mn-sd-${planned ? "working" : "idle"}`} />
           Design<span>{planned ? `${p.designDone} of ${p.designTotal} done` : "—"}</span>
         </li>
         <li>
-          <i className={`nx-sd nx-sd-${planned ? "working" : "idle"}`} />
+          <i className={`mn-sd mn-sd-${planned ? "working" : "idle"}`} />
           Tickets
           <span>{planned ? `${p.merged} of ${p.total} merged · ${building.length} being built · ${needs.length} need you` : "—"}</span>
         </li>
       </ul>
       {needs.length > 0 && (
-        <div className="nx-orch-needs" data-testid="orch-needs">
+        <div className="mn-orch-needs" data-testid="orch-needs">
           <b>Needs you:</b>
           {needs.slice(0, 4).map((a) => (
-            <button key={a.id} className="nx-chip" onClick={() => onOpenAsk(a.id)}>
-              <i className="nx-wdot" /> {a.title}
+            <button key={a.id} className="mn-chip" onClick={() => onOpenAsk(a.id)}>
+              <i className="mn-wdot" /> {a.title}
             </button>
           ))}
           {needs.length > 4 && <span className="mut">and {needs.length - 4} more in the inbox</span>}
@@ -110,19 +110,19 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
   if (a?.bare) return <LiveChat id={id} />;
   if (!info)
     return (
-      <div className="nx-empty" data-testid="chat-missing">
+      <div className="mn-empty" data-testid="chat-missing">
         This chat is no longer available.
       </div>
     );
   return (
-    <section className="nx-agentchat" data-testid={`chat-${id}`} data-chat={id}>
-      <header className="nx-chath">
-        <i className={`nx-sd nx-sd-${info.dot}`} />
+    <section className="mn-agentchat" data-testid={`chat-${id}`} data-chat={id}>
+      <header className="mn-chath">
+        <i className={`mn-sd mn-sd-${info.dot}`} />
         <b>{info.name}</b>
         <span className="mut">{orch ? "orchestrator · a chat on the project item" : (a?.sub ?? a?.model)}</span>
       </header>
       {orch && (
-        <div className="nx-orchwrap">
+        <div className="mn-orchwrap">
           <OrchStatus w={w} pid={orch.project} onOpenAsk={onOpenAsk} />
         </div>
       )}

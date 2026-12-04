@@ -183,8 +183,8 @@ export function InboxView({
   const list = (
     <div className="ix-list" data-testid={`${variant}-list`}>
       {live.length > 0 && (
-        <div className="nx-grp">
-          <i className="nx-wdot" />
+        <div className="mn-grp">
+          <i className="mn-wdot" />
           Waiting <b>{live.length}</b>
         </div>
       )}
@@ -194,10 +194,10 @@ export function InboxView({
           .map((label) => ({ label, n: g.items.filter((i) => !i.res && i.ask?.batch === label).length }))
           .filter((b) => b.n > 1);
         return (
-          <section key={g.project} className="nx-pg" data-testid={`ix-group-${g.project}`} data-open={isOpen} data-need={g.need}>
+          <section key={g.project} className="mn-pg" data-testid={`ix-group-${g.project}`} data-open={isOpen} data-need={g.need}>
             <header>
               <button
-                className="nx-pgt"
+                className="mn-pgt"
                 aria-expanded={isOpen}
                 data-testid={`ix-group-toggle-${g.project}`}
                 onClick={() => toggleGroup(g.project)}
@@ -209,7 +209,7 @@ export function InboxView({
               {batches.map((b) => (
                 <a
                   key={b.label}
-                  className="nx-batch"
+                  className="mn-batch"
                   title={`${b.n} ${b.label}`}
                   href={mastLink(g.items.find((i) => !i.res && i.ask?.batch === b.label)!.id)}
                   data-testid={`batch-${b.label
@@ -223,9 +223,9 @@ export function InboxView({
             </header>
             {isOpen &&
               g.tickets.map((t) => (
-                <div key={t.ticket || "none"} className="nx-tg" data-testid={t.ticket ? `ix-ticket-${t.ticket}` : undefined}>
+                <div key={t.ticket || "none"} className="mn-tg" data-testid={t.ticket ? `ix-ticket-${t.ticket}` : undefined}>
                   {t.ticket && t.items.length > 1 && (
-                    <div className="nx-tgh">
+                    <div className="mn-tgh">
                       {t.ticket}
                       <span>{t.items.filter((i) => !i.res).length}</span>
                     </div>
@@ -234,7 +234,7 @@ export function InboxView({
                     const i = rows.indexOf(it);
                     const k = evKind(it.ask, it.id);
                     return (
-                      <div key={it.id} className="nx-rowwrap">
+                      <div key={it.id} className="mn-rowwrap">
                         <Card
                           it={it}
                           sel={i === sel}
@@ -247,9 +247,9 @@ export function InboxView({
                           onThread={() => onThread(it)}
                           extra={
                             !it.res ? (
-                              <div className="nx-evrow">
+                              <div className="mn-evrow">
                                 <button
-                                  className="nx-ev-link"
+                                  className="mn-ev-link"
                                   data-testid={`evidence-${it.id}`}
                                   data-ev={k}
                                   onClick={(e) => {
@@ -261,7 +261,7 @@ export function InboxView({
                                 </button>
                                 {it.ask?.cat === "docs" && (
                                   <a
-                                    className="nx-rule"
+                                    className="mn-rule"
                                     data-testid={`rule-${it.id}`}
                                     href={mastLink(it.id)}
                                     onClick={(e) => e.stopPropagation()}
@@ -294,14 +294,14 @@ export function InboxView({
   );
   return (
     <div
-      className={`nx-ix ix-${variant}`}
+      className={`mn-ix ix-${variant}`}
       ref={root}
       tabIndex={0}
       onKeyDown={onKey}
       data-testid={`inbox-${variant}`}
       aria-label="Decision inbox"
     >
-      <div className="nx-ixh">
+      <div className="mn-ixh">
         <b>Inbox</b>
         <em data-testid={`${variant}-count`}>{live.length}</em>
         <span className="grow" />
@@ -327,12 +327,12 @@ export function InboxView({
           <kbd className="cc-kbd">e</kbd> expand <kbd className="cc-kbd">o</kbd> show on map
         </span>
         {variant === "panel" && (
-          <button className="nx-ib" aria-label="Hide inbox panel" data-testid="panel-hide" onClick={onHide}>
+          <button className="mn-ib" aria-label="Hide inbox panel" data-testid="panel-hide" onClick={onHide}>
             <Icon n="x" />
           </button>
         )}
       </div>
-      <div className="nx-ixb">
+      <div className="mn-ixb">
         {(variant === "panel" || view === "inbox") && list}
         {variant === "tab" && view === "done" && (
           <ul className="ix-done" data-testid="done-list">

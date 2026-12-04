@@ -5,7 +5,7 @@
 }
 .mn-live-map h2 {
   font: 600 13px var(--font);
-  color: var(--nx-ink-3);
+  color: var(--mn-ink-3);
   margin: 0 0 12px;
 }
 .mn-live-map section {
@@ -17,7 +17,7 @@
   gap: 14px;
 }
 .mn-live-card {
-  background: var(--nx-card, #fff);
+  background: var(--mn-card, #fff);
   border-radius: 14px;
   padding: 16px 18px;
   display: flex;
@@ -57,11 +57,11 @@
   font: 600 13px var(--font);
 }
 .mn-live-col h3 small {
-  color: var(--nx-ink-3);
+  color: var(--mn-ink-3);
   font-weight: 500;
 }
 .mn-live-item {
-  background: var(--nx-card, #fff);
+  background: var(--mn-card, #fff);
   border-radius: 12px;
   padding: 12px 14px;
   display: flex;
@@ -79,7 +79,7 @@
   flex-direction: column;
   gap: 6px;
   align-items: flex-start;
-  color: var(--nx-ink-2);
+  color: var(--mn-ink-2);
 }
 .mn-live-ev {
   display: flex;
@@ -96,7 +96,7 @@
   display: contents;
 }
 .mn-live-facts dt {
-  color: var(--nx-ink-3);
+  color: var(--mn-ink-3);
 }
 .mn-live-facts dd {
   margin: 0;

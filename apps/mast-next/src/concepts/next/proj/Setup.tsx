@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isGate, modelOf, type Step } from "./model";
 import { outcomesOf, type NodeF, type WfFile } from "../wf/schema";
 import { WfEditor } from "../wf/Editor";
@@ -141,19 +141,6 @@ export function proseLines(f: WfFile): { text: string; step?: string }[] {
   });
   return out;
 }
-const parseTitle = (line: string) => {
-  const i = line.indexOf(": ");
-  return i > 0
-    ? {
-        title: line.slice(0, i),
-        rest: line
-          .slice(i + 2)
-          .replace(/ \([^)]*\.\)\s*(If I ask.*)?$/, "")
-          .replace(/ If I ask for changes.*$/, ""),
-      }
-    : null;
-};
-
 /** Live preview of the stages, beside every editor. */
 export function Preview({ name }: { name: string }) {
   const f = doc(name);
@@ -197,7 +184,7 @@ const Chip = ({ r }: { r: Row }) => (
     data-testid={`pv-${r.id}`}
     data-gate={asksMe(r.node) && isGate(r.node)}
   >
-    {asksMe(r.node) && isGate(r.node) && <i className="nx-wdot" />}
+    {asksMe(r.node) && isGate(r.node) && <i className="mn-wdot" />}
     {r.node.title}
   </li>
 );
@@ -355,13 +342,9 @@ export function SetupForm({ name }: { name: string }) {
   );
 }
 
-/* ---------- prose: the definition in plain words; typed changes apply with Draft it ---------- */
+/* ---------- prose: the definition in plain words ---------- */
 export function SetupProse({ name }: { name: string }) {
   const f = doc(name);
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [quote, setQuote] = useState("");
-  const [drafted, setDrafted] = useState(false);
   const lines = f ? proseLines(f) : [];
   const sig = f ? JSON.stringify(f.nodes) + JSON.stringify(f.trigger) : "";
   const gen = lines.map((l) => l.text).join("\n");
@@ -372,75 +355,16 @@ export function SetupProse({ name }: { name: string }) {
     if (sig !== seen) {
       setText(gen);
       setSeen(sig);
-      setQuote("");
     }
   }, [sig]); // eslint-disable-line
   if (!f) return <div className="we-empty">No such workflow.</div>;
-  const draft = () => {
-    setBusy(true);
-    setTimeout(() => {
-      const typed = text.split("\n");
-      lines.forEach((l, i) => {
-        if (!l.step || typed[i] === undefined || typed[i] === l.text) return;
-        const p = parseTitle(typed[i]);
-        const n = f.nodes[l.step];
-        if (!p) return;
-        const next: Partial<NodeF> = {};
-        if (p.title !== n.title) next.title = p.title;
-        if (p.rest && p.rest !== proseInstr(n) && p.rest !== instructionOf(n)) Object.assign(next, withInstruction(n, p.rest));
-        if (Object.keys(next).length) patch(name, l.step, next);
-      });
-      setDrafted(true);
-      setBusy(false);
-    }, 350);
-  };
-  const jump = (n: number) => {
-    const el = ta.current;
-    if (!el) return;
-    const ls = el.value.split("\n");
-    let start = 0;
-    for (let k = 0; k < n - 1; k++) start += (ls[k]?.length ?? 0) + 1;
-    const end = start + (ls[n - 1]?.length ?? 0);
-    el.focus();
-    el.setSelectionRange(start, end);
-    setQuote(ls[n - 1] ?? "");
-  };
   return (
     <div className="su-body">
       <div className="su-main" data-testid="setup-prose" data-wf={name}>
         <label className="su-prose">
           <b>{f.title}, in plain words</b>
-          <textarea ref={ta} rows={12} value={text} data-testid="prose-text" onChange={(e) => setText(e.target.value)} />
+          <textarea rows={12} value={text} data-testid="prose-text" onChange={(e) => setText(e.target.value)} />
         </label>
-        <div className="su-draft">
-          <button className="btn primary" data-testid="draft-it" disabled={busy} onClick={draft}>
-            {busy ? "Drafting…" : "Draft it"}
-          </button>
-          <span className="mut">
-            Change a step’s name or instruction here and press Draft it. This draft is canned: it only reads the “Name: instruction” lines.
-          </span>
-        </div>
-        {quote && (
-          <blockquote className="su-quote" data-testid="source-quote">
-            “{quote}”
-          </blockquote>
-        )}
-        {drafted && (
-          <ul className="su-list" data-testid="drafted">
-            {lines.map(
-              (l, i) =>
-                l.step && (
-                  <li key={l.step} className="su-item" data-testid={`drafted-${l.step}`}>
-                    <b>{f.nodes[l.step].title}</b>
-                    <span className="grow" />
-                    <button className="src" data-testid={`src-${l.step}-${i + 1}`} title={l.text} onClick={() => jump(i + 1)}>
-                      from line {i + 1} ↗
-                    </button>
-                  </li>
-                ),
-            )}
-          </ul>
-        )}
       </div>
       <Preview name={name} />
     </div>
@@ -460,9 +384,9 @@ export function WorkflowViews({
   onOpenAsk?: (id: string) => void;
 }) {
   return (
-    <div className="nx-wv" data-testid="workflow-views" data-view={view}>
+    <div className="mn-wv" data-testid="workflow-views" data-view={view}>
       {onView && (
-        <div className="pjseg nx-wvsw" role="tablist" aria-label="Edit the workflow in">
+        <div className="pjseg mn-wvsw" role="tablist" aria-label="Edit the workflow in">
           {VIEWS.map(([k, l]) => (
             <button
               key={k}
@@ -480,10 +404,10 @@ export function WorkflowViews({
           ))}
         </div>
       )}
-      <p className="mut nx-wvro" data-testid="readonly-note">
+      <p className="mut mn-wvro" data-testid="readonly-note">
         Read-only in this version. Change the workflow in Mast.
       </p>
-      <fieldset disabled className="nx-ro">
+      <fieldset disabled className="mn-ro">
         {view === "tree" && <SetupTree name={name} />}
         {view === "form" && <SetupForm name={name} />}
         {view === "prose" && <SetupProse name={name} />}

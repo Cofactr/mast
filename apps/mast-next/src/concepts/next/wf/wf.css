@@ -1,5 +1,5 @@
 /* Workflow setup: editor on the canvas. Same node language as the map. Northwind tokens only. */
-.nx-newwf {
+.mn-newwf {
   position: absolute;
   left: 14px;
   top: 50px;
@@ -15,7 +15,7 @@
   font-weight: 600;
   font-size: 12px;
 }
-.nx-newwf .i {
+.mn-newwf .i {
   width: 12px;
   height: 12px;
   fill: none;

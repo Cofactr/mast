@@ -39,7 +39,7 @@ test.describe("workflow library, read-only", () => {
     await page.getByTestId("lib-row-question").click();
     await page.getByTestId("edview-prose").click();
     await expect(page.getByTestId("prose-text")).toBeDisabled();
-    await expect(page.getByTestId("draft-it")).toBeDisabled();
+    await expect(page.getByTestId("draft-it")).toHaveCount(0);
     w.clean();
   });
 });

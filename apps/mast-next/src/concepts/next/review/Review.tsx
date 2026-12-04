@@ -90,7 +90,7 @@ const samples = [
   ],
 ];
 const initialViewed = [false, true, true, true, false, false, false];
-const storageKey = (ask: Ask) => `nx-review-${ask.project ?? "project"}-${ask.ticket ?? ask.id}`;
+const storageKey = (ask: Ask) => `mn-review-${ask.project ?? "project"}-${ask.ticket ?? ask.id}`;
 function readComments(ask: Ask): Comment[] {
   try {
     return JSON.parse(sessionStorage.getItem(storageKey(ask)) || "[]");
@@ -173,8 +173,8 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
     }))
     .filter(({ number }) => !changesOnly || (file === 0 && number >= 6 && number <= 10) || (file === 2 && number >= 7 && number <= 9));
   return (
-    <div className="nx-cr-root" data-testid="evidence-pane" data-kind={kind}>
-      <header className="nx-cr-header">
+    <div className="mn-cr-root" data-testid="evidence-pane" data-kind={kind}>
+      <header className="mn-cr-header">
         <div>
           <h2>
             {item?.title ?? ask.title} <span>{ask.ticket}</span>
@@ -185,7 +185,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
             </span>
           </p>
         </div>
-        <div className="nx-cr-actions">
+        <div className="mn-cr-actions">
           {position === "after-pr" && (
             <label>
               Comments:{" "}
@@ -202,7 +202,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           <button onClick={close}>Close</button>
         </div>
       </header>
-      <div className="nx-cr-toolbar">
+      <div className="mn-cr-toolbar">
         <span>{round2 ? "Review round 2" : "Review changes"}</span>
         {round2 && (
           <div>
@@ -223,8 +223,8 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           </button>
         </div>
       </div>
-      <div className="nx-cr-content" data-testid="evidence-body">
-        <aside className="nx-cr-files">
+      <div className="mn-cr-content" data-testid="evidence-body">
+        <aside className="mn-cr-files">
           <h3>
             Files{" "}
             <span>
@@ -232,7 +232,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
             </span>
           </h3>
           {files.map((name, i) => (
-            <div key={name} className={file === i ? "nx-cr-file nx-cr-selected" : "nx-cr-file"}>
+            <div key={name} className={file === i ? "mn-cr-file mn-cr-selected" : "mn-cr-file"}>
               <input
                 aria-label={`Viewed ${name}`}
                 type="checkbox"
@@ -249,21 +249,21 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
             </div>
           ))}
         </aside>
-        <main className="nx-cr-diff">
-          <div className="nx-cr-filehead" data-testid="review-file-header">
+        <main className="mn-cr-diff">
+          <div className="mn-cr-filehead" data-testid="review-file-header">
             <strong>{files[file]}</strong>
             <span>
               +{samples[file].length} −{file + 1}
             </span>
           </div>
           {reviewer !== "human" && !round2 && (
-            <p className="nx-cr-agent">Agent review: 2 findings, {Object.values(status).filter((s) => s === "accepted").length} accepted</p>
+            <p className="mn-cr-agent">Agent review: 2 findings, {Object.values(status).filter((s) => s === "accepted").length} accepted</p>
           )}
           {round2 && changesOnly && prior.length > 0 && (
-            <div className="nx-cr-prior">
+            <div className="mn-cr-prior">
               <strong>Previous comments</strong>
               {prior.map((comment, index) => (
-                <div className="nx-cr-note" data-review-comment tabIndex={0} key={comment.id}>
+                <div className="mn-cr-note" data-review-comment tabIndex={0} key={comment.id}>
                   <strong>{index < 2 ? "Resolved" : "Still open"}</strong>
                   <p>{comment.text}</p>
                   {index >= 2 && <p>Worker: Should this also cover an unavailable printer?</p>}
@@ -271,11 +271,11 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
               ))}
             </div>
           )}
-          {visibleLines.length === 0 && <p className="nx-cr-empty">No changes in this file since your last review.</p>}
+          {visibleLines.length === 0 && <p className="mn-cr-empty">No changes in this file since your last review.</p>}
           {visibleLines.map(({ line, number }) => (
             <div key={number}>
               <div
-                className={`nx-cr-line${split ? " nx-cr-split" : ""}`}
+                className={`mn-cr-line${split ? " mn-cr-split" : ""}`}
                 data-testid={`review-line-${number}`}
                 tabIndex={0}
                 onFocus={() => setFocused(number)}
@@ -292,7 +292,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
                 }}
               >
                 {split && (
-                  <div className="nx-cr-before">{round2 && file === 0 && number === 8 ? "−   const offline = !printer.online;" : ""}</div>
+                  <div className="mn-cr-before">{round2 && file === 0 && number === 8 ? "−   const offline = !printer.online;" : ""}</div>
                 )}
                 <span>{number}</span>
                 <code>+ {line || " "}</code>
@@ -304,7 +304,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
                     finding.file === file &&
                     finding.line === number &&
                     status[i] !== "dismissed" && (
-                      <div className="nx-cr-note" key={i}>
+                      <div className="mn-cr-note" key={i}>
                         <strong>Agent finding</strong> {finding.text}{" "}
                         {status[i] === "accepted" ? (
                           <span>Accepted</span>
@@ -328,7 +328,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
               {[...(!changesOnly ? prior : []), ...comments]
                 .filter((c) => c.file === file && c.end === number)
                 .map((comment) => (
-                  <div className="nx-cr-note" tabIndex={0} data-review-comment key={comment.id}>
+                  <div className="mn-cr-note" tabIndex={0} data-review-comment key={comment.id}>
                     <strong>{prior.includes(comment) ? (prior.indexOf(comment) < 2 ? "Resolved" : "Still open") : "Draft"}</strong>
                     <p>{comment.text}</p>
                     {prior.includes(comment) ? (
@@ -350,7 +350,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
                   </div>
                 ))}
               {selection && Math.max(...selection) === number && (
-                <div className="nx-cr-editor">
+                <div className="mn-cr-editor">
                   <label>
                     Comment on{" "}
                     {selection[0] === selection[1] ? `line ${selection[0]}` : `lines ${Math.min(...selection)}–${Math.max(...selection)}`}
@@ -366,12 +366,12 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           ))}
         </main>
       </div>
-      <footer className="nx-cr-submit">
+      <footer className="mn-cr-submit">
         <span>
           {comments.length} draft {comments.length === 1 ? "comment" : "comments"}
         </span>
         <span className="mut">Drafts stay in this window. Send them from Mast.</span>
-        <DecideLink askId={ask.id} className="nx-cr-primary" testid="ev-decide" />
+        <DecideLink askId={ask.id} className="mn-cr-primary" testid="ev-decide" />
       </footer>
     </div>
   );

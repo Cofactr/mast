@@ -311,7 +311,7 @@ export function Vitals() {
         pop={<Card c={{ k: "workers" }} w={w} onWalk={() => {}} />}
       >
         <Dots pattern="equalizer" cols={5} rows={5} h={13} hue={working ? "clover" : "silicon"} live={working > 0} />
-        <b data-testid="v-working">{working}</b> working · {waiting > 0 && <i className="nx-wdot" />}
+        <b data-testid="v-working">{working}</b> working · {waiting > 0 && <i className="mn-wdot" />}
         <b>{waiting}</b> waiting · <b>{idle}</b> idle
       </Item>
       <Item id="tokens" open={open === "tokens"} onToggle={() => toggle("tokens")} pop={<UsageCard accounts={accounts} />}>

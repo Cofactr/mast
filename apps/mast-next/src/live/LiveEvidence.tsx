@@ -10,15 +10,15 @@ export function LiveEvidence({ id }: { id: string }) {
   const d = snapshot.decisions.find((x) => x.id === id);
   if (!d)
     return (
-      <div className="nx-empty" data-testid="evidence-missing">
+      <div className="mn-empty" data-testid="evidence-missing">
         This item is no longer available.
       </div>
     );
   const item = snapshot.items.find((i) => i.id === d.itemId);
   const prs = (item?.externalReferences ?? []).filter((r) => r.kind === "pr");
   return (
-    <div className="nx-ev" data-testid="evidence-pane" data-kind="live" data-ask={id}>
-      <header className="nx-evh">
+    <div className="mn-ev" data-testid="evidence-pane" data-kind="live" data-ask={id}>
+      <header className="mn-evh">
         <div>
           <small>{item?.title ?? d.kind}</small>
           <h2>{d.text}</h2>
@@ -28,8 +28,8 @@ export function LiveEvidence({ id }: { id: string }) {
           Close
         </button>
       </header>
-      <div className="nx-evb mn-live-ev" data-testid="evidence-body">
-        {d.info && <p className="nx-evlead">{d.info}</p>}
+      <div className="mn-evb mn-live-ev" data-testid="evidence-body">
+        {d.info && <p className="mn-evlead">{d.info}</p>}
         {d.facts.length > 0 && (
           <dl className="mn-live-facts">
             {d.facts.map((f, i) => (
@@ -46,7 +46,7 @@ export function LiveEvidence({ id }: { id: string }) {
               const { href, external } = hrefOf(l.target);
               return (
                 <li key={i}>
-                  <a className="nx-link" href={href} {...(external ? { target: "_blank", rel: "noreferrer" } : {})}>
+                  <a className="mn-link" href={href} {...(external ? { target: "_blank", rel: "noreferrer" } : {})}>
                     {l.label}
                   </a>
                 </li>
@@ -54,7 +54,7 @@ export function LiveEvidence({ id }: { id: string }) {
             })}
             {prs.map((r, i) => (
               <li key={`pr${i}`}>
-                <a className="nx-link" href={r.url} target="_blank" rel="noreferrer">
+                <a className="mn-link" href={r.url} target="_blank" rel="noreferrer">
                   {r.label ?? "Pull request"}
                 </a>
               </li>

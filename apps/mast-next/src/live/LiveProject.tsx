@@ -10,7 +10,7 @@ export function LiveProject({ pid }: { pid: string }) {
   const p = projectById(snapshot, pid);
   if (!p)
     return (
-      <div className="nx-empty" data-testid="project-missing">
+      <div className="mn-empty" data-testid="project-missing">
         This project is no longer available.
       </div>
     );
@@ -42,17 +42,17 @@ export function LiveProject({ pid }: { pid: string }) {
                 <b>{i.title}</b>
                 <div className="mn-live-refs">
                   {i.externalReferences.map((r, k) => (
-                    <a key={k} className="nx-link" href={r.url} target="_blank" rel="noreferrer">
+                    <a key={k} className="mn-link" href={r.url} target="_blank" rel="noreferrer">
                       {r.label ?? r.kind}
                     </a>
                   ))}
                   {i.chatIds.map((cid) => (
-                    <button key={cid} className="nx-link" onClick={() => tabs.open(`chat:${cid}`)}>
+                    <button key={cid} className="mn-link" onClick={() => tabs.open(`chat:${cid}`)}>
                       Chat
                     </button>
                   ))}
                   {i.itemUrl && (
-                    <a className="nx-link" href={i.itemUrl}>
+                    <a className="mn-link" href={i.itemUrl}>
                       Open in Mast
                     </a>
                   )}
@@ -60,7 +60,7 @@ export function LiveProject({ pid }: { pid: string }) {
                 {decisionsOf(i.id).map((d) => (
                   <div key={d.id} className="mn-live-decision">
                     <span>{d.text}</span>
-                    <button className="nx-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+                    <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
                       Details
                     </button>
                     <DecideLink askId={d.id} />

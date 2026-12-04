@@ -23,13 +23,13 @@ export function LibraryPage({ space }: { space: Space }) {
   const trig = L.triggers.filter((t) => rows.some((r) => r.id === t.wf));
   const open = (id: string) => tabs.open(`wf:${ensureLibDoc(id)}`);
   return (
-    <div className="nx-lib" data-testid="library-page" data-space={space}>
-      <header className="nx-libh">
+    <div className="mn-lib" data-testid="library-page" data-space={space}>
+      <header className="mn-libh">
         <h2>{SPACE_NAME[space]} workflows</h2>
         <span className="grow" />
         <span className="mut">Read-only. Change workflows in Mast.</span>
       </header>
-      <section className="nx-libs" data-testid="space-rules">
+      <section className="mn-libs" data-testid="space-rules">
         <h4>Rules for everything in this space</h4>
         <ul>
           {SPACE_RULES[space].map((r) => (
@@ -37,9 +37,9 @@ export function LibraryPage({ space }: { space: Space }) {
           ))}
         </ul>
       </section>
-      <section className="nx-libs">
+      <section className="mn-libs">
         <h4>Workflows</h4>
-        <table className="nx-libt">
+        <table className="mn-libt">
           <tbody>
             {rows.map((r) => {
               const used = usedBy(r.id);
@@ -65,12 +65,12 @@ export function LibraryPage({ space }: { space: Space }) {
           </tbody>
         </table>
       </section>
-      <section className="nx-libs" data-testid="lib-triggers">
+      <section className="mn-libs" data-testid="lib-triggers">
         <h4>Triggers</h4>
         {trig.length === 0 ? (
           <p className="mut">No triggers in this space.</p>
         ) : (
-          <ul className="nx-trigs">
+          <ul className="mn-trigs">
             {trig.map((t) => (
               <li key={t.id} data-testid={`trigger-${t.id}`} data-on={t.on}>
                 <span>{t.text}</span>
@@ -161,7 +161,7 @@ export function ProjectPrompts({ pid }: { pid: string }) {
 export function LibBanner({ id }: { id: string }) {
   const L = lib.use();
   return (
-    <div className="nx-libbar" data-testid="lib-banner">
+    <div className="mn-libbar" data-testid="lib-banner">
       <b>{libOf(id).label}</b>
       <span className="mut">
         v{L.latest[id]} · {libOf(id).skills.length ? `skills: ${libOf(id).skills.join(", ")}` : "no skills"}

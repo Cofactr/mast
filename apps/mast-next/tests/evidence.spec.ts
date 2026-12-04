@@ -48,7 +48,7 @@ test.describe("evidence is one click from every decision", () => {
 
   test("batch actions point to Mast and expanded agent text is plain quoted text", async ({ page }) => {
     await open(page);
-    await expect(page.locator("a.nx-batch").first()).toHaveAttribute("href", /^mast:\/\//);
+    await expect(page.locator("a.mn-batch").first()).toHaveAttribute("href", /^mast:\/\//);
     await page.getByTestId("expand-q-preview").click();
     const p = page.locator("[data-id=q-preview] .ix-ex p").first();
     await expect(p).toBeVisible();

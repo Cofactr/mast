@@ -37,7 +37,7 @@ const PITCH = "One map of all your projects, with your decisions, system status 
 
 function EventTail({ w }: { w: World }) {
   return (
-    <div className="nx-tail" data-testid="event-tail" aria-label="Recent events">
+    <div className="mn-tail" data-testid="event-tail" aria-label="Recent events">
       <b>Events</b>
       {w.events.slice(0, 8).map((e) => (
         <span key={e.id} className={`ev ${e.kind}`}>
@@ -63,7 +63,7 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", k, true);
   }, [onClose]);
   return (
-    <div className="nx-menu" role="menu" data-testid="layers-menu" aria-label="Layers">
+    <div className="mn-menu" role="menu" data-testid="layers-menu" aria-label="Layers">
       <h5>Layers</h5>
       {LAYER_INFO.map((l) => (
         <button
@@ -288,27 +288,27 @@ export default function NextApp() {
   };
   const openThread = (it: Item) => tabs.open(`chat:${chatForOwner(it.owner, w)}`);
   return (
-    <div className="nx cx-root" ref={root} tabIndex={-1} data-testid="next-app" data-tab={tab}>
-      <header className="nx-top">
-        <div className="nx-brand" title={PITCH}>
+    <div className="mn cx-root" ref={root} tabIndex={-1} data-testid="next-app" data-tab={tab}>
+      <header className="mn-top">
+        <div className="mn-brand" title={PITCH}>
           <b>Mast</b>
-          <span className="nx-name" data-testid="concept-name">
+          <span className="mn-name" data-testid="concept-name">
             Next
           </span>
-          <span className="nx-syn" title="Decisions and edits are made in Mast. This window only shows them.">
+          <span className="mn-syn" title="Decisions and edits are made in Mast. This window only shows them.">
             Read-only
           </span>
           <ConnectionNote />
-          <span className="nx-sr" data-testid="concept-pitch">
+          <span className="mn-sr" data-testid="concept-pitch">
             {PITCH}
           </span>
         </div>
         <span className="grow" />
         <Vitals />
-        <div className="nx-actions">
-          <div className="nx-btnwrap">
+        <div className="mn-actions">
+          <div className="mn-btnwrap">
             <button
-              className={`nx-btn${menu ? " on" : ""}`}
+              className={`mn-btn${menu ? " on" : ""}`}
               data-testid="layers-btn"
               title="Layers (L)"
               aria-haspopup="menu"
@@ -320,7 +320,7 @@ export default function NextApp() {
             {menu && <LayersMenu onClose={() => setMenu(false)} />}
           </div>
           <button
-            className={`nx-btn${S.panelOpen ? " on" : ""}`}
+            className={`mn-btn${S.panelOpen ? " on" : ""}`}
             data-testid="panel-toggle"
             title="Inbox (I)"
             aria-pressed={S.questions === "tab" ? tab === "inbox" : S.panelOpen}
@@ -330,11 +330,11 @@ export default function NextApp() {
           </button>
         </div>
       </header>
-      <div className="nx-body">
-        <div className="nx-col">
+      <div className="mn-body">
+        <div className="mn-col">
           <NextTabs tabs={ntabs} active={tab} onPick={setTab} onClose={closeTab} onTogglePin={tabs.toggle} onNew={() => setPal("Open")} />
-          <main className="nx-main">
-            <div className={`nx-pane${tab === "map" ? "" : " off"}`} data-testid="pane-map">
+          <main className="mn-main">
+            <div className={`mn-pane${tab === "map" ? "" : " off"}`} data-testid="pane-map">
               {live ? (
                 <LiveMap onOpenProject={(id) => tabs.open(`project:${id}`)} />
               ) : (
@@ -344,7 +344,7 @@ export default function NextApp() {
                   extra={
                     <>
                       <button
-                        className="nx-space"
+                        className="mn-space"
                         data-testid="space-name"
                         title="The workflows of this space"
                         style={{ position: "absolute", right: 22, top: 14, zIndex: 5 }}
@@ -362,68 +362,68 @@ export default function NextApp() {
               )}
             </div>
             {tab === "inbox" && (
-              <div className="nx-pane" data-testid="pane-inbox">
+              <div className="mn-pane" data-testid="pane-inbox">
                 <InboxView variant="tab" onLocate={locate} onThread={openThread} />
               </div>
             )}
             {tab === "chat:a-coord" && (
-              <div className="nx-pane" data-testid="pane-chat">
+              <div className="mn-pane" data-testid="pane-chat">
                 <CoordChat />
               </div>
             )}
             {tab.startsWith("chat:") && tab !== "chat:a-coord" && (
-              <div className="nx-pane" data-testid="pane-chat">
+              <div className="mn-pane" data-testid="pane-chat">
                 <AgentChat id={tab.slice(5)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("project:") && live && (
-              <div className="nx-pane" data-testid="pane-project">
+              <div className="mn-pane" data-testid="pane-project">
                 <LiveProject pid={tab.slice(8)} />
               </div>
             )}
             {tab.startsWith("project:") && !live && HAS_PROJECT.has(tab.slice(8)) && (
-              <div className="nx-pane" data-testid="pane-project">
+              <div className="mn-pane" data-testid="pane-project">
                 <ProjectHub key={tab} pid={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("project:") && !live && !HAS_PROJECT.has(tab.slice(8)) && (
-              <div className="nx-pane" data-testid="pane-project-region">
+              <div className="mn-pane" data-testid="pane-project-region">
                 <RegionProject id={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("library:") && (
-              <div className="nx-pane" data-testid="pane-library">
+              <div className="mn-pane" data-testid="pane-library">
                 <LibraryPage space={tab.slice(8) as Space} />
               </div>
             )}
             {tab.startsWith("wf:lib-") && W.docs[tab.slice(3)] && (
-              <div className="nx-pane" data-testid="pane-wf">
+              <div className="mn-pane" data-testid="pane-wf">
                 <LibBanner id={tab.slice(7)} />
-                <div className="nx-libed">
+                <div className="mn-libed">
                   <LibEditorViews name={tab.slice(3)} />
                 </div>
               </div>
             )}
             {tab.startsWith("wf:") && !tab.startsWith("wf:lib-") && W.docs[tab.slice(3)] && (
-              <div className="nx-pane" data-testid="pane-wf">
+              <div className="mn-pane" data-testid="pane-wf">
                 <WfEditor name={tab.slice(3)} />
               </div>
             )}
             {tab.startsWith("evidence:") && (
-              <div className="nx-pane" data-testid="pane-evidence">
+              <div className="mn-pane" data-testid="pane-evidence">
                 <EvidencePane id={tab.slice(9)} />
               </div>
             )}
           </main>
         </div>
         {S.panelOpen && !tab.startsWith("wf:") && tab !== "inbox" && (
-          <aside className="nx-panel" data-testid="inbox-panel-wrap">
+          <aside className="mn-panel" data-testid="inbox-panel-wrap">
             <InboxView variant="panel" onLocate={locate} onThread={openThread} onHide={togglePanel} />
           </aside>
         )}
       </div>
       {L.eventTail && <EventTail w={w} />}
-      <footer className="nx-foot" data-testid="shortcuts">
+      <footer className="mn-foot" data-testid="shortcuts">
         {tab.startsWith("evidence:") && w.asks.find((a) => a.id === tab.slice(9))?.cat === "review" ? (
           <>
             <span>J / K Next / previous file</span>
@@ -454,7 +454,7 @@ export default function NextApp() {
         )}
       </footer>
       {pal !== false && <Palette cmds={cmds} initial={pal} onClose={() => setPal(false)} />}
-      <span className="nx-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
+      <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
   );
 }

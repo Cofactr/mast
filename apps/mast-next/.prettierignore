@@ -1,0 +1,7 @@
+dist
+node_modules
+screens
+test-results
+src-tauri
+src/api/contract.ts
+src/api/engine.ts

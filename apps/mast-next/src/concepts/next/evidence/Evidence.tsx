@@ -17,13 +17,13 @@ export function evTitle(w: World, id: string): string | null {
   return `${EV_TAB[evKind(a, id)]} · ${a?.ticket ?? a?.owner ?? "Mast"}`;
 }
 const Sec = ({ title, children, id }: { title: string; children: ReactNode; id?: string }) => (
-  <section className="nx-evs" data-testid={id}>
+  <section className="mn-evs" data-testid={id}>
     <h4>{title}</h4>
     {children}
   </section>
 );
 const Checks = ({ rows }: { rows: readonly (readonly [string, string, string])[] }) => (
-  <table className="nx-evt">
+  <table className="mn-evt">
     <tbody>
       {rows.map(([a, b, c]) => (
         <tr key={a}>
@@ -36,7 +36,7 @@ const Checks = ({ rows }: { rows: readonly (readonly [string, string, string])[]
   </table>
 );
 const Shot = ({ label, children }: { label: string; children: ReactNode }) => (
-  <figure className="nx-shot">
+  <figure className="mn-shot">
     {children}
     <figcaption>{label}</figcaption>
   </figure>
@@ -46,13 +46,13 @@ const Shot = ({ label, children }: { label: string; children: ReactNode }) => (
 function Decide({ a }: { a: Ask }) {
   if (a.res)
     return (
-      <p className="nx-evdone" data-testid="ev-decided">
+      <p className="mn-evdone" data-testid="ev-decided">
         Decided: {a.res.label}
         {a.res.by.startsWith("rule:") ? ` (rule ${a.res.by.slice(5)})` : ""}.
       </p>
     );
   return (
-    <div className="nx-evact">
+    <div className="mn-evact">
       <DecideLink askId={a.id} testid="ev-decide" />
     </div>
   );
@@ -69,7 +69,7 @@ export function EvidencePane({ id }: { id: string }) {
   if (a?.bare) return <LiveEvidence id={id} />;
   if (!a && id !== "rel")
     return (
-      <div className="nx-empty" data-testid="evidence-missing">
+      <div className="mn-empty" data-testid="evidence-missing">
         This item is no longer available.
       </div>
     );
@@ -80,8 +80,8 @@ export function EvidencePane({ id }: { id: string }) {
   const ui = !!seed?.flags?.ui;
   const handled = has("options") || has("notes") || (has("theirpr") && a?.step === "pick-findings");
   return (
-    <div className="nx-ev" data-testid="evidence-pane" data-kind={kind} data-ask={id} data-inputs={inp.join(",")}>
-      <header className="nx-evh">
+    <div className="mn-ev" data-testid="evidence-pane" data-kind={kind} data-ask={id} data-inputs={inp.join(",")}>
+      <header className="mn-evh">
         <div>
           <small>
             {EV_TAB[kind]} · {ticket}
@@ -93,23 +93,23 @@ export function EvidencePane({ id }: { id: string }) {
           Close
         </button>
       </header>
-      <div className="nx-evb" data-testid="evidence-body">
+      <div className="mn-evb" data-testid="evidence-body">
         {has("options") && a && (
           <>
-            <p className="nx-evlead">{a.detail} Pick the layout to build. The other is dropped.</p>
-            <div className="nx-mocks">
+            <p className="mn-evlead">{a.detail} Pick the layout to build. The other is dropped.</p>
+            <div className="mn-mocks">
               {(["a", "b"] as const).map((k) => {
                 const m = MOCKS[k];
                 return (
-                  <article key={k} className="nx-mock" data-testid={`mock-${k}`}>
+                  <article key={k} className="mn-mock" data-testid={`mock-${k}`}>
                     <m.Comp w={420} />
                     <h3>{m.name}</h3>
                     <p>{m.desc}</p>
-                    <a className="nx-link" href="#storybook" data-testid={`storybook-${k}`} onClick={(e) => e.preventDefault()}>
+                    <a className="mn-link" href="#storybook" data-testid={`storybook-${k}`} onClick={(e) => e.preventDefault()}>
                       Open in Storybook
                     </a>
                     {a.res ? (
-                      <p className="nx-evdone">{a.res.key === k ? "Chosen." : "Not chosen."}</p>
+                      <p className="mn-evdone">{a.res.key === k ? "Chosen." : "Not chosen."}</p>
                     ) : (
                       <DecideLink
                         askId={a.id}
@@ -127,7 +127,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("theirpr") && a && (
           <>
             <Sec title="Pull request" id="ev-theirpr">
-              <table className="nx-evt">
+              <table className="mn-evt">
                 <tbody>
                   <tr>
                     <th>Title</th>
@@ -145,7 +145,7 @@ export function EvidencePane({ id }: { id: string }) {
               </table>
             </Sec>
             <Sec title={a.step === "pick-findings" ? "Agent findings: pick the ones to post" : "Findings posted"} id="ev-findings">
-              <ul className="nx-find">
+              <ul className="mn-find">
                 {FINDINGS.map((f) => (
                   <li key={f.id} data-testid={`finding-${f.id}`}>
                     <label>
@@ -170,11 +170,11 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
             {a.step === "pick-findings" ? (
               a.res ? (
-                <p className="nx-evdone" data-testid="ev-decided">
+                <p className="mn-evdone" data-testid="ev-decided">
                   Posted to GitHub.
                 </p>
               ) : (
-                <div className="nx-evact">
+                <div className="mn-evact">
                   <DecideLink askId={a.id} className="btn primary" testid="ev-post" />
                 </div>
               )
@@ -186,7 +186,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("plan") && (
           <>
             <Sec title="Plan" id="ev-plan">
-              <ol className="nx-evlist">
+              <ol className="mn-evlist">
                 {PLAN_STEPS.map((x) => (
                   <li key={x}>{x}</li>
                 ))}
@@ -203,7 +203,7 @@ export function EvidencePane({ id }: { id: string }) {
               <blockquote>{a.title.replace("Human Doc question: ", "")}</blockquote>
             </Sec>
             <Sec title="Human Doc, “Open questions (planning agent)”" id="ev-doc">
-              <blockquote className="nx-doc">
+              <blockquote className="mn-doc">
                 …Suppliers send quotes by email. Some attach a PDF, some paste the table into the body. The importer must read both and keep
                 the original message for audit.
                 <br />
@@ -220,7 +220,7 @@ export function EvidencePane({ id }: { id: string }) {
               <Checks rows={SHEET} />
             </Sec>
             <Sec title="Proposed row" id="ev-row">
-              <table className="nx-evt">
+              <table className="mn-evt">
                 <tbody>
                   <tr>
                     <th>Row 7</th>
@@ -241,7 +241,7 @@ export function EvidencePane({ id }: { id: string }) {
         )}
         {has("branch") && a && (
           <Sec title="Branch" id="ev-branch">
-            <table className="nx-evt">
+            <table className="mn-evt">
               <tbody>
                 <tr>
                   <th>Branch</th>
@@ -262,7 +262,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("pr") && a && (
           <>
             <Sec title="Pull request" id="ev-pr">
-              <table className="nx-evt">
+              <table className="mn-evt">
                 <tbody>
                   <tr>
                     <th>Title</th>
@@ -281,7 +281,7 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
             {ui && (
               <Sec title="Screenshots" id="ev-shots">
-                <div className="nx-shots">
+                <div className="mn-shots">
                   <Shot label="Default">
                     <DockMockA w={210} />
                   </Shot>
@@ -313,7 +313,7 @@ export function EvidencePane({ id }: { id: string }) {
         )}
         {has("disk") && a && (
           <Sec title="Disk free" id="ev-disk">
-            <div className="nx-evm">
+            <div className="mn-evm">
               <MetricCard m={w.metrics.disk} />
             </div>
             <p>{a.detail}</p>
@@ -325,7 +325,7 @@ export function EvidencePane({ id }: { id: string }) {
               <blockquote>{a.detail}</blockquote>
             </Sec>
             <Sec title="Recent activity" id="ev-activity">
-              <ul className="nx-evlist">
+              <ul className="mn-evlist">
                 {w.events
                   .filter((e) => e.text.includes(a.owner))
                   .slice(0, 3)
@@ -341,7 +341,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("notes") && (
           <>
             <Sec title={`${w.release.title}: what changed`} id="ev-notes">
-              <ul className="nx-evlist">
+              <ul className="mn-evlist">
                 {(RELEASE_NOTES[w.release.title] ?? ["Small fixes."]).map((n) => (
                   <li key={n}>{n}</li>
                 ))}
@@ -351,11 +351,11 @@ export function EvidencePane({ id }: { id: string }) {
               <Deck title={w.release.title} steps={w.release.steps} />
             </Sec>
             {a ? null : w.release.restart === "ready" ? (
-              <div className="nx-evact">
+              <div className="mn-evact">
                 <DecideLink askId="rel" className="btn primary" label="Decide in Mast" testid="ev-decide" />
               </div>
             ) : (
-              <p className="nx-evdone" data-testid="ev-decided">
+              <p className="mn-evdone" data-testid="ev-decided">
                 Restart queued.
               </p>
             )}

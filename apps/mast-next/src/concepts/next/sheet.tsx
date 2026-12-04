@@ -35,7 +35,7 @@ export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArg
   const reviewOpen = nv.panels.find((p) => p.k === "review" && p.state === "open" && ask);
   return (
     <ShellProvider value={SHELL}>
-      <aside className="cv-sheet nx-sheet" data-testid="sheet" data-node={node.id} aria-label={`${node.title} details`}>
+      <aside className="cv-sheet mn-sheet" data-testid="sheet" data-node={node.id} aria-label={`${node.title} details`}>
         <header>
           <span className={`kd k-${node.kind}`}>{KIND_WORD[node.kind] ?? node.kind}</span>
           <b>{node.title}</b>

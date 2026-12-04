@@ -6,11 +6,11 @@ import { DEFS } from "../../canvas/layout";
 export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: string) => void }) {
   const w = useWorld();
   const r = REGIONS.find((x) => x.id === id);
-  if (!r) return <div className="nx-empty">This project is no longer on the map.</div>;
+  if (!r) return <div className="mn-empty">This project is no longer on the map.</div>;
   const st = regionStatus(r, w);
   const asks = w.asks.filter((a) => !a.res && askHome(a, w).project === r.id);
   return (
-    <div className="nx-regionproj" data-testid={`project-page-${id}`}>
+    <div className="mn-regionproj" data-testid={`project-page-${id}`}>
       <header>
         <h2>{r.name}</h2>
         <span className="mut">{r.sub}</span>
@@ -42,8 +42,8 @@ export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: s
         <ul>
           {asks.map((a) => (
             <li key={a.id}>
-              <button className="nx-chip" onClick={() => onOpenAsk(a.id)}>
-                <i className="nx-wdot" /> {a.title}
+              <button className="mn-chip" onClick={() => onOpenAsk(a.id)}>
+                <i className="mn-wdot" /> {a.title}
               </button>
             </li>
           ))}

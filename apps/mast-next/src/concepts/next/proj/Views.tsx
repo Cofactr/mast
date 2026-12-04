@@ -80,7 +80,7 @@ export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: strin
                       {g.label} <b>{rows.length}</b>
                       {need > 0 && g.id !== "merged" && (
                         <span className="pj-gneed">
-                          <i className="nx-wdot" />
+                          <i className="mn-wdot" />
                           {need} need{need === 1 ? "s" : ""} you
                         </span>
                       )}
@@ -112,7 +112,7 @@ export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: strin
                                 data-state="needs"
                                 onClick={() => onOpen(cell.ask!)}
                               >
-                                <i className="nx-wdot" />
+                                <i className="mn-wdot" />
                                 {cell.text}
                               </button>
                             ) : (

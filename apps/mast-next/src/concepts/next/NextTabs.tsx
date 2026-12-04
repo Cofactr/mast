@@ -11,7 +11,7 @@ export interface NTab {
   fixed?: boolean;
 }
 const Pin = ({ on }: { on: boolean }) => (
-  <svg className="nx-pinic" viewBox="0 0 24 24" aria-hidden="true">
+  <svg className="mn-pinic" viewBox="0 0 24 24" aria-hidden="true">
     <path
       d="M9 4h6l-1 6 3 3v2h-5v5l-1 0v-5H6v-2l3-3z"
       fill={on ? "currentColor" : "none"}
@@ -62,13 +62,13 @@ export function NextTabs({
   }, [menu]);
   const mt = menu ? tabs.find((t) => t.id === menu.id) : undefined;
   return (
-    <div className="cc-tabs nx-tabs" role="tablist" data-testid="tabs">
+    <div className="cc-tabs mn-tabs" role="tablist" data-testid="tabs">
       {tabs.map((t) => (
         <div
           key={t.id}
           role="tab"
           aria-selected={active === t.id}
-          className={`cc-tab nx-tab${active === t.id ? " on" : ""}${t.pinned ? " nx-pinned" : ""}${t.fixed ? " nx-fixed" : ""}`}
+          className={`cc-tab mn-tab${active === t.id ? " on" : ""}${t.pinned ? " mn-pinned" : ""}${t.fixed ? " mn-fixed" : ""}`}
           data-testid={`tab-${t.id}`}
           data-pinned={!!t.pinned}
           onContextMenu={(e) => {
@@ -88,7 +88,7 @@ export function NextTabs({
         >
           <button className="cc-tabb" title={t.title} onClick={() => onPick(t.id)}>
             {t.dot ? (
-              <i className={`nx-sd nx-sd-${t.dot}`} data-testid={`dot-${t.id}`} data-dot={t.dot} />
+              <i className={`mn-sd mn-sd-${t.dot}`} data-testid={`dot-${t.id}`} data-dot={t.dot} />
             ) : t.icon ? (
               <Icon n={t.icon} />
             ) : null}
@@ -97,7 +97,7 @@ export function NextTabs({
           </button>
           {!t.fixed && (
             <button
-              className={`nx-pin${t.pinned ? " on" : ""}`}
+              className={`mn-pin${t.pinned ? " on" : ""}`}
               aria-label={t.pinned ? `Unpin ${t.title}` : `Pin ${t.title}`}
               aria-pressed={!!t.pinned}
               title={t.pinned ? "Unpin tab" : "Pin tab"}
@@ -115,9 +115,9 @@ export function NextTabs({
         </div>
       ))}
       {tabs.length > 6 && (
-        <div className="nx-alltabs" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="mn-alltabs" onMouseDown={(e) => e.stopPropagation()}>
           <button
-            className="nx-newtab"
+            className="mn-newtab"
             data-testid="tabs-all"
             aria-haspopup="menu"
             aria-expanded={all}
@@ -127,7 +127,7 @@ export function NextTabs({
             {tabs.length}
           </button>
           {all && (
-            <ul className="nx-tabmenu nx-alllist" role="menu" data-testid="tabs-all-list">
+            <ul className="mn-tabmenu mn-alllist" role="menu" data-testid="tabs-all-list">
               {tabs.map((t) => (
                 <li key={t.id}>
                   <button
@@ -149,7 +149,7 @@ export function NextTabs({
       )}
       {onNew && (
         <button
-          className="nx-newtab"
+          className="mn-newtab"
           data-testid="tab-new"
           aria-label="Open a chat, project or workflow"
           title="Open… (⌘K)"
@@ -160,7 +160,7 @@ export function NextTabs({
       )}
       {menu && mt && (
         <div
-          className="nx-tabmenu"
+          className="mn-tabmenu"
           role="menu"
           data-testid="tab-menu"
           style={{ left: menu.x, top: menu.y }}

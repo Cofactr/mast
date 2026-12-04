@@ -8,7 +8,7 @@ export function LiveMap({ onOpenProject }: { onOpenProject: (id: string) => void
   const projects = projectsOf(snapshot);
   if (!projects.length)
     return (
-      <div className="nx-empty" data-testid="live-map-empty">
+      <div className="mn-empty" data-testid="live-map-empty">
         Mast has no projects to show yet.
       </div>
     );

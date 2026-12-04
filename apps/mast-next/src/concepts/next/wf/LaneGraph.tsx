@@ -134,7 +134,7 @@ export function LaneGraph({
           if (st === "needs" && ask && onOpenAsk) onOpenAsk(ask);
         }}
       >
-        {tp && <i className="nx-wdot lc-flag" />}
+        {tp && <i className="mn-wdot lc-flag" />}
         <b>{hh <= 30 ? (nd.short ?? nd.title) : ww < 170 ? (nd.short ?? nd.title) : nd.title}</b>
         {hh > 30 && <span>{tp ? tpName : (nd.sub ?? "")}</span>}
       </button>
@@ -487,7 +487,7 @@ export function LaneGraph({
         ) : null;
       })()}
       <p className="lc-legend" data-testid="lane-legend" style={{ left: ix, top: FY + fh - 22 }}>
-        <i className="nx-wdot" /> marks where you act.{" "}
+        <i className="mn-wdot" /> marks where you act.{" "}
         {lanes.length < seeds.filter((x) => x.at !== "merged").length
           ? `Showing ${lanes.length} items in progress; the rest are on the Board. `
           : ""}

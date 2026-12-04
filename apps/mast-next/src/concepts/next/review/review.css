@@ -1,4 +1,4 @@
-.nx-cr-root {
+.mn-cr-root {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -6,87 +6,87 @@
   color: #222;
   font-size: 13px;
 }
-.nx-cr-root button,
-.nx-cr-root select {
+.mn-cr-root button,
+.mn-cr-root select {
   font: inherit;
   cursor: pointer;
 }
-.nx-cr-root button {
+.mn-cr-root button {
   background: #f2f2f2;
   border: 1px solid #ddd;
   border-radius: 4px;
   padding: 6px 10px;
   color: #222;
 }
-.nx-cr-root button[aria-pressed="true"] {
+.mn-cr-root button[aria-pressed="true"] {
   background: #ddd;
 }
-.nx-cr-header,
-.nx-cr-toolbar,
-.nx-cr-submit {
+.mn-cr-header,
+.mn-cr-toolbar,
+.mn-cr-submit {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 14px 22px;
   border-bottom: 1px solid #e6e6e6;
 }
-.nx-cr-header h2 {
+.mn-cr-header h2 {
   font-size: 18px;
   margin: 0;
 }
-.nx-cr-header h2 span,
-.nx-cr-header p,
-.nx-cr-files h3 span {
+.mn-cr-header h2 span,
+.mn-cr-header p,
+.mn-cr-files h3 span {
   font-size: 12px;
   color: #777;
   font-weight: 400;
 }
-.nx-cr-header p {
+.mn-cr-header p {
   margin: 5px 0 0;
 }
-.nx-cr-actions {
+.mn-cr-actions {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 14px;
 }
-.nx-cr-actions select {
+.mn-cr-actions select {
   border: 0;
   background: white;
   color: #555;
 }
-.nx-cr-toolbar {
+.mn-cr-toolbar {
   justify-content: space-between;
   padding: 9px 22px;
 }
-.nx-cr-content {
+.mn-cr-content {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.nx-cr-files {
+.mn-cr-files {
   width: 260px;
   flex: none;
   border-right: 1px solid #ddd;
   overflow: auto;
 }
-.nx-cr-files h3 {
+.mn-cr-files h3 {
   display: flex;
   justify-content: space-between;
   padding: 16px;
   margin: 0;
   font-size: 13px;
 }
-.nx-cr-file {
+.mn-cr-file {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
 }
-.nx-cr-selected {
+.mn-cr-selected {
   background: #f1f1f1;
 }
-.nx-cr-file button {
+.mn-cr-file button {
   border: 0;
   background: none;
   text-align: left;
@@ -96,23 +96,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nx-cr-file small {
+.mn-cr-file small {
   display: block;
   color: #888;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.nx-cr-file > span {
+.mn-cr-file > span {
   font-size: 11px;
   color: #777;
   white-space: nowrap;
 }
-.nx-cr-diff {
+.mn-cr-diff {
   overflow: auto;
   flex: 1;
   padding: 0 24px 16px;
 }
-.nx-cr-filehead {
+.mn-cr-filehead {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -122,12 +122,12 @@
   background: #fafafa;
   padding: 10px;
 }
-.nx-cr-agent,
-.nx-cr-empty {
+.mn-cr-agent,
+.mn-cr-empty {
   color: #666;
   margin: 12px 0;
 }
-.nx-cr-line {
+.mn-cr-line {
   display: flex;
   background: #eaf6ec;
   min-height: 21px;
@@ -135,20 +135,20 @@
   white-space: pre;
   cursor: text;
 }
-.nx-cr-line:focus {
+.mn-cr-line:focus {
   outline: 1px solid #999;
 }
-.nx-cr-line span {
+.mn-cr-line span {
   width: 40px;
   color: #888;
   text-align: right;
   padding-right: 12px;
   user-select: none;
 }
-.nx-cr-split {
+.mn-cr-split {
   background: linear-gradient(to right, #fafafa 50%, #eaf6ec 50%);
 }
-.nx-cr-before {
+.mn-cr-before {
   width: 50%;
   flex: none;
   border-right: 1px solid #ddd;
@@ -156,21 +156,21 @@
   background: #f9eeee;
   white-space: pre;
 }
-.nx-cr-note,
-.nx-cr-editor {
+.mn-cr-note,
+.mn-cr-editor {
   margin: 6px 0 8px 52px;
   padding: 10px;
   border: 1px solid #ddd;
   background: white;
 }
-.nx-cr-note p {
+.mn-cr-note p {
   margin: 6px 0;
 }
-.nx-cr-note button,
-.nx-cr-editor button {
+.mn-cr-note button,
+.mn-cr-editor button {
   margin: 6px 6px 0 0;
 }
-.nx-cr-editor textarea {
+.mn-cr-editor textarea {
   display: block;
   width: 100%;
   min-height: 65px;
@@ -178,47 +178,47 @@
   border: 1px solid #bbb;
   font: inherit;
 }
-.nx-cr-submit {
+.mn-cr-submit {
   border-top: 1px solid #ddd;
   border-bottom: 0;
   justify-content: flex-end;
 }
-.nx-cr-submit span {
+.mn-cr-submit span {
   margin-right: auto;
   color: #777;
 }
-.nx-cr-submit .nx-cr-primary {
+.mn-cr-submit .mn-cr-primary {
   background: #222;
   color: white;
   border-color: #222;
 }
 
-.nx-cr-files input {
+.mn-cr-files input {
   accent-color: #222;
 }
 
-.nx-cr-note {
+.mn-cr-note {
   margin: 2px 0 2px 52px;
   padding: 5px 8px;
   border: 0;
   border-bottom: 1px solid #eee;
   line-height: 1.4;
 }
-.nx-cr-note strong {
+.mn-cr-note strong {
   font-size: 11px;
   color: #777;
   font-weight: 500;
 }
-.nx-cr-note p {
+.mn-cr-note p {
   display: inline;
   margin: 0 8px;
 }
-.nx-cr-note p + p {
+.mn-cr-note p + p {
   display: block;
   margin: 3px 0;
   color: #666;
 }
-.nx-cr-root .nx-cr-note button {
+.mn-cr-root .mn-cr-note button {
   padding: 0;
   margin: 0 0 0 10px;
   border: 0;
@@ -227,23 +227,23 @@
   font-size: 11px;
   text-decoration: underline;
 }
-.nx-cr-note[data-review-comment] button {
+.mn-cr-note[data-review-comment] button {
   visibility: hidden;
 }
-.nx-cr-note[data-review-comment]:hover button,
-.nx-cr-note[data-review-comment]:focus-within button,
-.nx-cr-note[data-review-comment]:focus button {
+.mn-cr-note[data-review-comment]:hover button,
+.mn-cr-note[data-review-comment]:focus-within button,
+.mn-cr-note[data-review-comment]:focus button {
   visibility: visible;
 }
-.nx-cr-request {
+.mn-cr-request {
   padding: 12px 22px;
   border-top: 1px solid #ddd;
 }
-.nx-cr-request label {
+.mn-cr-request label {
   display: block;
   color: #555;
 }
-.nx-cr-request textarea {
+.mn-cr-request textarea {
   display: block;
   width: 100%;
   min-height: 55px;
@@ -251,6 +251,6 @@
   border: 1px solid #bbb;
   font: inherit;
 }
-.nx-cr-request button {
+.mn-cr-request button {
   margin-right: 8px;
 }

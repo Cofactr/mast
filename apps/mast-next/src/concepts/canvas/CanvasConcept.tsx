@@ -551,7 +551,7 @@ function Region({
         <span className={`cst s-${st.status}`}>{label}</span>
         {onOpenProject && (
           <button
-            className="nx-open-project"
+            className="mn-open-project"
             data-testid={`open-project-${r.id}`}
             onClick={(e) => {
               e.stopPropagation();

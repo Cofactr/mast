@@ -37,7 +37,7 @@ function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
 /** The footer of a read-only chat: a link into the same chat in Mast. */
 function ContinueInMast({ chatId }: { chatId: string }) {
   return (
-    <footer className="nx-chatfoot">
+    <footer className="mn-chatfoot">
       <a className="btn sm primary" href={mastChatLink(chatId)} data-testid="continue-in-mast">
         Continue in Mast
       </a>
@@ -58,7 +58,7 @@ const COORD: Msg[] = [
 /** The coordinator conversation. */
 export function CoordChat({ chatId = "a-coord" }: { chatId?: string }) {
   return (
-    <section className="cx-conv nx-chat" data-testid="coord-chat">
+    <section className="cx-conv mn-chat" data-testid="coord-chat">
       <Transcript msgs={COORD} empty="No messages yet." />
       <ContinueInMast chatId={chatId} />
     </section>
@@ -68,7 +68,7 @@ export function CoordChat({ chatId = "a-coord" }: { chatId?: string }) {
 /** A node's chat: the node's own cards first (gate, agent report, metrics). */
 export function NodeChat({ seed, agentId }: { seed: Msg[]; agentId?: string; title: string }) {
   return (
-    <section className="nx-nchat" data-testid="node-chat">
+    <section className="mn-nchat" data-testid="node-chat">
       <Transcript msgs={seed} empty="No messages on this node yet." />
       {agentId && <ContinueInMast chatId={agentId} />}
     </section>

@@ -127,7 +127,8 @@ export function wfView(id: string, w: World): WfView {
   const ag = (i: string) => w.agents.find((a) => a.id === i);
   const ask = (i: string) => w.asks.find((a) => a.id === i);
   if (id === "pipeline") {
-    const run = w.runs["r-pipe"] ?? w.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
+    const run = w.runs["r-pipe"] ??
+      w.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
     const v = base(
       def,
       { ...run.ns },

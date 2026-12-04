@@ -7,7 +7,7 @@ export function ConnectionNote() {
   const status = snapshot.connection ?? "connected";
   if (import.meta.env.VITE_MAST_API !== "bridge" && !(window as Window & { __TAURI__?: unknown }).__TAURI__) return null;
   return (
-    <span className="nx-syn" data-testid="connection" data-status={status} title="Connection to Mast">
+    <span className="mn-syn" data-testid="connection" data-status={status} title="Connection to Mast">
       {WORDS[status]}
     </span>
   );

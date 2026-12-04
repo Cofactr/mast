@@ -7,7 +7,7 @@ test.describe("frame, tabs and vitals", () => {
     await open(page);
     await expect(page.getByTestId("v-disk")).toContainText("139 GB");
     await expect(page.getByTestId("vital-agents")).toContainText("working");
-    await expect(page.locator(".nx-syn")).toHaveText("Read-only");
+    await expect(page.locator(".mn-syn")).toHaveText("Read-only");
     await expect(page.getByText("Synthetic data")).toHaveCount(0);
     await expect(page.getByTestId("demo-toggle")).toHaveCount(0);
     w.clean();

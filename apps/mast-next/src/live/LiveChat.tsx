@@ -9,7 +9,7 @@ export function LiveChat({ id }: { id: string }) {
   const chat = snapshot.chats.find((c) => c.id === id);
   if (!chat)
     return (
-      <div className="nx-empty" data-testid="chat-missing">
+      <div className="mn-empty" data-testid="chat-missing">
         This chat is no longer available.
       </div>
     );
@@ -22,8 +22,8 @@ export function LiveChat({ id }: { id: string }) {
     ["Harness", chat.harness],
   ].filter((f): f is [string, string] => !!f[1]);
   return (
-    <section className="nx-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
-      <header className="nx-chath">
+    <section className="mn-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
+      <header className="mn-chath">
         <b>{chat.title}</b>
       </header>
       <dl className="mn-live-facts">
@@ -37,7 +37,7 @@ export function LiveChat({ id }: { id: string }) {
           <div>
             <dt>Started by</dt>
             <dd>
-              <button className="nx-link" onClick={() => tabs.open(`chat:${parent.id}`)}>
+              <button className="mn-link" onClick={() => tabs.open(`chat:${parent.id}`)}>
                 {parent.title}
               </button>
             </dd>
@@ -53,7 +53,7 @@ export function LiveChat({ id }: { id: string }) {
           <div key={d.id}>
             <dt>Waiting on you</dt>
             <dd>
-              <button className="nx-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+              <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
                 {d.text}
               </button>
             </dd>
@@ -61,7 +61,7 @@ export function LiveChat({ id }: { id: string }) {
         ))}
       </dl>
       <p className="mut">The conversation isn’t shown here yet.</p>
-      <footer className="nx-chatfoot">
+      <footer className="mn-chatfoot">
         <a className="btn sm primary" href={mastChatLink(id)} data-testid="continue-in-mast">
           Open in Mast
         </a>
