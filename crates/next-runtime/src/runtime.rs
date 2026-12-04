@@ -34,6 +34,13 @@ pub enum SendOutcome { Queued, Started }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired }
 
+#[derive(Clone,Debug)]
+pub enum QueueAction {
+    Move { id:String, to_index:usize }, Remove { id:String }, SendNow { id:String }, SteerNow { id:String },
+    BeginEdit { id:String, editor_instance_id:String }, RenewEdit { id:String, lease_id:String },
+    FinishEdit { id:String, lease_id:String, action:String, text:Option<String> },
+}
+
 /// The contract is independent of whether the engine is embedded or remote.
 #[async_trait]
 pub trait Runtime: Send + Sync {
@@ -49,6 +56,7 @@ pub trait Runtime: Send + Sync {
     async fn dismiss_interrupted_run(&self,_id:&ChatId)->Result<(),RuntimeError> {Err(RuntimeError::Engine("Dismiss is unavailable".into()))}
     async fn retry_errored_turn(&self,_id:&ChatId,_error_entry_id:&str)->Result<bool,RuntimeError> {Err(RuntimeError::Engine("Retry is unavailable".into()))}
     async fn watch_queue(&self,_id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError> {Err(RuntimeError::Engine("Queue watch is unavailable".into()))}
+    async fn queue_action(&self,_id:&ChatId,_action:QueueAction)->Result<Value,RuntimeError> {Err(RuntimeError::Engine("Queue actions are unavailable".into()))}
     /// Queue behind a running turn, or start a turn when idle. The operation
     /// and message IDs are stable across retries of the same send.
     async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;

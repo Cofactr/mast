@@ -1,6 +1,6 @@
 //! Embedded engine implementation of the runtime contract.
 
-use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent, SendOutcome, CommandStatus};
+use crate::runtime::{ChatId, Runtime, RuntimeError, RuntimeEvent, SendOutcome, CommandStatus, QueueAction};
 use async_trait::async_trait;
 use mast_doc::SessionCommandPayload;
 use mast_engine::{EngineCore, EngineOptions, EngineProfile, HarnessRegistry, InstanceLock};
@@ -41,6 +41,15 @@ async fn catalog(client:&RpcClient, harness:Option<&str>)->Result<Value,RuntimeE
     client.call(method,params).await.map_err(failure)
 }
 async fn recovery_rpc(client:&RpcClient,method:&str,params:Value)->Result<Value,RuntimeError> {client.call(method,params).await.map_err(failure)}
+fn queue_envelope(chat:&str,host:&str,action:QueueAction)->Result<(&'static str,Value),RuntimeError> {
+    Ok(match action {
+        QueueAction::Move{id,to_index}=>(methods::MOVE_QUEUED_MESSAGE,json!({"chatId":chat,"id":id,"toIndex":to_index})),
+        QueueAction::Remove{id}=>(methods::REMOVE_QUEUED_MESSAGE,json!({"chatId":chat,"id":id,"targetDeviceId":host})),
+        QueueAction::SendNow{id}=>(methods::SEND_QUEUED_MESSAGE_NOW,json!({"chatId":chat,"id":id,"targetDeviceId":host})),
+        QueueAction::SteerNow{id}=>(methods::STEER_QUEUED_MESSAGE_NOW,json!({"chatId":chat,"id":id,"targetDeviceId":host})),
+        _=>return Err(failure("Queue edit leases are unavailable")),
+    })
+}
 fn recovery_envelope(action:&str,chat_id:&str,error_entry_id:&str,device_id:&str)->(&'static str,Value) {
     match action {
         "list"=>(methods::LIST_INTERRUPTED_RUNS,json!({})),
@@ -277,6 +286,12 @@ impl Drop for EmbeddedRuntime {
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    // Queue controls use the envelopes in crates/ui/src/queue.rs::queue_rpc and remove_queued.
+    async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError> {
+        let chat=self.lookup(id)?;let host=&self.core.device_id;
+        let (method,params)=queue_envelope(&chat,host,action)?;
+        self.client.call(method,params).await.map_err(failure)
+    }
     // GPUI subscribes with WatchQueue in crates/ui/src/state/watch_tasks.rs.
     async fn watch_queue(&self,id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError> {
         self.client.subscribe(methods::WATCH_QUEUE,json!({"chatId":self.lookup(id)?})).await.map_err(failure)
@@ -711,6 +726,13 @@ mod send_tests {
         let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));let client=mast_rpc::memory_client(engine.clone());
         for action in ["list","resume","dismiss","retry"] {let (method,params)=recovery_envelope(action,"chat-a","error-a","device-a");recovery_rpc(&client,method,params).await.unwrap();}
         assert_eq!(engine.0.lock().unwrap().as_slice(),&[(methods::LIST_INTERRUPTED_RUNS.into(),json!({})),(methods::RESUME_INTERRUPTED_RUN.into(),json!({"chatId":"chat-a"})),(methods::DISMISS_INTERRUPTED_RUN.into(),json!({"chatId":"chat-a"})),(methods::RETRY_ERRORED_TURN.into(),json!({"chatId":"chat-a","errorEntryId":"error-a","targetDeviceId":"device-a"}))]);
+    }
+    #[tokio::test]
+    async fn queue_mutations_match_gpui_rpc_parameters() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));let client=mast_rpc::memory_client(engine.clone());
+        let actions=[QueueAction::Move{id:"item-a".into(),to_index:2},QueueAction::Remove{id:"item-a".into()},QueueAction::SendNow{id:"item-a".into()},QueueAction::SteerNow{id:"item-a".into()}];
+        for action in actions {let (method,params)=queue_envelope("chat-a","device-a",action).unwrap();client.call(method,params).await.unwrap();}
+        assert_eq!(engine.0.lock().unwrap().as_slice(),&[(methods::MOVE_QUEUED_MESSAGE.into(),json!({"chatId":"chat-a","id":"item-a","toIndex":2})),(methods::REMOVE_QUEUED_MESSAGE.into(),json!({"chatId":"chat-a","id":"item-a","targetDeviceId":"device-a"})),(methods::SEND_QUEUED_MESSAGE_NOW.into(),json!({"chatId":"chat-a","id":"item-a","targetDeviceId":"device-a"})),(methods::STEER_QUEUED_MESSAGE_NOW.into(),json!({"chatId":"chat-a","id":"item-a","targetDeviceId":"device-a"}))]);
     }
     #[test]
     fn idle_run_forwards_explicit_worktree_branch() {

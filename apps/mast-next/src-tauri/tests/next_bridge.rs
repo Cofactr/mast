@@ -6,12 +6,21 @@ use serde_json::json;
 #[derive(Default)]
 struct FakeRuntime {calls:Mutex<Vec<String>>}
 impl Runtime for FakeRuntime {
+    fn queue_action<'a>(&'a self,v:&'a mast_next_shell::next_bridge::QueueMutation)->Pin<Box<dyn Future<Output=Result<serde_json::Value,String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("queue:{:?}:{}",v.action,v.id));Ok(json!({"changed":true,"removed":true,"sent":true}))})}
     fn watch_queue<'a>(&'a self,_chat_id:&'a str)->Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>>+Send+'a>> {Box::pin(async {let (sender,receiver)=tokio::sync::mpsc::channel(1);sender.send(json!({"items":[{"id":"message-a","text":"Hello","issuedBy":"device-a","issuedAt":100}],"rejectedSends":[]})).await.unwrap();Ok(receiver)})}
     fn retry_errored_turn<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RetryErroredTurn)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("retry:{}:{}",v.chat_id,v.error_entry_id));Ok(())})}
     fn interrupted_run_action<'a>(&'a self,v:&'a mast_next_shell::next_bridge::InterruptedRunAction,resume:bool)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("recovery:{}:{resume}",v.chat_id));Ok(())})}
     fn respond_to_input<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RespondToInput)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(serde_json::to_string(v).unwrap());Ok(())})}
     fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
     fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+}
+#[tokio::test]
+async fn queue_mutations_enforce_read_only_and_confirmation() {
+    let dir=tempfile::tempdir().unwrap();let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    let make=||serde_json::from_value::<Command>(json!({"type":"queueMutation","input":{"chatId":"chat-a","id":"item-a","action":"remove","operationId":"remove-a"}})).unwrap();
+    assert_eq!(bridge.execute(make()).await.unwrap_err().code,"readOnly");bridge.set_read_only(false).await.unwrap();
+    assert_eq!(bridge.execute(make()).await.unwrap()["status"],"confirmationRequired");assert!(runtime.calls.lock().unwrap().is_empty());
+    let result=bridge.execute(make()).await.unwrap();assert_eq!(result["applied"],true);assert_eq!(runtime.calls.lock().unwrap().len(),1);
 }
 #[tokio::test]
 async fn queue_watch_translates_frames_to_domain_chat_ids() {

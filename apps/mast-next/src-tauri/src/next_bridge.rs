@@ -22,12 +22,18 @@ pub trait Runtime:Send+Sync {
     fn validate_retry<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn validate_interrupted<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn watch_queue<'a>(&'a self,_chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async {Err("Queue watch is unavailable.".into())})}
+    fn queue_action<'a>(&'a self,_command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async {Err("Queue controls are unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn queue_action<'a>(&'a self,command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async move {
+        use mast_next_runtime::runtime::QueueAction;
+        let id=command.id.clone();let action=match command.action {QueueMutationKind::Move=>QueueAction::Move{id,to_index:command.to_index.ok_or("Queue position is required.")?},QueueMutationKind::Remove=>QueueAction::Remove{id},QueueMutationKind::SendNow=>QueueAction::SendNow{id},QueueMutationKind::SteerNow=>QueueAction::SteerNow{id}};
+        self.0.queue_action(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),action).await.map_err(|e|e.to_string())
+    })}
     fn watch_queue<'a>(&'a self,chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async move {self.0.watch_queue(&mast_next_runtime::runtime::ChatId(chat_id.to_owned())).await.map_err(|e|e.to_string())})}
     fn validate_retry<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {
         let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
@@ -131,6 +137,12 @@ pub struct QueueEntry {pub id:String,pub text:String,#[serde(default)] pub attac
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct QueueSnapshot {pub chat_id:String,#[serde(default)] pub items:Vec<QueueEntry>,#[serde(default)] #[ts(type="unknown[]")] pub rejected_sends:Vec<serde_json::Value>}
+#[derive(Clone,Copy,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub enum QueueMutationKind {Move,Remove,SendNow,SteerNow}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct QueueMutation {pub chat_id:String,pub id:String,pub action:QueueMutationKind,pub to_index:Option<usize>,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
@@ -146,7 +158,7 @@ pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Opt
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction)}
+pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -207,13 +219,14 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         policy.require_writable().map_err(refused)?;
-        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id)};
+        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));
         let intent=if recovery {Some(serde_json::to_string(&command).map_err(failed)?)} else {None};
         if let Some(intent)=intent.as_deref() {match policy.recovery_status(op,intent).map_err(failed)? {Some(true)=>return Ok(json!({"status":"done"})),Some(false)=>return Err(failed("The previous attempt has an unknown outcome; inspect the chat before trying again.")),None=>{}}}
         match &command {Command::RetryErroredTurn(v)=>self.runtime.validate_retry(v).await.map_err(failed)?,Command::ResumeInterruptedRun(v)=>self.runtime.validate_interrupted(v,true).await.map_err(failed)?,Command::DismissInterruptedRun(v)=>self.runtime.validate_interrupted(v,false).await.map_err(failed)?,_=>{}}
         if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
+        if let Command::QueueMutation(v)=&command {if v.chat_id.is_empty() || v.id.is_empty(){return Err(failed("Queued message is unavailable."))}let confirm=matches!(v.action,QueueMutationKind::Remove|QueueMutationKind::SendNow);let key=format!("queue:{}:{}",v.chat_id,v.id);if !policy.confirm(&key,&format!("{op}:{:?}",v.action),confirm){return Ok(json!({"status":"confirmationRequired"}))}}
         if let Command::AnswerAsk(v)=&command {
             let snapshot=self.global().map_err(failed)?;
             if let Some(ask)=snapshot.inbox.groups.iter().flat_map(|group|group.asks.iter()).find(|ask|ask.id==v.ask_id) {
@@ -224,7 +237,7 @@ impl NextBridge {
         }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,false).map_err(failed)?;}
-        match &command {
+        let mut result=json!({"status":"done"});match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
             Command::StartRun(v)=>{let run=self.prepare_run(v.run.clone()).map_err(failed)?;self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
@@ -233,10 +246,11 @@ impl NextBridge {
             Command::RetryErroredTurn(v)=>self.runtime.retry_errored_turn(v).await.map_err(failed)?,
             Command::ResumeInterruptedRun(v)=>self.runtime.interrupted_run_action(v,true).await.map_err(failed)?,
             Command::DismissInterruptedRun(v)=>self.runtime.interrupted_run_action(v,false).await.map_err(failed)?,
+            Command::QueueMutation(v)=>{let reply=self.runtime.queue_action(v).await.map_err(failed)?;let key=match v.action {QueueMutationKind::Move=>"changed",QueueMutationKind::Remove=>"removed",QueueMutationKind::SendNow|QueueMutationKind::SteerNow=>"sent"};let applied=reply.get(key).and_then(serde_json::Value::as_bool).ok_or_else(||failed("Invalid queue action result."))?;result["applied"]=json!(applied);},
         }
         if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,true).map_err(failed)?;}
         policy.audit(&json!({"event":"commandCompleted","command":name,"operationId":op})).map_err(failed)?;
-        Ok(json!({"status":"done"}))
+        Ok(result)
     }
 }
 
