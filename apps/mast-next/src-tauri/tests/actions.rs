@@ -5,9 +5,9 @@ use mast_next_shell::bridge::{Bridge,actions};
 use mast_rpc::{methods,RpcError,RpcReply,RpcService};
 use serde_json::{json,Value};
 
-struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, fail_resolve:AtomicBool, busy:bool }
+struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, fail_resolve:AtomicBool, fail_queue:AtomicBool, busy:bool }
 impl FakeEngine {
-    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),fail_resolve:AtomicBool::new(false),busy}}
+    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),busy}}
     fn revision(&self)->String {
         let snapshot:mast_proto::WorkOutlineSnapshot=serde_json::from_value(self.outline.lock().unwrap().clone()).unwrap();
         actions::request_revision(&snapshot.user_action_requests[0]).unwrap()
@@ -23,7 +23,7 @@ impl RpcService for FakeEngine {
             methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"state":"started"})))},
-            methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"id":id})))},
+            methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));if self.fail_queue.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated lost acknowledgement".into()))}return Ok(RpcReply::Value(json!({"id":id})))},
             methods::WORK_OUTLINE_MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
         };
@@ -76,4 +76,11 @@ async fn changed_request_and_invalid_option_are_refused_before_reply() {
     engine.outline.lock().unwrap()["userActionRequests"][0]["text"]=json!("Different question");
     assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("changed"));
     assert!(engine.writes.lock().unwrap().is_empty());
+}
+#[tokio::test]
+async fn ambiguous_queue_send_is_not_repeated() {
+    let (_dir,engine,bridge)=setup(true).await;let revision=engine.revision();bridge.set_read_only(false).await.unwrap();engine.fail_queue.store(true,Ordering::SeqCst);
+    assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("not confirmed"));
+    assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("previous queue send"));
+    assert_eq!(engine.writes.lock().unwrap().len(),1);
 }

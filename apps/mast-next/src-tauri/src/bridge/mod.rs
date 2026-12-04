@@ -171,6 +171,12 @@ impl Bridge {
             let busy=matches!(chat_status,Some(mast_proto::SessionStatus::Working | mast_proto::SessionStatus::AwaitingInput));
             let method=actions::write_method(actions::WriteOperation::DeliverReply,busy);
             let params=if busy {serde_json::json!({"chatId":request.chat_id,"text":intent.message,"messageId":mast_proto::derive_id(&operation,"message"),"attachments":[],"holdForTurnEnd":true})} else {serde_json::json!({"chatId":request.chat_id,"prompt":{"text":intent.message},"operationId":operation})};
+            if policy.has_event("queueSending",&operation).map_err(|e|e.to_string())? {
+                return Err("A previous queue send was not confirmed. Check the chat before retrying.".into());
+            }
+            // An older engine may ignore messageId. Persist the uncertain state before
+            // sending so a lost acknowledgement cannot cause a duplicate reply.
+            if busy {policy.audit(&serde_json::json!({"event":"queueSending","operationId":operation,"requestId":decision_id})).map_err(|e|e.to_string())?;}
             let mut result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;
             if busy {
                 let expected=mast_proto::derive_id(&operation,"message");
