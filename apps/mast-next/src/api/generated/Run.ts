@@ -16,6 +16,6 @@ export type Run = {
   generation: number;
   loopCounts: { [key in string]?: number };
   startedAt: string | null;
-  elapsedMs: number | null;
-  panels: Array<RunPanel>;
+  elapsedMs?: number | null;
+  panels?: Array<RunPanel>;
 };

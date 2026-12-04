@@ -8,5 +8,5 @@ export type Evidence = {
   kind: string;
   title: string;
   content: string;
-  details: EvidenceDetails | null;
+  details?: EvidenceDetails | null;
 };

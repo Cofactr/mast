@@ -12,7 +12,7 @@ export type Ticket = {
   status: TicketStatus;
   createdAt: string;
   updatedAt: string;
-  flags: Array<string>;
-  pullRequest: PullRequestRef | null;
-  sideGate: SideGate | null;
+  flags?: Array<string>;
+  pullRequest?: PullRequestRef | null;
+  sideGate?: SideGate | null;
 };

@@ -5,8 +5,8 @@ export type ReviewComment = {
   id: string;
   author: string;
   text: string;
-  file: string | null;
-  line: number | null;
-  side: ReviewSide | null;
-  round: number | null;
+  file?: string | null;
+  line?: number | null;
+  side?: ReviewSide | null;
+  round?: number | null;
 };

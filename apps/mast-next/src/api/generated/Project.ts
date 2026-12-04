@@ -6,9 +6,9 @@ export type Project = {
   name: string;
   workflowId: string;
   executionRoot: string | null;
-  preset: string | null;
-  sourceWorkflow: string | null;
-  ticketPrefix: string | null;
-  state: ProjectState | null;
-  spaceId: string | null;
+  preset?: string | null;
+  sourceWorkflow?: string | null;
+  ticketPrefix?: string | null;
+  state?: ProjectState | null;
+  spaceId?: string | null;
 };

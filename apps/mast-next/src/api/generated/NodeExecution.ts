@@ -15,6 +15,6 @@ export type NodeExecution = {
   startedAt: string | null;
   deadlineMs: number | null;
   childRunIds: Array<string>;
-  elapsedMs: number | null;
-  panels: Array<RunPanel>;
+  elapsedMs?: number | null;
+  panels?: Array<RunPanel>;
 };

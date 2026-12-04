@@ -7,8 +7,8 @@ import type { Space } from "./Space";
 
 export type GlobalSnapshot = {
   revision: number;
-  spaces: Array<Space>;
-  events: Array<Event>;
+  spaces?: Array<Space>;
+  events?: Array<Event>;
   map: MapView;
   chats: Array<Chat>;
   inbox: InboxView;
