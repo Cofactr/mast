@@ -39,6 +39,8 @@ export interface MockHost {
   say(chatId: string, role: "user" | "assistant", text: string, status?: "queued" | "done"): string;
   /** The agent asks a question: an unresolved input part with a request id. */
   ask(chatId: string, requestId: string, questions: Record<string, unknown>[]): void;
+  /** The turn ends in an error. */
+  fail(chatId: string, message: string): string;
   /** Mark that prompt resolved. False when no such open prompt exists. */
   resolveInput(chatId: string, requestId: string): boolean;
   settle(chatId: string, messageId: string): void;
@@ -50,6 +52,7 @@ const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 const busy = (c: Chat) => /work|run/i.test(c.status);
 let seq = 0;
 const asked = new Map<string, number>();
+const lastError = new Map<string, string>();
 /** The first call of a risky action asks; the same call again within five seconds goes ahead. */
 const confirmed = (key: string) => {
   const first = asked.get(key);
@@ -94,6 +97,15 @@ export function createMockActions(host: MockHost): ActionsApi {
       setTimeout(() => host.say(chatId, "assistant", "Thanks. Carrying on with that."), 400);
       return { status: "sent" };
     },
+    retryTurn: async (chatId, errorEntryId) => {
+      await wait();
+      const c = chatOf(chatId);
+      if (lastError.get(chatId) !== errorEntryId || /final/i.test(c.title)) return { retried: false };
+      host.setChats(host.chats().map((x) => (x.id === c.id ? { ...x, status: "working", isActive: true } : x)));
+      host.say(chatId, "assistant", "Trying that turn again.");
+      host.changed();
+      return { retried: true };
+    },
     stopChat: async (chatId) => {
       await wait();
       const c = chatOf(chatId);
@@ -128,20 +140,27 @@ export function createMockActions(host: MockHost): ActionsApi {
       if (req.target.kind === "item")
         host.setItems(host.items().map((i) => (i.id === req.target.id ? { ...i, chatIds: [...i.chatIds, id] } : i)));
       host.say(id, "user", req.prompt, "done");
-      setTimeout(
-        () =>
-          host.ask(id, `req-${id}`, [
-            {
-              id: "queue",
-              header: "Queue",
-              question: "Which printer queue should I check?",
-              options: ["Dock printer", "Office printer"],
-              multiSelect: false,
-              allowCustom: true,
-            },
-          ]),
-        300,
-      );
+      if (/^crash/i.test(req.prompt)) {
+        setTimeout(() => {
+          host.setChats(host.chats().map((c) => (c.id === id ? { ...c, status: "error", isActive: false } : c)));
+          lastError.set(id, host.fail(id, "The agent stopped: the connection was reset."));
+          host.changed();
+        }, 300);
+      } else
+        setTimeout(
+          () =>
+            host.ask(id, `req-${id}`, [
+              {
+                id: "queue",
+                header: "Queue",
+                question: "Which printer queue should I check?",
+                options: ["Dock printer", "Office printer"],
+                multiSelect: false,
+                allowCustom: true,
+              },
+            ]),
+          300,
+        );
       host.changed();
       return { chatId: id };
     },

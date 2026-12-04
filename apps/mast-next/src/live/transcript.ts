@@ -19,6 +19,7 @@ export interface OpenInput {
   questions: InputQuestion[];
 }
 interface Part {
+  message?: string;
   requestId?: string;
   kind?: string;
   text?: string;
@@ -30,6 +31,7 @@ interface Part {
   resolved?: unknown;
 }
 interface Message {
+  id?: string;
   role?: string;
   status?: string;
   parts?: Part[];
@@ -64,15 +66,18 @@ export function toMsgs(messages: unknown[]): Msg[] {
       if (text) out.push({ id: i, who: "you", text, queued: m.status === "queued" || undefined });
       return;
     }
+    const error = parts.find((p) => p.kind === "error");
     const full = [text, ...asks].filter(Boolean).join("\n\n");
     const cards = display.filter((c): c is DisplayCardData => !!c);
-    if (full || steps.length || cards.length)
+    if (full || steps.length || cards.length || error)
       out.push({
         id: i,
         who: "agent",
         text: full || undefined,
         display: cards.length ? cards : undefined,
         steps: steps.length ? steps : undefined,
+        error: error ? (error.message ?? "The turn ended with an error.") : undefined,
+        entryId: m.id,
       });
   });
   return out;

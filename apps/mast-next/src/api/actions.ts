@@ -64,6 +64,8 @@ export interface ActionsApi {
   /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */
   /** Answer the agent's open prompt. A prompt that changed since it was shown is refused. */
   answerInput(chatId: string, requestId: string, answers: InputAnswer[]): Promise<{ status: "sent" }>;
+  /** Retry the turn that ended in an error. `retried: false` when Mast finds it can no longer be retried. */
+  retryTurn(chatId: string, errorEntryId: string): Promise<{ retried: boolean }>;
   stopChat(chatId: string): Promise<{ status: "confirmationRequired" | "stopped" }>;
   startChat(request: StartChatRequest): Promise<{ chatId: string }>;
   /** The harnesses that are installed and on. */

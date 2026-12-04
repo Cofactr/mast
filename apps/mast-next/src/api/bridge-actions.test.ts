@@ -111,3 +111,9 @@ test("attachments ride along, and a retry keeps the same message id and upload i
   assert.equal(seen[0].messageId, seen[1].messageId);
   assert.equal(seen[1].attachments?.[0].uploadId, "u1");
 });
+test("retry passes the chat and error entry to the bridge and returns its answer", async () => {
+  const got: string[] = [];
+  const a = bridgeActions({ retryErroredTurn: async (c, e) => (got.push(c, e), { retried: false }) });
+  assert.deepEqual(await a.retryTurn("c1", "e1"), { retried: false });
+  assert.deepEqual(got, ["c1", "e1"]);
+});

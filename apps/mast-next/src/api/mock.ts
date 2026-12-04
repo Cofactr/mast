@@ -449,6 +449,15 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       ]);
       watchers.get(chatId)?.forEach((f) => f());
     },
+    fail: (chatId, message) => {
+      const id = `x${++said}`;
+      extra.set(chatId, [
+        ...(extra.get(chatId) ?? []),
+        { id, role: "assistant", createdAt: Date.now(), status: "done", parts: [{ id: `${id}p`, kind: "error", message }] },
+      ]);
+      watchers.get(chatId)?.forEach((f) => f());
+      return id;
+    },
     resolveInput: (chatId, requestId) => {
       let found = false;
       extra.set(

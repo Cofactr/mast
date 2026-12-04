@@ -108,6 +108,7 @@ export function LiveChat({ id }: { id: string }) {
         <div className="mn-live-transcript">
           {pending && <p className="mut">Earlier messages are still loading…</p>}
           <Transcript
+            chatId={id}
             msgs={msgs}
             empty="No messages yet."
             tail={

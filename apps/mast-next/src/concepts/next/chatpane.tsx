@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
+import { TurnError } from "../../live/TurnError";
 import { useWorld } from "../../world";
 import { Inline } from "../../live/RichText";
 import { DisplayCard } from "../../live/DisplayCard";
@@ -9,7 +10,7 @@ import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
 /** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
-export function Transcript({ msgs: all, empty, tail }: { msgs: Msg[]; empty: string; tail?: React.ReactNode }) {
+export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; empty: string; tail?: React.ReactNode; chatId?: string }) {
   const w = useWorld();
   // a long conversation shows its latest messages; earlier ones are one click away
   const [shown, setShown] = useState(100);
@@ -51,6 +52,7 @@ export function Transcript({ msgs: all, empty, tail }: { msgs: Msg[]; empty: str
             {m.display?.map((d, i) => (
               <DisplayCard key={`d${i}`} card={d} />
             ))}
+            {m.error && <TurnError chatId={chatId} entryId={m.entryId} message={m.error} latest={m === all[all.length - 1]} />}
             {m.steps && m.steps.length > 0 ? <ToolLog steps={m.steps} /> : m.log && <Fold log={m.log} />}
           </div>
         ),

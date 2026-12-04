@@ -27,6 +27,7 @@ export interface BridgeWrites {
   createChildItem?(parentId: string, title: string, operationId: string): Promise<ItemActionResult>;
   renameItem?(itemId: string, title: string, operationId: string): Promise<ItemActionResult>;
   archiveChat?(chatId: string): Promise<ItemActionResult>;
+  retryErroredTurn?(chatId: string, errorEntryId: string): Promise<{ retried: boolean }>;
   respondToInput?(input: RespondToInput): Promise<RespondToInputResult>;
   interruptChat?(chatId: string): Promise<InterruptChatResult>;
 }
@@ -69,6 +70,7 @@ export function bridgeActions(writes: BridgeWrites, items: () => Item[] = () => 
       return r;
     },
     answerInput: (chatId, requestId, answers) => (writes.respondToInput ? writes.respondToInput({ chatId, requestId, answers }) : notYet()),
+    retryTurn: (chatId, errorEntryId) => (writes.retryErroredTurn ? writes.retryErroredTurn(chatId, errorEntryId) : notYet()),
     stopChat: (chatId) => (writes.interruptChat ? writes.interruptChat(chatId) : notYet()),
     harnesses: async () =>
       writes.harnesses

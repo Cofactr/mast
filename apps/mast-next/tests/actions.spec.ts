@@ -152,6 +152,39 @@ test.describe("the agent's own question", () => {
   });
 });
 
+test.describe("a turn that ended in an error", () => {
+  const crashed = async (page: Page, prompt: string) => {
+    await page.getByTestId("open-project-depot").click();
+    await page.getByTestId("project-start-chat").click();
+    await page.getByTestId("start-prompt").fill(prompt);
+    await page.getByTestId("start-submit").click();
+    await expect(page.getByTestId("turn-error")).toContainText("The agent stopped");
+  };
+  test("Retry starts the turn again", async ({ page }) => {
+    await start(page, true);
+    await crashed(page, "crash on the first try");
+    await page.getByTestId("retry-turn").click();
+    await expect(page.getByTestId("retry-status")).toHaveText("Retrying.");
+    await expect(page.getByTestId("transcript")).toContainText("Trying that turn again");
+  });
+  test("when Mast says it can't be retried, the page says so", async ({ page }) => {
+    await start(page, true);
+    await crashed(page, "crash final");
+    await page.getByTestId("retry-turn").click();
+    await expect(page.getByTestId("retry-status")).toHaveText("Mast can’t retry this turn.");
+  });
+  test("read-only: the error shows with a hint, no Retry", async ({ page }) => {
+    await start(page, true);
+    await crashed(page, "crash quietly");
+    await page.getByRole("button", { name: "Layers" }).click();
+    await page.getByTestId("read-only-switch").click();
+    await expect(page.getByTestId("read-only-switch")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("turn-error").getByTestId("read-only-hint")).toHaveText("Read-only: turn off in Layers to retry here");
+    await expect(page.getByTestId("retry-turn")).toHaveCount(0);
+  });
+});
+
 test.describe("start a chat", () => {
   test("project header: prompt, agent, model and worktree, then the chat opens", async ({ page }) => {
     const w = watch(page);

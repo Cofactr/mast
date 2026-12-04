@@ -14,6 +14,9 @@ export interface Msg {
   /** Live chats: engine display cards and tool steps with their output. */
   display?: DisplayCardData[];
   steps?: ToolStep[];
+  /** The transcript entry's own id, and the error its turn ended with. */
+  entryId?: string;
+  error?: string;
   /** Your message, waiting for the agent's current turn to end. */
   queued?: boolean;
 }

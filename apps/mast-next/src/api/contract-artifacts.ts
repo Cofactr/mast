@@ -96,12 +96,35 @@ export interface ArtifactDrift {
 }
 
 export type ArtifactMutation =
-  | { kind: "submitSheet"; decisions: { rowId: string; outcome: "decided" | "rejected" | "option"; optionId?: string; label?: string; overrideRecommendation: boolean; note?: string | null }[] }
+  | {
+      kind: "submitSheet";
+      decisions: {
+        rowId: string;
+        outcome: "decided" | "rejected" | "option";
+        optionId?: string;
+        label?: string;
+        overrideRecommendation: boolean;
+        note?: string | null;
+      }[];
+    }
   | { kind: "answerQuestions"; answers: { questionId: string; answer: string }[] }
   | { kind: "answerQuestion"; questionId: string; questionText: string; answer: string }
   | { kind: "pickOption"; optionId: string | null; label: string; note: string | null }
   | { kind: "addComment"; anchor: ArtifactComment["anchor"]; quote: string; text: string }
   | { kind: "resolveComment"; commentId: string; resolved: boolean };
-export interface ArtifactAction { spaceId: string; artifactId: string; revision: number; operationId: string; drift?: ArtifactDrift | null; mutation: ArtifactMutation }
-export interface ArtifactActionResult { status: "done"; notified: boolean }
-export interface ArtifactActionFailure { code: "readOnly" | "failed" | "stale" | "unknown"; message: string }
+export interface ArtifactAction {
+  spaceId: string;
+  artifactId: string;
+  revision: number;
+  operationId: string;
+  drift?: ArtifactDrift | null;
+  mutation: ArtifactMutation;
+}
+export interface ArtifactActionResult {
+  status: "done";
+  notified: boolean;
+}
+export interface ArtifactActionFailure {
+  code: "readOnly" | "failed" | "stale" | "unknown";
+  message: string;
+}
