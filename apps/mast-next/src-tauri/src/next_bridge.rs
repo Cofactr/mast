@@ -121,7 +121,7 @@ impl Runtime for UnavailableRuntime {
 pub struct AnswerAsk {pub ask_id:String,pub resolution:AskResolution,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct StartRun {pub run:Run,pub operation_id:String}
+pub struct StartRun {pub run:Run,pub operation_id:String,#[serde(default)] #[ts(optional = nullable)] pub config:Option<mast_next_core::ChatConfig>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:String,#[serde(default)] #[ts(as="Option<_>",optional)] pub attachments:Vec<attachments::ComposerAttachment>}
@@ -293,7 +293,7 @@ impl NextBridge {
         if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,false).map_err(failed)?;}
         let mut result=json!({"status":"done"});match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
-            Command::StartRun(v)=>{let run=self.prepare_run(v.run.clone()).map_err(failed)?;self.runner.start_run(op,run).await.map_err(failed)?;},
+            Command::StartRun(v)=>{let mut run=self.prepare_run(v.run.clone()).map_err(failed)?;if let Some(config)=&v.config {run.default_chat_config=Some(config.clone());}self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
             Command::RespondToInput(v)=>self.runtime.respond_to_input(v).await.map_err(failed)?,
