@@ -145,6 +145,7 @@ pub struct Bridge {
     policy: Mutex<actions::WritePolicy>,
     title_reads: Arc<Semaphore>,
     published: Mutex<deltas::Published>,
+    composer_defaults:Option<std::path::PathBuf>,
 }
 
 impl Bridge {
@@ -154,19 +155,24 @@ impl Bridge {
     }
 
     pub async fn start_with_url(client: Arc<RpcClient>, engine_url: String) -> Result<Arc<Self>, RpcError> {
-        Self::start_with_policy(client,engine_url,actions::WritePolicy::disabled()).await
+        Self::start_with_policy(client,engine_url,actions::WritePolicy::disabled(),None).await
     }
 
     pub async fn start_persistent(client: Arc<RpcClient>, directory: std::path::PathBuf) -> Result<Arc<Self>, RpcError> {
         let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v|v.parse::<u16>().ok()).unwrap_or(27654);
-        Self::start_with_directory(client,format!("ws://127.0.0.1:{port}"),directory).await
+        let defaults=mast_proto::env::var_os("MAST_DATA_DIR").map(std::path::PathBuf::from).or_else(||dirs::home_dir().map(|home|mast_proto::env::home_storage_dir(&home,false).0));
+        Self::start_with_directories(client,format!("ws://127.0.0.1:{port}"),directory,defaults).await
     }
 
     pub async fn start_with_directory(client: Arc<RpcClient>, engine_url:String, directory:std::path::PathBuf) -> Result<Arc<Self>, RpcError> {
-        Self::start_with_policy(client,engine_url,actions::WritePolicy::load(directory)).await
+        Self::start_with_directories(client,engine_url,directory,None).await
     }
 
-    async fn start_with_policy(client: Arc<RpcClient>, engine_url: String, policy: actions::WritePolicy) -> Result<Arc<Self>, RpcError> {
+    pub async fn start_with_directories(client:Arc<RpcClient>,engine_url:String,directory:std::path::PathBuf,composer_defaults:Option<std::path::PathBuf>) -> Result<Arc<Self>,RpcError> {
+        Self::start_with_policy(client,engine_url,actions::WritePolicy::load(directory),composer_defaults).await
+    }
+
+    async fn start_with_policy(client: Arc<RpcClient>, engine_url: String, policy: actions::WritePolicy,composer_defaults:Option<std::path::PathBuf>) -> Result<Arc<Self>, RpcError> {
         let info: Option<mast_proto::EngineInfo> = call(&client, methods::ENGINE_INFO, serde_json::json!({})).await.ok().and_then(|v|serde_json::from_value(v).ok());
         let locator = info.as_ref().and_then(|info|links::workspace_locator(info,None));
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
@@ -174,7 +180,7 @@ impl Bridge {
         let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), title_reads:Arc::new(Semaphore::new(2)), published:Mutex::new(deltas::Published::default()), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy),composer_defaults, title_reads:Arc::new(Semaphore::new(2)), published:Mutex::new(deltas::Published::default()), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_SESSIONS] {
             let bridge = bridge.clone();
             tokio::spawn(async move {
@@ -261,15 +267,25 @@ impl Bridge {
             // The queued-message envelope does not carry a Run request.
             mast_proto::RunRequest {prompt:text.into(),harness:None,model:None,reasoning:None,model_options:Default::default(),cwd:String::new(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None}
         } else {
-            let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
-            let mut model_params=serde_json::json!({"harness":config.harness,"force":false});
             let mut harness_params=serde_json::json!({});
-            if info.device_id!=chat.device_id {model_params["targetDeviceId"]=serde_json::json!(chat.device_id);harness_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
-            let (models,harnesses)=tokio::join!(tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_MODELS,model_params)),tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_HARNESSES,harness_params)));
-            let models:Option<Vec<mast_proto::Model>>=models.ok().and_then(Result::ok).and_then(|v|serde_json::from_value(v).ok());
-            let harness_name=serde_json::to_value(config.harness).map_err(|e|e.to_string())?;
-            let ladder:Option<Vec<mast_proto::ReasoningLevel>>=harnesses.ok().and_then(Result::ok).and_then(|value|value.as_array()?.iter().find(|row|row.get("id")==Some(&harness_name)).and_then(|row|row.get("reasoningLevels")).cloned()).and_then(|value|serde_json::from_value(value).ok());
-            actions::composer_run_request(text,&chat,models.as_deref(),ladder.as_deref())?
+            if info.device_id!=chat.device_id {harness_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
+            let harnesses=tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_HARNESSES,harness_params)).await.ok().and_then(Result::ok).filter(Value::is_array);
+            let remembered=if chat.config.is_none() {actions::read_composer_harness(self.composer_defaults.as_deref())} else {None};
+            let allow_mock=mast_proto::env::var("MAST_HARNESS").ok().as_deref().map(str::trim)==Some("mock");
+            let harness=chat.config.as_ref().map(|config|config.harness).or_else(||actions::composer_harness(remembered,harnesses.as_ref(),allow_mock));
+            if chat.config.is_none() && harness.is_none() && harnesses.is_some() {return Err("No agents are available on this device.".into())}
+            if let Some(harness)=harness {
+                let mut model_params=serde_json::json!({"harness":harness,"force":false});
+                if info.device_id!=chat.device_id {model_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
+                let models:Option<Vec<mast_proto::Model>>=tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_MODELS,model_params)).await.ok().and_then(Result::ok).and_then(|v|serde_json::from_value(v).ok());
+                let harness_name=serde_json::to_value(harness).map_err(|e|e.to_string())?;
+                let ladder:Option<Vec<mast_proto::ReasoningLevel>>=harnesses.as_ref().and_then(|value|value.as_array()?.iter().find(|row|row.get("id")==Some(&harness_name)).and_then(|row|row.get("reasoningLevels")).cloned()).and_then(|value|serde_json::from_value(value).ok());
+                let mut resolved_chat=chat.clone();
+                if resolved_chat.config.is_none() {resolved_chat.config=Some(mast_proto::ChatConfig {harness,model:None,reasoning:None,model_options:Default::default(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false});}
+                actions::composer_run_request(text,&resolved_chat,models.as_deref(),ladder.as_deref())?
+            } else {
+                mast_proto::RunRequest {prompt:text.into(),harness:None,model:None,reasoning:None,model_options:Default::default(),cwd:chat.cwd.clone().unwrap_or_else(||".".into()),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None}
+            }
         };
         let mut paths=Vec::new();let mut transfers=Vec::new();
         for attachment in &attachments {

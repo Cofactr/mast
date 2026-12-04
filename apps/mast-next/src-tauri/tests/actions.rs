@@ -5,9 +5,9 @@ use mast_next_shell::bridge::{Bridge,actions};
 use mast_rpc::{methods,RpcError,RpcReply,RpcService};
 use serde_json::{json,Value};
 
-struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool }
+struct FakeEngine { outline:Mutex<Value>, writes:Mutex<Vec<(String,Value)>>, capabilities:Vec<String>, conflict:AtomicBool, fail_resolve:AtomicBool, fail_queue:AtomicBool, fail_start:AtomicBool, open_on_complete:AtomicBool, pause_reply:AtomicBool, reply_started:tokio::sync::Notify, reply_release:tokio::sync::Notify, busy:bool, configless:bool }
 impl FakeEngine {
-    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy}}
+    fn new(busy:bool)->Self {Self {outline:Mutex::new(json!({"spaceId":"s","available":true,"items":[{"id":"i","spaceId":"s","title":"Item"}],"userActionRequests":[{"id":"r","spaceId":"s","workItemId":"i","chatId":"c","text":"Ship?","kind":"approve","state":"open"}]})),writes:Mutex::new(vec![]),capabilities:vec![],conflict:AtomicBool::new(false),fail_resolve:AtomicBool::new(false),fail_queue:AtomicBool::new(false),fail_start:AtomicBool::new(false),open_on_complete:AtomicBool::new(false),pause_reply:AtomicBool::new(false),reply_started:tokio::sync::Notify::new(),reply_release:tokio::sync::Notify::new(),busy,configless:false}}
     fn revision(&self)->String {
         let snapshot:mast_proto::WorkOutlineSnapshot=serde_json::from_value(self.outline.lock().unwrap().clone()).unwrap();
         actions::request_revision(&snapshot.user_action_requests[0]).unwrap()
@@ -24,7 +24,7 @@ impl RpcService for FakeEngine {
             methods::VALIDATE_EXECUTION_CONFIGURATION=>return Ok(RpcReply::Value(json!({"ok":true,"errors":[]}))),
             methods::CREATE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.fail_start.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("validation failed".into()))}return Ok(RpcReply::Value(json!({"chatId":"chat-new","messageId":"msg-new","commandId":"cmd-new","executionRoot":"/example","state":"queued"})))},
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
-            methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
+            methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":if self.configless {Value::Null} else {json!({"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false})},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
             methods::WATCH_DOC_MESSAGES=>json!({"reset":[{"id":"entry-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"input","id":"part-a","requestId":"request-a","questions":[{"id":"question-a","header":"Choice","question":"Proceed?","options":["Yes","No"]}],"resolved":false}]}]}),
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
@@ -91,6 +91,17 @@ async fn send_message_stages_images_before_composer_dispatch() {
         let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Look","attachments":["/example/image.png"],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Look\n\nAttached images (local files — open them to view):\n- /example/image.png","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null,"attachments":["/example/image.png"]}}})};
         assert_eq!(writes[2],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
     }
+}
+#[tokio::test]
+async fn configless_chat_uses_remembered_offered_harness() {
+    let dir=tempfile::tempdir().unwrap();let defaults=tempfile::tempdir().unwrap();
+    std::fs::write(defaults.path().join("composer-defaults.json"),r#"{"harness":"codex"}"#).unwrap();
+    let mut fake=FakeEngine::new(false);fake.configless=true;let engine=Arc::new(fake);
+    let client=Arc::new(mast_rpc::memory_client(engine.clone()));
+    let bridge=Bridge::start_with_directories(client,"ws://127.0.0.1:0".into(),dir.path().to_owned(),Some(defaults.path().to_owned())).await.unwrap();
+    let mut updates=bridge.updates();tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {if bridge.snapshot().await["ready"]==true {break}updates.recv().await.unwrap();}}).await.unwrap();
+    bridge.set_read_only(false).await.unwrap();bridge.send_message("c","Hello","message-a",vec![]).await.unwrap();
+    assert_eq!(engine.writes.lock().unwrap()[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})));
 }
 #[tokio::test]
 async fn interrupt_requires_confirmation_and_sends_gpui_payload_once() {

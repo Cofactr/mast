@@ -72,6 +72,26 @@ pub fn queued_attachment_version(version:Option<&str>) -> bool {
     version.and_then(mast_proto::version_triple).is_some_and(|version|version >= (0,2,12))
 }
 
+/// Existing configless chats use the remembered harness if it is offered,
+/// else the first offered harness (crates/ui/src/pickers.rs `effective_harness`).
+pub fn composer_harness(remembered:Option<mast_proto::HarnessId>,catalog:Option<&serde_json::Value>,allow_mock:bool) -> Option<mast_proto::HarnessId> {
+    let Some(catalog)=catalog.and_then(serde_json::Value::as_array) else {return remembered};
+    let offered:Vec<_>=catalog.iter().filter_map(|row| {
+        let id:mast_proto::HarnessId=serde_json::from_value(row.get("id")?.clone()).ok()?;
+        let installed=row.get("installed").and_then(serde_json::Value::as_bool).unwrap_or(true);
+        let enabled=row.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(installed && id!=mast_proto::HarnessId::Mock);
+        (installed && (enabled || (allow_mock && id==mast_proto::HarnessId::Mock)) && (allow_mock || id!=mast_proto::HarnessId::Mock)).then_some(id)
+    }).collect();
+    remembered.filter(|id|offered.contains(id)).or_else(||offered.first().copied())
+}
+
+pub fn read_composer_harness(directory:Option<&Path>) -> Option<mast_proto::HarnessId> {
+    let path=directory?.join("composer-defaults.json");
+    let bytes=fs::read(path).ok()?;
+    let value:serde_json::Value=serde_json::from_slice(&bytes).ok()?;
+    serde_json::from_value(value.get("harness")?.clone()).ok()
+}
+
 pub struct ComposerTransport { pub queue:bool, pub clean_queue_attachment_text:bool, pub queued_attachments:bool, pub target_device_id:Option<String> }
 
 /// Capability and version gates mirror crates/ui/src/composer/send.rs
@@ -423,6 +443,15 @@ mod tests {
         assert!(!queued_attachment_version(Some("0.2.11")));
         assert!(queued_attachment_version(Some("0.2.12")));
         assert!(queued_attachment_version(Some("0.3.0")));
+    }
+    #[test]
+    fn configless_harness_follows_picker_offered_catalog() {
+        use mast_proto::HarnessId;
+        let rows=json!([{"id":"mock","installed":true},{"id":"codex","installed":false,"enabled":true},{"id":"claude-code","installed":true,"enabled":true}]);
+        assert_eq!(composer_harness(Some(HarnessId::Codex),Some(&rows),false),Some(HarnessId::ClaudeCode));
+        assert_eq!(composer_harness(Some(HarnessId::Codex),None,false),Some(HarnessId::Codex));
+        assert_eq!(composer_harness(None,Some(&json!([{"id":"mock","installed":true}])),false),None);
+        assert_eq!(composer_harness(None,Some(&json!([{"id":"mock","installed":true}])),true),Some(HarnessId::Mock));
     }
     #[test]
     fn composer_transport_checks_local_and_host_capabilities() {
