@@ -10,7 +10,8 @@ interface TauriApi {
 const tauri = () => (window as Window & { __TAURI__?: TauriApi }).__TAURI__;
 const base = "http://127.0.0.1:5181";
 export class ActionError extends Error implements ActionFailure {
-  constructor(public readonly code: ActionFailure["code"], message: string) { super(message); this.name = "ActionError"; }
+  readonly code: ActionFailure["code"];
+  constructor(code: ActionFailure["code"], message: string) { super(message); this.name = "ActionError"; this.code = code; }
 }
 function actionError(value: unknown, fallback: string): ActionError {
   const error = value as { code?: unknown; message?: unknown; error?: unknown } | null;
