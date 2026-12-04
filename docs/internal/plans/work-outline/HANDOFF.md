@@ -1227,6 +1227,32 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-04 ~15:00; coordinator 03e14a82)
+
+- **Mast Next realigned to its own data** (Michael's 2026-11-30 decision, restored after the overnight run had replaced
+  it with "attach to Mast.app's engine"). Plan rev 18 (mast-artifact:35d836f8), sheet rev 12 (mast-artifact:f12640a8).
+  Workers can't read the plan via artifact tools from child items; the cards and rows are exported to
+  `/tmp/mast-next-plan/*.md` (friction b8d910ff).
+  - **Merged into integration:** T1/T2 next-core and workflow (b2e0a41aa), T6 scrubbed real-shaped fixture (fd353741e),
+    T3 next-runtime (a96ab70cc). The engine change is `EngineOptions` (default unchanged).
+  - **On `mast-next-v1`, pushed, not yet merged:**
+    - T1b: full domain model, ts-rs types in `apps/mast-next/src/api/generated/`, plus `generated/bridge/` (bridge-owned).
+    - T4: `crates/next-runner`, done at 1228251db.
+    - T5 bridge: store streams, guarded commands, runner start/resume, command status, queued send, stored chat config.
+    - Engine and proto changes: `EngineOptions.worktrees_root`, `auto_branch_rename`, `WorktreeSpec.branch`. These
+      need a full Mast release run (release tests and soak) when mast-next-v1 merges.
+  - **Verified by the coordinator:** runtime and worktree-creation tests run with HOME pointed at sentinel
+    `.zeron/.claude/.codex` trees left them byte-identical. Not traced: OS reads.
+  - **Unverified (rules forbid):** a live Claude/Codex harness step, and whether existing logins work on the Mast Next
+    profile.
+  - **In progress:** T5 UI (Sonnet 6f190e42), whose `tests/next-*.spec.ts` run on the fixture bridge.
+    `npx playwright test --config playwright.next.config.ts` uses bridge 5185 and a stable binary in
+    target/fixture-bridge/.
+  - **Waiting on Michael:** a pilot project for T7. The proposed approach: per-project export, preview, then import, repeatable.
+    The sheet still has open rows for review posting (T8) and the engine host process (T9).
+  - **Shared-worktree rules:** stage only your own hunks (`git apply --cached`), keep the index empty between commits,
+    and nobody formats `src/api/generated/`.
+
 ## In flight (snapshot 2026-12-04 12:01; coordinator 03e14a82, took over from a5ce7a34)
 
 - **Installed: release 124** (76308a489, 12:01): the merge of `engine-mast-next-hooks` (Mast Next provenance,
