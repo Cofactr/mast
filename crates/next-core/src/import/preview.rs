@@ -17,6 +17,10 @@ pub struct Reference {
     pub url: String,
 }
 
+fn pull_request_number(reference: &Reference) -> Option<u64> {
+    reference.external_id.rsplit('#').next()?.parse().ok()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewTicket {
@@ -97,14 +101,10 @@ pub fn build_import_plan(
                 reference.provider == "github" && reference.reference_type == "pullRequest"
             })
             .and_then(|reference| {
-                reference
-                    .external_id
-                    .parse()
-                    .ok()
-                    .map(|number| PullRequestRef {
-                        number,
-                        url: (!reference.url.is_empty()).then(|| reference.url.clone()),
-                    })
+                pull_request_number(reference).map(|number| PullRequestRef {
+                    number,
+                    url: (!reference.url.is_empty()).then(|| reference.url.clone()),
+                })
             });
         if let Some(parent) = &item.parent_source_id {
             dependencies.push(TicketDependency {
@@ -164,7 +164,10 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
         .map(|row| row.id.as_str())
         .collect();
     let mut tickets = Vec::new();
-    let mut dropped = vec!["Chat history remains in Mast.app.".into()];
+    let mut dropped = vec![
+        "Chat history remains in Mast.app.".into(),
+        "Work item instructions, requests and settings are not imported.".into(),
+    ];
     if project.completed_count != 0 {
         dropped.push(format!("{} completed work items", project.completed_count));
     }
@@ -238,7 +241,7 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
         if references.iter().any(|reference| {
             reference.provider == "github"
                 && reference.reference_type == "pullRequest"
-                && reference.external_id.parse::<u64>().is_err()
+                && pull_request_number(reference).is_none()
         }) {
             dropped.push(format!(
                 "Pull request reference on {} has no valid number",
@@ -317,6 +320,13 @@ mod tests {
                 "createdAt":shape["createdOffsetMs"],"updatedAt":shape["updatedOffsetMs"]
             }}));
         }
+        let source_id = rows
+            .iter()
+            .find(|row| row["kind"] == "workItems" && row["fields"]["status"] != "completed")
+            .unwrap()["id"]
+            .clone();
+        rows.push(json!({"id":"reference","kind":"workItemExternalReferences","fields":{"workItemId":source_id,"provider":"github","referenceType":"pullRequest","externalId":"example/repository#42","url":"https://github.com/example/repository/pull/42"}}));
+        let item_count = rows.iter().filter(|row| row["kind"] == "workItems").count();
         let registry: Registry = serde_json::from_value(json!({"v":1,"rows":rows})).unwrap();
         let plan = preview_project(&registry, ProjectKind::Space, project_id).unwrap();
         assert!(!plan.tickets.is_empty());
@@ -328,7 +338,7 @@ mod tests {
         );
         assert_eq!(
             plan.project.completed_count + plan.tickets.len(),
-            registry.rows.len() - 1
+            item_count
         );
         for ticket in &plan.tickets {
             if let Some(parent) = &ticket.parent_source_id {
@@ -344,6 +354,12 @@ mod tests {
         ))
         .unwrap();
         let import = build_import_plan(&plan, definition).unwrap();
+        assert!(import.tickets.iter().any(|ticket| {
+            ticket
+                .pull_request
+                .as_ref()
+                .is_some_and(|reference| reference.number == 42)
+        }));
         let directory = tempfile::tempdir().unwrap();
         let mut store = crate::Store::open(directory.path()).unwrap();
         store
