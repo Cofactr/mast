@@ -129,7 +129,7 @@
 }
 .mn-cr-line {
   display: flex;
-  background: #eaf6ec;
+  background: #f2f8f3;
   min-height: 21px;
   font: 12px/21px monospace;
   white-space: pre;
@@ -146,14 +146,14 @@
   user-select: none;
 }
 .mn-cr-split {
-  background: linear-gradient(to right, #fafafa 50%, #eaf6ec 50%);
+  background: linear-gradient(to right, #fafafa 50%, #f2f8f3 50%);
 }
 .mn-cr-before {
   width: 50%;
   flex: none;
   border-right: 1px solid #ddd;
   color: #8b3333;
-  background: #f9eeee;
+  background: #fbf4f4;
   white-space: pre;
 }
 .mn-cr-note,

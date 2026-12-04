@@ -79,7 +79,9 @@ function UsageChart({ accounts }: { accounts: Acct[] }) {
   return (
     <div className="vu-chart" data-testid="usage-chart">
       <div className="vu-chart-head">
-        <b>Token use</b>
+        <b>Tokens used today</b>
+        <span className="mut"> · millions</span>
+        <span className="mut"> · share of each account’s limit, over the last 5 hours</span>
       </div>
       <div className="vu-legend">
         {lines.map((a) => (
@@ -104,7 +106,7 @@ function UsageChart({ accounts }: { accounts: Acct[] }) {
             <g key={v}>
               <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="vu-grid" />
               <text x={L - 5} y={y(v) + 3} className="vu-ax" textAnchor="end">
-                {v}
+                {v} M
               </text>
             </g>
           ))}
@@ -161,7 +163,7 @@ function UsageChart({ accounts }: { accounts: Acct[] }) {
                     strokeDasharray={a.dash ? "3 2" : undefined}
                   />
                 </svg>
-                {a.provider} {a.label} <b>{a.series[Math.min(hi, a.series.length - 1)].toFixed(2)}</b>
+                {a.provider} {a.label} <b>{a.series[Math.min(hi, a.series.length - 1)].toFixed(2)} M</b>
               </span>
             ))}
           </div>
@@ -175,6 +177,7 @@ function UsageCard({ accounts }: { accounts: Acct[] }) {
   return (
     <div className="vt-card vt-usage" data-testid="usage-card">
       <b>Usage by account</b>
+      <span className="mut">Bars show the share of each account’s usage limit that is used.</span>
       {accounts.some((a) => a.series.length > 1) && <UsageChart accounts={accounts} />}
       {providers.map((p) => (
         <div key={p} className="vu-prov">

@@ -186,24 +186,12 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           </p>
         </div>
         <div className="mn-cr-actions">
-          {position === "after-pr" && (
-            <label>
-              Comments:{" "}
-              <select
-                aria-label="Comment destination"
-                value={github ? "github" : "mast"}
-                onChange={(e) => setGithub(e.target.value === "github")}
-              >
-                <option value="mast">Mast only</option>
-                <option value="github">also post to GitHub PR</option>
-              </select>
-            </label>
-          )}
+          <DecideLink askId={ask.id} className="btn primary" testid="ev-decide" />
           <button onClick={close}>Close</button>
         </div>
       </header>
       <div className="mn-cr-toolbar">
-        <span>{round2 ? "Review round 2" : "Review changes"}</span>
+        {round2 ? <span>Review round 2</span> : <span />}
         {round2 && (
           <div>
             <button aria-pressed={changesOnly} onClick={() => setChangesOnly(true)}>
@@ -371,7 +359,19 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           {comments.length} draft {comments.length === 1 ? "comment" : "comments"}
         </span>
         <span className="mut">Drafts stay in this window. Send them from Mast.</span>
-        <DecideLink askId={ask.id} className="btn primary" testid="ev-decide" />
+        {position === "after-pr" && (
+          <label>
+            Comments:{" "}
+            <select
+              aria-label="Comment destination"
+              value={github ? "github" : "mast"}
+              onChange={(e) => setGithub(e.target.value === "github")}
+            >
+              <option value="mast">Mast only</option>
+              <option value="github">also post to GitHub PR</option>
+            </select>
+          </label>
+        )}
       </footer>
     </div>
   );

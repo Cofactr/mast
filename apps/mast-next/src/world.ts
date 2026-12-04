@@ -171,7 +171,7 @@ const metrics = (): Record<string, Metric> => ({
     value: "139",
     unit: "GB",
     delta: { text: "62 GB", tone: "ok" },
-    context: "Recovered since last night · guard stops jobs at 50 GB",
+    context: "The disk guard stops new jobs below 50 GB. Releasing old worktrees and build folders freed 62 GB since last night.",
     range: "Today",
     band: [100, 200],
     bandLabel: "target",

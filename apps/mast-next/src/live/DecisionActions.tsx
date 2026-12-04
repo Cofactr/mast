@@ -66,11 +66,11 @@ export function DecisionActions({
       </span>
     );
   return (
-    <div className="mn-actions" data-testid={`actions-${askId}`} onClick={(e) => e.stopPropagation()}>
+    <div className="mn-dactions" data-testid={`actions-${askId}`} onClick={(e) => e.stopPropagation()}>
       {withNote && (
         <input className="mn-note" aria-label="Note" placeholder="Your answer" value={note} onChange={(e) => setNote(e.target.value)} />
       )}
-      <div className="mn-actions-row">
+      <div className="mn-dactions-row">
         {d.options.map((o, i) => (
           <button
             key={o.id}
@@ -88,7 +88,7 @@ export function DecisionActions({
         </a>
       </div>
       {phase.t === "error" && (
-        <span className="mut mn-actions-error" data-testid={`error-${askId}`}>
+        <span className="mut mn-dactions-error" data-testid={`error-${askId}`}>
           {phase.message}
         </span>
       )}

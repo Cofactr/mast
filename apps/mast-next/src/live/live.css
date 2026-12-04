@@ -195,13 +195,13 @@
   padding: 32px;
   font: 13px var(--font);
 }
-.mn-actions {
+.mn-dactions {
   display: flex;
   flex-direction: column;
   gap: 6px;
   align-items: flex-start;
 }
-.mn-actions-row {
+.mn-dactions-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 8px;
@@ -214,7 +214,7 @@
   border-radius: 8px;
   border: 1px solid #0000001f;
 }
-.mn-actions-error {
+.mn-dactions-error {
   color: #c92a2a;
 }
 .mn-link.mn-quiet {
@@ -455,4 +455,8 @@ button.mn-live-card:hover {
 }
 .ix-card:not(.sel):not(:hover) .ix-ib {
   opacity: 0;
+}
+.mn .mn-tabs .mn-tab.on .mn-pin,
+.mn .mn-tabs .mn-tab.mn-preview .mn-pin {
+  opacity: 0.6;
 }

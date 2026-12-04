@@ -139,4 +139,11 @@ test.describe("frame, tabs and vitals", () => {
     expect(await page.locator("[data-testid^=ask-]").count()).toBeLessThanOrEqual(3);
     await expect(page.getByTestId("questions-more")).toContainText("more in the Inbox");
   });
+
+  test("the top bar stays on one row", async ({ page }) => {
+    await open(page);
+    expect((await page.locator("header.mn-top").boundingBox())!.height).toBeLessThan(60);
+    const [layers, inbox] = [await page.getByTestId("layers-btn").boundingBox(), await page.getByTestId("panel-toggle").boundingBox()];
+    expect(Math.abs(layers!.y - inbox!.y)).toBeLessThan(4);
+  });
 });
