@@ -51,8 +51,12 @@ export function cleanTitle(raw: string): string {
 }
 export const isLong = (raw: string) => parseRequest(raw).text.length > 140;
 
-/** Whether a decision has evidence beyond its text: links or facts. A long text is handled by More on the card. */
-export function moreEvidence(s: { decisions: { id: string; links: unknown[]; facts: unknown[] }[] }, id: string): boolean {
+/** Whether to offer Details: facts always count; links count only when the card has no More, so a card never shows both. */
+export function moreEvidence(
+  s: { decisions: { id: string; info: string | null; links: unknown[]; facts: unknown[] }[] },
+  id: string,
+): boolean {
   const d = s.decisions.find((x) => x.id === id);
-  return !!d && (d.links.length > 0 || d.facts.length > 0);
+  if (!d) return false;
+  return d.facts.length > 0 || (d.links.length > 0 && !isLong(d.info ?? ""));
 }
