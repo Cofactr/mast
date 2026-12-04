@@ -96,6 +96,16 @@ pub fn list_projects(registry: &Registry) -> Result<Vec<ProjectCandidate>> {
             .iter()
             .filter(|item| field(item, "status") == Some("completed"))
             .count();
+        let open_count = items
+            .iter()
+            .filter(|item| {
+                field(item, "status") != Some("completed")
+                    && item
+                        .fields
+                        .get("archivedAt")
+                        .is_none_or(|value| value.is_null())
+            })
+            .count();
         projects.push(ProjectCandidate {
             id: row.id.clone(),
             kind,
@@ -109,7 +119,7 @@ pub fn list_projects(registry: &Registry) -> Result<Vec<ProjectCandidate>> {
             )
             .unwrap_or("")
             .into(),
-            open_count: items.len() - completed_count,
+            open_count,
             completed_count,
         });
     }
@@ -127,7 +137,8 @@ mod tests {
             {"id":"s","kind":"spaces","fields":{"path":"Space"}},
             {"id":"a","kind":"workItems","fields":{"spaceId":"s","title":"Project","status":"active"}},
             {"id":"b","kind":"workItems","fields":{"spaceId":"s","title":"Ticket","parentWorkItemId":"a","status":"pending"}},
-            {"id":"c","kind":"workItems","fields":{"spaceId":"s","title":"Done","parentWorkItemId":"b","status":"completed"}}
+            {"id":"c","kind":"workItems","fields":{"spaceId":"s","title":"Done","parentWorkItemId":"b","status":"completed"}},
+            {"id":"d","kind":"workItems","fields":{"spaceId":"s","title":"Archived","parentWorkItemId":"a","status":"pending","archivedAt":1}}
         ]})).unwrap();
         let projects = list_projects(&registry).unwrap();
         let project = projects.iter().find(|project| project.id == "a").unwrap();
@@ -136,7 +147,7 @@ mod tests {
             project_items(&registry, ProjectKind::Space, "s")
                 .unwrap()
                 .len(),
-            3
+            4
         );
     }
 }

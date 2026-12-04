@@ -154,7 +154,13 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
     let items = project_items(registry, kind, id)?;
     let open: HashSet<&str> = items
         .iter()
-        .filter(|row| row.fields["status"] != "completed")
+        .filter(|row| {
+            row.fields["status"] != "completed"
+                && row
+                    .fields
+                    .get("archivedAt")
+                    .is_none_or(|value| value.is_null())
+        })
         .map(|row| row.id.as_str())
         .collect();
     let mut tickets = Vec::new();
@@ -166,6 +172,13 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
         let fields = &row.fields;
         let status = fields["status"].as_str().unwrap_or("");
         if status == "completed" {
+            continue;
+        }
+        if fields
+            .get("archivedAt")
+            .is_some_and(|value| !value.is_null())
+        {
+            dropped.push(format!("Archived work item {}", row.id));
             continue;
         }
         if !matches!(status, "pending" | "active") {
