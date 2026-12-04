@@ -41,7 +41,12 @@ export interface ParsedArtifactContent {
   questions: ArtifactQuestion[];
   sheet: { title: string; rows: SheetRow[] } | null;
   plan: ArtifactPlan | null;
-  options: { title: string; question?: string; designWidth?: number; options: { id: string; label: string; path: string; designWidth?: number }[] } | null;
+  options: {
+    title: string;
+    question?: string;
+    designWidth?: number;
+    options: { id: string; label: string; path: string; designWidth?: number }[];
+  } | null;
 }
 export interface ArtifactComment {
   id: string;
@@ -64,7 +69,16 @@ export interface ArtifactView {
   currentRevision: number;
   comments?: ArtifactComment[];
   answers?: { id: string; answer: string; at: number; by: WorkOutlineActor; revision: number }[];
-  decisions?: { rowId: string; outcome: "decided" | "rejected" | "option"; optionId?: string; label?: string; overrideRecommendation: boolean; note?: string; at: number; revision: number }[];
+  decisions?: {
+    rowId: string;
+    outcome: "decided" | "rejected" | "option";
+    optionId?: string;
+    label?: string;
+    overrideRecommendation: boolean;
+    note?: string;
+    at: number;
+    revision: number;
+  }[];
   picked?: { optionId: string; label: string; note?: string; at: number; by: WorkOutlineActor; revision: number };
   archivedAt?: number;
 }
@@ -80,3 +94,14 @@ export interface ArtifactDrift {
   latestCommitAt?: number;
   since: number;
 }
+
+export type ArtifactMutation =
+  | { kind: "submitSheet"; decisions: { rowId: string; outcome: "decided" | "rejected" | "option"; optionId?: string; label?: string; overrideRecommendation: boolean; note?: string | null }[] }
+  | { kind: "answerQuestions"; answers: { questionId: string; answer: string }[] }
+  | { kind: "answerQuestion"; questionId: string; questionText: string; answer: string }
+  | { kind: "pickOption"; optionId: string | null; label: string; note: string | null }
+  | { kind: "addComment"; anchor: ArtifactComment["anchor"]; quote: string; text: string }
+  | { kind: "resolveComment"; commentId: string; resolved: boolean };
+export interface ArtifactAction { spaceId: string; artifactId: string; revision: number; operationId: string; drift?: ArtifactDrift | null; mutation: ArtifactMutation }
+export interface ArtifactActionResult { status: "done"; notified: boolean }
+export interface ArtifactActionFailure { code: "readOnly" | "failed" | "stale" | "unknown"; message: string }
