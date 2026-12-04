@@ -789,7 +789,7 @@ pub fn managed_instructions(d: &Definition) -> String {
         render_prose(d)
     )
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
 pub struct PatchOperation {
     pub op: String,
     pub path: String,

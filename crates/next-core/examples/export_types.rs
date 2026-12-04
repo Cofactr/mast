@@ -58,7 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         RunnerSnapshot,
         RunnerTransition,
         TransitionResult,
-        mast_workflow::Problem
+        mast_workflow::Problem,
+        mast_workflow::PatchOperation
     );
     Ok(())
 }
