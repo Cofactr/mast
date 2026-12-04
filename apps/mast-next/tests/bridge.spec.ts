@@ -131,4 +131,15 @@ test.describe("contract only", () => {
     expect((await step.getByTestId("tool-output").innerText()).split("\n")).toHaveLength(5);
     w.clean();
   });
+
+  test("evidence renders the description with real lists, and Details is offered only when there is more to show", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    const toggle = page.locator("[data-testid^=ix-group-toggle-]", { hasText: "PR reviews" });
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+    await expect(page.getByTestId("pane-inbox").getByTestId("evidence-rev-d3")).toHaveCount(0);
+    await page.getByTestId("pane-inbox").getByTestId("evidence-rev-d1").click();
+    await expect(page.getByTestId("evidence-body").locator("ol li")).toHaveCount(3);
+    await expect(page.getByTestId("evidence-body")).not.toContainText("1. The empty state. 2.");
+  });
 });

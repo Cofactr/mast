@@ -110,7 +110,7 @@ function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; deci
     make("rev-2", "Review requested: PR 5795, disable merge when a part is selected", "reviews", null, "userActionRequired"),
   ];
   const long =
-    "Author: @dana Requested: 2026-11-17T23:43:21Z CI: failing https://github.com/example/ui/pull/5812 The alert tile now shows one row per offer type. Check the empty state, the loading state and the keyboard order, and confirm the tile still renders when the feed is late. Independent review found no actionable issues.";
+    "Author: @dana Requested: 2026-11-17T23:43:21Z CI: failing https://github.com/example/ui/pull/5812 The alert tile now shows one row per offer type. Please check: 1. The empty state. 2. The loading state. 3. The keyboard order. Then confirm the tile still renders when the feed is late. Independent review found no actionable issues.";
   const decision = (id: string, itemId: string, text: string, info: string): Snapshot["decisions"][number] => ({
     id,
     itemId,

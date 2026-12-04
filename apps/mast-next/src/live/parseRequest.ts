@@ -50,3 +50,16 @@ export function cleanTitle(raw: string): string {
     .trim();
 }
 export const isLong = (raw: string) => parseRequest(raw).text.length > 140;
+
+/** Whether a decision's evidence has anything beyond what its card already shows: links, facts, metadata or a long description. */
+export function moreEvidence(
+  s: { decisions: { id: string; info: string | null; links: unknown[]; facts: unknown[] }[] },
+  id: string,
+): boolean {
+  const d = s.decisions.find((x) => x.id === id);
+  if (!d) return false;
+  if (d.links.length || d.facts.length) return true;
+  if (!d.info) return false;
+  const p = parseRequest(d.info);
+  return p.text.length > 140 || p.links.length > 0 || p.meta.length > 0;
+}

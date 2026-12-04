@@ -4,7 +4,7 @@ import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { Since } from "../../live/Since";
-import { isLong } from "../../live/parseRequest";
+import { isLong, moreEvidence } from "../../live/parseRequest";
 import { evKind, EV_LABEL } from "./evidence/data";
 import { evTabId } from "./evidence/Evidence";
 import { tabs } from "./tabs";
@@ -277,17 +277,19 @@ export function InboxView({
                           extra={
                             !it.res ? (
                               <div className="mn-evrow">
-                                <button
-                                  className="mn-ev-link"
-                                  data-testid={`evidence-${it.id}`}
-                                  data-ev={k}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    tabs.open(evTabId(it.id));
-                                  }}
-                                >
-                                  {it.ask?.bare ? "Details" : EV_LABEL[k]}
-                                </button>
+                                {(!it.ask?.bare || moreEvidence(snapshot, it.id)) && (
+                                  <button
+                                    className="mn-ev-link"
+                                    data-testid={`evidence-${it.id}`}
+                                    data-ev={k}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      tabs.open(evTabId(it.id));
+                                    }}
+                                  >
+                                    {it.ask?.bare ? "Details" : EV_LABEL[k]}
+                                  </button>
+                                )}
                                 {it.ask?.bare && isLong(it.sub) && (
                                   <button
                                     className="mn-ev-link"

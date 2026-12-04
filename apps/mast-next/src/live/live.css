@@ -361,3 +361,29 @@ button.mn-live-card:hover {
   margin-right: 6px;
   vertical-align: middle;
 }
+.mn-md p {
+  margin: 0 0 8px;
+}
+.mn-md ol,
+.mn-md ul {
+  margin: 0 0 8px;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mn-latest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--mn-line, #0000001a);
+  padding-top: 12px;
+}
+.mn-latest p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--mn-ink-2);
+}

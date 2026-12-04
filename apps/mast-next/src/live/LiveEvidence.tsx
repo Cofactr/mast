@@ -1,10 +1,55 @@
 import { useBridge } from "../api/bridge";
 import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
-import { RichText } from "./RichText";
+import { Markdown } from "./Markdown";
+import { parseRequest } from "./parseRequest";
+import { useTranscript } from "./transcript";
 import { hrefOf } from "./links";
 import "./live.css";
 
+/** The request as rendered text: lists and links in place, Author, Requested and CI as quiet metadata. */
+function EvidenceText({ text }: { text: string }) {
+  const p = parseRequest(text);
+  return (
+    <>
+      {p.text && <Markdown text={p.text} />}
+      {(p.meta.length > 0 || p.links.length > 0) && (
+        <div className="mn-rich-meta">
+          {p.meta.map((m) => (
+            <span key={m.label}>
+              {m.label} {m.value}
+            </span>
+          ))}
+          {p.links.map((l) => (
+            <a key={l.href} className="mn-link" href={l.href} target="_blank" rel="noreferrer">
+              {l.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+/** The last couple of things the asking agent said, with the way to its chat. */
+function Latest({ chatId }: { chatId: string }) {
+  const { msgs } = useTranscript(chatId);
+  const said = msgs.filter((m) => m.who === "agent" && m.text).slice(-2);
+  const { snapshot } = useBridge();
+  if (!said.length) return null;
+  return (
+    <section className="mn-latest" data-testid="latest-from-chat">
+      <b>Latest from the chat</b>
+      {said.map((m) => (
+        <p key={m.id}>{m.text}</p>
+      ))}
+      {snapshot.chats.some((c) => c.id === chatId) && (
+        <button className="mn-link" onClick={() => tabs.open(`chat:${chatId}`)}>
+          Open the chat
+        </button>
+      )}
+    </section>
+  );
+}
 /** Evidence for a decision when the bridge serves only the contract: what the request says, its links and facts, and the way into Mast. */
 export function LiveEvidence({ id }: { id: string }) {
   const { snapshot } = useBridge();
@@ -30,7 +75,8 @@ export function LiveEvidence({ id }: { id: string }) {
         </button>
       </header>
       <div className="mn-evb mn-live-ev" data-testid="evidence-body">
-        {d.info && <RichText text={d.info} clamp={false} />}
+        {d.info && <EvidenceText text={d.info} />}
+        {d.chatId && <Latest chatId={d.chatId} />}
         {d.facts.length > 0 && (
           <dl className="mn-live-facts">
             {d.facts.map((f, i) => (
