@@ -69,7 +69,7 @@ export function LiveEvidence({ id }: { id: string }) {
       <header className="mn-evh">
         <div>
           <small>
-            {item?.title ?? d.kind} · revision {d.revision} · latest
+            {item?.title ?? d.kind} · revision {d.revision.length > 10 ? d.revision.slice(0, 7) : d.revision} · latest
           </small>
           <h2>{d.text}</h2>
         </div>

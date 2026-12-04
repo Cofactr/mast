@@ -178,7 +178,7 @@ export function NextTabs({
           className="mn-newtab"
           data-testid="tab-new"
           aria-label="Open a chat, project or workflow"
-          title="Open… (⌘K)"
+          title="Open… (⌘K). Pinned tabs stay after a reload; the others do not."
           onClick={onNew}
         >
           +

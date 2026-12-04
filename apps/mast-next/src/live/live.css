@@ -720,3 +720,7 @@ button.mn-live-card:hover {
 .mn-skip:focus {
   left: 8px;
 }
+.mn .mn-tabs .cc-tabb:focus-visible {
+  outline-offset: -3px;
+  border-radius: 8px;
+}

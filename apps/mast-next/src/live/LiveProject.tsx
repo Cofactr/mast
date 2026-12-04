@@ -4,6 +4,7 @@ import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { itemLink, projectById } from "./derive";
+import { clipWords } from "./parseRequest";
 import { boardKeys, focusOnOpen } from "./boardKeys";
 import { chatLabels } from "./roles";
 import { Loading } from "./Loading";
@@ -61,7 +62,7 @@ function CardView({ c }: { c: Card }) {
               tabs.open(`evidence:${d.id}`);
             }}
           >
-            {decisionLabel(d.text)}
+            {clipWords(decisionLabel(d.text), 80)}
           </button>
           <DecisionActions askId={d.id} linkClass="mn-link mn-quiet" />
         </div>
@@ -72,7 +73,7 @@ function CardView({ c }: { c: Card }) {
 
 /** An umbrella request ("Decide 7 open rows in …") is one row: "7 questions". */
 const decisionLabel = (text: string) => {
-  const m = text.match(/^Decide (\d+) open rows?\b/i);
+  const m = text.match(/^(?:Decide )?(\d+) open (?:rows?|questions?)\b/i);
   return m ? `${m[1]} ${m[1] === "1" ? "question" : "questions"}` : text;
 };
 /** A project when the bridge serves only the contract: the leaf work items as cards, in rows by section and columns by state. Graph and the workflow views wait for definitions. */
