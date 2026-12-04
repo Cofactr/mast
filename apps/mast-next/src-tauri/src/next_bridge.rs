@@ -73,6 +73,16 @@ impl NextBridge {
         Self::open(directory,Arc::new(EmbeddedAdapter(Arc::new(runtime))))
     }
     pub async fn open_default()->Result<Self,String>{Self::start_embedded(mast_next_core::data_dir().map_err(|e|e.to_string())?).await}
+    /// Pin the run to its persisted workflow and project execution root.
+    fn prepare_run(&self,mut run:Run)->Result<Run,String> {
+        let snapshot=self.project(&run.project_id)?;
+        let version=snapshot.workflow_versions.iter().find(|version|version.id==run.workflow_version_id).ok_or("The selected workflow version is unavailable.")?;
+        let cwd=snapshot.project.execution_root.filter(|root|!root.trim().is_empty()).ok_or("The project has no execution directory.")?;
+        run.current_node=Some(version.definition.start.clone());
+        run.cwd=Some(cwd);
+        run.state=mast_next_core::RunState::Running;
+        Ok(run)
+    }
     pub fn global(&self)->Result<GlobalSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.global_snapshot().map_err(|e|e.to_string())}
     pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
     pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}
@@ -97,7 +107,7 @@ impl NextBridge {
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
-            Command::StartRun(_)=>return Err(failed("The workflow runner is not available yet.")),
+            Command::StartRun(v)=>{let _=self.prepare_run(v.run.clone()).map_err(failed)?;return Err(failed("The workflow runner is not available yet."))},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
         }
@@ -146,6 +156,18 @@ impl NextBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_uses_pinned_definition_and_project_directory() {
+        let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();
+        let project:mast_next_core::Project=serde_json::from_value(json!({"id":"project-a","name":"Example","workflowId":"workflow-a","executionRoot":"/example"})).unwrap();
+        let workflow=mast_next_core::Workflow{id:"workflow-a".into(),name:"Example".into()};
+        let version:mast_next_core::WorkflowVersion=serde_json::from_value(json!({"id":"version-a","workflowId":"workflow-a","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"finish","nodes":{"finish":{"kind":"end","title":"Finish"}},"edges":[]},"layout":null})).unwrap();
+        store.create_project("create",project,workflow,version).unwrap();drop(store);
+        let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+        let run:Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":"wrong","cwd":"/wrong"})).unwrap();
+        let prepared=bridge.prepare_run(run.clone()).unwrap();assert_eq!(prepared.current_node.as_deref(),Some("finish"));assert_eq!(prepared.cwd.as_deref(),Some("/example"));assert_eq!(prepared.state,mast_next_core::RunState::Running);
+        let mut missing=run;missing.workflow_version_id="missing".into();assert!(bridge.prepare_run(missing).unwrap_err().contains("workflow version"));
+    }
     #[test]
     fn composer_uses_stored_model_and_refuses_missing_config() {
         let mut chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":null,"archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":"high","sandbox":"workspace-write","modelOptions":{"mode":"fast"},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();

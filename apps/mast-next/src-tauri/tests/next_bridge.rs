@@ -63,7 +63,7 @@ async fn every_write_command_obeys_the_guard() {
     assert!(runtime.calls.lock().unwrap().is_empty());
     assert!(bridge.project("project-a").unwrap().runs.is_empty());
     bridge.set_read_only(false).await.unwrap();
-    assert!(bridge.execute(commands[1].clone()).await.unwrap_err().message.contains("runner"));
+    assert!(bridge.execute(commands[1].clone()).await.unwrap_err().message.contains("execution directory"));
     assert!(bridge.project("project-a").unwrap().runs.is_empty());
     assert!(serde_json::from_value::<Command>(json!({"type":"arbitraryRpc","input":{"method":"danger"}})).is_err());
 }
