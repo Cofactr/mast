@@ -33,6 +33,8 @@ export const engineApi = {
     const input = { chatId, reference, path, checksum };
     return tauri()?.core.invoke("get_review_file", input) ?? read("/review/file", input);
   },
+  addReviewDraft: (input: { chatId: string; reference: string; path: string; checksum: string; line: number; side: "left" | "right"; body: string }): Promise<{ status: string }> =>
+    tauri()?.core.invoke("add_review_draft", input) ?? read("/review/drafts", input),
   getSnapshot: async (): Promise<Snapshot> => {
     const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
     latestDecisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]));

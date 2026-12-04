@@ -71,6 +71,38 @@ impl Bridge {
         let target = target(&client, chat_id, reference).await?;
         call(&client, methods::GET_CHECKOUT_FILE_DIFF_TEXT, json!({"cwd":target.path,"checkoutId":target.checkout_id,"mode":"range","baseRef":target.base_ref,"headRef":target.head_ref,"path":path,"diffChecksum":checksum})).await
     }
+
+    /// Save a local PR draft; publishing reviews is restricted to Mast's in-process transport.
+    pub async fn add_review_draft(&self, chat_id: &str, reference: &str, path: &str, checksum: &str, line: u32, side: &str, body: &str) -> Result<Value, String> {
+        if line == 0 || !matches!(side, "left" | "right") || body.trim().is_empty() || body.chars().count() > 10000 {
+            return Err("A line, side and comment of at most 10000 characters are required.".into());
+        }
+        let mut policy = self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let directory = policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock = tokio::task::spawn_blocking(move || super::actions::WritePolicy::lock_directory(&directory)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let client = self.client.read().await.clone();
+        let target = target(&client, chat_id, reference).await.map_err(|e| e.to_string())?;
+        let pr = target.pr_url.as_deref().and_then(pr_reference).ok_or("Draft comments require a bound pull request.")?;
+        let key = format!("pr:{}", pr.external_id().to_lowercase());
+        let file = call(&client, methods::GET_CHECKOUT_FILE_DIFF_TEXT, json!({"cwd":target.path,"checkoutId":target.checkout_id,"mode":"range","baseRef":target.base_ref,"headRef":target.head_ref,"path":path,"diffChecksum":checksum})).await.map_err(|e| e.to_string())?;
+        if file["stale"] == true || file["binary"] == true || file["truncated"] == true { return Err("The file changed or its content is unavailable. Refresh the review.".into()); }
+        let text = file.get(if side == "left" {"oldText"} else {"newText"}).and_then(Value::as_str).ok_or("The selected side is unavailable.")?;
+        if text.lines().nth((line - 1) as usize).is_none() { return Err("The selected line is unavailable.".into()); }
+        let before = call(&client, methods::GET_REVIEW_DRAFTS, json!({"target":key})).await.map_err(|e|e.to_string())?;
+        let mut drafts = before.as_array().cloned().ok_or("Invalid review drafts response.")?;
+        let operation = mast_proto::derive_id(&format!("{key}\n{checksum}\n{path}\n{side}\n{line}\n{}",body.trim()), "review-draft");
+        if drafts.iter().any(|draft| draft["id"] == operation) { return Ok(json!({"status":"saved"})); }
+        drafts.push(json!({"id":operation,"target":key,"anchor":{"file":path,"side":side,"startLine":line,"endLine":line},"body":body.trim(),"source":"user","createdAt":super::recent::now()}));
+        policy.audit(&json!({"event":"reviewDraftAttempt","operationId":operation,"target":key})).map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        client.call(methods::SET_REVIEW_DRAFTS, json!({"target":key,"before":before,"drafts":drafts})).await.map_err(|e|e.to_string())?;
+        let saved = call(&client, methods::GET_REVIEW_DRAFTS, json!({"target":key})).await.map_err(|e|format!("Draft may have been saved, but could not be verified: {e}"))?;
+        if !saved.as_array().is_some_and(|drafts| drafts.iter().any(|draft| draft["id"] == operation)) { return Err("The engine did not confirm the draft. Refresh and try again.".into()); }
+        policy.audit(&json!({"event":"reviewDraftSaved","operationId":operation,"target":key})).map_err(|e|e.to_string())?;
+        Ok(json!({"status":"saved"}))
+    }
 }
 
 #[cfg(test)]
@@ -127,5 +159,36 @@ mod tests {
         assert_eq!(pr_reference("https://github.com/example/repo/pull/1").unwrap().number, 1);
         assert!(pr_reference("https://example.com/example/repo/pull/1").is_none());
         assert!(pr_reference("https://github.com/example/repo/pull/0").is_none());
+    }
+
+    struct DraftEngine { writes: std::sync::atomic::AtomicUsize, drafts: std::sync::Mutex<Value> }
+    #[async_trait]
+    impl RpcService for DraftEngine {
+        async fn handle(&self, method: &str, params: Value) -> Result<RpcReply, RpcError> {
+            let stream = |frame| Ok(RpcReply::Stream(futures::stream::iter(vec![frame]).chain(futures::stream::pending()).boxed()));
+            match method {
+                methods::WATCH_SPACES | methods::WATCH_CHATS | methods::WATCH_SESSIONS => stream(json!([])),
+                methods::WATCH_CHAT_DIFF_TARGETS => stream(json!([{"chatId":"chat-example","targets":[],"refTargets":[{"id":"range-example","kind":"pr","label":"PR #1","path":"/example","checkoutId":"checkout-example","repoName":"example","headBranch":"feature","headRef":"refs/heads/feature","baseBranch":"main","baseRef":"refs/heads/main","prUrl":"https://github.com/example/repo/pull/1","selected":true}]}])),
+                methods::GET_CHECKOUT_FILE_DIFF_TEXT => Ok(RpcReply::Value(json!({"stale":false,"binary":false,"truncated":false,"newText":"line one\n"}))),
+                methods::GET_REVIEW_DRAFTS => Ok(RpcReply::Value(self.drafts.lock().unwrap().clone())),
+                methods::SET_REVIEW_DRAFTS => {self.writes.fetch_add(1,std::sync::atomic::Ordering::SeqCst); *self.drafts.lock().unwrap() = params["drafts"].clone(); Ok(RpcReply::Value(json!(true)))},
+                _ => Err(RpcError::UnknownMethod(method.into())),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn draft_write_obeys_read_only_policy() {
+        let fake = Arc::new(DraftEngine { writes: std::sync::atomic::AtomicUsize::new(0), drafts: std::sync::Mutex::new(json!([])) });
+        let directory = tempfile::tempdir().unwrap();
+        let bridge = Bridge::start_with_directory(Arc::new(mast_rpc::memory_client(fake.clone())), "ws://127.0.0.1:1".into(), directory.path().to_owned()).await.unwrap();
+        let reference = "https://github.com/example/repo/pull/1";
+        assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_err());
+        assert_eq!(fake.writes.load(std::sync::atomic::Ordering::SeqCst), 0);
+        bridge.set_read_only(false).await.unwrap();
+        assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_ok());
+        assert_eq!(fake.writes.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_ok());
+        assert_eq!(fake.writes.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }
