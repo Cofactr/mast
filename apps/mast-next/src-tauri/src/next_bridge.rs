@@ -1,6 +1,8 @@
 //! Independent Mast Next store and its explicitly classified commands.
 #[path="next_policy.rs"]
 mod policy;
+#[path="bridge/attachments.rs"]
+pub mod attachments;
 use std::{future::Future, path::{Path,PathBuf}, pin::Pin, sync::{Arc,Mutex}};
 use mast_next_core::{AskResolution,Change,GlobalSnapshot,ProjectSnapshot,Run,Store};
 use serde::{Deserialize,Serialize};
@@ -79,7 +81,11 @@ impl Runtime for EmbeddedAdapter {
         let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
         let rows=tokio::time::timeout(std::time::Duration::from_secs(10),chats.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
         let chat=rows.into_iter().find(|chat|chat.id==command.chat_id && !chat.archived).ok_or("Chat is unavailable.")?;
-        let request=composer_request(chat,&command.text)?;
+        if command.text.trim().is_empty() && command.attachments.is_empty() {return Err("Message is empty.".into())}
+        if chat.cwd.is_none() || chat.config.is_none() {return Err("Chat configuration is unavailable.".into())}
+        let paths=attachments::upload(self.0.as_ref(),&command.attachments).await?;
+        let mut request=composer_request(chat,&attachments::prompt(&command.text,&paths))?;
+        request.attachments=paths;
         self.0.send_message(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id,request,command.operation_id.clone()).await.map(|_|()).map_err(|e|e.to_string())
     })}
     fn interrupt<'a>(&'a self,command:&'a Interrupt)->RuntimeFuture<'a> {Box::pin(async move {self.0.interrupt(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id).await.map(|_|()).map_err(|e|e.to_string())})}
@@ -118,7 +124,7 @@ pub struct AnswerAsk {pub ask_id:String,pub resolution:AskResolution,pub operati
 pub struct StartRun {pub run:Run,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:String}
+pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:String,#[serde(default)] #[ts(as="Option<_>",optional)] pub attachments:Vec<attachments::ComposerAttachment>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Interrupt {pub chat_id:String,pub operation_id:String}

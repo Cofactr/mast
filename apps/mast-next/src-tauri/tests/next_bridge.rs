@@ -79,7 +79,7 @@ async fn snapshots_and_guarded_commands_use_the_independent_store() {
     bridge.execute(answer()).await.unwrap();bridge.execute(answer()).await.unwrap();
     assert!(matches!(global.try_recv().unwrap(),Change::Global(_)));assert!(matches!(project.try_recv().unwrap(),Change::Project(_)));assert!(global.try_recv().is_err());
     assert!(bridge.project("project-a").unwrap().asks[0].resolution.is_some());
-    bridge.execute(Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()})).await.unwrap();
+    bridge.execute(Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into(),attachments:vec![]})).await.unwrap();
     let stop=||Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()});
     assert_eq!(bridge.execute(stop()).await.unwrap()["status"],"confirmationRequired");bridge.execute(stop()).await.unwrap();
     assert_eq!(*runtime.calls.lock().unwrap(),vec!["send:chat-a:Hello","interrupt:chat-a"]);
@@ -108,7 +108,7 @@ async fn every_write_command_obeys_the_guard() {
     let commands=vec![
         Command::AnswerAsk(AnswerAsk{ask_id:"ask-a".into(),operation_id:"answer-a".into(),resolution:AskResolution{key:"yes".into(),label:"Yes".into(),by:"user".into()}}),
         Command::StartRun(mast_next_shell::next_bridge::StartRun{run,operation_id:"run-a".into()}),
-        Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()}),
+        Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into(),attachments:vec![]}),
         Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()}),
     ];
     for command in commands.clone(){assert_eq!(bridge.execute(command).await.unwrap_err().code,"readOnly");}

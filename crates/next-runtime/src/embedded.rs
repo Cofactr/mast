@@ -328,6 +328,9 @@ async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    async fn upload_attachment(&self, upload_id:&str, file_name:&str, data:&str)->Result<String,RuntimeError> {
+        crate::attachments::upload(&self.client, upload_id, file_name, data).await
+    }
     // Queue controls use the envelopes in crates/ui/src/queue.rs::queue_rpc and remove_queued.
     async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError> {
         dispatch_queue(&self.client,&self.queue_leases,self.lookup(id)?,&self.core.device_id,action).await
@@ -825,6 +828,21 @@ mod send_tests {
         let (method,params,outcome)=send_envelope("chat-a","operation-a",request,"message-a".into(),false);
         assert_eq!(method,methods::QUEUE_COMMAND);assert_eq!(outcome,SendOutcome::Started);
         assert_eq!(params,json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}}));
+    }
+    #[tokio::test]
+    async fn attachment_send_retries_keep_message_and_paths() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        let request:RunRequest=serde_json::from_value(json!({"prompt":"See image","harness":"mock","model":null,"reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null,"attachments":["/profile/uploads/image.png"]})).unwrap();
+        for busy in [false,true] {
+            for _ in 0..2 {dispatch_send(&client,"chat-a","operation-a",request.clone(),"message-a".into(),busy).await.unwrap();}
+        }
+        let calls=engine.0.lock().unwrap();
+        assert_eq!(calls[0],calls[1]);assert_eq!(calls[2],calls[3]);
+        assert_eq!(calls[0].1["command"]["messageId"],"message-a");
+        assert_eq!(calls[0].1["command"]["request"]["attachments"][0],"/profile/uploads/image.png");
+        assert_eq!(calls[2].1["messageId"],"message-a");
+        assert_eq!(calls[2].1["attachments"][0],"/profile/uploads/image.png");
     }
 }
 

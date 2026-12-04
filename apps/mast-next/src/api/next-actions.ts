@@ -19,7 +19,7 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Mat
 /**
  * The actions Mast Next's own store backs today, through `nextApi.command`: send a message, interrupt a chat and start a run. Everything
  * else says "Not available in Mast Next yet" instead of calling an endpoint that is gone: retrying a turn, answering an agent's question,
- * interrupted runs, the item menu, images on a message. Answering an ask goes through the domain.
+ * interrupted runs and the item menu. Answering an ask goes through the domain.
  */
 export function nextActions(
   command: (c: NextCommand) => Promise<NextCommandResult>,
@@ -37,8 +37,8 @@ export function nextActions(
   };
   return {
     sendMessage: async (chatId, text, attachments = []) => {
-      if (attachments.length) throw new Error("Images can’t be sent in Mast Next yet.");
-      await once(`send\n${chatId}\n${text}`, (operationId) => ({ type: "sendMessage", input: { chatId, text, operationId } }));
+      const imageIds = JSON.stringify(attachments.map(({ uploadId, fileName, data }) => [uploadId, fileName, data.length]));
+      await once(`send\n${chatId}\n${text}\n${imageIds}`, (operationId) => ({ type: "sendMessage", input: { chatId, text, operationId, attachments } }));
       return { status: "sent" };
     },
     stopChat: async (chatId) => {
