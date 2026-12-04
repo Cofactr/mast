@@ -9,6 +9,7 @@ import { tabs } from "../tabs";
 import { FINDINGS, CI, DOCS_DIFF, evKind, EV_TAB, MERGE_DIFF, PLAN_STEPS, PR_DIFF, RELEASE_NOTES, SHEET, TESTS, type EvKind } from "./data";
 import { Review } from "../review/Review";
 import { DockMockA, DockMockB, MOCKS } from "./mocks";
+import { LinkedArtifacts } from "./LinkedArtifacts";
 
 export const evTabId = (id: string) => `evidence:${id}`;
 export function evTitle(w: World, id: string): string | null {
@@ -66,7 +67,7 @@ export function EvidencePane({ id }: { id: string }) {
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
   const has = (k: string) => inp.includes(k);
-  if (a?.bare) return <LiveEvidence id={id} />;
+  if (a?.bare) return <><LiveEvidence id={id} /><LinkedArtifacts decisionId={id} /></>;
   if (!a && id !== "rel")
     return (
       <div className="mn-empty" data-testid="evidence-missing">

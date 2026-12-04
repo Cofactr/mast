@@ -1,4 +1,4 @@
-import type { Decision, DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { ArtifactContent, Decision, DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -17,6 +17,8 @@ async function get<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 export const engineApi = {
+  getArtifactContent: (artifactId: string): Promise<ArtifactContent> =>
+    tauri()?.core.invoke("get_artifact_content", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}`),
   getSnapshot: async (): Promise<Snapshot> => {
     const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
     latestDecisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]));

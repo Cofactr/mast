@@ -15,6 +15,7 @@ pub mod actions;
 pub mod chat_titles;
 pub mod deltas;
 pub mod recent;
+mod review;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -27,6 +28,16 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::WATCH_SESSIONS,
     // AuthStatus is a read-only stream used to compute the workspace locator.
     methods::AUTH_STATUS,
+    // Resolve a chat's available checkouts and ref targets without changing them.
+    methods::LIST_CHAT_DIFF_CHECKOUTS, methods::LIST_CHAT_REF_DIFF_CANDIDATES,
+    methods::WATCH_CHAT_DIFF_TARGETS,
+    // Capture a comparison and retrieve a single file's patch on demand.
+    methods::GET_CHECKOUT_DIFF, methods::GET_CHECKOUT_FILE_DIFF_TEXT,
+    // Read review marks, drafts, posted reviews, and GitHub review threads.
+    methods::GET_DIFF_REVIEW_STATE, methods::GET_REVIEW_DRAFTS,
+    methods::GET_POSTED_REVIEWS, methods::GET_REVIEW_THREADS,
+    // Discover linked artifacts and read their content.
+    methods::WATCH_ARTIFACTS, methods::ARTIFACT_CONTENT,
 ];
 
 pub fn validate_method(method: &str) -> Result<(), RpcError> {
@@ -35,11 +46,21 @@ pub fn validate_method(method: &str) -> Result<(), RpcError> {
 
 pub async fn call(client: &RpcClient, method: &str, params: Value) -> Result<Value, RpcError> {
     validate_method(method)?;
+    validate_read_params(method, &params)?;
     client.call(method, params).await
+}
+
+fn validate_read_params(method: &str, params: &Value) -> Result<(), RpcError> {
+    // Without this flag the engine may persist inherited branch marks for a PR.
+    if method == methods::GET_DIFF_REVIEW_STATE && params.get("readOnly").and_then(Value::as_bool) != Some(true) {
+        return Err(RpcError::Failed("GetDiffReviewState requires readOnly: true".into()));
+    }
+    Ok(())
 }
 
 pub async fn subscribe(client: &RpcClient, method: &str, params: Value) -> Result<RpcSubscription, RpcError> {
     validate_method(method)?;
+    validate_read_params(method, &params)?;
     client.subscribe_checked(method, params).await
 }
 
@@ -426,5 +447,11 @@ mod tests {
             assert!(validate_method(method).is_err());
         }
         assert!(validate_method(methods::WATCH_CHATS).is_ok());
+    }
+
+    #[test]
+    fn review_state_requires_read_only() {
+        assert!(validate_read_params(methods::GET_DIFF_REVIEW_STATE, &serde_json::json!({"target":"pr:example/repo#1"})).is_err());
+        assert!(validate_read_params(methods::GET_DIFF_REVIEW_STATE, &serde_json::json!({"target":"pr:example/repo#1", "readOnly":true})).is_ok());
     }
 }
