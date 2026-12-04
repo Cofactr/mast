@@ -9,6 +9,12 @@ test.describe("contract only", () => {
     await expect(page.getByTestId("next-app")).toBeVisible();
     await expect(page.getByTestId("live-map")).toBeVisible();
     await page.getByTestId("open-project-depot").click();
+    // "Open in Mast" on a ticket card uses its chat's link, else an ancestor's, else nothing
+    await expect(page.getByTestId("live-item-DEP-4101").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
+      "href",
+      /^mast:\/\/open\/chat\//,
+    );
+    await expect(page.getByTestId("live-item-DEP-4105").getByRole("link", { name: "Open in Mast" })).toHaveCount(0);
     await expect(page.getByTestId("workflow-unavailable")).toContainText("Workflow definitions aren’t available from Mast yet");
     await expect(page.getByTestId("live-board")).toBeVisible();
     // leaf tickets are the cards, grouped under their section, never the project item or a raw status

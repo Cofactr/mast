@@ -1,4 +1,4 @@
-import { useBridge } from "../../api/bridge";
+import { transport, useBridge } from "../../api/bridge";
 import { Loading } from "../../live/Loading";
 import { LiveMap } from "../../live/LiveMap";
 import { LiveProject } from "../../live/LiveProject";
@@ -50,6 +50,46 @@ function EventTail({ w }: { w: World }) {
   );
 }
 
+/** Read-only: Mast Next can't change anything. On by default; pending until Mast accepts the change. */
+function ReadOnlySwitch() {
+  const { snapshot } = useBridge();
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const api = transport.api;
+  if (!api?.setReadOnly) return null;
+  const on = snapshot.readOnly;
+  const flip = () => {
+    const next = !on;
+    setPending(next);
+    setFailed(false);
+    api.setReadOnly!(next).then(
+      () => setPending(null),
+      () => {
+        setPending(null);
+        setFailed(true);
+      },
+    );
+  };
+  return (
+    <>
+      <button
+        role="menuitemcheckbox"
+        aria-checked={pending ?? on}
+        aria-busy={pending !== null}
+        disabled={pending !== null}
+        className={(pending ?? on) ? "on" : ""}
+        data-testid="read-only-switch"
+        onClick={flip}
+      >
+        <span className="box">{(pending ?? on) && <Icon n="check" />}</span>
+        <span className="tx">
+          <b>Read-only</b>
+          <small>{pending !== null ? "Waiting for Mast…" : failed ? "Couldn’t change it." : "Mast Next can’t change anything."}</small>
+        </span>
+      </button>
+    </>
+  );
+}
 function LayersMenu({ onClose }: { onClose: () => void }) {
   const L = layers.use();
   const S = settings.use();
@@ -82,6 +122,7 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
           </span>
         </button>
       ))}
+      <ReadOnlySwitch />
       <h5>Open decisions in</h5>
       <div className="seg" role="radiogroup" aria-label="Open decisions in">
         {(["panel", "tab"] as const).map((k) => (

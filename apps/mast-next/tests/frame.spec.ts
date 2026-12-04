@@ -65,4 +65,17 @@ test.describe("frame, tabs and vitals", () => {
     await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
     await expect(page.getByTestId("panel-badge")).toHaveText("30");
   });
+
+  test("the Layers menu has a read-only switch: on by default, pending until Mast accepts a change", async ({ page }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Layers" }).click();
+    const sw = page.getByTestId("read-only-switch");
+    await expect(sw).toHaveAttribute("aria-checked", "true");
+    await sw.click();
+    await expect(sw).toHaveAttribute("aria-busy", "true");
+    await expect(sw).toHaveAttribute("aria-checked", "false");
+    await expect(sw).toHaveAttribute("aria-busy", "false");
+    // decisions stay links into Mast either way
+    await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
+  });
 });

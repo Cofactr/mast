@@ -24,6 +24,8 @@ export interface MastApi {
   getExtras?(): Promise<Extras | null>;
   /** Stream one chat's transcript while its tab is open. Returns a function that stops the stream. */
   watchTranscript?(chatId: string, callback: (transcript: Transcript) => void): () => void;
+  /** Turn read-only on or off. Resolves once Mast has accepted it. */
+  setReadOnly?(readOnly: boolean): Promise<void>;
   /** Each delta replaces the snapshot. Returns a function that stops the subscription. */
   subscribe(callback: (delta: SnapshotDelta) => void): () => void;
 }

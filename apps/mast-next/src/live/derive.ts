@@ -30,3 +30,16 @@ export function columnsOf(items: Item[]): { status: string; items: Item[] }[] {
   }
   return cols;
 }
+
+/** Where "Open in Mast" goes for an item: its own chat's link, else the nearest ancestor's chat link, else nowhere. */
+export function itemLink(s: Snapshot, item: Item): string | null {
+  let cur: Item | undefined = item;
+  for (let i = 0; cur && i < 20; i++) {
+    for (const id of cur.chatIds) {
+      const link = s.chats.find((c) => c.id === id)?.deepLink;
+      if (link) return link;
+    }
+    cur = cur.parentId ? s.items.find((x) => x.id === cur!.parentId) : undefined;
+  }
+  return null;
+}

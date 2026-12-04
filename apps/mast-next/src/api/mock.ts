@@ -212,8 +212,15 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
   const model = buildMockModel();
   const full = mockSnapshot(model, !!opts.bare);
   const snapshot: Snapshot = opts.loading ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] } : full;
+  let readOnly = true;
+  const listeners = new Set<(d: { snapshot: Snapshot }) => void>();
   return {
-    getSnapshot: async () => snapshot,
+    getSnapshot: async () => ({ ...snapshot, readOnly }),
+    setReadOnly: async (next: boolean) => {
+      await new Promise((r) => setTimeout(r, 150));
+      readOnly = next;
+      listeners.forEach((l) => l({ snapshot: { ...snapshot, readOnly } }));
+    },
     getVitals: async () => mockVitals(model),
     getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
     watchTranscript: (chatId, callback) => {
@@ -260,6 +267,9 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
       });
       return () => {};
     },
-    subscribe: () => () => {},
+    subscribe: (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
   };
 }

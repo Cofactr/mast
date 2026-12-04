@@ -2,12 +2,14 @@ import { useBridge } from "../api/bridge";
 import { DecideLink } from "../decide";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
-import { projectById } from "./derive";
+import { itemLink, projectById } from "./derive";
 import { Loading } from "./Loading";
 import "./live.css";
 
 function CardView({ c }: { c: Card }) {
+  const { snapshot } = useBridge();
   const { item, decisions } = c;
+  const link = itemLink(snapshot, item);
   return (
     <article className="mn-live-item" data-testid={`live-item-${item.id}`}>
       <b>{item.title}</b>
@@ -22,8 +24,8 @@ function CardView({ c }: { c: Card }) {
             Chat
           </button>
         ))}
-        {item.itemUrl && (
-          <a className="mn-link" href={item.itemUrl}>
+        {link && (
+          <a className="mn-link" href={link}>
             Open in Mast
           </a>
         )}
