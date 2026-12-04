@@ -1,0 +1,50 @@
+use std::sync::Arc;
+use async_trait::async_trait;
+use futures::StreamExt;
+use mast_rpc::{methods, RpcError, RpcReply, RpcService};
+use mast_next_shell::bridge::{Bridge, mapping::map_snapshot};
+use serde_json::{json, Value};
+
+fn outline() -> mast_proto::WorkOutlineSnapshot {
+    serde_json::from_value(json!({"spaceId":"space-a","available":true,"items":[
+        {"id":"project-a","spaceId":"space-a","title":"Harbor","isProject":true},
+        {"id":"item-a","spaceId":"space-a","title":"Review","parentWorkItemId":"project-a","chatIds":["chat-a"]}],
+        "userActionRequests":[{"id":"decision-a","spaceId":"space-a","workItemId":"item-a","chatId":"chat-a","text":"Review the change","state":"open"}]})).unwrap()
+}
+
+#[test]
+fn maps_projects_items_and_open_requests() {
+    let snapshot = map_snapshot(&[], &[outline()], &[], &[], &Default::default());
+    assert_eq!(snapshot["projects"][0]["id"], "project-a");
+    assert_eq!(snapshot["items"][1]["projectId"], "project-a");
+    assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
+    for key in ["spaces","projects","items","decisions","chats","accounts"] { assert!(snapshot[key].is_array(), "{key}"); }
+}
+
+struct FakeEngine;
+#[async_trait]
+impl RpcService for FakeEngine {
+    async fn handle(&self, method:&str, _:Value) -> Result<RpcReply,RpcError> {
+        match method {
+            methods::LIST_AGENT_ACCOUNTS => Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
+            methods::WATCH_SPACES => Ok(RpcReply::Stream(futures::stream::iter(vec![json!([{"id":"space-a","deviceId":"device-a","path":"/example/harbor","createdAt":"2026-01-01T00:00:00Z"}])]).chain(futures::stream::pending()).boxed())),
+            methods::WATCH_CHATS | methods::WATCH_SESSIONS => Ok(RpcReply::Stream(futures::stream::iter(vec![json!([])]).chain(futures::stream::pending()).boxed())),
+            methods::WATCH_WORK_OUTLINE => Ok(RpcReply::Stream(futures::stream::iter(vec![serde_json::to_value(outline()).unwrap()]).chain(futures::stream::pending()).boxed())),
+            _ => Err(RpcError::UnknownMethod(method.into())),
+        }
+    }
+}
+
+#[tokio::test]
+async fn fake_engine_publishes_snapshot_delta() {
+    let client = Arc::new(mast_rpc::memory_client(Arc::new(FakeEngine)));
+    let bridge = Bridge::start(client).await.unwrap();
+    let mut updates = bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if bridge.snapshot().await["projects"].as_array().unwrap().len() == 1 { break; }
+            updates.recv().await.unwrap();
+        }
+    }).await.unwrap();
+    assert_eq!(bridge.snapshot().await["decisions"].as_array().unwrap().len(), 1);
+}

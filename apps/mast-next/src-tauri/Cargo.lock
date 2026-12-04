@@ -966,6 +966,8 @@ dependencies = [
 name = "mast-next-shell"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "futures",
  "mast-proto",
  "mast-rpc",
  "serde",
