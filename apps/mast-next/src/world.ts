@@ -26,6 +26,7 @@ export interface Agent {
   ask?: string;
   node?: string;
   syn?: boolean;
+  /** Built from the bridge contract alone: no worker detail. */ bare?: boolean;
   /** Mast Next only: an older chat, not counted as idle in the status line. */ old?: boolean;
 }
 export interface AskOpt {

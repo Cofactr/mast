@@ -1,3 +1,4 @@
+import { useBridge } from "../../api/bridge";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { evKind, EV_LABEL } from "./evidence/data";
@@ -66,11 +67,11 @@ interface Grp {
 function groupItems(items: Item[]): Grp[] {
   const by = new Map<string, Item[]>();
   for (const it of items) {
-    const p = it.ask?.project ?? "mast";
+    const p = it.ask?.project ?? (it.ask?.bare ? "none" : "mast");
     by.set(p, [...(by.get(p) ?? []), it]);
   }
   return [...by.entries()]
-    .sort((a, b) => PROJECT_ORDER.indexOf(a[0]) - PROJECT_ORDER.indexOf(b[0]))
+    .sort((a, b) => PROJECT_ORDER.indexOf(a[0]) - PROJECT_ORDER.indexOf(b[0]) || b[1].length - a[1].length)
     .map(([project, its]) => {
       const sorted = [...its].sort((a, b) => (a.ask?.ticket ?? "").localeCompare(b.ask?.ticket ?? "") || a.rank - b.rank);
       const tk = new Map<string, Item[]>();
@@ -98,6 +99,8 @@ export function InboxView({
   onHide?: () => void;
 }) {
   const { open, done, w } = useItems({ noStale: true });
+  const { snapshot } = useBridge();
+  const names = Object.fromEntries(snapshot.projects.map((p) => [p.id, p.name]));
   const [sel, setSel] = useState(0);
   const [exp, setExp] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
@@ -200,7 +203,7 @@ export function InboxView({
                 onClick={() => toggleGroup(g.project)}
               >
                 <Icon n="chevron" className={isOpen ? "open" : ""} />
-                <b>{PROJECT_NAME[g.project] ?? g.project}</b>
+                <b>{PROJECT_NAME[g.project] ?? names[g.project] ?? "No project"}</b>
                 <span>{g.need}</span>
               </button>
               {batches.map((b) => (

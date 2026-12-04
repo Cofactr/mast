@@ -1,3 +1,5 @@
+import { LiveChat } from "../../live/LiveChat";
+import { bridge } from "../../api/bridge";
 import { useMemo } from "react";
 import { useWorld, type World } from "../../world";
 import type { CardRef } from "../chat/cards";
@@ -8,7 +10,7 @@ import { ORCHESTRATORS, project } from "./proj/mock";
 /** A chat tab for any agent or orchestrator: cards first, built from what the world knows about it. */
 export type Dot = "working" | "waiting" | "idle";
 export function chatInfo(id: string, w: World): { name: string; dot: Dot } | null {
-  const o = ORCHESTRATORS.find((x) => x.id === id);
+  const o = bridge.get().hasWorkflows ? ORCHESTRATORS.find((x) => x.id === id) : undefined;
   if (o)
     return {
       name: o.name,
@@ -105,6 +107,7 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
       { id: -1, who: "agent", text: `${a.verb}${a.sub ? ` · ${a.sub}` : ""}`, cards, log: recent.length ? recent : ["read agent state"] },
     ];
   }, [id, a?.state, a?.verb, a?.ask, w.asks.length, w.events.length]); // eslint-disable-line
+  if (a?.bare) return <LiveChat id={id} />;
   if (!info)
     return (
       <div className="nx-empty" data-testid="chat-missing">

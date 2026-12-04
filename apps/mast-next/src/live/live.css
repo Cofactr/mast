@@ -34,6 +34,7 @@
 }
 .mn-live-project {
   overflow: auto;
+  padding: 0 24px 24px;
 }
 .mn-live-note {
   margin: 0 0 14px;
@@ -107,4 +108,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.mn-live-chat {
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }

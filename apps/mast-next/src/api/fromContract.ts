@@ -26,19 +26,22 @@ const bareAgent = (c: Chat): Agent => ({
   conv: [],
   started: "",
   calls: 0,
+  bare: true,
 });
 const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
   const item = snapshot.items.find((i) => i.id === d.itemId);
+  const known = snapshot.projects.some((p) => p.id === item?.projectId);
+  const chat = snapshot.chats.find((c) => c.id === d.chatId);
   return {
     id: d.id,
     kind: "Question",
     title: d.text,
     detail: d.info ?? "",
-    owner: d.chatId ?? d.itemId,
+    owner: chat?.title ?? item?.title ?? "",
     age: "",
     options: [{ key: "mast", label: "Decide in Mast", primary: true }],
-    project: item?.projectId ?? undefined,
-    ticket: item?.title ? item.id : undefined,
+    project: known ? item!.projectId! : "none",
+    ticket: item?.title,
     cat: d.kind,
     bare: true,
   };
