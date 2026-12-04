@@ -3,7 +3,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::{ProjectCandidate, ProjectKind, Registry, list_projects, project_items};
-use crate::{Error, Result};
+use crate::{
+    Error, ImportPlan, LinearReference, Project, PullRequestRef, Result, Ticket, TicketDependency,
+    TicketSource, TicketSourceKind, TicketStatus, Workflow, WorkflowVersion,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,12 +37,120 @@ pub struct Preview {
     pub dropped: Vec<String>,
 }
 
+/// Construct the exact transaction from a reviewed projection and a chosen workflow.
+pub fn build_import_plan(
+    preview: &Preview,
+    definition: mast_workflow::Definition,
+) -> Result<ImportPlan> {
+    let project_id = format!(
+        "mast-{}-{}",
+        match preview.project.kind {
+            ProjectKind::Space => "space",
+            ProjectKind::WorkItem => "item",
+        },
+        preview.project.id
+    );
+    let workflow_id = format!("{project_id}-workflow");
+    let project = Project {
+        id: project_id.clone(),
+        name: preview.project.name.clone(),
+        workflow_id: workflow_id.clone(),
+        execution_root: None,
+        preset: None,
+        source_workflow: None,
+        ticket_prefix: None,
+        state: None,
+        space_id: None,
+    };
+    let workflow = Workflow {
+        id: workflow_id.clone(),
+        name: "Imported project".into(),
+    };
+    let version = WorkflowVersion {
+        id: format!("{workflow_id}-version"),
+        workflow_id,
+        definition,
+        layout: None,
+    };
+    let ticket_id = |id: &str| format!("{project_id}-ticket-{id}");
+    let timestamp = |value: Option<i64>| -> Result<String> {
+        value
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|time| time.to_rfc3339())
+            .ok_or_else(|| Error::Invalid("source work item has an invalid timestamp".into()))
+    };
+    let mut tickets = Vec::new();
+    let mut dependencies = Vec::new();
+    for item in &preview.tickets {
+        let linear = item
+            .references
+            .iter()
+            .find(|reference| reference.provider == "linear" && reference.reference_type == "issue")
+            .map(|reference| LinearReference {
+                id: (!reference.external_id.is_empty()).then(|| reference.external_id.clone()),
+                url: (!reference.url.is_empty()).then(|| reference.url.clone()),
+            });
+        let pull_request = item
+            .references
+            .iter()
+            .find(|reference| {
+                reference.provider == "github" && reference.reference_type == "pullRequest"
+            })
+            .and_then(|reference| {
+                reference
+                    .external_id
+                    .parse()
+                    .ok()
+                    .map(|number| PullRequestRef {
+                        number,
+                        url: (!reference.url.is_empty()).then(|| reference.url.clone()),
+                    })
+            });
+        if let Some(parent) = &item.parent_source_id {
+            dependencies.push(TicketDependency {
+                ticket_id: ticket_id(&item.source_id),
+                depends_on_ticket_id: ticket_id(parent),
+            });
+        }
+        tickets.push(Ticket {
+            id: ticket_id(&item.source_id),
+            project_id: project_id.clone(),
+            title: item.title.clone(),
+            node_id: None,
+            group: item.status.clone(),
+            status: match item.status.as_str() {
+                "pending" => TicketStatus::Queued,
+                "active" => TicketStatus::Running,
+                _ => return Err(Error::Invalid("unsupported status".into())),
+            },
+            created_at: timestamp(item.created_at)?,
+            updated_at: timestamp(item.updated_at)?,
+            flags: vec![],
+            pull_request,
+            side_gate: None,
+            source: Some(TicketSource {
+                kind: TicketSourceKind::MastWorkItem,
+                id: item.source_id.clone(),
+            }),
+            linear,
+        });
+    }
+    Ok(ImportPlan {
+        project,
+        workflow,
+        version,
+        tickets,
+        dependencies,
+    })
+}
+
 /// Project a registry snapshot without opening or mutating a store.
 pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Result<Preview> {
     let project = list_projects(registry)?
         .into_iter()
         .find(|project| project.id == id && project.kind == kind)
         .ok_or_else(|| Error::Invalid("source project is unavailable".into()))?;
+    let selected_kind = kind.clone();
     let items = project_items(registry, kind, id)?;
     let open: HashSet<&str> = items
         .iter()
@@ -63,7 +174,9 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
             ));
         }
         let parent_source_id = fields["parentWorkItemId"].as_str().and_then(|parent| {
-            if open.contains(parent) {
+            if selected_kind == ProjectKind::WorkItem && parent == id {
+                None
+            } else if open.contains(parent) {
                 Some(parent.to_owned())
             } else {
                 dropped.push(format!(
@@ -73,7 +186,7 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
                 None
             }
         });
-        let references = registry
+        let references: Vec<Reference> = registry
             .rows
             .iter()
             .filter(|reference| {
@@ -91,6 +204,37 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
                 }
             })
             .collect();
+        let linear_count = references
+            .iter()
+            .filter(|reference| {
+                reference.provider == "linear" && reference.reference_type == "issue"
+            })
+            .count();
+        let pull_request_count = references
+            .iter()
+            .filter(|reference| {
+                reference.provider == "github" && reference.reference_type == "pullRequest"
+            })
+            .count();
+        if linear_count > 1 || pull_request_count > 1 {
+            dropped.push(format!(
+                "Multiple references on {}; the first is used",
+                row.id
+            ));
+        }
+        if references.iter().any(|reference| {
+            !((reference.provider == "linear" && reference.reference_type == "issue")
+                || (reference.provider == "github" && reference.reference_type == "pullRequest"))
+        }) {
+            dropped.push(format!("Unsupported references on {}", row.id));
+        }
+        if fields
+            .get("description")
+            .and_then(|value| value.as_str())
+            .is_some_and(|value| !value.is_empty())
+        {
+            dropped.push(format!("Description on {}", row.id));
+        }
         tickets.push(PreviewTicket {
             source_id: row.id.clone(),
             title: fields["title"].as_str().unwrap_or("").into(),
@@ -159,5 +303,24 @@ mod tests {
                 );
             }
         }
+        let definition = mast_workflow::parse_definition(include_str!(
+            "../../../workflow/tests/fixtures/cofactr-project.json"
+        ))
+        .unwrap();
+        let import = build_import_plan(&plan, definition).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = crate::Store::open(directory.path()).unwrap();
+        store
+            .apply_project_import(import.clone(), "import-operation")
+            .unwrap();
+        let first = store.global_snapshot().unwrap();
+        store
+            .apply_project_import(import.clone(), "import-operation")
+            .unwrap();
+        assert_eq!(first, store.global_snapshot().unwrap());
+        store
+            .undo_project_import(&import.project.id, "undo-operation")
+            .unwrap();
+        assert!(store.global_snapshot().unwrap().map.projects.is_empty());
     }
 }
