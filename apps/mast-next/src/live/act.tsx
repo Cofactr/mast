@@ -27,8 +27,14 @@ export function useRun(doneMs = 4000) {
         return { ok: true, value: r };
       } catch (e) {
         // the bridge rejects with { code, message } as well as Error
-        const message = (e as { message?: unknown } | null)?.message;
-        setRun({ t: "failed", text: typeof message === "string" && message ? message : "Mast could not do that. Try again." });
+        const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
+        const text =
+          code === "unknown"
+            ? "Mast couldn’t confirm this saved. Check and try again."
+            : typeof message === "string" && message
+              ? message
+              : "Mast could not do that. Try again.";
+        setRun({ t: "failed", text });
         return { ok: false };
       }
     },

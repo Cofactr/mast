@@ -15,6 +15,15 @@ import { Comments } from "./Comments";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
 import "./artifacts.css";
 
+/** Why nothing can be changed: Read-only is on, or the bridge has no write function for it yet. */
+const WriteHint = ({ verb, blocked }: { verb: string; blocked: boolean }) =>
+  blocked ? (
+    <span className="mut mn-hint" data-testid="use-mast-hint">
+      Use Mast to {verb} this.
+    </span>
+  ) : (
+    <ReadOnlyHint verb={verb} />
+  );
 /** What a row can be set to: the recommendation, one of its options, or reject. */
 type Choice = { outcome: SheetDraft["outcome"]; optionId?: string; label: string; override: boolean };
 const choicesOf = (r: SheetRow): Choice[] => {
@@ -31,13 +40,19 @@ const choicesOf = (r: SheetRow): Choice[] => {
 };
 const same = (a: Choice | undefined, b: Choice) => !!a && a.outcome === b.outcome && a.optionId === b.optionId;
 
-function useArtifact(id: string, api: ArtifactsApi) {
+/** The bridge's `stale` refusal reads as the same message the mock gives for a changed sheet or plan. */
+const stale = <T,>(p: Promise<T>, kind: "sheet" | "plan") =>
+  p.catch((e) => {
+    throw (e as { code?: string } | null)?.code === "stale" ? new DriftError(kind) : e;
+  });
+
+function useArtifact(id: string, api: ArtifactsApi, spaceId?: string) {
   const [art, setArt] = useState<Artifact | null>(null);
   const [error, setError] = useState(false);
   const load = useCallback(() => {
     setError(false);
-    return api.get(id).then(setArt, () => setError(true));
-  }, [api, id]);
+    return api.get(id, spaceId).then(setArt, () => setError(true));
+  }, [api, id, spaceId]);
   useEffect(() => {
     setArt(null);
     void load();
@@ -50,11 +65,13 @@ function Sheet({
   api,
   reload,
   writable,
+  blocked,
 }: {
   art: Extract<Artifact, { kind: "sheet" }>;
   api: ArtifactsApi;
   reload: () => Promise<void>;
   writable: boolean;
+  blocked: boolean;
 }) {
   const [draft, setDraft] = useState<Record<string, { choice: Choice; note: string }>>({});
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -95,7 +112,7 @@ function Sheet({
       };
     });
     const r = await run.go(
-      () => api.submitSheet(art.id, art.revision, decisions),
+      () => stale(api.submitSheet(art.id, art.revision, decisions), "sheet"),
       `Sent ${decisions.length} ${decisions.length === 1 ? "decision" : "decisions"}.`,
     );
     if (r.ok) {
@@ -109,7 +126,7 @@ function Sheet({
       <p className="mut">
         {open.length} of {art.rows.length} rows need a decision.
       </p>
-      {!writable && <ReadOnlyHint verb="decide" />}
+      {!writable && <WriteHint verb="decide" blocked={blocked} />}
       {writable && picked.size > 0 && (
         <div className="mn-bulk" data-testid="sheet-bulk">
           <b>{picked.size} selected</b>
@@ -221,11 +238,13 @@ function Plan({
   api,
   reload,
   writable,
+  blocked,
 }: {
   art: Extract<Artifact, { kind: "plan" }>;
   api: ArtifactsApi;
   reload: () => Promise<void>;
   writable: boolean;
+  blocked: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const run = useRun(5000);
@@ -268,7 +287,7 @@ function Plan({
       {art.questions.length > 0 && (
         <section className="mn-plan-q">
           <h4>Questions</h4>
-          {!writable && open.length > 0 && <ReadOnlyHint verb="answer" />}
+          {!writable && open.length > 0 && <WriteHint verb="answer" blocked={blocked} />}
           {art.questions.map((q) => (
             <article key={q.id} className="mn-row" data-testid={`question-${q.id}`}>
               <p>
@@ -345,11 +364,13 @@ function Options({
   api,
   reload,
   writable,
+  blocked,
 }: {
   art: Extract<Artifact, { kind: "options" }>;
   api: ArtifactsApi;
   reload: () => Promise<void>;
   writable: boolean;
+  blocked: boolean;
 }) {
   const run = useRun(4000);
   const pick = async (o: Opt | null) => {
@@ -361,7 +382,7 @@ function Options({
       <p>
         <b>{art.question}</b>
       </p>
-      {!writable && <ReadOnlyHint verb="pick" />}
+      {!writable && <WriteHint verb="pick" blocked={blocked} />}
       {art.options.map((o) => (
         <article key={o.id} className={`mn-row${art.picked?.optionId === o.id ? " picked" : ""}`} data-testid={`option-row-${o.id}`}>
           <header>
@@ -396,10 +417,12 @@ function Options({
 }
 
 /** A sheet, plan or options page, read and answered in place when the bridge serves artifacts. */
-export function ArtifactView({ id, label, api }: { id: string; label: string; api: ArtifactsApi }) {
+export function ArtifactView({ id, label, api, spaceId }: { id: string; label: string; api: ArtifactsApi; spaceId?: string }) {
   const { snapshot } = useBridge();
-  const { art, error, reload } = useArtifact(id, api);
-  const writable = !snapshot.readOnly;
+  const { art, error, reload } = useArtifact(id, api, spaceId);
+  // a bridge without write functions shows content and comments, and says Use Mast for the rest
+  const writable = !snapshot.readOnly && api.canWrite !== false;
+  const blocked = !snapshot.readOnly && api.canWrite === false;
   return (
     <section className="mn-evs mn-artifact" data-testid="linked-artifact" data-kind={art?.kind}>
       <h3>{art?.title ?? label}</h3>
@@ -408,11 +431,15 @@ export function ArtifactView({ id, label, api }: { id: string; label: string; ap
       ) : !art ? (
         <p>Loading artifact…</p>
       ) : art.kind === "sheet" ? (
-        <Sheet art={art} api={api} reload={reload} writable={writable} />
+        <Sheet art={art} api={api} reload={reload} writable={writable} blocked={blocked} />
       ) : art.kind === "plan" ? (
-        <Plan art={art} api={api} reload={reload} writable={writable} />
+        <Plan art={art} api={api} reload={reload} writable={writable} blocked={blocked} />
       ) : art.kind === "options" ? (
-        <Options art={art} api={api} reload={reload} writable={writable} />
+        <Options art={art} api={api} reload={reload} writable={writable} blocked={blocked} />
+      ) : art.markdown ? (
+        <Markdown text={art.markdown} />
+      ) : art.text ? (
+        <pre>{art.text}</pre>
       ) : (
         <p>Open this artifact in Mast.</p>
       )}

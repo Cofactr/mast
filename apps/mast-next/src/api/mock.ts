@@ -355,7 +355,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   /** Three decisions link to artifacts: a sheet with rows, a plan with questions and an options page. */
   const ARTIFACT_LINKS: Record<string, [string, string]> = {
     "dep-sheet": ["art-sheet", "Decision sheet"],
-    "rev-d3": ["art-plan", "Plan"],
+    "rev-d1": ["art-plan", "Plan"],
     "rule-1": ["art-pick", "Design options"],
   };
   const linked = (x: Snapshot): Snapshot => ({
@@ -491,6 +491,9 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   return {
     actions,
     artifacts,
+    getParsedArtifactContent: artifacts.reads.getParsedArtifactContent,
+    getArtifactDrift: artifacts.reads.getArtifactDrift,
+    watchArtifacts: artifacts.reads.watchArtifacts,
     getSnapshot: async () => current(),
     resolveDecision: async (decisionId: string, optionId: string) => {
       await new Promise((r) => setTimeout(r, 120));

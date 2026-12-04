@@ -56,7 +56,7 @@ export type Artifact =
       options: Opt[];
       picked?: { optionId: string; label: string; note?: string | null } | null;
     })
-  | (Base & { kind: "other" });
+  | (Base & { kind: "other"; markdown?: string; text?: string });
 
 export interface SheetDraft {
   rowId: string;
@@ -69,7 +69,10 @@ export interface SheetDraft {
 }
 /** What the views can do with an artifact. A write made against an old revision rejects with DRIFT. */
 export interface ArtifactsApi {
-  get(id: string): Promise<Artifact>;
+  /** False while the bridge has no write functions: the views show content and comments, and say "Use Mast" for the rest. */
+  canWrite?: boolean;
+  /** `spaceId` is the space of the item the artifact belongs to; the bridge's artifact stream is per space. */
+  get(id: string, spaceId?: string): Promise<Artifact>;
   submitSheet(id: string, revision: number, decisions: SheetDraft[]): Promise<void>;
   answerQuestions(id: string, revision: number, answers: { questionId: string; answer: string }[]): Promise<void>;
   pickOption(id: string, optionId: string | null, label: string, note?: string): Promise<void>;

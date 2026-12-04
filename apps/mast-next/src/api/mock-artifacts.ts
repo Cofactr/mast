@@ -1,3 +1,4 @@
+import type { ArtifactDrift, ArtifactsSnapshot, ParsedArtifactContent } from "./contract-artifacts";
 import { DriftError, type Artifact, type ArtifactComment, type ArtifactsApi, type SheetRow } from "./artifacts";
 
 const NOW = Date.UTC(2026, 11, 3, 15, 0, 0);
@@ -77,8 +78,111 @@ const seed = (): Record<string, Artifact> => ({
   },
 });
 
+/** The mock's artifacts as the bridge's reads serve them, for the adapter that will serve the real ones. */
+export function createMockArtifactReads(store: () => Record<string, Artifact>) {
+  const content = (a: Artifact) => ({
+    artifactId: a.id,
+    kind: "html",
+    revision: a.revision,
+    mimeType: "text/html",
+    encoding: "utf8",
+    content: "",
+  });
+  const parsed = async (id: string): Promise<ParsedArtifactContent> => {
+    const a = store()[id];
+    if (!a) throw new Error("This artifact is no longer available.");
+    return {
+      content: content(a),
+      questions:
+        a.kind === "plan"
+          ? a.questions.map((q) => ({
+              id: q.id,
+              text: q.text,
+              blocking: false,
+              status: q.answer ? ("answered" as const) : ("open" as const),
+              blocks: null,
+            }))
+          : [],
+      sheet:
+        a.kind === "sheet"
+          ? {
+              title: a.title,
+              rows: a.rows.map((r) => ({
+                id: r.id,
+                title: r.title,
+                status: { state: r.decided ? "decided" : "open", date: null },
+                recommendation: r.recommendation ?? null,
+                question: r.question ?? null,
+                optional: false,
+                options: r.options.map((o) => ({ id: o.id, label: o.label, detail: o.detail ?? null })),
+                recommendedOption: r.recommendedOption ?? null,
+              })),
+            }
+          : null,
+      plan:
+        a.kind === "plan"
+          ? {
+              kind: "plan",
+              title: a.title,
+              summary: a.sections[0]?.markdown ?? "",
+              scope: null,
+              findings: a.sections.slice(1).map((x) => ({ id: x.id, title: x.heading, text: x.markdown })),
+              decisions: null,
+              tickets: null,
+              contracts: null,
+              questions: null,
+              blastRadius: null,
+              verification: null,
+              superseded: null,
+            }
+          : null,
+      options:
+        a.kind === "options"
+          ? { title: a.title, question: a.question, options: a.options.map((o) => ({ id: o.id, label: o.label, path: `${o.id}.html` })) }
+          : null,
+    };
+  };
+  const actor = { kind: "user" as const, deviceId: "mock" };
+  return {
+    getParsedArtifactContent: parsed,
+    getArtifactDrift: async (id: string): Promise<ArtifactDrift> => ({ artifactId: id, commitsSince: 0, since: NOW }),
+    watchArtifacts: (_space: string, cb: (s: ArtifactsSnapshot) => void) => {
+      const t = setTimeout(
+        () =>
+          cb({
+            spaceId: "northwind",
+            revision: 1,
+            artifacts: Object.values(store()).map((a) => ({
+              id: a.id,
+              spaceId: "northwind",
+              deviceId: "mock",
+              title: a.title,
+              kind: a.kind,
+              currentRevision: a.revision,
+              comments: a.comments.map((c) => ({
+                id: c.id,
+                anchor: { id: c.anchor },
+                quote: c.quote,
+                text: c.text,
+                status: c.resolved ? ("resolved" as const) : ("open" as const),
+                revision: a.revision,
+                at: c.at,
+                by: actor,
+              })),
+              ...(a.kind === "options" && a.picked
+                ? { picked: { ...a.picked, note: a.picked.note ?? undefined, at: NOW, by: actor, revision: a.revision } }
+                : {}),
+            })),
+          }),
+        0,
+      );
+      return () => clearTimeout(t);
+    },
+  };
+}
+
 /** The mock's artifacts. `window.__mockDrift(id)` makes an artifact change under the open view, to test the refusal. */
-export function createMockArtifacts(): ArtifactsApi {
+export function createMockArtifacts(): ArtifactsApi & { reads: ReturnType<typeof createMockArtifactReads> } {
   const store = seed();
   const wait = () => new Promise((r) => setTimeout(r, 120));
   const get = (id: string) => {
@@ -94,6 +198,7 @@ export function createMockArtifacts(): ArtifactsApi {
   if (typeof window !== "undefined")
     (window as unknown as { __mockDrift: (id: string) => void }).__mockDrift = (id) => void (get(id).revision += 1);
   return {
+    reads: createMockArtifactReads(() => store),
     get: async (id) => {
       await wait();
       return structuredClone(get(id));

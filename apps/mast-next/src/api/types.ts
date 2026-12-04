@@ -6,6 +6,7 @@ import type { World } from "../world";
 import type { DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { ActionsApi } from "./actions";
 import type { ArtifactsApi } from "./artifacts";
+import type { ArtifactDrift, ArtifactsSnapshot, ParsedArtifactContent } from "./contract-artifacts";
 import type { StreamMessage } from "./stream";
 
 /**
@@ -37,6 +38,10 @@ export interface MastApi {
   actions?: ActionsApi;
   /** Decision sheets, plans and option pages, with their writes. Absent until the bridge serves them; the views then say "Use Mast". */
   artifacts?: ArtifactsApi;
+  /** The bridge's artifact reads: parsed content, drift, and a per-space stream with comments. */
+  getParsedArtifactContent?(artifactId: string): Promise<ParsedArtifactContent>;
+  getArtifactDrift?(artifactId: string): Promise<ArtifactDrift>;
+  watchArtifacts?(spaceId: string, callback: (snapshot: ArtifactsSnapshot) => void): () => void;
   /** Turn read-only on or off. Resolves once Mast has accepted it. */
   setReadOnly?(readOnly: boolean): Promise<void>;
   /** A full snapshot replaces state; in patch mode, sequenced patches update it. Returns a function that stops the subscription. */

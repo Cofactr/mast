@@ -112,7 +112,7 @@ test.describe("plan and options page", () => {
   test("a plan reads by section; its questions take an option or your own words, sent together", async ({ page }) => {
     const w = watch(page);
     await start(page, true);
-    await evidence(page, "rev-d3");
+    await evidence(page, "rev-d1");
     await expect(page.getByTestId("plan-section-s2")).toContainText("Add a print action");
     await page.getByTestId("qopt-q1-Dock printer").click();
     await page.getByTestId("qtext-q2").fill("Retry twice, then show the failure");
@@ -126,7 +126,7 @@ test.describe("plan and options page", () => {
 
   test("a plan that changed refuses with its own wording", async ({ page }) => {
     await start(page, true);
-    await evidence(page, "rev-d3");
+    await evidence(page, "rev-d1");
     await page.getByTestId("qopt-q1-Dock printer").click();
     await page.evaluate(() => (window as unknown as { __mockDrift: (id: string) => void }).__mockDrift("art-plan"));
     await page.getByTestId("plan-submit").click();
@@ -148,7 +148,7 @@ test.describe("plan and options page", () => {
 
   test("read-only plan: sections and a hint, no inputs", async ({ page }) => {
     await start(page, false);
-    await evidence(page, "rev-d3");
+    await evidence(page, "rev-d1");
     await expect(page.getByTestId("plan").getByTestId("read-only-hint")).toHaveText("Read-only: turn off in Layers to answer here");
     await expect(page.getByTestId("qtext-q2")).toHaveCount(0);
   });

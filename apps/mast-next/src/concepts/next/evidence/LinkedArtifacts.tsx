@@ -44,7 +44,9 @@ function Artifact({ id, label }: { id: string; label: string }) {
 
 export function LinkedArtifacts({ decisionId }: { decisionId: string }) {
   const { snapshot } = useBridge();
-  const links = snapshot.decisions.find((decision) => decision.id === decisionId)?.links ?? [];
+  const decision = snapshot.decisions.find((d) => d.id === decisionId);
+  const links = decision?.links ?? [];
+  const spaceId = snapshot.items.find((i) => i.id === decision?.itemId)?.spaceId;
   const rich = transport.api?.artifacts;
   // with artifact functions, sheets, plans and option pages are read and answered in place; otherwise the content is shown as before
   if (!rich && transport.api !== engineApi) return null;
@@ -54,7 +56,7 @@ export function LinkedArtifacts({ decisionId }: { decisionId: string }) {
         link.target.type !== "artifact"
           ? []
           : rich
-            ? [<ArtifactView key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} api={rich} />]
+            ? [<ArtifactView key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} api={rich} spaceId={spaceId} />]
             : [<Artifact key={`${link.target.id}:${index}`} id={link.target.id} label={link.label} />],
       )}
     </>
