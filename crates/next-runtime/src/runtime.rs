@@ -38,6 +38,12 @@ pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired 
 #[async_trait]
 pub trait Runtime: Send + Sync {
     async fn shutdown(&self);
+    async fn list_harnesses(&self) -> Result<Value, RuntimeError> {
+        Err(RuntimeError::Engine("Harness catalog is unavailable".into()))
+    }
+    async fn list_models(&self, _harness: &str) -> Result<Value, RuntimeError> {
+        Err(RuntimeError::Engine("Model catalog is unavailable".into()))
+    }
     /// Queue behind a running turn, or start a turn when idle. The operation
     /// and message IDs are stable across retries of the same send.
     async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;

@@ -12,3 +12,11 @@ export type Interrupt = { chatId: string, operationId: string, };
 
 export type NextCommand = { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt };
 
+export type HarnessCatalogEntry = { id: string, name: string, supportsSteering: boolean, steeringMode: string, reasoningLevels: Array<string>, installed: boolean, canInstall: boolean, enabled: boolean | null, };
+
+export type ModelChoice = { id: string, label: string, };
+
+export type ModelOption = { id: string, label: string, choices: Array<ModelChoice>, defaultChoice: string, };
+
+export type ModelCatalogEntry = { id: string, label: string, description: string | null, reasoningLevels: Array<string>, options: Array<ModelOption>, };
+

@@ -9,14 +9,19 @@ use serde_json::json;
 use policy::WritePolicy;
 
 type RuntimeFuture<'a> = Pin<Box<dyn Future<Output=Result<(),String>> + Send + 'a>>;
+type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,String>> + Send + 'a>>;
 /// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
 pub trait Runtime:Send+Sync {
+    fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
+    fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {self.0.list_harnesses().await.map_err(|e|e.to_string())})}
+    fn list_models<'a>(&'a self,harness:&'a str)->CatalogFuture<'a> {Box::pin(async move {self.0.list_models(harness).await.map_err(|e|e.to_string())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage)->RuntimeFuture<'a> {Box::pin(async move {
         let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
         let rows=tokio::time::timeout(std::time::Duration::from_secs(10),chats.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
@@ -65,6 +70,18 @@ pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:Stri
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Interrupt {pub chat_id:String,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct ModelChoice {pub id:String,pub label:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct ModelOption {pub id:String,pub label:String,pub choices:Vec<ModelChoice>,pub default_choice:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Option<String>,pub reasoning_levels:Vec<String>,pub options:Vec<ModelOption>}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
 pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt)}
@@ -76,6 +93,8 @@ fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:mes
 
 pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
+    pub async fn list_harnesses(&self)->Result<Vec<HarnessCatalogEntry>,String> {serde_json::from_value(self.runtime.list_harnesses().await?).map_err(|e|e.to_string())}
+    pub async fn list_models(&self,harness:&str)->Result<Vec<ModelCatalogEntry>,String> {serde_json::from_value(self.runtime.list_models(harness).await?).map_err(|e|e.to_string())}
     pub fn open(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>)->Result<Self,String>{
         Self::open_with_runner(directory,runtime,Arc::new(UnavailableRunner))
     }

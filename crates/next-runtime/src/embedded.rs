@@ -36,6 +36,10 @@ pub struct EmbeddedRuntime {
 fn failure(error: impl std::fmt::Display) -> RuntimeError {
     RuntimeError::Engine(error.to_string())
 }
+async fn catalog(client:&RpcClient, harness:Option<&str>)->Result<Value,RuntimeError> {
+    let (method,params)=match harness {Some(harness)=>(methods::LIST_MODELS,json!({"harness":harness})),None=>(methods::LIST_HARNESSES,json!({}))};
+    client.call(method,params).await.map_err(failure)
+}
 
 fn validate_directory(path: &Path, protected: &Path) -> Result<(), RuntimeError> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -257,6 +261,12 @@ impl Drop for EmbeddedRuntime {
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    async fn list_harnesses(&self) -> Result<Value, RuntimeError> {
+        catalog(&self.client,None).await
+    }
+    async fn list_models(&self, harness: &str) -> Result<Value, RuntimeError> {
+        catalog(&self.client,Some(harness)).await
+    }
     async fn shutdown(&self) {
         if !self.shutting_down.swap(true, Ordering::SeqCst) {
             self.listener.abort();
@@ -650,6 +660,15 @@ mod send_tests {
             self.0.lock().unwrap().push((method.to_owned(),params.clone()));
             Ok(mast_rpc::RpcReply::Value(if method==methods::QUEUE_MESSAGE {json!({"id":params["messageId"]})} else {json!({"commandId":params["commandId"]})}))
         }
+    }
+    #[tokio::test]
+    async fn catalog_reads_use_embedded_rpc_parameters() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        catalog(&client,None).await.unwrap();
+        catalog(&client,Some("mock")).await.unwrap();
+        let calls=engine.0.lock().unwrap();
+        assert_eq!(calls.as_slice(),&[(methods::LIST_HARNESSES.into(),json!({})),(methods::LIST_MODELS.into(),json!({"harness":"mock"}))]);
     }
     #[test]
     fn idle_run_forwards_explicit_worktree_branch() {
