@@ -128,6 +128,66 @@ fn chooses_decision_chat_in_fallback_order() {
 }
 
 struct FakeEngine;
+
+struct ScaleEngine { outline:Value, chats:Value, change:Arc<tokio::sync::Notify> }
+#[async_trait]
+impl RpcService for ScaleEngine {
+    async fn handle(&self, method:&str, params:Value) -> Result<RpcReply,RpcError> {
+        if method==methods::WATCH_CHATS {
+            return Ok(RpcReply::Stream(futures::stream::iter(vec![self.chats.clone()]).chain(futures::stream::pending()).boxed()));
+        }
+        if method==methods::WATCH_WORK_OUTLINE {
+            let first=self.outline.clone();
+            let mut changed=first.clone();
+            changed["userActionRequests"][0]["text"]=json!("Review the updated change");
+            let change=self.change.clone();
+            let next=futures::stream::once(async move {change.notified().await;changed});
+            return Ok(RpcReply::Stream(futures::stream::iter(vec![first]).chain(next).chain(futures::stream::pending()).boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+
+#[tokio::test]
+async fn measures_snapshot_and_update_at_real_scale() {
+    let mut items=Vec::new();
+    let mut requests=Vec::new();
+    for project in 0..25 {
+        let project_id=format!("project-{project}");
+        items.push(json!({"id":project_id,"spaceId":"space-a","title":format!("Project {project}"),"isProject":true}));
+        for item in 0..19 {
+            let item_id=format!("item-{project}-{item}");
+            items.push(json!({"id":item_id,"spaceId":"space-a","title":format!("Item {project} {item}"),"parentWorkItemId":project_id,"depth":1,"effectiveStatus":"active"}));
+            if item<6 { requests.push(json!({"id":format!("request-{project}-{item}"),"spaceId":"space-a","workItemId":item_id,"chatId":format!("chat-{}",project*12+item),"text":"Review the proposed change","state":"open"})); }
+        }
+    }
+    let chats=(0..300).map(|i|fixture_chat(&format!("chat-{i}"),None)).collect::<Vec<_>>();
+    let change=Arc::new(tokio::sync::Notify::new());
+    let engine=ScaleEngine {outline:json!({"spaceId":"space-a","available":true,"items":items,"userActionRequests":requests}),chats:json!(chats),change:change.clone()};
+    let bridge=Bridge::start(Arc::new(mast_rpc::memory_client(Arc::new(engine)))).await.unwrap();
+    let mut updates=bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(10),async {loop {
+        let snapshot=bridge.snapshot().await;
+        if snapshot["ready"]==true && snapshot["chats"].as_array().unwrap().len()==300 {break}
+        updates.recv().await.unwrap();
+    }}).await.unwrap();
+    let start=std::time::Instant::now();
+    let snapshot=bridge.snapshot().await;
+    let elapsed=start.elapsed();
+    let size=serde_json::to_vec(&snapshot).unwrap().len();
+    assert_eq!(snapshot["projects"].as_array().unwrap().len(),25);
+    assert_eq!(snapshot["items"].as_array().unwrap().len(),500);
+    assert_eq!(snapshot["decisions"].as_array().unwrap().len(),150);
+    while updates.try_recv().is_ok() {}
+    change.notify_one();
+    let event=tokio::time::timeout(std::time::Duration::from_secs(10),async {loop {
+        let event=updates.recv().await.unwrap();
+        if event["snapshot"]["decisions"].as_array().unwrap().iter().any(|d|d["text"]=="Review the updated change") {break event}
+    }}).await.unwrap();
+    let delta_size=serde_json::to_vec(&event).unwrap().len();
+    println!("snapshot_build_ms={:.2} snapshot_bytes={size} update_bytes={delta_size}",elapsed.as_secs_f64()*1000.0);
+    assert!(size<2_000_000 && delta_size<2_000_000);
+}
 #[async_trait]
 impl RpcService for FakeEngine {
     async fn handle(&self, method:&str, _:Value) -> Result<RpcReply,RpcError> {
