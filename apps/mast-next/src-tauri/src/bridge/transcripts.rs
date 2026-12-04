@@ -28,10 +28,10 @@ pub struct TranscriptUpsert { pub after: Option<String>, pub entry: TranscriptMe
 pub struct TranscriptAppend { pub entry: String, pub part: String, pub text: String, pub len: usize }
 #[derive(TS)]
 #[ts(rename_all = "camelCase")]
-pub struct TranscriptReset { pub reset: Vec<TranscriptMessage>, #[ts(type = "unknown")] pub context_usage: Option<Value> }
+pub struct TranscriptReset { pub reset: Vec<TranscriptMessage>, #[ts(type = "unknown")] pub context_usage: Option<Value>, #[ts(optional = nullable, type = "{ entries: Record<string, Record<string, number>> } | null")] pub replay_baseline: Option<Value> }
 #[derive(TS)]
 #[ts(rename_all = "camelCase")]
-pub struct TranscriptDelta { pub upsert: Vec<TranscriptUpsert>, pub append: Vec<TranscriptAppend>, pub remove: Vec<String>, pub count: usize, #[ts(type = "unknown")] pub context_usage: Option<Value> }
+pub struct TranscriptDelta { pub upsert: Vec<TranscriptUpsert>, pub append: Vec<TranscriptAppend>, pub remove: Vec<String>, pub count: usize, #[ts(type = "unknown")] pub context_usage: Option<Value>, #[ts(optional = nullable, type = "{ entries: Record<string, Record<string, number>> } | null")] pub replay_baseline: Option<Value> }
 
 static NEXT_WATCH: AtomicU64 = AtomicU64::new(1);
 static WATCHES: OnceLock<Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>>> = OnceLock::new();
