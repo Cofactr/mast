@@ -19,6 +19,16 @@ fn maps_projects_items_and_open_requests() {
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
     assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
     for key in ["spaces","projects","items","decisions","chats","accounts"] { assert!(snapshot[key].is_array(), "{key}"); }
+    let contract = include_str!("../../src/api/contract.ts");
+    for (collection, expected) in [
+        ("projects", &["id","spaceId","name"][..]),
+        ("items", &["id","spaceId","projectId","parentId","title","status","externalReferences","chatIds","itemUrl"][..]),
+        ("decisions", &["id","itemId","chatId","kind","text","info","links","facts"][..]),
+    ] {
+        let object = snapshot[collection][0].as_object().unwrap();
+        assert_eq!(object.len(), expected.len());
+        for key in expected { assert!(object.contains_key(*key), "missing {collection}.{key}"); assert!(contract.contains(&format!("{key}:")), "contract missing {key}"); }
+    }
 }
 
 struct FakeEngine;
