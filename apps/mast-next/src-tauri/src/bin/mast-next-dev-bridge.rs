@@ -24,18 +24,28 @@ fn events(headers:&HeaderMap,receiver:std::sync::mpsc::Receiver<Change>)->axum::
 }
 async fn global_events(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response {if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.watch_global(){Ok(receiver)=>events(&headers,receiver),Err(error)=>failure(&headers,error)}}
 async fn project_events(State(bridge):State<Arc<NextBridge>>,Path(id):Path<String>,headers:HeaderMap)->axum::response::Response {if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.watch_project(&id){Ok(receiver)=>events(&headers,receiver),Err(error)=>failure(&headers,error)}}
+fn bridge_port(value:Option<&str>)->Result<u16,String> {
+    let port=value.map(|value|value.parse::<u16>().map_err(|_|"Invalid Mast Next bridge port".to_owned())).transpose()?.unwrap_or(5181);
+    if port==0 {return Err("Mast Next bridge port must not be zero".into())}Ok(port)
+}
 #[tokio::main]
 async fn main()->Result<(),Box<dyn std::error::Error>> {
     let directory=match std::env::var_os("MAST_NEXT_DATA_DIR"){Some(path)=>std::path::PathBuf::from(path),None=>mast_next_core::data_dir()?.join("dev-fixture")};
     next_bridge::seed_fixture(&directory)?;
     let bridge=Arc::new(NextBridge::start_embedded(directory).await?);
     let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
-    let listener=tokio::net::TcpListener::bind("127.0.0.1:5181").await?;axum::serve(listener,app).await?;Ok(())
+    let port=bridge_port(std::env::var("MAST_NEXT_BRIDGE_PORT").ok().as_deref())?;
+    let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;axum::serve(listener,app).await?;Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn port_override_is_checked() {
+        assert_eq!(bridge_port(None).unwrap(),5181);assert_eq!(bridge_port(Some("5185")).unwrap(),5185);
+        assert!(bridge_port(Some("0")).is_err());assert!(bridge_port(Some("invalid")).is_err());
+    }
     #[test]
     fn browser_origins_are_restricted() {
         let mut headers=HeaderMap::new();

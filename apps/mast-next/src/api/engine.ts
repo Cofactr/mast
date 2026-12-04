@@ -403,6 +403,12 @@ export function selectMastApi(mock: MastApi): MastApi {
 }
 
 // The independent Mast Next store contract is generated from next-core.
+const nextBase = import.meta.env?.VITE_MAST_NEXT_BRIDGE || base;
+async function nextGet<T>(path: string): Promise<T> {
+  const response = await fetch(nextBase + path);
+  if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
+  return response.json() as Promise<T>;
+}
 export type { NextCommand } from "./generated/bridge/commands";
 import type { NextCommand } from "./generated/bridge/commands";
 export type NextCommandResult = { status: "done" | "confirmationRequired" };
@@ -411,7 +417,7 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   let stopped = false;
   if (!native) {
     const path = projectId === null ? "/next/global/events" : `/next/projects/${encodeURIComponent(projectId)}/events`;
-    const source = new EventSource(base + path);
+    const source = new EventSource(nextBase + path);
     source.onmessage = event => { if (!stopped) callback(JSON.parse(event.data) as T); };
     return () => { stopped = true; source.close(); };
   }
@@ -430,21 +436,22 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
-  getGlobal: (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => tauri()?.core.invoke("next_global") ?? get("/next/global"),
-  getProject: (projectId: string): Promise<import("./generated/ProjectSnapshot").ProjectSnapshot> => tauri()?.core.invoke("next_project", { projectId }) ?? get(`/next/projects/${encodeURIComponent(projectId)}`),
+  getGlobal: (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => tauri()?.core.invoke("next_global") ?? nextGet("/next/global"),
+  getProject: (projectId: string): Promise<import("./generated/ProjectSnapshot").ProjectSnapshot> => tauri()?.core.invoke("next_project", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}`),
   watchGlobal: (callback: (snapshot: import("./generated/GlobalSnapshot").GlobalSnapshot) => void): (() => void) => watchNext(null, callback),
   watchProject: (projectId: string, callback: (snapshot: import("./generated/ProjectSnapshot").ProjectSnapshot) => void): (() => void) => watchNext(projectId, callback),
   async command(command: NextCommand): Promise<NextCommandResult> {
     const native = tauri();
     if (native) { try { return await native.core.invoke<NextCommandResult>("next_command", { command }); } catch (error) { throw actionError(error, "Command failed"); } }
-    const response = await fetch(base + "/next/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+    const response = await fetch(nextBase + "/next/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
     const value = await response.json(); if (!response.ok) throw actionError(value, "Command failed"); return value as NextCommandResult;
   },
   async setReadOnly(readOnly: boolean): Promise<void> {
     const native = tauri();
     if (native) { await native.core.invoke("next_set_read_only", { readOnly }); return; }
-    await read("/next/read-only", { readOnly });
+    const response = await fetch(nextBase + "/next/read-only", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ readOnly }) });
+    if (!response.ok) throw actionError(await response.json(), "Read-only setting failed");
   },
-  async readOnly(): Promise<boolean> { const native = tauri(); return native ? native.core.invoke<boolean>("next_read_only") : (await get<{ readOnly: boolean }>("/next/read-only")).readOnly; },
-  vitals: (): Promise<Vitals> => tauri()?.core.invoke("next_vitals") ?? get("/vitals"),
+  async readOnly(): Promise<boolean> { const native = tauri(); return native ? native.core.invoke<boolean>("next_read_only") : (await nextGet<{ readOnly: boolean }>("/next/read-only")).readOnly; },
+  vitals: (): Promise<Vitals> => tauri()?.core.invoke("next_vitals") ?? nextGet("/vitals"),
 };
