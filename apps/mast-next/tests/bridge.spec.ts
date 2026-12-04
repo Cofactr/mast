@@ -84,7 +84,7 @@ test.describe("contract only", () => {
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("msg-you")).toContainText("alert tile");
+    await expect(page.getByTestId("msg-you").first()).toContainText("alert tile");
     await expect(page.getByTestId("msg-agent").first()).toContainText("tile is built");
     await page.getByTestId("log-fold").first().getByRole("button").click();
     await expect(page.getByTestId("log-fold").first()).toContainText("git status --short");
@@ -108,21 +108,23 @@ test.describe("contract only", () => {
     await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
     const kinds = ["status", "workers", "system", "release", "job", "tests", "worker_report", "compare", "questions"];
-    for (const k of kinds) await expect(page.getByTestId(`display-card-display_${k}`)).toBeVisible();
+    for (const k of kinds) await expect(page.getByTestId(`display-card-display_${k}`).first()).toBeVisible();
     // none of them is shown as prose
     await expect(page.getByTestId("transcript")).not.toContainText("mast-item:");
     // each row type is drawn
     for (const r of ["status", "keyValue", "progress", "table", "checklist", "compare", "options"])
       await expect(page.locator(`[data-testid^=display-card-] [data-row=${r}]`).first()).toBeVisible();
     // state line on top
-    await expect(page.getByTestId("display-card-display_status").locator("header")).toContainText("Release 123 is ready to restart");
+    await expect(page.getByTestId("display-card-display_status").first().locator("header")).toContainText(
+      "Release 123 is ready to restart",
+    );
     // a link whose chat is in the snapshot opens its tab; one that is not falls back to Open in Mast
-    await page.getByTestId("display-card-display_workers").getByRole("button", { name: "Open" }).first().click();
+    await page.getByTestId("display-card-display_workers").first().getByRole("button", { name: "Open" }).first().click();
     await expect(page.locator("[data-testid^=tab-chat-], [data-testid^='tab-chat:']").first()).toBeVisible();
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill("DEP-4101 worker");
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("display-card-display_workers").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
+    await expect(page.getByTestId("display-card-display_workers").first().getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
       "href",
       /^mast:\/\//,
     );
@@ -153,5 +155,18 @@ test.describe("contract only", () => {
     await expect(page.getByTestId("live-col-done")).toHaveCount(0);
     await page.getByTestId("live-show-done").click();
     await expect(page.getByTestId("live-col-done")).toBeVisible();
+  });
+
+  test("a long transcript scrolls to its end, keeps the cards and folds each turn's tool steps", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("msg-you")).toHaveCount(31);
+    expect(await page.getByTestId("log-fold").count()).toBeGreaterThanOrEqual(30);
+    const box = await page.getByTestId("msg-agent").last().boundingBox();
+    const scroller = (await page.locator(".cx-scroll").boundingBox())!;
+    expect(box!.y).toBeLessThan(scroller.y + scroller.height);
   });
 });

@@ -38,6 +38,38 @@ const NAMES: Record<string, string> = {
 };
 const harnessOf = (model: string) => (/gpt|codex/i.test(model) ? "codex" : "claude");
 
+/** About 60 more messages: you ask for the next step, the agent runs a few commands and answers, now and then with a card. */
+function longConversation() {
+  const out: object[] = [];
+  const steps = ["npm run lint", "npm test -- alert-tile", "git diff --stat", "cargo check -p mast-ui", 'rg -n "alert" src'];
+  for (let i = 0; i < 30; i++) {
+    out.push({
+      id: `lu${i}`,
+      role: "user",
+      createdAt: NOW,
+      status: "done",
+      parts: [{ id: `lup${i}`, kind: "text", text: `Next: step ${i + 1} of the alert tile?` }],
+    });
+    out.push({
+      id: `la${i}`,
+      role: "assistant",
+      createdAt: NOW,
+      status: "done",
+      parts: [
+        ...Array.from({ length: 2 + (i % 3) }, (_, k) => ({
+          id: `lt${i}-${k}`,
+          kind: "tool",
+          call: { kind: "command", command: steps[(i + k) % steps.length] },
+          output: Array.from({ length: 2 + ((i + k) % 6) }, (_, n) => `line ${n + 1} of the output for step ${i + 1}`).join("\n"),
+          isError: false,
+        })),
+        { id: `lx${i}`, kind: "text", text: `Step ${i + 1} is done. The checks pass and the diff is small.` },
+        ...(i % 10 === 9 ? [{ id: `lc${i}`, kind: "card", card: MOCK_CARDS[i % MOCK_CARDS.length], text: "" }] : []),
+      ],
+    });
+  }
+  return out;
+}
 /** The options a decision offers, in the ids the engine uses. */
 function optionsOf(a: Ask): Snapshot["decisions"][number]["options"] {
   const o = (id: string, label: string) => ({ id, label, detail: null });
@@ -368,6 +400,7 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
             status: "done",
             parts: [part(`pc${i}`, "card", { card: c, text: c.stateLine })],
           })),
+          ...longConversation(),
         ],
       });
       return () => {};
