@@ -22,7 +22,7 @@ async fn get_transcript(state: State<'_, BridgeState>, chat_id: String) -> Resul
 #[tauri::command]
 async fn get_vitals(state: State<'_, BridgeState>) -> Result<Value,String> { Ok(state.bridge().await?.vitals().await) }
 #[tauri::command]
-async fn watch_transcript(window: tauri::WebviewWindow, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
+async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
     let mut stream = state.bridge().await?.watch_transcript(chat_id).await.map_err(|e|e.to_string())?;
     let id = state.next_watch.fetch_add(1,Ordering::Relaxed);
     let task = tauri::async_runtime::spawn(async move {while let Some(value) = stream.next().await {if window.emit("mast-transcript",serde_json::json!({"watchId":id,"transcript":value})).is_err(){break}}});
@@ -35,7 +35,7 @@ async fn stop_transcript(state: State<'_, BridgeState>, watch_id:u64) -> Result<
     Ok(())
 }
 #[tauri::command]
-async fn subscribe(app: tauri::AppHandle, state: State<'_, BridgeState>) -> Result<(),String> {
+async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, BridgeState>) -> Result<(),String> {
     let bridge = state.bridge().await?;
     if !state.forwarding.swap(true, Ordering::SeqCst) {
         let mut rx = bridge.updates();
@@ -54,4 +54,44 @@ fn main() {
     tauri::Builder::default().setup(|app| { app.manage(BridgeState::default()); Ok(()) })
         .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use futures::StreamExt;
+    use mast_rpc::{methods, RpcError, RpcReply, RpcService};
+    struct FakeEngine;
+    #[async_trait]
+    impl RpcService for FakeEngine {
+        async fn handle(&self, method:&str, _:Value) -> Result<RpcReply,RpcError> {
+            match method {
+                methods::LIST_AGENT_ACCOUNTS => Ok(RpcReply::Value(serde_json::json!({"accounts":[],"warnings":[]}))),
+                methods::LIST_MANAGED_ACCOUNTS => Ok(RpcReply::Value(serde_json::json!({"accounts":[],"projectDefaults":[],"chatPins":[]}))),
+                methods::WATCH_SPACES | methods::WATCH_CHATS | methods::WATCH_SESSIONS => Ok(RpcReply::Stream(futures::stream::iter(vec![serde_json::json!([])]).chain(futures::stream::pending()).boxed())),
+                methods::WATCH_DOC_MESSAGES => Ok(RpcReply::Stream(futures::stream::iter(vec![serde_json::json!({"reset":[]})]).chain(futures::stream::pending()).boxed())),
+                _ => Err(RpcError::UnknownMethod(method.into())),
+            }
+        }
+    }
+    fn request(command:&str, body:Value) -> tauri::webview::InvokeRequest {
+        tauri::webview::InvokeRequest { cmd:command.into(), callback:tauri::ipc::CallbackFn(0), error:tauri::ipc::CallbackFn(1), url:"tauri://localhost".parse().unwrap(), body:tauri::ipc::InvokeBody::Json(body), headers:Default::default(), invoke_key:tauri::test::INVOKE_KEY.into() }
+    }
+    #[test]
+    fn commands_work_through_mock_runtime() {
+        let bridge = tauri::async_runtime::block_on(async {Bridge::start(Arc::new(mast_rpc::memory_client(Arc::new(FakeEngine)))).await.unwrap()});
+        let state = BridgeState {bridge:OnceCell::new_with(Some(bridge)),..Default::default()};
+        let app = tauri::test::mock_builder().manage(state)
+            .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript])
+            .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app,"main",Default::default()).build().unwrap();
+        let invoke = |command, body|tauri::test::get_ipc_response(&window,request(command,body)).unwrap().deserialize::<Value>().unwrap();
+        assert_eq!(invoke("get_snapshot",serde_json::json!({}))["connection"],"connected");
+        assert_eq!(invoke("get_transcript",serde_json::json!({"chatId":"chat-a"}))["chatId"],"chat-a");
+        assert!(invoke("get_vitals",serde_json::json!({}))["cpuPercent"].is_number());
+        invoke("subscribe",serde_json::json!({}));
+        let id = invoke("watch_transcript",serde_json::json!({"chatId":"chat-a"}));
+        invoke("stop_transcript",serde_json::json!({"watchId":id}));
+    }
 }
