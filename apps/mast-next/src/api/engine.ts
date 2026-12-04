@@ -401,3 +401,53 @@ export function selectMastApi(mock: MastApi): MastApi {
   const env = (import.meta as ImportMeta & { env?: { VITE_MAST_API?: string } }).env;
   return env?.VITE_MAST_API === 'bridge' || (env?.VITE_MAST_API !== 'mock' && tauri()) ? engineApi : mock;
 }
+
+// The independent Mast Next store contract is generated from next-core.
+export type NextCommand =
+  | { type: "answerAsk"; input: { askId: string; resolution: import("./generated/AskResolution").AskResolution; operationId: string } }
+  | { type: "startRun"; input: { run: import("./generated/Run").Run; operationId: string } }
+  | { type: "sendMessage"; input: { chatId: string; text: string; operationId: string } }
+  | { type: "interrupt"; input: { chatId: string; operationId: string } };
+export type NextCommandResult = { status: "done" | "confirmationRequired" };
+function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void): () => void {
+  const native = tauri();
+  let stopped = false;
+  if (!native) {
+    const path = projectId === null ? "/next/global/events" : `/next/projects/${encodeURIComponent(projectId)}/events`;
+    const source = new EventSource(base + path);
+    source.onmessage = event => { if (!stopped) callback(JSON.parse(event.data) as T); };
+    return () => { stopped = true; source.close(); };
+  }
+  type Payload = { watchId: number; snapshot: T };
+  let watchId: number | undefined;
+  let unlisten: (() => void) | undefined;
+  const pending: Payload[] = [];
+  const receive = (payload: Payload) => { if (watchId === undefined) { pending.push(payload); return; } if (!stopped && payload.watchId === watchId) callback(payload.snapshot); };
+  void native.event.listen<Payload>("mast-next-snapshot", event => receive(event.payload)).then(async stop => {
+    if (stopped) { stop(); return; }
+    unlisten = stop;
+    watchId = await native.core.invoke<number>("next_watch", { projectId });
+    if (stopped) { stop(); await native.core.invoke("next_stop_watch", { watchId }); return; }
+    pending.forEach(receive);
+  }).catch(() => { unlisten?.(); });
+  return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
+}
+export const nextApi = {
+  getGlobal: (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => tauri()?.core.invoke("next_global") ?? get("/next/global"),
+  getProject: (projectId: string): Promise<import("./generated/ProjectSnapshot").ProjectSnapshot> => tauri()?.core.invoke("next_project", { projectId }) ?? get(`/next/projects/${encodeURIComponent(projectId)}`),
+  watchGlobal: (callback: (snapshot: import("./generated/GlobalSnapshot").GlobalSnapshot) => void): (() => void) => watchNext(null, callback),
+  watchProject: (projectId: string, callback: (snapshot: import("./generated/ProjectSnapshot").ProjectSnapshot) => void): (() => void) => watchNext(projectId, callback),
+  async command(command: NextCommand): Promise<NextCommandResult> {
+    const native = tauri();
+    if (native) { try { return await native.core.invoke<NextCommandResult>("next_command", { command }); } catch (error) { throw actionError(error, "Command failed"); } }
+    const response = await fetch(base + "/next/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+    const value = await response.json(); if (!response.ok) throw actionError(value, "Command failed"); return value as NextCommandResult;
+  },
+  async setReadOnly(readOnly: boolean): Promise<void> {
+    const native = tauri();
+    if (native) { await native.core.invoke("next_set_read_only", { readOnly }); return; }
+    await read("/next/read-only", { readOnly });
+  },
+  async readOnly(): Promise<boolean> { const native = tauri(); return native ? native.core.invoke<boolean>("next_read_only") : (await get<{ readOnly: boolean }>("/next/read-only")).readOnly; },
+  vitals: (): Promise<Vitals> => tauri()?.core.invoke("next_vitals") ?? get("/vitals"),
+};
