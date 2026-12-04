@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "name": "project",
+  "title": "Project",
+  "trigger": {
+    "kind": "linear"
+  },
+  "start": "items",
+  "nodes": {
+    "items": {
+      "kind": "fanout",
+      "title": "Work on each item",
+      "body": {
+        "entry": "design"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "design": {
+      "kind": "agent",
+      "title": "Design interface items",
+      "when": {
+        "flag": "ui",
+        "text": "Interface items"
+      },
+      "board": {
+        "col": "Design"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "build": {
+      "kind": "agent",
+      "title": "Build the item",
+      "board": {
+        "col": "Build"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "pr": {
+      "kind": "agent",
+      "title": "Open a pull request",
+      "makes": "pr",
+      "outcomes": [
+        "done"
+      ]
+    },
+    "review": {
+      "kind": "review",
+      "title": "Review the pull request",
+      "reviewer": {
+        "type": "human"
+      },
+      "board": {
+        "col": "Review"
+      },
+      "outcomes": [
+        "approved"
+      ]
+    },
+    "item-end": {
+      "kind": "end",
+      "title": "Item complete"
+    },
+    "end": {
+      "kind": "end",
+      "title": "Project complete"
+    }
+  },
+  "edges": [
+    {
+      "on": "done",
+      "to": "end",
+      "from": "items"
+    },
+    {
+      "on": "done",
+      "to": "build",
+      "from": "design"
+    },
+    {
+      "on": "done",
+      "to": "pr",
+      "from": "build"
+    },
+    {
+      "on": "done",
+      "to": "review",
+      "from": "pr"
+    },
+    {
+      "on": "approved",
+      "to": "item-end",
+      "from": "review"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+<!-- BEGIN MAST WORKFLOW -->
+This workflow is called ‘Project’.
+It starts from Linear.
+The next step is ‘Work on each item’.
+The following steps run for each item.
+The next step is ‘Design interface items’.
+This step applies to Interface items.
+The next step is ‘Build the item’.
+The next step is ‘Open a pull request’.
+The next step is ‘Review the pull request’.
+The next step is ‘Item complete’.
+The next step is ‘Project complete’.
+<!-- END MAST WORKFLOW -->

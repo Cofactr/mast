@@ -1,0 +1,11 @@
+This workflow is called ‘Issues’.
+It starts from GitHub.
+The next step is ‘Work on each issue’.
+The following steps run for each item.
+The next step is ‘Build the issue’.
+The next step is ‘Review the branch’.
+The next step is ‘Open a pull request’.
+The next step is ‘Wait for checks’.
+The next step is ‘Merge the pull request’.
+The next step is ‘Issue complete’.
+The next step is ‘All issues complete’.
