@@ -7,7 +7,7 @@ import { type Domain, useDomain } from "../../../api/domain";
 import { Diff } from "../../inbox/Inbox";
 import { itemOf } from "../proj/sim";
 import { tabs } from "../tabs";
-import { FINDINGS, CI, DOCS_DIFF, evKind, EV_TAB, MERGE_DIFF, PLAN_STEPS, PR_DIFF, RELEASE_NOTES, SHEET, TESTS, type EvKind } from "./data";
+import { evKind, EV_TAB, type EvKind } from "./data";
 import { Review } from "../review/Review";
 import { DockMockA, DockMockB, MOCKS } from "./mocks";
 import { LinkedArtifacts } from "./LinkedArtifacts";
@@ -62,8 +62,10 @@ function Decide({ a }: { a: Ask }) {
 }
 
 export function EvidencePane({ id }: { id: string }) {
-  const [picked, setPicked] = useState<string[]>(FINDINGS.filter((x) => x.real).map((x) => x.id));
   const w = useDomain();
+  const rec = w.standIn.evidence(id);
+  const findings = rec?.findings ?? [];
+  const [picked, setPicked] = useState<string[]>(() => findings.filter((x) => x.real).map((x) => x.id));
   const a = w.standIn.decisions.find((x) => x.id === id);
   const kind: EvKind = evKind(a, id);
   const close = () => tabs.close(evTabId(id));
@@ -156,7 +158,7 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
             <Sec title={a.step === "pick-findings" ? "Agent findings: pick the ones to post" : "Findings posted"} id="ev-findings">
               <ul className="mn-find">
-                {FINDINGS.map((f) => (
+                {findings.map((f) => (
                   <li key={f.id} data-testid={`finding-${f.id}`}>
                     <label>
                       <input
@@ -197,13 +199,13 @@ export function EvidencePane({ id }: { id: string }) {
           <>
             <Sec title="Plan" id="ev-plan">
               <ol className="mn-evlist">
-                {PLAN_STEPS.map((x) => (
+                {(rec?.planSteps ?? []).map((x) => (
                   <li key={x}>{x}</li>
                 ))}
               </ol>
             </Sec>
             <Sec title="Decision sheet" id="ev-sheet">
-              <Checks rows={SHEET} />
+              <Checks rows={rec?.sheetRows ?? []} />
             </Sec>
           </>
         )}
@@ -227,7 +229,7 @@ export function EvidencePane({ id }: { id: string }) {
         {has("row") && a && (
           <>
             <Sec title="Decision sheet" id="ev-sheet">
-              <Checks rows={SHEET} />
+              <Checks rows={rec?.sheetRows ?? []} />
             </Sec>
             <Sec title="Proposed row" id="ev-row">
               <table className="mn-evt">
@@ -308,17 +310,17 @@ export function EvidencePane({ id }: { id: string }) {
         )}
         {has("diff") && (
           <Sec title="Diff" id="ev-diff">
-            <Diff files={a?.cat === "docs" ? DOCS_DIFF : has("ci") ? MERGE_DIFF : PR_DIFF} />
+            <Diff files={rec?.diff ?? []} />
           </Sec>
         )}
         {has("tests") && (
           <Sec title="Tests" id="ev-tests">
-            <Checks rows={TESTS} />
+            <Checks rows={rec?.tests ?? []} />
           </Sec>
         )}
         {has("ci") && (
           <Sec title="CI" id="ev-ci">
-            <Checks rows={CI} />
+            <Checks rows={rec?.ci ?? []} />
           </Sec>
         )}
         {has("disk") && a && (

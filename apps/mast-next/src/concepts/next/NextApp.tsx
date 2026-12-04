@@ -28,6 +28,7 @@ import { isFixed, orderOf, tabs, useTabs } from "./tabs";
 import { inboxFocus, inboxNav, returnTo } from "./focus";
 import { EvidencePane, evTitle } from "./evidence/Evidence";
 import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
+import { StoreLibraryPage } from "./lib/StoreLibrary";
 import { libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
 import { Palette, type Cmd } from "./wf/Dialogs";
@@ -329,12 +330,14 @@ export default function NextApp() {
       ];
   const libraryCmds = live
     ? []
-    : (["northwind", "mast"] as Space[]).map((sp) => ({
-        id: `lib-${sp}`,
-        label: `Workflows: ${SPACE_NAME[sp]}`,
-        hint: `the ${SPACE_NAME[sp]} workflow library`,
-        run: () => tabs.open(`library:${sp}`),
-      }));
+    : w.source === "next"
+      ? [{ id: "lib-store", label: "Workflows", hint: "the workflows in the store", run: () => tabs.open("library:all") }]
+      : (["northwind", "mast"] as Space[]).map((sp) => ({
+          id: `lib-${sp}`,
+          label: `Workflows: ${SPACE_NAME[sp]}`,
+          hint: `the ${SPACE_NAME[sp]} workflow library`,
+          run: () => tabs.open(`library:${sp}`),
+        }));
   const cmds: Cmd[] = [
     ...libraryCmds,
     ...chatCmds,
@@ -386,7 +389,14 @@ export default function NextApp() {
       if (e.id.startsWith("library:"))
         return live
           ? []
-          : [{ id: e.id, title: `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`, icon: "file", pinned: e.pinned }];
+          : [
+              {
+                id: e.id,
+                title: w.source === "next" ? "Workflows" : `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`,
+                icon: "file",
+                pinned: e.pinned,
+              },
+            ];
       if (e.id.startsWith("wf:lib-"))
         return W.docs[e.id.slice(3)]
           ? [{ id: e.id, title: `Workflow · ${libOf(e.id.slice(7))?.name ?? e.id}`, icon: "file", pinned: e.pinned }]
@@ -532,7 +542,7 @@ export default function NextApp() {
             )}
             {tab.startsWith("library:") && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-library">
-                <LibraryPage space={tab.slice(8) as Space} />
+                {w.source === "next" ? <StoreLibraryPage /> : <LibraryPage space={tab.slice(8) as Space} />}
               </div>
             )}
             {tab.startsWith("wf:lib-") && W.docs[tab.slice(3)] && (

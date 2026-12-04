@@ -36,15 +36,17 @@ import type {
 function evidenceOf(w: World, id: string): EvidenceRecord | null {
   const a = w.asks.find((x) => x.id === id);
   if (!a) return null;
-  const k = evKind(a, id);
-  const rec: EvidenceRecord = { decisionId: id };
-  if (k === "pr" || k === "review") Object.assign(rec, { diff: PR_DIFF, tests: [...TESTS], ci: [...CI] });
-  if (k === "merge") Object.assign(rec, { diff: MERGE_DIFF, tests: [...TESTS], ci: [...CI] });
-  if (k === "docs") rec.diff = DOCS_DIFF;
-  if (k === "row" || k === "hd") rec.sheetRows = SHEET;
-  if (k === "plan") rec.planSteps = [...PLAN_STEPS];
-  if (k === "theirpr") rec.findings = FINDINGS;
-  return rec;
+  // the walkthrough's evidence is the same sample content for every ask; the screens show the parts the ask's inputs name
+  const inputs = a.inputs ?? [];
+  return {
+    decisionId: id,
+    diff: a.cat === "docs" ? DOCS_DIFF : inputs.includes("ci") ? MERGE_DIFF : PR_DIFF,
+    tests: TESTS.map((r) => [...r] as [string, string, string]),
+    ci: CI.map((r) => [...r] as [string, string, string]),
+    sheetRows: SHEET,
+    planSteps: [...PLAN_STEPS],
+    findings: FINDINGS,
+  };
 }
 const libraryOf = (): StandIn["library"] => {
   const st = lib.get();

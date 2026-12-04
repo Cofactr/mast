@@ -1,6 +1,7 @@
 import { bridge, transport } from "./bridge";
 import { setDomainStore } from "./domain";
 import { createNextDomain } from "./domain-next";
+import { wf } from "../concepts/next/wf/store";
 import { nextActions } from "./next-actions";
 import { nextApi } from "./engine";
 import type { MastApi } from "./types";
@@ -34,6 +35,10 @@ export async function startNext(): Promise<void> {
   };
   transport.api = api;
   await domain.start();
+  // the workflow views (Graph, Tree, Form, Prose) read the editor's store: keep it in step with the store's workflows
+  const seedWorkflows = () => wf.hydrate(domain.get().standIn.workflows);
+  seedWorkflows();
+  domain.subscribe(seedWorkflows);
   show({ ready: true });
   setInterval(
     () =>
