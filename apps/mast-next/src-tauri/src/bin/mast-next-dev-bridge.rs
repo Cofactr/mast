@@ -35,6 +35,38 @@ async fn artifact_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,
         Err(_)=>StatusCode::BAD_GATEWAY.into_response(),
     }
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct CheckoutRequest {chat_id:String}
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct WorkspacePlanRequest {chat_id:String,message:String}
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct CloseCheckoutRequest {chat_id:String,operation_id:String}
+async fn list_chat_checkouts(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<CheckoutRequest>)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} match bridge.list_chat_checkouts(&input.chat_id).await {Ok(value)=>response(&headers,value),Err(e)=>checkout_error(&headers,serde_json::json!({"error":e.to_string()}))}
+}
+async fn plan_chat_workspace(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<WorkspacePlanRequest>)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} match bridge.plan_chat_workspace(&input.chat_id,&input.message).await {Ok(value)=>response(&headers,value),Err(e)=>checkout_error(&headers,serde_json::json!({"error":e.to_string()}))}
+}
+async fn plan_chat_closeout(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<CheckoutRequest>)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} match bridge.plan_chat_closeout(&input.chat_id).await {Ok(value)=>response(&headers,value),Err(e)=>checkout_error(&headers,serde_json::json!({"error":e.to_string()}))}
+}
+async fn set_chat_checkout(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<bridge::checkouts::SelectCheckout>)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} match bridge.set_chat_checkout(input).await {Ok(value)=>response(&headers,value),Err(error)=>checkout_error(&headers,error)}
+}
+async fn close_chat_checkout(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<CloseCheckoutRequest>)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} match bridge.close_chat_checkout(&input.chat_id,&input.operation_id).await {Ok(value)=>response(&headers,value),Err(error)=>checkout_error(&headers,error)}
+}
+fn checkout_error(headers:&HeaderMap,value:serde_json::Value)->axum::response::Response {let mut reply=response(headers,value);*reply.status_mut()=StatusCode::CONFLICT;reply}
+async fn checkout_events(State(bridge):State<Arc<Bridge>>,Path((chat_id,kind)):Path<(String,bridge::checkouts::CheckoutWatch)>,headers:HeaderMap)->axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.watch_checkout(chat_id,kind).await {
+        Ok(stream)=>{let stream=stream.map(|event|Ok::<_,Infallible>(Event::default().data(event.to_string())));let mut reply=Sse::new(stream).keep_alive(KeepAlive::default()).into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin(&headers).unwrap());reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply},
+        Err(_)=>StatusCode::BAD_GATEWAY.into_response(),
+    }
+}
 async fn workspace_search(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(request):Json<bridge::search::SearchRequest>) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     let stream=stream::once(async move {bridge.workspace_search(request).await}).flat_map(|result| -> futures::stream::BoxStream<'static,Result<Event,Infallible>> {
@@ -203,7 +235,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/workspace/search",post(workspace_search).options(preflight)).route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/action",post(artifact_action).options(preflight)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/retry-errored-turn",post(retry_errored_turn).options(preflight)).route("/interrupted-runs",get(list_interrupted_runs)).route("/interrupted-runs/resume",post(resume_interrupted_run).options(preflight)).route("/interrupted-runs/dismiss",post(dismiss_interrupted_run).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).route("/queue/{id}/events",get(queue_events)).with_state(bridge);
+    let app = Router::new().route("/checkouts/list",post(list_chat_checkouts).options(preflight)).route("/checkouts/plan-workspace",post(plan_chat_workspace).options(preflight)).route("/checkouts/plan-closeout",post(plan_chat_closeout).options(preflight)).route("/checkouts/select",post(set_chat_checkout).options(preflight)).route("/checkouts/close",post(close_chat_checkout).options(preflight)).route("/checkouts/{chat_id}/{kind}/events",get(checkout_events)).route("/workspace/search",post(workspace_search).options(preflight)).route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/action",post(artifact_action).options(preflight)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/retry-errored-turn",post(retry_errored_turn).options(preflight)).route("/interrupted-runs",get(list_interrupted_runs)).route("/interrupted-runs/resume",post(resume_interrupted_run).options(preflight)).route("/interrupted-runs/dismiss",post(dismiss_interrupted_run).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).route("/queue/{id}/events",get(queue_events)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

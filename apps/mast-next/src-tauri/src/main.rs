@@ -113,6 +113,31 @@ async fn item_action(state:State<'_,BridgeState>,command:bridge::actions::ItemCo
     bridge.item_action(command).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
+async fn list_chat_checkouts(state:State<'_,BridgeState>,chat_id:String)->Result<Value,String> {state.bridge().await?.list_chat_checkouts(&chat_id).await.map_err(|e|e.to_string())}
+#[tauri::command]
+async fn plan_chat_workspace(state:State<'_,BridgeState>,chat_id:String,message:String)->Result<Value,String> {state.bridge().await?.plan_chat_workspace(&chat_id,&message).await.map_err(|e|e.to_string())}
+#[tauri::command]
+async fn plan_chat_closeout(state:State<'_,BridgeState>,chat_id:String)->Result<Value,String> {state.bridge().await?.plan_chat_closeout(&chat_id).await.map_err(|e|e.to_string())}
+#[tauri::command]
+async fn set_chat_checkout(state:State<'_,BridgeState>,input:bridge::checkouts::SelectCheckout)->Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;bridge.set_chat_checkout(input).await
+}
+#[tauri::command]
+async fn close_chat_checkout(state:State<'_,BridgeState>,chat_id:String,operation_id:String)->Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;bridge.close_chat_checkout(&chat_id,&operation_id).await
+}
+#[tauri::command]
+async fn watch_checkout<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,chat_id:String,kind:bridge::checkouts::CheckoutWatch)->Result<u64,String> {
+    let bridge=state.bridge().await?;let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
+    let task=tauri::async_runtime::spawn(async move {
+        match bridge.watch_checkout(chat_id,kind).await {
+            Ok(mut stream)=>{while let Some(event)=stream.next().await {if window.emit("mast-checkout",serde_json::json!({"watchId":id,"event":event})).is_err(){return}}},
+            Err(error)=>{let _=window.emit("mast-checkout",serde_json::json!({"watchId":id,"error":error.to_string()}));},
+        }
+        let _=window.emit("mast-checkout",serde_json::json!({"watchId":id,"done":true}));
+    });state.transcripts.lock().await.insert(id,task);Ok(id)
+}
+#[tauri::command]
 async fn watch_workspace_search<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,request:bridge::search::SearchRequest)->Result<u64,String> {
     let bridge=state.bridge().await?;
     let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
@@ -177,7 +202,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_workspace_search,watch_transcript,watch_queue,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,list_chat_checkouts,plan_chat_workspace,plan_chat_closeout,set_chat_checkout,close_chat_checkout,watch_checkout,watch_workspace_search,watch_transcript,watch_queue,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 
