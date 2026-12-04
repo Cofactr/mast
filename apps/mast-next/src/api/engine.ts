@@ -436,6 +436,7 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  respondToInput: (input: import("./generated/bridge/commands").RespondToInput): Promise<NextCommandResult> => nextApi.command({ type: "respondToInput", input }),
   listHarnesses: (): Promise<import("./generated/bridge/commands").HarnessCatalogEntry[]> => tauri()?.core.invoke("next_list_harnesses") ?? nextGet("/next/harnesses"),
   listModels: (harness: string): Promise<import("./generated/bridge/commands").ModelCatalogEntry[]> => tauri()?.core.invoke("next_list_models", { harness }) ?? nextGet(`/next/harnesses/${encodeURIComponent(harness)}/models`),
   getGlobal: (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => tauri()?.core.invoke("next_global") ?? nextGet("/next/global"),

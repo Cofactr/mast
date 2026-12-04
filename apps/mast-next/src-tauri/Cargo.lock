@@ -3553,6 +3553,7 @@ dependencies = [
  "axum",
  "dirs",
  "futures",
+ "mast-doc",
  "mast-harness",
  "mast-next-core",
  "mast-next-runner",

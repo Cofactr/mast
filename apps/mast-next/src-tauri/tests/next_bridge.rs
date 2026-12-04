@@ -6,8 +6,19 @@ use serde_json::json;
 #[derive(Default)]
 struct FakeRuntime {calls:Mutex<Vec<String>>}
 impl Runtime for FakeRuntime {
+    fn respond_to_input<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RespondToInput)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(serde_json::to_string(v).unwrap());Ok(())})}
     fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
     fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+}
+#[tokio::test]
+async fn agent_input_uses_the_guard_and_forwards_answers() {
+    let dir=tempfile::tempdir().unwrap();let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    let input=json!({"chatId":"chat-a","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}],"operationId":"answer-a"});
+    let command:Command=serde_json::from_value(json!({"type":"respondToInput","input":input})).unwrap();
+    assert_eq!(bridge.execute(command.clone()).await.unwrap_err().code,"readOnly");
+    assert!(runtime.calls.lock().unwrap().is_empty());
+    bridge.set_read_only(false).await.unwrap();bridge.execute(command).await.unwrap();
+    let calls=runtime.calls.lock().unwrap();assert_eq!(serde_json::from_str::<serde_json::Value>(&calls[0]).unwrap(),input);
 }
 fn seed(path:&std::path::Path) {
     let mut store=mast_next_core::Store::open(path).unwrap();

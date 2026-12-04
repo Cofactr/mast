@@ -40,6 +40,12 @@ async fn catalog(client:&RpcClient, harness:Option<&str>)->Result<Value,RuntimeE
     let (method,params)=match harness {Some(harness)=>(methods::LIST_MODELS,json!({"harness":harness})),None=>(methods::LIST_HARNESSES,json!({}))};
     client.call(method,params).await.map_err(failure)
 }
+async fn dispatch_command(client:&RpcClient,engine_id:&str,operation_id:&str,command:SessionCommandPayload)->Result<String,RuntimeError> {
+    let command_id=derive_id(operation_id);
+    let reply=client.call(methods::QUEUE_COMMAND,json!({"chatId":engine_id,"commandId":command_id,"command":command})).await.map_err(failure)?;
+    if reply["commandId"].as_str()!=Some(&command_id) {return Err(failure("engine returned an unexpected command id"))}
+    Ok(operation_id.to_owned())
+}
 
 fn validate_directory(path: &Path, protected: &Path) -> Result<(), RuntimeError> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
@@ -331,19 +337,7 @@ impl Runtime for EmbeddedRuntime {
             return Err(failure("operation id is empty"));
         }
         let engine_id = self.lookup(id)?;
-        let command_id = derive_id(operation_id);
-        let reply = self
-            .client
-            .call(
-                methods::QUEUE_COMMAND,
-                json!({"chatId": engine_id, "commandId": command_id, "command": command}),
-            )
-            .await
-            .map_err(failure)?;
-        if reply["commandId"].as_str() != Some(&command_id) {
-            return Err(failure("engine returned an unexpected command id"));
-        }
-        Ok(operation_id.to_owned())
+        dispatch_command(&self.client,&engine_id,operation_id,command).await
     }
 
     async fn command_status(&self,id:&ChatId,command_id:&str)->Result<CommandStatus,RuntimeError> {
@@ -669,6 +663,15 @@ mod send_tests {
         catalog(&client,Some("mock")).await.unwrap();
         let calls=engine.0.lock().unwrap();
         assert_eq!(calls.as_slice(),&[(methods::LIST_HARNESSES.into(),json!({})),(methods::LIST_MODELS.into(),json!({"harness":"mock"}))]);
+    }
+    #[tokio::test]
+    async fn agent_answer_uses_the_composer_command_envelope() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        let command=SessionCommandPayload::RespondInput {request_id:"request-a".into(),answers:vec![mast_proto::UserInputAnswer {question_id:"question-a".into(),labels:vec!["Yes".into()]}]};
+        dispatch_command(&client,"chat-a","operation-a",command).await.unwrap();
+        let calls=engine.0.lock().unwrap();
+        assert_eq!(calls[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"respondInput","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}]}})));
     }
     #[test]
     fn idle_run_forwards_explicit_worktree_branch() {

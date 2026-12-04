@@ -13,6 +13,7 @@ mast-next-core = { path = "../../../crates/next-core" }
 mast-next-runtime = { path = "../../../crates/next-runtime" }
 mast-next-runner = { path = "../../../crates/next-runner" }
 mast-harness = { path = "../../../crates/harness" }
+mast-doc = { path = "../../../crates/doc" }
 mast-proto = { path = "../../../crates/proto" }
 ts-rs = { version = "11", features = ["serde-compat"] }
 serde = { version = "1", features = ["derive"] }

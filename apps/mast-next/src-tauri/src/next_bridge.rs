@@ -14,6 +14,7 @@ type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,Stri
 pub trait Runtime:Send+Sync {
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
     fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
+    fn respond_to_input<'a>(&'a self,_command:&'a RespondToInput)->RuntimeFuture<'a> {Box::pin(async {Err("Agent input is unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
@@ -22,6 +23,18 @@ pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {self.0.list_harnesses().await.map_err(|e|e.to_string())})}
     fn list_models<'a>(&'a self,harness:&'a str)->CatalogFuture<'a> {Box::pin(async move {self.0.list_models(harness).await.map_err(|e|e.to_string())})}
+    // GPUI queues RespondInput in crates/ui/src/composer/question_wizard.rs::wizard_finish.
+    fn respond_to_input<'a>(&'a self,command:&'a RespondToInput)->RuntimeFuture<'a> {Box::pin(async move {
+        let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
+        let mut transcript=self.0.watch_transcript(&id).await.map_err(|e|e.to_string())?;
+        let snapshot=tokio::time::timeout(std::time::Duration::from_secs(5),transcript.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
+        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(snapshot["messages"].clone()).map_err(|e|e.to_string())?;
+        let pending=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::Assistant).and_then(|entry|entry.parts.iter().find_map(|part|match part {mast_doc::MessagePart::Input {request_id,questions,resolved:false,..}=>Some((request_id,questions)),_=>None})).ok_or("The question is no longer available.")?;
+        if pending.0!=&command.request_id{return Err("The question changed. Review it again.".into())}
+        let mut answers:Vec<mast_proto::UserInputAnswer>=command.answers.iter().map(|answer|mast_proto::UserInputAnswer {question_id:answer.question_id.clone(),labels:answer.labels.clone()}).collect();
+        mast_proto::validate_input_answers(pending.1,&mut answers)?;
+        self.0.respond_to_input(&id,&command.operation_id,command.request_id.clone(),answers).await.map(|_|()).map_err(|e|e.to_string())
+    })}
     fn send_message<'a>(&'a self,command:&'a SendMessage)->RuntimeFuture<'a> {Box::pin(async move {
         let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
         let rows=tokio::time::timeout(std::time::Duration::from_secs(10),chats.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
@@ -70,6 +83,12 @@ pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:Stri
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Interrupt {pub chat_id:String,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct InputAnswer {pub question_id:String,pub labels:Vec<String>}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct RespondToInput {pub chat_id:String,pub request_id:String,pub answers:Vec<InputAnswer>,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
@@ -84,7 +103,7 @@ pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Opt
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt)}
+pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -140,7 +159,7 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         policy.require_writable().map_err(refused)?;
-        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id)};
+        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
         if let Command::AnswerAsk(v)=&command {
@@ -157,6 +176,7 @@ impl NextBridge {
             Command::StartRun(v)=>{let run=self.prepare_run(v.run.clone()).map_err(failed)?;self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
+            Command::RespondToInput(v)=>self.runtime.respond_to_input(v).await.map_err(failed)?,
         }
         policy.audit(&json!({"event":"commandCompleted","command":name,"operationId":op})).map_err(failed)?;
         Ok(json!({"status":"done"}))
