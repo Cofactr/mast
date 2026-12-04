@@ -343,4 +343,22 @@ test.describe("contract only", () => {
       .evaluate((e) => getComputedStyle(e).color.match(/\d+/g)!.map(Number));
     expect(rgb[2] - Math.max(rgb[0], rgb[1])).toBeLessThan(20);
   });
+
+  test("a card's chats are labelled by role and age, and Done is a collapsed row at the bottom", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("open-project-depot").click();
+    await expect(
+      page
+        .getByTestId("live-item-DEP-4101")
+        .getByRole("button", { name: /^(Build|Review|Plan|Chat) · \d+ [mhd]$/ })
+        .first(),
+    ).toBeVisible();
+    const done = page.getByTestId("live-show-done");
+    await expect(done).toHaveText(/^Done · \d+ tickets?$/);
+    const y = (await done.boundingBox())!.y;
+    const lastCard = (await page.locator("[data-testid^=live-item-]").last().boundingBox())!;
+    expect(y).toBeGreaterThan(lastCard.y);
+    await done.click();
+    await expect(done).toHaveText("Hide done");
+  });
 });

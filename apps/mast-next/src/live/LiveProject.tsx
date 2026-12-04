@@ -41,7 +41,7 @@ function CardView({ c }: { c: Card }) {
               tabs.open(`chat:${chat.id}`);
             }}
           >
-            {chatLabels(c.chats.map((x) => x.title))[i]}
+            {chatLabels(c.chats.map((x) => ({ title: x.title, at: x.lastActivityAt })))[i]}
           </button>
         ))}
         {link && (
@@ -126,11 +126,6 @@ export function LiveProject({ pid }: { pid: string }) {
               </small>
             </b>
           ))}
-          {doneCount > 0 && !showDone && (
-            <button className="mn-link" data-testid="live-show-done" onClick={() => setShowDone(true)}>
-              Done {doneCount}
-            </button>
-          )}
         </div>
         {sections.map((sec) => (
           <section key={sec.key} className="mn-live-row" style={cols} data-testid={`live-section-${sec.key}`}>
@@ -148,6 +143,13 @@ export function LiveProject({ pid }: { pid: string }) {
             ))}
           </section>
         ))}
+        {doneCount > 0 && (
+          <div className="mn-live-donerow">
+            <button className="mn-link" data-testid="live-show-done" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+              {showDone ? "Hide done" : `Done · ${doneCount} ${doneCount === 1 ? "ticket" : "tickets"}`}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -647,3 +647,13 @@ button.mn-live-card:hover {
 .mn .mn-link.mn-quiet:hover {
   text-decoration: underline;
 }
+.mn-live-cell {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  align-content: start;
+}
+.mn-live-donerow {
+  border-top: 1px solid var(--mn-line, #0000001a);
+  padding: 10px 0;
+  font: 13px var(--font);
+}
