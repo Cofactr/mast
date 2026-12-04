@@ -261,7 +261,19 @@ mod tests {
     fn plans_open_items_from_real_shaped_fixture() {
         let fixture: Value =
             serde_json::from_str(include_str!("../../tests/fixtures/real/fixture.json")).unwrap();
-        let project = &fixture["projects"][0];
+        let project = fixture["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .max_by_key(|project| {
+                fixture["tickets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|ticket| ticket["projectId"] == project["id"])
+                    .count()
+            })
+            .unwrap();
         let project_id = project["id"].as_str().unwrap();
         let mut rows =
             vec![json!({"id":project_id,"kind":"spaces","fields":{"path":project["name"]}})];
@@ -284,6 +296,7 @@ mod tests {
         }
         let registry: Registry = serde_json::from_value(json!({"v":1,"rows":rows})).unwrap();
         let plan = preview_project(&registry, ProjectKind::Space, project_id).unwrap();
+        assert!(!plan.tickets.is_empty());
         assert_eq!(plan.tickets.len(), plan.project.open_count);
         assert!(
             plan.tickets
