@@ -695,3 +695,10 @@ button.mn-live-card:hover {
   max-width: 70ch;
   color: var(--mn-ink);
 }
+/* on the Board only the cells that need you are tiles; the rest is plain grey text */
+.mn .pj-table .cell:not(.pj-need):not(.working) {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--mn-ink-3);
+}

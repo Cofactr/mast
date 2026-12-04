@@ -125,4 +125,19 @@ test.describe("flows", () => {
     expect(await page.locator('[data-testid^="tab-evidence:"]').count()).toBe(1);
     await expect(page.getByTestId(`tab-${id}`)).toBeVisible();
   });
+
+  test("the mock Board tiles only the cells that need you", async ({ page }) => {
+    await open(page);
+    await palette(page, "Project: Depot dashboard");
+    const plain = await page
+      .locator(".pj-table .cell.done")
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(plain).toBe("rgba(0, 0, 0, 0)");
+    const need = await page
+      .locator(".pj-table .cell.pj-need")
+      .first()
+      .evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(need).not.toBe("rgba(0, 0, 0, 0)");
+  });
 });
