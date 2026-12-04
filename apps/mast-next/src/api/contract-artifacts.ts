@@ -41,6 +41,7 @@ export interface ParsedArtifactContent {
   questions: ArtifactQuestion[];
   sheet: { title: string; rows: SheetRow[] } | null;
   plan: ArtifactPlan | null;
+  options: { title: string; question?: string; designWidth?: number; options: { id: string; label: string; path: string; designWidth?: number }[] } | null;
 }
 export interface ArtifactComment {
   id: string;
@@ -62,9 +63,9 @@ export interface ArtifactView {
   kind: string;
   currentRevision: number;
   comments?: ArtifactComment[];
-  answers?: unknown[];
-  decisions?: unknown[];
-  picked?: unknown;
+  answers?: { id: string; answer: string; at: number; by: WorkOutlineActor; revision: number }[];
+  decisions?: { rowId: string; outcome: "decided" | "rejected" | "option"; optionId?: string; label?: string; overrideRecommendation: boolean; note?: string; at: number; revision: number }[];
+  picked?: { optionId: string; label: string; note?: string; at: number; by: WorkOutlineActor; revision: number };
   archivedAt?: number;
 }
 export interface ArtifactsSnapshot {
