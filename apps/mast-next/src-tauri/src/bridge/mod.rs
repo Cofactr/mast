@@ -2,7 +2,7 @@ use mast_rpc::{methods, RpcClient, RpcError};
 use serde_json::Value;
 use std::sync::Arc;
 use mast_rpc::RpcSubscription;
-use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
+use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Device, Session, Space, WorkOutlineSnapshot};
 use tokio::sync::{broadcast, Mutex, RwLock, Semaphore};
 use std::collections::{HashMap, HashSet};
 use futures::{stream, StreamExt};
@@ -20,7 +20,7 @@ pub mod recent;
 // snapshot, transcript, PR and account data to the bridge.
 const ALLOWED_METHODS: &[&str] = &[
     methods::ENGINE_INFO, methods::ENGINE_READY, methods::WATCH_SPACES,
-    methods::WATCH_CHATS, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
+    methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
     methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
     methods::LIST_MANAGED_ACCOUNTS,
     // Session state is the authoritative live source for agent status.
@@ -63,7 +63,7 @@ pub async fn connect_url(url: &str) -> Result<Arc<RpcClient>, RpcError> {
 
 #[derive(Default)]
 struct State {
-    spaces: Vec<Space>, chats: Vec<Chat>, sessions: Vec<Session>,
+    spaces: Vec<Space>, chats: Vec<Chat>, devices: Vec<Device>, sessions: Vec<Session>,
     outlines: HashMap<String, WorkOutlineSnapshot>, accounts: AgentAccountsSnapshot, managed: ManagedAccountsSnapshot,
     recovering: HashSet<String>, offline: bool,
     locator: Option<String>,
@@ -131,7 +131,7 @@ impl Bridge {
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
         let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), title_reads:Arc::new(Semaphore::new(2)), published:Mutex::new(deltas::Published::default()), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
-        for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
+        for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_SESSIONS] {
             let bridge = bridge.clone();
             tokio::spawn(async move {
                 let client = bridge.client.read().await.clone();
@@ -401,6 +401,7 @@ impl Bridge {
                     };
                     for (id,last) in requests {let bridge=self.clone();tokio::spawn(async move {bridge.load_prompt_title(id,last).await;});}
                 },
+                methods::WATCH_DEVICES => if let Ok(devices) = serde_json::from_value::<Vec<Device>>(value) {self.state.write().await.devices=devices;},
                 methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value::<Vec<Session>>(value) {let mut state=self.state.write().await;
                     let events=recent::chat_transitions(&state.sessions,&sessions,&state.chats,&state.outlines.values().cloned().collect::<Vec<_>>(),state.locator.as_deref());
                     state.recent.extend(events);if state.recent.len()>400 {let remove=state.recent.len()-200;state.recent.drain(..remove);}

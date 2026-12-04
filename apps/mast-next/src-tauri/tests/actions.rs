@@ -25,11 +25,39 @@ impl RpcService for FakeEngine {
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.pause_reply.load(Ordering::SeqCst){self.reply_started.notify_one();self.reply_release.notified().await;}return Ok(RpcReply::Value(json!({"state":"started"})))},
             methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));if self.fail_queue.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated lost acknowledgement".into()))}return Ok(RpcReply::Value(json!({"id":id})))},
+            methods::QUEUE_COMMAND=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"commandId":"message-a"})))},
+            methods::UPLOAD_CHUNK=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
+            methods::UPLOAD_COMMIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"path":"/example/image.png"})))},
             methods::WORK_OUTLINE_MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
         };
         Ok(RpcReply::Stream(futures::stream::iter(vec![frame]).chain(futures::stream::pending()).boxed()))
     }
+}
+#[tokio::test]
+async fn attachment_staging_refuses_read_only_and_matches_composer() {
+    let dir=tempfile::tempdir().unwrap();let mut policy=actions::WritePolicy::load(dir.path().to_owned());
+    let engine=Arc::new(FakeEngine::new(false));let client=mast_rpc::memory_client(engine.clone());
+    let attachment=actions::ComposerAttachment {upload_id:"upload-a".into(),file_name:"image.png".into(),data:"YWJj".into()};
+    assert!(actions::upload_composer_attachment(&client,&mut policy,&attachment,Some("device-a")).await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());
+    policy.set_read_only(false).unwrap();
+    assert_eq!(actions::upload_composer_attachment(&client,&mut policy,&attachment,Some("device-a")).await.unwrap(),"/example/image.png");
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::UPLOAD_CHUNK.into(),json!({"uploadId":"upload-a","seq":0,"data":"YWJj","targetDeviceId":"device-a"})),(methods::UPLOAD_COMMIT.into(),json!({"uploadId":"upload-a","fileName":"image.png","targetDeviceId":"device-a"}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("attachmentUploaded"));
+}
+#[tokio::test]
+async fn composer_dispatch_refuses_read_only_and_matches_gpui() {
+    let dir=tempfile::tempdir().unwrap();let mut policy=actions::WritePolicy::load(dir.path().to_owned());
+    let engine=Arc::new(FakeEngine::new(false));let client=mast_rpc::memory_client(engine.clone());
+    let send=|busy| actions::ComposerSend {chat_id:"c".into(),message_id:"message-a".into(),text:"Hello".into(),attachments:vec![],transfers:vec![],busy,clean_queue_attachment_text:true,request:mast_proto::RunRequest {prompt:"Hello".into(),harness:Some(mast_proto::HarnessId::Codex),model:Some("model-a".into()),reasoning:None,model_options:Default::default(),cwd:"/example".into(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None}};
+    assert!(actions::dispatch_composer_send(&client,&mut policy,send(false)).await.unwrap_err().contains("read-only"));
+    assert!(engine.writes.lock().unwrap().is_empty());policy.set_read_only(false).unwrap();
+    assert_eq!(actions::dispatch_composer_send(&client,&mut policy,send(false)).await.unwrap(),"sent");
+    assert_eq!(actions::dispatch_composer_send(&client,&mut policy,send(true)).await.unwrap(),"queued");
+    let writes=engine.writes.lock().unwrap();
+    assert_eq!(writes[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})));
+    assert_eq!(writes[1],(methods::QUEUE_MESSAGE.into(),json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})));
 }
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await

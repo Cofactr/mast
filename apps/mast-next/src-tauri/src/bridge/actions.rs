@@ -5,15 +5,145 @@ use mast_proto::{ResolveUserActionRequestParams, UserActionRequestView, WorkOutl
 use mast_proto::work_outline_user_actions::UserActionKind;
 use sha2::{Digest,Sha256};
 
-/// The only permitted write intents. Neither variant accepts an RPC name or JSON payload.
+#[derive(Debug,Clone,serde::Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct AttachmentTransfer { pub upload_id:String, pub file_name:String }
+
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct ComposerAttachment { pub upload_id:String, pub file_name:String, pub data:String }
+
+/// Uploads follow the composer's bounded, three-chunk window and retry policy
+/// (crates/ui/src/attachments.rs `upload_attachment`). The caller holds the
+/// policy's cross-process lock throughout staging and dispatch.
+pub async fn upload_composer_attachment(client:&mast_rpc::RpcClient, policy:&mut WritePolicy, attachment:&ComposerAttachment, target:Option<&str>) -> Result<String,String> {
+    use futures::{stream,TryStreamExt};
+    policy.require_writable().map_err(str::to_owned)?;
+    let (chunks,commit)=attachment_upload_payloads(&attachment.upload_id,&attachment.file_name,&attachment.data,target)?;
+    policy.audit(&json!({"event":"attachmentUploadAttempt","uploadId":attachment.upload_id,"fileName":attachment.file_name})).map_err(|e|e.to_string())?;
+    let deadline=Duration::from_secs((120+15*chunks.len() as u64).min(900));
+    let upload=async {
+        stream::iter(chunks.into_iter().enumerate().map(Ok::<_,String>)).try_for_each_concurrent(3,|(seq,params)| async move {
+            let timeout=Duration::from_secs(if seq<3 {90} else {30});
+            for attempt in 0..3_u64 {
+                let result=tokio::time::timeout(timeout,client.call(write_method(WriteOperation::UploadChunk,false),params.clone())).await;
+                match result {
+                    Ok(Ok(_))=>return Ok(()),
+                    error if attempt==2=>return Err(format!("Attachment upload failed: {error:?}")),
+                    _=>tokio::time::sleep(Duration::from_millis(50*(attempt+1)*(seq as u64+1))).await,
+                }
+            }
+            unreachable!()
+        }).await?;
+        let result=tokio::time::timeout(Duration::from_secs(150),client.call(write_method(WriteOperation::UploadCommit,false),commit)).await.map_err(|_|"Attachment upload commit timed out.".to_string())?.map_err(|e|e.to_string())?;
+        result.get("path").and_then(serde_json::Value::as_str).map(str::to_owned).ok_or_else(||"Attachment upload commit returned no path.".to_string())
+    };
+    let path=tokio::time::timeout(deadline,upload).await.map_err(|_|"Attachment upload timed out.".to_string())??;
+    policy.audit(&json!({"event":"attachmentUploaded","uploadId":attachment.upload_id})).map_err(|e|format!("Attachment was uploaded but audit failed: {e}"))?;
+    Ok(path)
+}
+
+/// GPUI gates pending attachment refs on both participating device versions
+/// (crates/ui/src/composer/send.rs `prepare_send`).
+pub fn queued_attachment_version(version:Option<&str>) -> bool {
+    version.and_then(mast_proto::version_triple).is_some_and(|version|version >= (0,2,12))
+}
+
+pub struct ComposerTransport { pub queue:bool, pub clean_queue_attachment_text:bool, pub queued_attachments:bool, pub target_device_id:Option<String> }
+
+/// Capability and version gates mirror crates/ui/src/composer/send.rs
+/// `prepare_send`; unknown remote hosts fall back to the legacy upload path.
+pub fn composer_transport(info:&mast_proto::EngineInfo, devices:&[mast_proto::Device], chat:&mast_proto::Chat, busy:bool, has_attachments:bool) -> Result<ComposerTransport,String> {
+    use mast_proto::capabilities as c;
+    let host=devices.iter().find(|device|device.id==chat.device_id);
+    let host_supports=|capability:&str| if chat.device_id==info.device_id {info.supports(capability)} else {host.is_some_and(|device|device.supports(capability))};
+    let queue_capability=if has_attachments {c::MESSAGE_QUEUE_ATTACHMENTS_V1} else {c::MESSAGE_QUEUE_V1};
+    if busy && (!info.supports(queue_capability) || !host_supports(queue_capability)) {return Err("Update the chat's engine to queue messages during a response.".into())}
+    let clean_queue_attachment_text=!has_attachments || (info.supports(c::MESSAGE_QUEUE_CLEAN_ATTACHMENT_TEXT_V1) && host_supports(c::MESSAGE_QUEUE_CLEAN_ATTACHMENT_TEXT_V1));
+    let remote=chat.device_id!=info.device_id;
+    let local_version=devices.iter().find(|device|device.id==info.device_id).and_then(|device|device.version.as_deref());
+    let host_version=host.and_then(|device|device.version.as_deref());
+    let queued_attachments=!busy && has_attachments && queued_attachment_version(local_version) && (!remote || queued_attachment_version(host_version));
+    Ok(ComposerTransport {queue:busy,clean_queue_attachment_text,queued_attachments,target_device_id:Some(chat.device_id.clone())})
+}
+
+/// The composer's upload chunks and commit, before dispatch. See
+/// crates/ui/src/attachments.rs `upload_attachment`.
+pub fn attachment_upload_payloads(upload_id:&str, file_name:&str, encoded:&str, target_device_id:Option<&str>) -> Result<(Vec<serde_json::Value>,serde_json::Value),String> {
+    const CHUNK_SIZE:usize=680_000;
+    if encoded.len()>32*1024*1024 || !encoded.is_ascii() || encoded.bytes().any(|b| !b.is_ascii_alphanumeric() && !b"+/=".contains(&b)) {return Err("Invalid attachment data.".into())}
+    if upload_id.is_empty() || file_name.is_empty() {return Err("Invalid attachment identity.".into())}
+    let mut chunks=Vec::new();
+    for (seq,chunk) in encoded.as_bytes().chunks(CHUNK_SIZE).enumerate() {
+        let mut params=json!({"uploadId":upload_id,"seq":seq,"data":std::str::from_utf8(chunk).expect("ASCII checked")});
+        if let Some(target)=target_device_id {params["targetDeviceId"]=json!(target);}
+        chunks.push(params);
+    }
+    if chunks.is_empty() {
+        let mut params=json!({"uploadId":upload_id,"seq":0,"data":""});
+        if let Some(target)=target_device_id {params["targetDeviceId"]=json!(target);}
+        chunks.push(params);
+    }
+    let mut commit=json!({"uploadId":upload_id,"fileName":file_name});
+    if let Some(target)=target_device_id {commit["targetDeviceId"]=json!(target);}
+    Ok((chunks,commit))
+}
+
+/// Mirrors `with_attachments` in crates/ui/src/attachments.rs.
+pub fn composer_attachment_text(text:&str, paths:&[String]) -> String {
+    if paths.is_empty() {return text.to_owned()}
+    let body=if text.is_empty() {"See the attached image(s)."} else {text};
+    let references=paths.iter().map(|path|format!("- {path}")).collect::<Vec<_>>().join("\n");
+    format!("{body}\n\nAttached images (local files — open them to view):\n{references}")
+}
+
+/// Construct the composer's wire payload after attachments have been staged.
+/// See crates/ui/src/composer/send.rs `queue_send`.
+pub fn composer_payload(chat_id:&str, message_id:&str, text:&str, attachments:&[String], request:mast_proto::RunRequest, transfers:Vec<AttachmentTransfer>, busy:bool, clean_queue_attachment_text:bool) -> Result<(&'static str,serde_json::Value),serde_json::Error> {
+    if busy {
+        let text=if !clean_queue_attachment_text {request.prompt.as_str()} else if text.trim().is_empty() && !attachments.is_empty() {"See the attached image(s)."} else {text};
+        Ok((write_method(WriteOperation::SendMessage,true),json!({"chatId":chat_id,"messageId":message_id,"text":text,"attachments":attachments,"holdForTurnEnd":true})))
+    } else {
+        let command=mast_doc::SessionCommandPayload::Run {request,message_id:message_id.to_owned()};
+        let mut params=json!({"chatId":chat_id,"command":serde_json::to_value(command)?,"commandId":message_id});
+        if !transfers.is_empty() {params["transfers"]=json!(transfers);}
+        Ok((write_method(WriteOperation::SendMessage,false),params))
+    }
+}
+
+/// Prepared only after the caller resolves the chat's run configuration and
+/// stages attachments. The dispatch matches crates/ui/src/composer/send.rs
+/// `queue_send`; callers retain `message_id` for retries.
+pub struct ComposerSend {
+    pub chat_id:String, pub message_id:String, pub text:String,
+    pub attachments:Vec<String>, pub request:mast_proto::RunRequest,
+    pub transfers:Vec<AttachmentTransfer>, pub busy:bool, pub clean_queue_attachment_text:bool,
+}
+
+pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut WritePolicy,send:ComposerSend) -> Result<&'static str,String> {
+    policy.require_writable().map_err(str::to_owned)?;
+    if send.chat_id.is_empty() || send.message_id.is_empty() {return Err("Invalid chat or message ID.".into())}
+    let (method,params)=composer_payload(&send.chat_id,&send.message_id,&send.text,&send.attachments,send.request,send.transfers,send.busy,send.clean_queue_attachment_text).map_err(|e|e.to_string())?;
+    policy.audit(&json!({"event":"messageSendAttempt","chatId":send.chat_id,"messageId":send.message_id,"queued":send.busy})).map_err(|e|e.to_string())?;
+    let reply=if send.busy {client.call(method,params).await.map_err(|e|e.to_string())?} else {tokio::time::timeout(Duration::from_secs(30),client.call(method,params)).await.map_err(|_|"Send timed out.".to_string())?.map_err(|e|e.to_string())?};
+    if send.busy && reply.get("id").and_then(serde_json::Value::as_str).is_none_or(str::is_empty) {return Err("Send failed: queue did not return an id".into())}
+    policy.audit(&json!({"event":"messageSent","chatId":send.chat_id,"messageId":send.message_id,"queued":send.busy})).map_err(|e|format!("Message was sent but audit failed: {e}"))?;
+    Ok(if send.busy {"queued"} else {"sent"})
+}
+
+/// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
         WriteOperation::DeliverReply if busy => mast_rpc::methods::QUEUE_MESSAGE,
         WriteOperation::DeliverReply => mast_rpc::methods::CONTINUE_CHAT_FOR_WORK_ITEM,
         WriteOperation::ResolveRequest => mast_rpc::methods::WORK_OUTLINE_MUTATE,
+        WriteOperation::SendMessage if busy => mast_rpc::methods::QUEUE_MESSAGE,
+        WriteOperation::SendMessage => mast_rpc::methods::QUEUE_COMMAND,
+        WriteOperation::UploadChunk => mast_rpc::methods::UPLOAD_CHUNK,
+        WriteOperation::UploadCommit => mast_rpc::methods::UPLOAD_COMMIT,
     }
 }
 
@@ -179,6 +309,59 @@ impl WritePolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn composer_wire_payload_matches_send_path() {
+        let request=mast_proto::RunRequest {prompt:"Hello".into(),harness:Some(mast_proto::HarnessId::Codex),model:Some("model-a".into()),reasoning:None,model_options:Default::default(),cwd:"/example".into(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None};
+        let (method,params)=composer_payload("chat-a","message-a","Hello",&[],request.clone(),vec![],false,true).unwrap();
+        assert_eq!(method,mast_rpc::methods::QUEUE_COMMAND);
+        assert_eq!(params,json!({"chatId":"chat-a","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}}));
+        let (method,params)=composer_payload("chat-a","message-a","Hello",&[],request,vec![],true,true).unwrap();
+        assert_eq!(method,mast_rpc::methods::QUEUE_MESSAGE);
+        assert_eq!(params,json!({"chatId":"chat-a","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true}));
+    }
+    #[test]
+    fn composer_attachment_transport_matches_gpui() {
+        let paths=vec!["pending://upload-a/image.png".to_owned()];
+        assert_eq!(composer_attachment_text("",&paths),"See the attached image(s).\n\nAttached images (local files — open them to view):\n- pending://upload-a/image.png");
+        assert_eq!(composer_attachment_text("Look",&paths),"Look\n\nAttached images (local files — open them to view):\n- pending://upload-a/image.png");
+        assert_eq!(composer_attachment_text("Look",&[]),"Look");
+        let request=mast_proto::RunRequest {prompt:composer_attachment_text("Look",&paths),harness:Some(mast_proto::HarnessId::Codex),model:Some("model-a".into()),reasoning:None,model_options:Default::default(),cwd:"/example".into(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:paths.clone(),worktree:None,instructions:None};
+        let (_,queued)=composer_payload("chat-a","message-a","Look",&paths,request.clone(),vec![],true,true).unwrap();
+        assert_eq!(queued,json!({"chatId":"chat-a","messageId":"message-a","text":"Look","attachments":paths,"holdForTurnEnd":true}));
+        let (_,legacy)=composer_payload("chat-a","message-a","Look",&paths,request.clone(),vec![],true,false).unwrap();
+        assert_eq!(legacy["text"],request.prompt);
+        let (_,run)=composer_payload("chat-a","message-a","Look",&paths,request,vec![AttachmentTransfer {upload_id:"upload-a".into(),file_name:"image.png".into()}],false,true).unwrap();
+        assert_eq!(run["transfers"],json!([{"uploadId":"upload-a","fileName":"image.png"}]));
+        assert_eq!(run["command"]["request"]["attachments"],json!(paths));
+    }
+    #[test]
+    fn attachment_upload_payloads_match_gpui() {
+        let (chunks,commit)=attachment_upload_payloads("upload-a","image.png","YWJj",Some("device-a")).unwrap();
+        assert_eq!(chunks,vec![json!({"uploadId":"upload-a","seq":0,"data":"YWJj","targetDeviceId":"device-a"})]);
+        assert_eq!(commit,json!({"uploadId":"upload-a","fileName":"image.png","targetDeviceId":"device-a"}));
+        let (chunks,commit)=attachment_upload_payloads("upload-a","image.png","",None).unwrap();
+        assert_eq!(chunks,vec![json!({"uploadId":"upload-a","seq":0,"data":""})]);
+        assert_eq!(commit,json!({"uploadId":"upload-a","fileName":"image.png"}));
+        let (chunks,_)=attachment_upload_payloads("upload-a","image.png",&"A".repeat(680_004),None).unwrap();
+        assert_eq!(chunks.len(),2);assert_eq!(chunks[1]["seq"],1);assert_eq!(chunks[1]["data"],"AAAA");
+    }
+    #[test]
+    fn queued_attachment_version_requires_supported_device() {
+        assert!(!queued_attachment_version(None));
+        assert!(!queued_attachment_version(Some("0.2.11")));
+        assert!(queued_attachment_version(Some("0.2.12")));
+        assert!(queued_attachment_version(Some("0.3.0")));
+    }
+    #[test]
+    fn composer_transport_checks_local_and_host_capabilities() {
+        let info:mast_proto::EngineInfo=serde_json::from_value(json!({"deviceId":"local","workspaceScope":"local","capabilities":["message-queue-v1","message-queue-attachments-v1","message-queue-clean-attachment-text-v1"]})).unwrap();
+        let chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat-a","deviceId":"remote","title":null,"archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
+        let devices:Vec<mast_proto::Device>=serde_json::from_value(json!([{"id":"local","name":"Local","platform":"test","lastSeenAt":null,"version":"0.2.12"},{"id":"remote","name":"Remote","platform":"test","lastSeenAt":null,"version":"0.2.12","capabilities":["message-queue-v1","message-queue-attachments-v1"]}])).unwrap();
+        let queued=composer_transport(&info,&devices,&chat,true,true).unwrap();assert!(queued.queue);assert!(!queued.clean_queue_attachment_text);assert!(!queued.queued_attachments);
+        let idle=composer_transport(&info,&devices,&chat,false,true).unwrap();assert!(idle.queued_attachments);assert_eq!(idle.target_device_id.as_deref(),Some("remote"));
+        assert!(composer_transport(&info,&devices[..1],&chat,true,true).is_err());
+        assert!(!composer_transport(&info,&devices[..1],&chat,false,true).unwrap().queued_attachments);
+    }
     #[test]
     fn defaults_to_read_only_and_persists_changes() {
         let dir=tempfile::tempdir().unwrap();
