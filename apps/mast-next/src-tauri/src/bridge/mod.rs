@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use futures::{stream, StreamExt};
 
 pub mod mapping;
+mod workflow;
 pub mod contract;
 pub mod links;
 pub mod actions;
@@ -151,7 +152,7 @@ impl Bridge {
         let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
-        mapping::apply_workflows(&mut snapshot, &state.workflow_frames);
+        workflow::apply_workflows(&mut snapshot, &state.workflow_frames);
         if let Some(decisions)=snapshot["decisions"].as_array_mut() {for decision in decisions {
             if let Some(id)=decision["id"].as_str() && let Some(revision)=state.request_revisions.values().find_map(|r|r.get(id)) {
                 decision["revision"]=serde_json::json!(format!("{}:{revision}",decision["revision"].as_str().unwrap_or_default()));
