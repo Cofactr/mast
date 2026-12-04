@@ -173,6 +173,21 @@ fn rejects_unknown_values_and_duplicate_edges() {
 fn loop_exits_and_body_entries_are_reachable() {
     let mut d = fixture("issues");
     assert!(validate(&d).is_empty(), "{:?}", validate(&d));
+    let mut cyclic_exit = d.clone();
+    cyclic_exit
+        .edges
+        .iter_mut()
+        .find(|e| e.from == "ci" && e.on == "failed")
+        .unwrap()
+        .loop_rule
+        .as_mut()
+        .unwrap()
+        .on_cap = Some("build".into());
+    assert!(
+        validate(&cyclic_exit)
+            .iter()
+            .any(|p| p.code == "uncapped_cycle")
+    );
     d.edges
         .iter_mut()
         .find(|e| e.from == "ci" && e.on == "failed")

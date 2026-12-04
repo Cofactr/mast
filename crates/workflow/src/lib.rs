@@ -316,10 +316,8 @@ fn next<'a>(definition: &'a Definition, id: &'a str, include_loops: bool) -> Vec
         {
             result.push(edge.to.as_str());
         }
-        if include_loops {
-            if let Some(to) = edge.loop_rule.as_ref().and_then(|r| r.on_cap.as_deref()) {
-                result.push(to);
-            }
+        if let Some(to) = edge.loop_rule.as_ref().and_then(|r| r.on_cap.as_deref()) {
+            result.push(to);
         }
     }
     if let Some(body) = definition.nodes.get(id).and_then(|n| n.body.as_ref()) {
@@ -500,7 +498,7 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
                 }
             }
         }
-        if node.kind == "review"
+        if (node.kind == "review" || (node.kind == "gate" && node.tp.as_deref() == Some("review")))
             && d.nodes.values().any(|n| n.makes.as_deref() == Some("pr"))
             && review_position(d, id) == ReviewPosition::Ambiguous
         {
@@ -565,6 +563,13 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             }
         }
         if let Some(rule) = &edge.loop_rule {
+            if rule.open == Some(true) && (rule.cap.is_some() || rule.on_cap.is_some()) {
+                problems.push(problem(
+                    "invalid_loop",
+                    Some(&edge.from),
+                    "An open loop cannot also have a cap or a cap exit.".into(),
+                ));
+            }
             if rule.open != Some(true)
                 && (rule.cap.is_none_or(|c| c == 0)
                     || rule

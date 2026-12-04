@@ -33,6 +33,7 @@ export function reviewPosition(d: Definition, id: string): 'beforePr' | 'afterPr
       const hasPr = prior || node.makes === 'pr', key = `${current}\0${hasPr}`;
       if (seen.has(key)) continue; seen.add(key);
       const children = d.edges.filter(e => e.from === current && !(e.loop?.open || (e.loop?.cap ?? 0) > 0)).map(e => e.to);
+      for (const edge of d.edges) if (edge.from === current && edge.loop?.onCap !== undefined) children.push(edge.loop.onCap);
       if (node.body) children.push(node.body.entry);
       if (current === stop || (stop === undefined && children.length === 0)) { if (hasPr) withPr = true; else withoutPr = true; }
       else for (const child of children) stack.push([child, hasPr]);
