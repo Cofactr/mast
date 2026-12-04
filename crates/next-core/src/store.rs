@@ -381,7 +381,26 @@ impl Store {
             {
                 return Err(Error::Invalid("invalid run".into()));
             }
-            s.runs.insert(run.id.clone(), run.clone());
+            let mut stored_run = run.clone();
+            if let Some(parent_id) = &run.parent_run_id {
+                let parent = s
+                    .runs
+                    .get(parent_id)
+                    .ok_or_else(|| Error::Invalid("parent run not found".into()))?;
+                if parent.project_id != run.project_id
+                    || parent.workflow_version_id != run.workflow_version_id
+                    || run
+                        .default_chat_config
+                        .as_ref()
+                        .is_some_and(|config| Some(config) != parent.default_chat_config.as_ref())
+                {
+                    return Err(Error::Invalid(
+                        "invalid parent run or chat configuration".into(),
+                    ));
+                }
+                stored_run.default_chat_config = parent.default_chat_config.clone();
+            }
+            s.runs.insert(run.id.clone(), stored_run);
             Ok(run.project_id.clone())
         })
     }
@@ -640,6 +659,7 @@ impl State {
             .get(&updated.id)
             .ok_or_else(|| Error::Invalid("run not found".into()))?;
         if previous.generation != expected
+            || previous.default_chat_config != updated.default_chat_config
             || previous
                 .checkout
                 .as_ref()
@@ -714,12 +734,17 @@ impl State {
                         || old.workflow_version_id != child.workflow_version_id
                         || old.parent_run_id != child.parent_run_id
                         || old.parent_execution_id != child.parent_execution_id
+                        || old.default_chat_config != updated.default_chat_config
                 })
                 || child.parent_run_id.as_deref() != Some(&updated.id)
                 || child.project_id != project_id
                 || child.workflow_version_id != updated.workflow_version_id
                 || child.generation != 0
                 || child.checkout.is_some()
+                || child
+                    .default_chat_config
+                    .as_ref()
+                    .is_some_and(|config| Some(config) != updated.default_chat_config.as_ref())
                 || child.ticket_id.as_ref().is_some_and(|id| {
                     self.tickets
                         .get(id)
@@ -841,9 +866,11 @@ impl State {
                 .or_insert_with(|| ask.clone());
         }
         for child in &transition.child_runs {
-            self.runs
-                .entry(child.id.clone())
-                .or_insert_with(|| child.clone());
+            self.runs.entry(child.id.clone()).or_insert_with(|| {
+                let mut stored_child = child.clone();
+                stored_child.default_chat_config = updated.default_chat_config.clone();
+                stored_child
+            });
         }
         for ticket in &transition.tickets {
             self.tickets.insert(ticket.id.clone(), ticket.clone());

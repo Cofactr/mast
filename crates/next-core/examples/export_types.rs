@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TicketDependency,
         Run,
         RunCheckout,
+        ChatConfig,
         RunState,
         NodeExecution,
         NodeState,

@@ -138,6 +138,9 @@ pub struct Run {
     pub current_node: Option<String>,
     #[serde(default)]
     #[ts(optional = nullable)]
+    pub default_chat_config: Option<ChatConfig>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
     pub checkout: Option<RunCheckout>,
     #[serde(default)]
     pub cwd: Option<String>,
@@ -158,6 +161,18 @@ pub struct Run {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub panels: Vec<RunPanel>,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatConfig {
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub reasoning: Option<String>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub model_options: BTreeMap<String, serde_json::Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

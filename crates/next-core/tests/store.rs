@@ -262,6 +262,7 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: None,
+        default_chat_config: None,
         checkout: None,
         cwd: None,
         parent_run_id: None,
@@ -442,6 +443,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: Some("ask-pr".into()),
+        default_chat_config: None,
         checkout: None,
         cwd: Some("/workspace".into()),
         parent_run_id: None,
@@ -607,6 +609,7 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
         title: "Run".into(),
         state: RunState::Waiting,
         current_node: Some("ask-pr".into()),
+        default_chat_config: None,
         checkout: None,
         cwd: Some("/workspace".into()),
         parent_run_id: None,
@@ -744,6 +747,7 @@ fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: None,
+        default_chat_config: None,
         checkout: None,
         cwd: Some("/project".into()),
         parent_run_id: None,
@@ -847,6 +851,7 @@ fn runner_transition_upserts_review_and_evidence_atomically() {
         title: "Review".into(),
         state: RunState::Running,
         current_node: None,
+        default_chat_config: None,
         checkout: None,
         cwd: None,
         parent_run_id: None,
@@ -966,6 +971,7 @@ fn execution_checkout_base_is_set_once_across_restart() {
         title: "Build".into(),
         state: RunState::Running,
         current_node: None,
+        default_chat_config: None,
         checkout: None,
         cwd: None,
         parent_run_id: None,
@@ -1043,4 +1049,108 @@ fn execution_checkout_base_is_set_once_across_restart() {
         .unwrap();
     assert_eq!(snapshot.executions[0].checkout_base.as_deref(), Some("abc"));
     assert_eq!(snapshot.run.generation, 1);
+}
+
+#[test]
+fn run_chat_defaults_are_immutable_and_inherited_by_children() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let config = ChatConfig {
+        harness: Some("codex".into()),
+        model: Some("model".into()),
+        reasoning: Some("high".into()),
+        model_options: [("temperature".into(), serde_json::json!(0.2))].into(),
+    };
+    let parent = Run {
+        id: "parent".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        workflow_version_id: "v1".into(),
+        title: "Project".into(),
+        state: RunState::Running,
+        current_node: None,
+        default_chat_config: Some(config.clone()),
+        checkout: None,
+        cwd: None,
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    store.start_run("config-start", parent.clone()).unwrap();
+    let mut child = parent.clone();
+    child.id = "child".into();
+    child.parent_run_id = Some(parent.id.clone());
+    child.default_chat_config = None;
+    let mut updated = parent.clone();
+    updated.generation = 1;
+    let mut transition = RunnerTransition {
+        run: updated,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![child.clone()],
+        chats: vec![],
+        tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
+    };
+    let mut invalid = transition.clone();
+    invalid.child_runs[0].default_chat_config = Some(ChatConfig::default());
+    assert!(
+        store
+            .apply_runner_transition("config-invalid-child", 0, invalid)
+            .is_err()
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("config-child", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("config-child", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    assert_eq!(
+        store
+            .runner_snapshot("child")
+            .unwrap()
+            .run
+            .default_chat_config,
+        Some(config.clone())
+    );
+    transition.run.generation = 2;
+    transition.run.default_chat_config = None;
+    transition.child_runs.clear();
+    assert_eq!(
+        store
+            .apply_runner_transition("config-change", 1, transition)
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    child.id = "direct-child".into();
+    store.start_run("config-direct-child", child).unwrap();
+    drop(store);
+    let reopened = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        reopened
+            .runner_snapshot("parent")
+            .unwrap()
+            .run
+            .default_chat_config,
+        Some(config.clone())
+    );
+    assert_eq!(
+        reopened
+            .runner_snapshot("direct-child")
+            .unwrap()
+            .run
+            .default_chat_config,
+        Some(config)
+    );
 }
