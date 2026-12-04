@@ -1,3 +1,4 @@
+import type { CheckoutList, CheckoutWatch, CheckoutEvent, WorkspacePlan, CloseoutPlan, SelectCheckout, CloseCheckoutResult } from "./contract-checkouts";
 import type { WorkspaceSearchRequest, WorkspaceSearchEvent } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
 import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
@@ -92,7 +93,45 @@ function watchWorkspaceSearch(request: WorkspaceSearchRequest, onEvent: (event: 
   }, delay);
   return () => { stopped = true; window.clearTimeout(timer); controller.abort(); unlisten?.(); if (watchId !== undefined) void tauri()?.core.invoke("stop_transcript", { watchId }); };
 }
+function watchCheckout(chatId: string, kind: CheckoutWatch, onEvent: (event: CheckoutEvent) => void, onError: (message: string) => void): () => void {
+  const native = tauri();
+  if (native) {
+    let disposed = false; let watchId: number | undefined; let unlisten: (() => void) | undefined;
+    type Payload = { watchId: number; event?: CheckoutEvent; error?: string; done?: boolean };
+    const pending: Payload[] = [];
+    const receive = (payload: Payload) => {
+      if (watchId === undefined) { pending.push(payload); return; }
+      if (disposed || payload.watchId !== watchId) return;
+      if (payload.event) onEvent(payload.event);
+      if (payload.error) onError(payload.error);
+      if (payload.done) { unlisten?.(); void native.core.invoke("stop_transcript", { watchId }); }
+    };
+    void native.event.listen<Payload>("mast-checkout", event => receive(event.payload)).then(async stop => {
+      if (disposed) { stop(); return; }
+      unlisten = stop; watchId = await native.core.invoke<number>("watch_checkout", { chatId, kind });
+      if (disposed) { stop(); await native.core.invoke("stop_transcript", { watchId }); return; }
+      for (const item of pending) receive(item);
+    }).catch((error: unknown) => { unlisten?.(); if (!disposed) onError(String(error)); });
+    return () => { disposed = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("stop_transcript", { watchId }); };
+  }
+  const events = new EventSource(`${base}/checkouts/${encodeURIComponent(chatId)}/${encodeURIComponent(kind)}/events`);
+  events.onmessage = event => onEvent(JSON.parse(event.data) as CheckoutEvent);
+  events.onerror = () => onError("Checkout stream interrupted.");
+  return () => events.close();
+}
+async function checkoutWrite<T>(command: string, path: string, payload: Record<string, unknown>, nativeArgs: Record<string, unknown>): Promise<T> {
+  const native = tauri();
+  if (native) return native.core.invoke<T>(command, nativeArgs);
+  const response = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const value = await response.json(); if (!response.ok) throw value as ActionFailure; return value as T;
+}
 export const engineApi = {
+  listChatCheckouts: (chatId: string): Promise<CheckoutList> => tauri()?.core.invoke("list_chat_checkouts", { chatId }) ?? read("/checkouts/list", { chatId }),
+  planChatWorkspace: (chatId: string, message: string): Promise<WorkspacePlan> => tauri()?.core.invoke("plan_chat_workspace", { chatId, message }) ?? read("/checkouts/plan-workspace", { chatId, message }),
+  planChatCloseout: (chatId: string): Promise<CloseoutPlan> => tauri()?.core.invoke("plan_chat_closeout", { chatId }) ?? read("/checkouts/plan-closeout", { chatId }),
+  setChatCheckout: (input: SelectCheckout): Promise<unknown> => checkoutWrite("set_chat_checkout", "/checkouts/select", { ...input }, { input }),
+  closeChatCheckout: (chatId: string, operationId: string): Promise<CloseCheckoutResult> => checkoutWrite("close_chat_checkout", "/checkouts/close", { chatId, operationId }, { chatId, operationId }),
+  watchCheckout,
   watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void {
     const native = tauri();
     if (native) {
