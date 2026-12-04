@@ -6061,6 +6061,11 @@ impl DocHost {
             && crate::workspace_host::linked_worktree_root(std::path::Path::new(&cwd)).as_deref()
                 == Some(spec.repo_path.as_str())
         {
+            if let Some(expected) = spec.branch.as_deref() {
+                let repos = self.inner.repos.get().ok_or_else(|| EngineError::Other("repos engine not wired".into()))?;
+                let actual = repos.current_branch(std::path::Path::new(&cwd)).await?;
+                if actual != expected {return Err(EngineError::Other("Chat worktree is on a different branch".into()))}
+            }
             tracing::info!(chat = %chat_id, cwd = %cwd, "worktree spec: reusing the chat's existing worktree");
             return Ok((cwd, None));
         }
@@ -6070,7 +6075,7 @@ impl DocHost {
             .get()
             .ok_or_else(|| EngineError::Other("repos engine not wired".into()))?;
         let worktree = repos
-            .create_worktree(std::path::Path::new(&spec.repo_path), &spec.base)
+            .create_worktree_with_branch(std::path::Path::new(&spec.repo_path), &spec.base, spec.branch.as_deref())
             .await?;
         tracing::info!(
             chat = %chat_id,

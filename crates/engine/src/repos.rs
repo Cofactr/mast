@@ -771,6 +771,54 @@ impl Repos {
         })
     }
 
+    /// Create or resume a worktree on an explicitly named branch. The path is
+    /// deterministic for a repo and branch so an interrupted request can retry.
+    pub async fn create_worktree_with_branch(
+        &self,
+        repo_path: &Path,
+        base_ref: &str,
+        requested_branch: Option<&str>,
+    ) -> Result<Worktree, EngineError> {
+        let Some(branch) = requested_branch else {
+            return self.create_worktree(repo_path, base_ref).await;
+        };
+        if branch.is_empty() || branch.starts_with('-') {
+            return Err(EngineError::Other("Invalid worktree branch name".into()));
+        }
+        let validated = self.git(&["check-ref-format", "--branch", branch], Some(repo_path)).await
+            .map_err(|_| EngineError::Other("Invalid worktree branch name".into()))?;
+        if validated.trim() != branch {
+            return Err(EngineError::Other("Invalid worktree branch name".into()));
+        }
+        let repo_name=repo_path.file_name().map(|name|name.to_string_lossy().to_string()).unwrap_or_else(||"repo".into());
+        let mut hasher=Sha256::new();
+        hasher.update(repo_path.to_string_lossy().as_bytes());hasher.update([0]);hasher.update(branch.as_bytes());
+        let digest=hex(&hasher.finalize());let name=format!("branch-{}",&digest[..16]);
+        let parent=self.inner.worktrees_root.join(repo_name);let path=parent.join(&name);
+        let listing=self.git(&["worktree","list","--porcelain"],Some(repo_path)).await?;
+        let mut current_path=None;
+        for line in listing.lines() {
+            if let Some(value)=line.strip_prefix("worktree ") {current_path=Some(PathBuf::from(value));}
+            if line.strip_prefix("branch refs/heads/")==Some(branch) {
+                let existing=current_path.as_ref().ok_or_else(||EngineError::Other("Invalid worktree listing".into()))?;
+                let same=std::fs::canonicalize(existing).ok().zip(std::fs::canonicalize(&path).ok()).is_some_and(|(a,b)|a==b);
+                if !same {return Err(EngineError::Other(format!("Branch {branch} is already checked out in another worktree")))}
+                let checkout=self.checkout_identity(&path).await?;
+                return Ok(Worktree {repo_path:repo_path.to_string_lossy().to_string(),path:path.to_string_lossy().to_string(),branch:branch.into(),name,checkout_id:Some(checkout.id)});
+            }
+        }
+        if path.exists() {return Err(EngineError::Other("Worktree destination already exists".into()))}
+        std::fs::create_dir_all(&parent)?;
+        let path_text=path.to_string_lossy();
+        if self.branch_exists(repo_path,branch).await {
+            self.git(&["worktree","add",&path_text,branch],Some(repo_path)).await?;
+        } else {
+            self.git(&["worktree","add","-b",branch,&path_text,base_ref],Some(repo_path)).await?;
+        }
+        let checkout=self.checkout_identity(&path).await?;
+        Ok(Worktree {repo_path:repo_path.to_string_lossy().to_string(),path:path.to_string_lossy().to_string(),branch:branch.into(),name,checkout_id:Some(checkout.id)})
+    }
+
     async fn branch_exists(&self, path: &Path, branch: &str) -> bool {
         self.git(
             &[

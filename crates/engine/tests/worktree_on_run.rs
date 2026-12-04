@@ -333,3 +333,26 @@ async fn check_worktree_setup_and_reuse(use_project_symlink: bool) {
 
 #[path = "../../../test_support/isolation.rs"]
 mod test_isolation;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_with_explicit_worktree_branch_uses_that_branch() {
+    let tmp=tempfile::tempdir().unwrap();let root=tmp.path().canonicalize().unwrap();let repo=root.join("repo");std::fs::create_dir_all(&repo).unwrap();
+    for args in [&["init","-q","-b","main"][..],&["commit","-q","--allow-empty","-m","initial"][..]] {
+        let out=mast_harness::git_command().args(args).current_dir(&repo).env("GIT_AUTHOR_NAME","Test").env("GIT_AUTHOR_EMAIL","test@example.invalid").env("GIT_COMMITTER_NAME","Test").env("GIT_COMMITTER_EMAIL","test@example.invalid").output().unwrap();
+        assert!(out.status.success(),"{}",String::from_utf8_lossy(&out.stderr));
+    }
+    let data=root.join("data");std::fs::create_dir_all(&data).unwrap();
+    let profile=mast_engine::EngineProfile::local(&data).unwrap();let lock=mast_engine::InstanceLock::acquire(&data).unwrap();
+    let cwds=Arc::new(Mutex::new(Vec::new()));let registry=Arc::new(HarnessRegistry::new());registry.register(Arc::new(RecordingHarness {cwds:cwds.clone()}));
+    let core=EngineCore::assemble_with_profile_locked_options(profile,registry,HarnessId::Mock,None,lock,mast_engine::EngineOptions {external_session_import:false,auto_branch_rename:false,worktrees_root:Some(data.join("worktrees"))}).unwrap();
+    core.workspace.create_chat(CHAT,None,Some(&core.device_id),None,Some(repo.to_string_lossy().into_owned())).unwrap();
+    core.workspace.rename_chat(CHAT,"Pre-titled").unwrap();
+    let mut payload=run_payload("message-a",&repo.to_string_lossy(),None);
+    if let SessionCommandPayload::Run {request,..}=&mut payload {request.worktree.as_mut().unwrap().branch=Some("feature/example".into());}
+    core.doc_host.queue_command(CHAT,payload).unwrap();
+    wait_for(||complete_assistant_count(&core)==1,"explicit branch turn").await;
+    let chat=core.workspace.chat(CHAT).unwrap().unwrap();assert_eq!(chat.branch.as_deref(),Some("feature/example"));
+    let cwd=chat.cwd.unwrap();assert_eq!(core.repos.current_branch(std::path::Path::new(&cwd)).await.unwrap(),"feature/example");
+    assert_eq!(cwds.lock().unwrap().as_slice(),[cwd]);
+    core.shutdown().await;
+}

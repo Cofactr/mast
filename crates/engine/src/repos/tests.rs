@@ -548,3 +548,23 @@ async fn engine_option_places_worktrees_under_profile() {
     assert!(Path::new(&worktree.path).starts_with(&root));
     core.shutdown().await;
 }
+
+#[tokio::test]
+async fn explicit_worktree_branch_validates_and_respects_existing_checkouts() {
+    let dir=tempfile::tempdir().unwrap();let repo=dir.path().join("repo");std::fs::create_dir_all(&repo).unwrap();
+    let git=|args:&[&str]| {
+        let output=mast_harness::git_command().args(args).current_dir(&repo).env("GIT_AUTHOR_NAME","Test").env("GIT_AUTHOR_EMAIL","test@example.invalid").env("GIT_COMMITTER_NAME","Test").env("GIT_COMMITTER_EMAIL","test@example.invalid").output().unwrap();
+        assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
+    };
+    git(&["init","-q","-b","main"]);git(&["commit","-q","--allow-empty","-m","initial"]);
+    let repos=Repos::with_worktrees_root(dir.path(),"device",dir.path().join("worktrees"));
+    assert!(repos.create_worktree_with_branch(&repo,"main",Some("bad..name")).await.is_err());
+    let named=repos.create_worktree_with_branch(&repo,"main",Some("feature/example")).await.unwrap();
+    assert_eq!(named.branch,"feature/example");assert_eq!(repos.current_branch(Path::new(&named.path)).await.unwrap(),"feature/example");
+    let retry=repos.create_worktree_with_branch(&repo,"main",Some("feature/example")).await.unwrap();assert_eq!(retry.path,named.path);
+    let other=dir.path().join("other");git(&["worktree","add","-q","-b","feature/taken",other.to_str().unwrap(),"main"]);
+    let error=repos.create_worktree_with_branch(&repo,"main",Some("feature/taken")).await.unwrap_err();assert!(error.to_string().contains("another worktree"));
+    git(&["branch","feature/existing","main"]);
+    assert_eq!(repos.create_worktree_with_branch(&repo,"main",Some("feature/existing")).await.unwrap().branch,"feature/existing");
+    let generated=repos.create_worktree_with_branch(&repo,"main",None).await.unwrap();assert!(generated.branch.starts_with("mast/"));
+}

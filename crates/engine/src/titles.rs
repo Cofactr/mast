@@ -40,6 +40,7 @@ struct Inner {
     workspace: WorkspaceHost,
     registry: Arc<HarnessRegistry>,
     repos: Repos,
+    auto_branch_rename: bool,
     in_flight: Mutex<HashSet<String>>,
     /// Titles run on the chat's pinned account when the title harness is the
     /// chat's own; otherwise on Default.
@@ -62,11 +63,16 @@ pub(crate) fn branch_rename_blocked(
 
 impl TitleGenerator {
     pub fn new(workspace: WorkspaceHost, registry: Arc<HarnessRegistry>, repos: Repos) -> Self {
+        Self::with_auto_branch_rename(workspace, registry, repos, true)
+    }
+
+    pub fn with_auto_branch_rename(workspace: WorkspaceHost, registry: Arc<HarnessRegistry>, repos: Repos, auto_branch_rename: bool) -> Self {
         Self {
             inner: Arc::new(Inner {
                 workspace,
                 registry,
                 repos,
+                auto_branch_rename,
                 in_flight: Mutex::new(HashSet::new()),
                 managed_accounts: std::sync::OnceLock::new(),
             }),
@@ -151,7 +157,8 @@ impl TitleGenerator {
         // Never for a Chat with a Work Outline execution binding: its
         // checkout (and any `expectedRef`) was captured at launch, and Mast
         // does not rename or switch its branches (contract 6.3).
-        if let (Some(chat_cwd), Some(branch)) = (&latest.cwd, &latest.branch)
+        if self.inner.auto_branch_rename
+            && let (Some(chat_cwd), Some(branch)) = (&latest.cwd, &latest.branch)
             && crate::repos::is_owned_branch(branch)
             && !branch_rename_blocked(&self.inner.workspace, chat_id)
         {
@@ -702,6 +709,34 @@ mod tests {
             assert!(request.prompt.contains("\"ticket\":\"ENG-2715\""));
         }
         core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn titled_chat_respects_auto_branch_rename_option() {
+        assert!(crate::EngineOptions::default().auto_branch_rename);
+        for enabled in [false, true] {
+            let dir=tempfile::tempdir().unwrap();let repo=dir.path().join("repo");std::fs::create_dir_all(&repo).unwrap();
+            for args in [&["init","-q","-b","main"][..], &["commit","-q","--allow-empty","-m","initial"][..]] {
+                let output=mast_harness::git_command().args(args).current_dir(&repo).env("GIT_AUTHOR_NAME","Test").env("GIT_AUTHOR_EMAIL","test@example.invalid").env("GIT_COMMITTER_NAME","Test").env("GIT_COMMITTER_EMAIL","test@example.invalid").output().unwrap();
+                assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
+            }
+            let profile_dir=dir.path().join("profile");std::fs::create_dir_all(&profile_dir).unwrap();
+            let profile=crate::EngineProfile::local(&profile_dir).unwrap();let lock=crate::InstanceLock::acquire(&profile_dir).unwrap();
+            let registry=Arc::new(HarnessRegistry::new());registry.register(Arc::new(RecordingTitleHarness(Default::default())));
+            let core=crate::EngineCore::assemble_with_profile_locked_options(profile,registry.clone(),HarnessId::Mock,None,lock,crate::EngineOptions {external_session_import:false,auto_branch_rename:enabled,worktrees_root:Some(profile_dir.join("worktrees"))}).unwrap();
+            registry.set_title_settings(crate::registry::TitleSettings {harness:Some(HarnessId::ClaudeCode),model:Some("title-model".into())}).unwrap();
+            let worktree=core.repos.create_worktree(&repo,"main").await.unwrap();
+            core.workspace.create_chat("chat-a",None,Some(&core.device_id),None,Some(worktree.path.clone())).unwrap();
+            core.workspace.set_chat_branch("chat-a",&worktree.branch).unwrap();
+            let generator=if enabled {TitleGenerator::new(core.workspace.clone(),registry,core.repos.clone())} else {TitleGenerator::with_auto_branch_rename(core.workspace.clone(),registry,core.repos.clone(),false)};
+            generator.generate("chat-a",HarnessId::ClaudeCode,"Fix login flow",&worktree.path).await.unwrap();
+            let chat=core.workspace.chat("chat-a").unwrap().unwrap();
+            assert_eq!(chat.title.as_deref(),Some("Fix Login Flow"));
+            let expected=if enabled {"mast/fix-login-flow"} else {&worktree.branch};
+            assert_eq!(chat.branch.as_deref(),Some(expected));
+            assert_eq!(core.repos.current_branch(std::path::Path::new(&worktree.path)).await.unwrap(),expected);
+            core.shutdown().await;
+        }
     }
 
     #[test]

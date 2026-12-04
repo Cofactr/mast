@@ -72,6 +72,8 @@ pub trait Runtime: Send + Sync {
         after_sequence: u64,
     ) -> Result<mpsc::Receiver<Result<RuntimeEvent, RuntimeError>>, RuntimeError>;
 
+    /// `request.worktree.branch` carries an optional explicit worktree branch
+    /// to the embedded host unchanged.
     async fn run(
         &self,
         id: &ChatId,

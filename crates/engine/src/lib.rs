@@ -178,13 +178,15 @@ pub struct EngineConfig {
 pub struct EngineOptions {
     /// Permit importing and auto-adopting external harness sessions.
     pub external_session_import: bool,
+    /// Rename automatically created worktree branches after chat titling.
+    pub auto_branch_rename: bool,
     /// Explicit root for worktrees; None preserves the existing default.
     pub worktrees_root: Option<std::path::PathBuf>,
 }
 
 impl Default for EngineOptions {
     fn default() -> Self {
-        Self { external_session_import: true, worktrees_root: None }
+        Self { external_session_import: true, auto_branch_rename: true, worktrees_root: None }
     }
 }
 
@@ -669,7 +671,7 @@ impl EngineCore {
         sessions.set_managed_accounts(managed_accounts.clone());
         context_usage.set_managed_accounts(managed_accounts.clone());
         let agent_accounts = AgentAccounts::new(agent_accounts_config);
-        let titles = TitleGenerator::new(workspace.clone(), registry.clone(), repos.clone());
+        let titles = TitleGenerator::with_auto_branch_rename(workspace.clone(), registry.clone(), repos.clone(), options.auto_branch_rename);
         titles.set_managed_accounts(managed_accounts.clone());
         sessions.set_titles(titles);
         let diff_sync = CheckoutDiffSync::start(repos.clone(), workspace.clone(), &device_id, edge);

@@ -194,6 +194,7 @@ impl EmbeddedRuntime {
                 lock,
                 EngineOptions {
                     external_session_import: false,
+                    auto_branch_rename: false,
                     worktrees_root: Some(path.join("worktrees")),
                 },
             )
@@ -513,6 +514,7 @@ mod tests {
         // Disabled at construction: both background import scheduling and the
         // explicit scan are gated by this same state, before inspecting homes.
         assert!(EngineOptions::default().external_session_import);
+        assert!(EngineOptions::default().auto_branch_rename);
         assert!(EngineOptions::default().worktrees_root.is_none());
         assert!(!runtime.core.external_import.enabled());
         assert!(runtime.core.external_import.scan().is_err());
@@ -648,6 +650,13 @@ mod send_tests {
             self.0.lock().unwrap().push((method.to_owned(),params.clone()));
             Ok(mast_rpc::RpcReply::Value(if method==methods::QUEUE_MESSAGE {json!({"id":params["messageId"]})} else {json!({"commandId":params["commandId"]})}))
         }
+    }
+    #[test]
+    fn idle_run_forwards_explicit_worktree_branch() {
+        let request:RunRequest=serde_json::from_value(json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null,"worktree":{"repoPath":"/example","base":"main","branch":"feature/example"}})).unwrap();
+        let (method,params,_)=send_envelope("chat-a","operation-a",request,"message-a".into(),false);
+        assert_eq!(method,methods::QUEUE_COMMAND);
+        assert_eq!(params["command"]["request"]["worktree"]["branch"],"feature/example");
     }
     #[tokio::test]
     async fn dispatch_uses_queue_for_busy_and_run_for_idle() {
