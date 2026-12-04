@@ -266,6 +266,14 @@ impl AppState {
     }
 
     pub fn open_deep_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        if url.starts_with("mast://open/item/") {
+            match crate::links::parse_mast_item_deep_link(url) {
+                Ok(link) => { self.pending_item_deep_link = Some(link); self.apply_pending_deep_link(cx); }
+                Err(error) => self.deep_link_notice = Some(error.to_string()),
+            }
+            cx.notify();
+            return;
+        }
         match crate::links::parse_mast_conversation_link(url) {
             Ok(link) => {
                 self.pending_deep_link = Some(link);
@@ -277,6 +285,13 @@ impl AppState {
     }
 
     pub(super) fn apply_pending_deep_link(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = self.pending_item_deep_link.clone() {
+            if let Some(locator) = crate::links::workspace_locator(self.workspace_scope, self.auth.as_ref(), self.local_device_id.as_deref()) {
+                self.pending_item_deep_link = None;
+                if locator == link.workspace { self.ready_item_deep_link = Some(link); }
+                else { self.deep_link_notice = Some("This item link belongs to another workspace".into()); }
+            }
+        }
         let Some(link) = self.pending_deep_link.clone() else {
             return;
         };
@@ -300,6 +315,10 @@ impl AppState {
             self.pending_deep_link = None;
             self.deep_link_notice = Some("The linked conversation was not found".into());
         }
+    }
+
+    pub fn take_item_deep_link(&mut self) -> Option<crate::links::ItemDeepLink> {
+        self.ready_item_deep_link.take()
     }
 
     pub fn take_deep_link_notice(&mut self) -> Option<String> {

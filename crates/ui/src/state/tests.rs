@@ -2614,3 +2614,19 @@ fn delivery_degradation_and_queued_sends_tell_the_truth() {
     // …but the explicit undelivered flag still tells the truth.
     assert!(s.send_undelivered("c-remote", now));
 }
+
+#[gpui::test]
+fn item_deep_link_checks_workspace_before_routing(cx: &mut gpui::TestAppContext) {
+    let state = cx.new(|_| AppState::new());
+    state.update(cx, |state, cx| {
+        state.workspace_scope = Some(WorkspaceScope::Local);
+        state.local_device_id = Some("device".into());
+        state.open_deep_link("mast://open/item/space/item?workspace=wrong", cx);
+        assert!(state.take_item_deep_link().is_none());
+        assert!(state.take_deep_link_notice().is_some());
+        let locator = crate::links::workspace_locator(state.workspace_scope, state.auth.as_ref(), state.local_device_id.as_deref()).unwrap();
+        state.open_deep_link(&format!("mast://open/item/space/item?workspace={locator}"), cx);
+        let link = state.take_item_deep_link().unwrap();
+        assert_eq!((link.space_id.as_str(), link.item_id.as_str()), ("space", "item"));
+    });
+}
