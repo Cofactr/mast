@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AskKind,
         ReviewSide,
         RunPanel,
+        PanelProgress,
         EvidenceDetails,
         DiffFile,
         DiffLine,

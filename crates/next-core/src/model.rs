@@ -11,14 +11,19 @@ pub struct Project {
     #[serde(default)]
     pub execution_root: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub preset: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub source_workflow: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub ticket_prefix: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub state: Option<ProjectState>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub space_id: Option<String>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -59,10 +64,13 @@ pub struct Ticket {
     pub created_at: String,
     pub updated_at: String,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub flags: Vec<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub pull_request: Option<PullRequestRef>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub side_gate: Option<SideGate>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -142,9 +150,10 @@ pub struct Run {
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
-    #[ts(type = "number | null")]
+    #[ts(type = "number | null", optional = nullable)]
     pub elapsed_ms: Option<u64>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub panels: Vec<RunPanel>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -152,32 +161,56 @@ pub struct Run {
 pub enum RunPanel {
     Agent {
         id: String,
+        #[serde(rename = "nodeId")]
         node_id: String,
         title: String,
         summary: Option<String>,
+        #[serde(default)]
+        verbs: Vec<String>,
+        #[serde(default)]
+        state: Option<String>,
+        #[serde(default)]
+        progress: Option<PanelProgress>,
     },
     Gate {
         id: String,
+        #[serde(rename = "nodeId")]
         node_id: String,
+        #[serde(rename = "askId")]
         ask_id: String,
         title: String,
         detail: String,
     },
     Review {
         id: String,
+        #[serde(rename = "nodeId")]
         node_id: String,
         round: u32,
         state: String,
         title: String,
         comment: Option<String>,
     },
+    Metrics {
+        id: String,
+        #[serde(rename = "nodeId")]
+        node_id: String,
+        metrics: Vec<String>,
+    },
     Note {
         id: String,
+        #[serde(rename = "nodeId")]
         node_id: String,
         title: String,
         text: String,
     },
 }
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelProgress {
+    pub done: u32,
+    pub total: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeExecution {
@@ -200,9 +233,10 @@ pub struct NodeExecution {
     #[serde(default)]
     pub child_run_ids: Vec<String>,
     #[serde(default)]
-    #[ts(type = "number | null")]
+    #[ts(type = "number | null", optional = nullable)]
     pub elapsed_ms: Option<u64>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub panels: Vec<RunPanel>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -244,20 +278,28 @@ pub struct Ask {
     pub title: String,
     pub detail: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub owner_chat_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub owner_role: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub raised_at: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub category: Option<String>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub destructive: bool,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub round: Option<u32>,
     #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub inputs: Vec<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub batch_label: Option<String>,
     pub options: Vec<AskOption>,
     pub resolution: Option<AskResolution>,
@@ -272,6 +314,7 @@ pub struct Evidence {
     pub title: String,
     pub content: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub details: Option<EvidenceDetails>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -339,12 +382,16 @@ pub struct ReviewComment {
     pub author: String,
     pub text: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub file: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub line: Option<u32>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub side: Option<ReviewSide>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub round: Option<u32>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -483,7 +530,11 @@ pub struct ProjectSnapshot {
 pub struct GlobalSnapshot {
     #[ts(type = "number")]
     pub revision: u64,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub spaces: Vec<Space>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub events: Vec<Event>,
     pub map: MapView,
     pub chats: Vec<Chat>,
