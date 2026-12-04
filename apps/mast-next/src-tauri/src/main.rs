@@ -38,6 +38,17 @@ async fn get_vitals(state: State<'_, BridgeState>) -> Result<Value,String> { Ok(
 #[tauri::command]
 async fn get_artifact_content(state: State<'_, BridgeState>, artifact_id: String) -> Result<Value,String> { state.bridge().await?.artifact_content(&artifact_id).await.map_err(|e|e.to_string()) }
 #[tauri::command]
+async fn get_parsed_artifact_content(state:State<'_,BridgeState>,artifact_id:String) -> Result<Value,String> {state.bridge().await?.parsed_artifact_content(&artifact_id).await}
+#[tauri::command]
+async fn get_artifact_drift(state:State<'_,BridgeState>,artifact_id:String,target_device_id:Option<String>) -> Result<Value,String> {state.bridge().await?.artifact_drift(&artifact_id,target_device_id.as_deref()).await.map_err(|e|e.to_string())}
+#[tauri::command]
+async fn watch_artifacts<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,space_id:String) -> Result<u64,String> {
+    let mut stream=state.bridge().await?.watch_artifacts(space_id).await.map_err(|e|e.to_string())?;
+    let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
+    let task=tauri::async_runtime::spawn(async move {while let Some(value)=stream.next().await {if window.emit("mast-artifacts",serde_json::json!({"watchId":id,"snapshot":value})).is_err(){break}}});
+    state.transcripts.lock().await.insert(id,task);Ok(id)
+}
+#[tauri::command]
 async fn get_review(state: State<'_, BridgeState>, chat_id:String, reference:String, since:bool) -> Result<Value,String> { state.bridge().await?.review(&chat_id,&reference,since).await.map_err(|e|e.to_string()) }
 #[tauri::command]
 async fn get_review_file(state: State<'_, BridgeState>, chat_id:String, reference:String, path:String, checksum:String) -> Result<Value,String> { state.bridge().await?.review_file(&chat_id,&reference,&path,&checksum).await.map_err(|e|e.to_string()) }
@@ -123,7 +134,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

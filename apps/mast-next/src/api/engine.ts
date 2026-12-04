@@ -1,3 +1,4 @@
+import type { ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
 import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
@@ -79,6 +80,30 @@ export const engineApi = {
     const result = await response.json() as SendMessageResult | ActionFailure;
     if (!response.ok) throw result as ActionFailure;
     return result as SendMessageResult;
+  },
+  getParsedArtifactContent: (artifactId: string): Promise<ParsedArtifactContent> =>
+    tauri()?.core.invoke("get_parsed_artifact_content", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}/parsed`),
+  getArtifactDrift: (artifactId: string): Promise<ArtifactDrift> =>
+    tauri()?.core.invoke("get_artifact_drift", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}/drift`),
+  watchArtifacts(spaceId: string, callback: (snapshot: ArtifactsSnapshot) => void): () => void {
+    const native = tauri();
+    if (native) {
+      let disposed = false; let watchId: number | undefined; let unlisten: (() => void) | undefined;
+      const pending: { watchId: number; snapshot: ArtifactsSnapshot }[] = [];
+      void native.event.listen<{ watchId: number; snapshot: ArtifactsSnapshot }>("mast-artifacts", event => {
+        if (watchId === undefined) pending.push(event.payload);
+        else if (!disposed && event.payload.watchId === watchId) callback(event.payload.snapshot);
+      }).then(async stop => {
+        if (disposed) { stop(); return; }
+        unlisten = stop; watchId = await native.core.invoke<number>("watch_artifacts", { spaceId });
+        if (disposed) { await native.core.invoke("stop_transcript", { watchId }); return; }
+        for (const item of pending) if (item.watchId === watchId) callback(item.snapshot);
+      });
+      return () => { disposed = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("stop_transcript", { watchId }); };
+    }
+    const events = new EventSource(`${base}/spaces/${encodeURIComponent(spaceId)}/artifacts/events`);
+    events.onmessage = event => callback(JSON.parse(event.data) as ArtifactsSnapshot);
+    return () => events.close();
   },
   getArtifactContent: (artifactId: string): Promise<ArtifactContent> =>
     tauri()?.core.invoke("get_artifact_content", { artifactId }) ?? get(`/artifacts/${encodeURIComponent(artifactId)}`),
