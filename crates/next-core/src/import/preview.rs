@@ -236,6 +236,16 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
             ));
         }
         if references.iter().any(|reference| {
+            reference.provider == "github"
+                && reference.reference_type == "pullRequest"
+                && reference.external_id.parse::<u64>().is_err()
+        }) {
+            dropped.push(format!(
+                "Pull request reference on {} has no valid number",
+                row.id
+            ));
+        }
+        if references.iter().any(|reference| {
             !((reference.provider == "linear" && reference.reference_type == "issue")
                 || (reference.provider == "github" && reference.reference_type == "pullRequest"))
         }) {

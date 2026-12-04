@@ -29,6 +29,7 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [operationId, setOperationId] = useState(() => crypto.randomUUID());
+  const [undoOperationId, setUndoOperationId] = useState(() => crypto.randomUUID());
   useEscapeLayer(onClose);
   async function run(action: () => Promise<void>) {
     setBusy(true); setError("");
@@ -44,13 +45,13 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
       {projects.length > 0 && <label>Project<select disabled={busy} value={selected} onChange={(event) => { setSelected(event.target.value); setPreview(null); setResult(""); }}>
         <option value="">Choose a project</option>{projects.map((candidate) => <option key={`${candidate.kind}:${candidate.id}`} value={`${candidate.kind}:${candidate.id}`}>{candidate.name} ({candidate.openCount} open, {candidate.completedCount} done)</option>)}
       </select></label>}
-      {project && !preview && <button disabled={busy} onClick={() => void run(async () => { setPreview(await api.preview(backup, project)); setOperationId(crypto.randomUUID()); })}>Preview</button>}
+      {project && !preview && <button disabled={busy} onClick={() => void run(async () => { setPreview(await api.preview(backup, project)); setOperationId(crypto.randomUUID()); setUndoOperationId(crypto.randomUUID()); })}>Preview</button>}
       {preview && <><h4>Preview: {preview.plan.project.name}</h4><table><thead><tr><th>Work item → ticket</th><th>Status</th><th>Depends on</th><th>Links</th></tr></thead><tbody>
         {preview.plan.tickets.map((ticket) => <tr key={ticket.id}><td>{ticket.title}</td><td>{ticket.status}</td><td>{preview.plan.dependencies.filter((dependency) => dependency.ticketId === ticket.id).map((dependency) => preview.plan.tickets.find((candidate) => candidate.id === dependency.dependsOnTicketId)?.title ?? "Unavailable").join(", ") || "—"}</td><td>{[ticket.linear && "Linear", ticket.pullRequest && "Pull request"].filter(Boolean).join(", ") || "—"}</td></tr>)}
       </tbody></table><h4>Dropped or ambiguous</h4><ul>{preview.dropped.map((item, index) => <li key={index}>{item}</li>)}</ul>
       {readOnly && <p>Turn off read-only to import.</p>}
       {!result && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.apply(preview.plan, operationId); setResult("Project imported."); })}>Import</button>}
-      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.undo(preview.plan.project.id, crypto.randomUUID()); setResult("Import undone."); })}>Undo import</button>}</>}
+      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.undo(preview.plan.project.id, undoOperationId); setResult("Import undone."); })}>Undo import</button>}</>}
       </>}
       {error && <p role="alert">{error}</p>}
       <button onClick={onClose}>Close</button>
