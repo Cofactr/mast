@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixture, open, openByProject, openProject, ticketsOf } from "./next-helpers";
+import { counts, fixture, open, openProject, ticketsOf } from "./next-helpers";
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
@@ -9,10 +9,11 @@ test.describe("map", () => {
     for (const p of fixture.projects) await expect(page.getByTestId(`region-title-${p.id}`)).toBeVisible();
     w.clean();
   });
-  test("each region says how many decisions are waiting in its project", async ({ page }) => {
+  test("each region says how many decisions are waiting in its project", async ({ page, request }) => {
+    const by = (await counts(request)).byProject;
     await open(page);
     for (const p of fixture.projects.slice(0, 4)) {
-      const n = openByProject(p.id);
+      const n = by[p.id] ?? 0;
       await expect(page.getByTestId(`region-sum-${p.id}`)).toContainText(`${n} ${n === 1 ? "decision" : "decisions"}`);
     }
   });

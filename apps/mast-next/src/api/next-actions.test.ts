@@ -46,16 +46,112 @@ test("Stop is an interrupt command", async () => {
 });
 test("starting a chat on a project or ticket starts a run of the project's workflow", async () => {
   const { a, sent } = make();
-  await a.startChat({ target: { kind: "item", id: "t1" }, prompt: "Check the labels\nmore", config: { harness: "x", model: null, reasoning: null, modelOptions: {} }, worktree: "new" });
+  await a.startChat({
+    target: { kind: "item", id: "t1" },
+    prompt: "Check the labels\nmore",
+    config: { harness: "x", model: null, reasoning: null, modelOptions: {} },
+    worktree: "new",
+  });
   assert.equal(sent[0].type, "startRun");
-  const run = (sent[0].input as { run: { projectId: string; ticketId: string | null; workflowVersionId: string; title: string; state: string } }).run;
-  assert.deepEqual([run.projectId, run.ticketId, run.workflowVersionId, run.title, run.state], ["p1", "t1", "v1", "Check the labels", "queued"]);
-  await assert.rejects(a.startChat({ target: { kind: "project", id: "nope" }, prompt: "x", config: { harness: "", model: null, reasoning: null, modelOptions: {} }, worktree: "new" }), /no workflow/);
+  const run = (
+    sent[0].input as { run: { projectId: string; ticketId: string | null; workflowVersionId: string; title: string; state: string } }
+  ).run;
+  assert.deepEqual(
+    [run.projectId, run.ticketId, run.workflowVersionId, run.title, run.state],
+    ["p1", "t1", "v1", "Check the labels", "queued"],
+  );
+  await assert.rejects(
+    a.startChat({
+      target: { kind: "project", id: "nope" },
+      prompt: "x",
+      config: { harness: "", model: null, reasoning: null, modelOptions: {} },
+      worktree: "new",
+    }),
+    /no workflow/,
+  );
 });
 test("what the store cannot do yet says so and sends nothing", async () => {
   const { a, sent } = make();
-  for (const call of [() => a.retryTurn("c", "e"), () => a.answerInput("c", "r", []), () => a.resumeRun("c"), () => a.dismissRun("c"), () => a.setItemDone("i", true), () => a.addChildItem({ kind: "project", id: "p" }, "t"), () => a.renameItem("i", "t"), () => a.archiveChat("c")])
+  for (const call of [
+    () => a.retryTurn("c", "e"),
+    () => a.resumeRun("c"),
+    () => a.dismissRun("c"),
+    () => a.setItemDone("i", true),
+    () => a.addChildItem({ kind: "project", id: "p" }, "t"),
+    () => a.renameItem("i", "t"),
+    () => a.archiveChat("c"),
+  ])
     await assert.rejects(call(), new RegExp(NOT_YET.replace(".", "\\.")));
   assert.deepEqual(await a.interruptedRuns(), []);
   assert.equal(sent.length, 0);
+});
+
+test("answering an agent's question is a respondToInput command with one operation id per answer, reused on a retry", async () => {
+  const sent: NextCommand[] = [];
+  let fail = true;
+  const a = nextActions(async (c) => {
+    sent.push(c);
+    if (fail) throw new Error("no");
+    return { status: "done" };
+  }, core);
+  const answers = [{ questionId: "q1", labels: ["Yes"] }];
+  await assert.rejects(a.answerInput("c1", "r1", answers));
+  fail = false;
+  assert.deepEqual(await a.answerInput("c1", "r1", answers), { status: "sent" });
+  const ids = sent.map((c) => (c.input as { operationId: string }).operationId);
+  assert.equal(ids[0], ids[1]);
+  assert.equal(sent[1].type, "respondToInput");
+  assert.deepEqual((sent[1].input as { answers: unknown }).answers, answers);
+  await a.answerInput("c1", "r1", answers);
+  assert.notEqual((sent[2].input as { operationId: string }).operationId, ids[1]);
+});
+test("the agent and model lists come from the runtime's catalogue: only installed, enabled agents, with their models' options", async () => {
+  const a = nextActions(async () => ({ status: "done" }), core, {
+    listHarnesses: async () => [
+      {
+        id: "codex",
+        name: "Codex",
+        supportsSteering: true,
+        steeringMode: "x",
+        reasoningLevels: ["high"],
+        installed: true,
+        canInstall: false,
+        enabled: null,
+      },
+      {
+        id: "off",
+        name: "Off",
+        supportsSteering: false,
+        steeringMode: "x",
+        reasoningLevels: [],
+        installed: true,
+        canInstall: false,
+        enabled: false,
+      },
+      {
+        id: "gone",
+        name: "Gone",
+        supportsSteering: false,
+        steeringMode: "x",
+        reasoningLevels: [],
+        installed: false,
+        canInstall: true,
+        enabled: true,
+      },
+    ],
+    listModels: async (h) => [
+      {
+        id: `${h}-m`,
+        label: "M",
+        description: null,
+        reasoningLevels: ["low", "high"],
+        options: [{ id: "ctx", label: "Context", choices: [{ id: "1m", label: "1M" }], defaultChoice: "1m" }],
+      },
+    ],
+  });
+  assert.deepEqual(await a.harnesses(), [{ id: "codex", label: "Codex" }]);
+  const m = await a.models("codex");
+  assert.equal(m[0].id, "codex-m");
+  assert.deepEqual(m[0].options[0].choices, [{ id: "1m", label: "1M" }]);
+  assert.equal(a.ignoresConfig, true);
 });

@@ -149,7 +149,8 @@ export function InboxView({
       return;
     }
     if (cur && !cur.res) tabs.movePreview(evTabId(cur.id));
-  }, [cur?.id]); // eslint-disable-line
+    // on a change of the selection only: when the store updates and the list re-orders under the same position, the tab stays where it was opened
+  }, [sel]); // eslint-disable-line
   useEffect(() => {
     setSel((s) => Math.min(s, Math.max(0, rows.length - 1)));
   }, [rows.length]);

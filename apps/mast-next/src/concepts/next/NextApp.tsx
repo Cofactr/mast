@@ -9,7 +9,7 @@ import { ConnectionNote } from "./connection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../ui";
 import { design } from "../../design";
-import { summary, type Domain, useDomain } from "../../api/domain";
+import { projectOf, summary, type Domain, useDomain } from "../../api/domain";
 import { CanvasMap } from "../canvas/CanvasConcept";
 import { askHome } from "../canvas/layout";
 import { useItems, type Item } from "../inbox/store";
@@ -276,13 +276,23 @@ export default function NextApp() {
     return m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
   };
   const chatCmds: Cmd[] = useMemo(() => {
-    const rows = [...snapshot.chats]
-      .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
-      .map((c) => {
-        const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
-        const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
-        return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
-      });
+    // on the store, chats are its Chat records; with the walkthrough they are the contract's
+    const rows =
+      w.source === "next"
+        ? [...w.core.global.chats]
+            .sort((x, y) => (y.startedAt ? Date.parse(y.startedAt) : 0) - (x.startedAt ? Date.parse(x.startedAt) : 0))
+            .map((c) => ({
+              c: { id: c.id, title: c.name, isActive: c.state === "working", lastActivityAt: c.startedAt ? Date.parse(c.startedAt) : null },
+              waiting: c.state === "needs" || c.state === "waiting" || !!c.waitingOnAskId,
+              project: (c.projectId ? projectOf(w, c.projectId)?.name : "") ?? "",
+            }))
+        : [...snapshot.chats]
+            .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
+            .map((c) => {
+              const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
+              const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
+              return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
+            });
     let recentLeft = 15;
     let waitingLeft = 8;
     return [
@@ -302,7 +312,7 @@ export default function NextApp() {
         };
       }),
     ];
-  }, [snapshot, live, allChats, allWaiting]); // eslint-disable-line
+  }, [snapshot, w, live, allChats, allWaiting]); // eslint-disable-line
   const moreWaiting = chatCmds.filter((c) => c.group === "Waiting" && c.hidden).length;
   const showMoreWaiting: Cmd[] =
     !allWaiting && moreWaiting > 0

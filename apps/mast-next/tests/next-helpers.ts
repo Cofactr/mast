@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 /** The real-shaped fixture the dev bridge is seeded from: 8 projects, 944 tickets, 1,477 asks. Names are placeholders. */
 interface Fixture {
@@ -54,4 +54,53 @@ export async function setReadOnly(page: Page, on: boolean) {
 export async function openProject(page: Page, id: string) {
   await page.getByTestId(`region-title-${id}`).dispatchEvent("click");
   await expect(page.getByTestId("project-hub")).toBeVisible();
+}
+
+interface ScenarioAsk {
+  id: string;
+  kind: string;
+  title: string;
+  ticketId: string | null;
+  runId: string | null;
+  nodeId: string | null;
+  destructive: boolean;
+  inputs: string[];
+  options: { key: string; label: string; danger: boolean }[];
+  resolution: unknown | null;
+}
+/** The version of the workflow with the most steps: the scenario's, not the one-step sample under it. */
+export const richest = (sc: { workflowVersions: { definition: { nodes: Record<string, unknown> } }[] }) =>
+  [...sc.workflowVersions].sort((a, b) => Object.keys(b.definition.nodes).length - Object.keys(a.definition.nodes).length)[0].definition;
+export interface Scenario {
+  chats: { id: string; name: string; state: string; role: string | null; ticketId: string | null; waitingOnAskId: string | null }[];
+  runs: { id: string; state: string; currentNode: string | null }[];
+  tickets: { id: string; nodeId: string | null; status: string }[];
+  asks: ScenarioAsk[];
+  evidence: { ticketId: string | null; kind: string; details: { kind: string } | null }[];
+  reviews: { id: string; ticketId: string | null; state: string }[];
+  workflowVersions: { definition: { name: string; start: string; nodes: Record<string, { title?: string }> } }[];
+}
+/** What the Cofactr scenario left in the busiest project, read from the bridge: the runs, chats, reviews and gates the specs check. */
+export async function scenario(request: APIRequestContext): Promise<Scenario> {
+  const r = await request.get(`http://127.0.0.1:5185/next/projects/${busiest.id}`, { headers: { Origin: "http://127.0.0.1:5180" } });
+  expect(r.ok()).toBeTruthy();
+  return (await r.json()) as Scenario;
+}
+/** The open asks the bridge holds right now, in all and by project. The specs answer asks, so what a test expects is read at its start. */
+export async function counts(request: APIRequestContext): Promise<{ total: number; byProject: Record<string, number> }> {
+  const r = await request.get("http://127.0.0.1:5185/next/global", { headers: { Origin: "http://127.0.0.1:5180" } });
+  const g = (await r.json()) as { inbox: { groups: { projectId: string; asks: unknown[] }[] } };
+  const byProject = Object.fromEntries(g.inbox.groups.map((x) => [x.projectId, x.asks.length]));
+  return { total: Object.values(byProject).reduce((n, x) => n + x, 0), byProject };
+}
+/** The inbox with every group open. */
+export async function inboxOpen(page: Page) {
+  await page.getByTestId("tab-inbox").click();
+  const closed = page.getByTestId("pane-inbox").locator('[data-testid^="ix-group-toggle-"][aria-expanded=false]');
+  while (await closed.count()) await closed.first().click();
+}
+/** Open a piece of evidence from its inbox card. */
+export async function openEvidence(page: Page, askId: string) {
+  await page.getByTestId(`evidence-${askId}`).dispatchEvent("click");
+  await expect(page.getByTestId("evidence-pane")).toBeVisible();
 }

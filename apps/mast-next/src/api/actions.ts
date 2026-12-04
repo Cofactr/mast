@@ -65,6 +65,8 @@ export interface ActionResult {
  * plain words that the views show as is.
  */
 export interface ActionsApi {
+  /** True when starting a chat does not carry the agent, model and reasoning picked: the dialog says so. */
+  ignoresConfig?: boolean;
   /** "queued" when the agent is busy and will read the message after its current turn. */
   sendMessage(chatId: string, text: string, attachments?: Attachment[]): Promise<{ status: "sent" | "queued" }>;
   /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */

@@ -1,6 +1,13 @@
 import type { ActionsApi } from "./actions.ts";
 import type { Domain } from "./domain.ts";
 import type { NextCommand, NextCommandResult } from "./engine.ts";
+import type { HarnessCatalogEntry, ModelCatalogEntry } from "./generated/bridge/commands";
+
+/** The agent and model lists the runtime offers. */
+export interface Catalog {
+  listHarnesses(): Promise<HarnessCatalogEntry[]>;
+  listModels(harness: string): Promise<ModelCatalogEntry[]>;
+}
 
 /** What this build of Mast Next cannot do yet, said the same way everywhere. */
 export const NOT_YET = "Not available in Mast Next yet.";
@@ -12,7 +19,11 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Mat
  * else says "Not available in Mast Next yet" instead of calling an endpoint that is gone: retrying a turn, answering an agent's question,
  * interrupted runs, the item menu, images on a message. Answering an ask goes through the domain.
  */
-export function nextActions(command: (c: NextCommand) => Promise<NextCommandResult>, core: () => Domain["core"]): ActionsApi {
+export function nextActions(
+  command: (c: NextCommand) => Promise<NextCommandResult>,
+  core: () => Domain["core"],
+  catalog?: Catalog,
+): ActionsApi {
   const ops = new Map<string, string>();
   /** One operation id per action and arguments until it succeeds, so a retry is the same command. */
   const once = async (key: string, make: (operationId: string) => NextCommand): Promise<NextCommandResult> => {
@@ -67,10 +78,28 @@ export function nextActions(command: (c: NextCommand) => Promise<NextCommandResu
       }));
       return { chatId: id };
     },
-    // the store has no agent or model catalogue for a run yet
-    harnesses: async () => [],
-    models: async () => [],
-    answerInput: no,
+    // the runtime's own lists; a run does not take the choice yet, so the dialog says so
+    ignoresConfig: true,
+    harnesses: async () =>
+      catalog
+        ? (await catalog.listHarnesses()).filter((h) => h.installed && h.enabled !== false).map((h) => ({ id: h.id, label: h.name }))
+        : [],
+    models: async (harness) =>
+      catalog
+        ? (await catalog.listModels(harness)).map((m) => ({
+            id: m.id,
+            label: m.label,
+            reasoningLevels: m.reasoningLevels,
+            options: m.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices, defaultChoice: o.defaultChoice })),
+          }))
+        : [],
+    answerInput: async (chatId, requestId, answers) => {
+      await once(`input\n${chatId}\n${requestId}\n${JSON.stringify(answers)}`, (operationId) => ({
+        type: "respondToInput",
+        input: { chatId, requestId, answers, operationId },
+      }));
+      return { status: "sent" };
+    },
     retryTurn: no,
     interruptedRuns: async () => [],
     resumeRun: no,

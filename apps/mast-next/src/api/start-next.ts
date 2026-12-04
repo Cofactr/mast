@@ -27,6 +27,7 @@ export async function startNext(): Promise<void> {
     actions: nextActions(
       (c) => nextApi.command(c),
       () => domain.get().core,
+      { listHarnesses: () => nextApi.listHarnesses(), listModels: (h) => nextApi.listModels(h) },
     ),
     setReadOnly: async (next) => {
       await nextApi.setReadOnly(next);
