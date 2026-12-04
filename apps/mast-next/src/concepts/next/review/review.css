@@ -38,7 +38,7 @@
 .mn-cr-header p,
 .mn-cr-files h3 span {
   font-size: 12px;
-  color: #777;
+  color: #666;
   font-weight: 400;
 }
 .mn-cr-header p {
@@ -98,13 +98,13 @@
 }
 .mn-cr-file small {
   display: block;
-  color: #888;
+  color: #666;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .mn-cr-file > span {
   font-size: 11px;
-  color: #777;
+  color: #666;
   white-space: nowrap;
 }
 .mn-cr-diff {
@@ -140,7 +140,7 @@
 }
 .mn-cr-line span {
   width: 40px;
-  color: #888;
+  color: #666;
   text-align: right;
   padding-right: 12px;
   user-select: none;
@@ -185,7 +185,7 @@
 }
 .mn-cr-submit span {
   margin-right: auto;
-  color: #777;
+  color: #666;
 }
 .mn-cr-submit .mn-cr-primary {
   background: #222;
@@ -206,7 +206,7 @@
 }
 .mn-cr-note strong {
   font-size: 11px;
-  color: #777;
+  color: #666;
   font-weight: 500;
 }
 .mn-cr-note p {

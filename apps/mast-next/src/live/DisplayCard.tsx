@@ -65,7 +65,14 @@ function Row({ row }: { row: CardRow }) {
       return (
         <div className="mn-dc-row mn-dc-progress" data-row="progress">
           <span>{row.label}</span>
-          <span className="mn-dc-bar" role="progressbar" aria-valuenow={row.done} aria-valuemax={row.total}>
+          <span
+            className="mn-dc-bar"
+            role="progressbar"
+            aria-label={row.label}
+            aria-valuemin={0}
+            aria-valuenow={row.done}
+            aria-valuemax={row.total}
+          >
             <span style={{ width: `${pct}%` }} />
           </span>
           <span className="mut">

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
 import { useWf, wf } from "./store";
@@ -110,12 +111,7 @@ const rank = (c: Cmd) => GROUPS.indexOf(c.group ?? "Everything else");
 export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose: () => void; initial?: string }) {
   const [q, setQ] = useState(initial);
   const [i, setI] = useState(0);
-  useEffect(() => {
-    // Escape closes the palette even when the input has lost focus
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  useEscapeLayer(onClose);
   const list = useMemo(
     () =>
       cmds
@@ -143,6 +139,11 @@ export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose:
           value={q}
           placeholder="Type a command…"
           data-testid="palette-input"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="pal-list"
+          aria-activedescendant={list.length ? `pal-${i}` : undefined}
+          aria-label="Search commands, chats and projects"
           onChange={(e) => {
             setQ(e.target.value);
             setI(0);
@@ -156,18 +157,37 @@ export function Palette({ cmds, onClose, initial = "" }: { cmds: Cmd[]; onClose:
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setI((n) => Math.max(0, n - 1));
+            } else if (e.ctrlKey && e.key === "n") {
+              e.preventDefault();
+              setI((n) => Math.min(list.length - 1, n + 1));
+            } else if (e.ctrlKey && e.key === "p") {
+              e.preventDefault();
+              setI((n) => Math.max(0, n - 1));
             } else if (e.key === "Enter") go(list[i]);
           }}
         />
-        <ul>
+        <ul role="listbox" aria-label="Commands" id="pal-list" tabIndex={0}>
           {list.map((c, n) => (
             <Fragment key={c.id}>
               {(n === 0 || (list[n - 1].group ?? "Everything else") !== (c.group ?? "Everything else")) && (
-                <li className="grp" role="presentation" data-testid={`group-${(c.group ?? "Everything else").replace(/\s+/g, "-")}`}>
+                <li
+                  className="grp"
+                  role="presentation"
+                  aria-hidden="true"
+                  data-testid={`group-${(c.group ?? "Everything else").replace(/\s+/g, "-")}`}
+                >
                   {c.group ?? "Everything else"}
                 </li>
               )}
-              <li className={n === i ? "on" : ""} data-testid={`cmd-${c.id}`} onMouseEnter={() => setI(n)} onClick={() => go(c)}>
+              <li
+                role="option"
+                id={`pal-${n}`}
+                aria-selected={n === i}
+                className={n === i ? "on" : ""}
+                data-testid={`cmd-${c.id}`}
+                onMouseEnter={() => setI(n)}
+                onClick={() => go(c)}
+              >
                 {c.dot && <i className={`mn-pd ${c.dot}`} />}
                 <span>{c.label}</span>
                 {c.meta && <small>{c.meta}</small>}

@@ -1,3 +1,4 @@
+import { boardKeys, focusOnOpen } from "../../../live/boardKeys";
 import { ProjectPrompts, VersionLine } from "../lib/LibraryUi";
 import { go, useSearch } from "../../nav";
 import { WfEditor } from "../wf/Editor";
@@ -36,7 +37,15 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
   const W = useWf();
   const edit = false;
   return (
-    <div className="pj" data-testid="project-hub" data-mode={mode} data-view={mode === "watch" ? view : setup}>
+    <div
+      className="pj"
+      data-testid="project-hub"
+      data-mode={mode}
+      data-view={mode === "watch" ? view : setup}
+      tabIndex={-1}
+      ref={focusOnOpen}
+      onKeyDown={boardKeys}
+    >
       <header className="pj-head">
         <div className="pj-title">
           <h2 data-testid="project-title" title="A Northwind project. It starts from a Linear project, and its brief is the Human Doc.">

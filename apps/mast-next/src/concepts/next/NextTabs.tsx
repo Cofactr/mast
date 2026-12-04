@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useEscapeLayer } from "../../escape";
 import { Icon } from "../../ui";
 
 export interface NTab {
@@ -46,76 +47,99 @@ export function NextTabs({
     if (!all) return;
     const f = () => setAll(false);
     window.addEventListener("mousedown", f);
-    window.addEventListener("keydown", f);
-    return () => {
-      window.removeEventListener("mousedown", f);
-      window.removeEventListener("keydown", f);
-    };
+    return () => window.removeEventListener("mousedown", f);
   }, [all]);
   useEffect(() => {
     if (!menu) return;
     const f = () => setMenu(null);
     window.addEventListener("mousedown", f);
-    window.addEventListener("keydown", f);
-    return () => {
-      window.removeEventListener("mousedown", f);
-      window.removeEventListener("keydown", f);
-    };
+    return () => window.removeEventListener("mousedown", f);
   }, [menu]);
+  useEscapeLayer(() => setAll(false), all);
+  useEscapeLayer(() => setMenu(null), menu !== null);
   const mt = menu ? tabs.find((t) => t.id === menu.id) : undefined;
+  /** Arrow keys, Home and End move between tabs; Delete closes an unpinned tab and P pins or unpins it. */
+  const onTabKey = (e: React.KeyboardEvent, t: NTab) => {
+    const i = tabs.findIndex((x) => x.id === t.id);
+    const go = (n: number) => {
+      const next = tabs[(n + tabs.length) % tabs.length];
+      onPick(next.id);
+      requestAnimationFrame(() => document.getElementById(`tabbtn-${next.id}`)?.focus());
+    };
+    if (e.key === "ArrowRight") go(i + 1);
+    else if (e.key === "ArrowLeft") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(tabs.length - 1);
+    else if ((e.key === "Delete" || e.key === "Backspace") && !t.fixed && !t.pinned) onClose(t.id);
+    else if ((e.key === "p" || e.key === "P") && !t.fixed) onTogglePin(t.id);
+    else return;
+    e.preventDefault();
+  };
   return (
-    <div className="cc-tabs mn-tabs" role="tablist" data-testid="tabs">
-      {tabs.map((t) => (
-        <div
-          key={t.id}
-          role="tab"
-          aria-selected={active === t.id}
-          className={`cc-tab mn-tab${active === t.id ? " on" : ""}${t.pinned ? " mn-pinned" : ""}${t.preview ? " mn-preview" : ""}${t.fixed ? " mn-fixed" : ""}`}
-          data-testid={`tab-${t.id}`}
-          data-pinned={!!t.pinned}
-          onContextMenu={(e) => {
-            if (t.fixed) return;
-            e.preventDefault();
-            setMenu({ id: t.id, x: e.clientX, y: e.clientY });
-          }}
-          onAuxClick={(e) => {
-            if (e.button === 1 && !t.fixed && !t.pinned) {
+    <nav className="cc-tabs mn-tabs" aria-label="Tabs" data-testid="tabs">
+      <div role="tablist" aria-label="Open tabs" style={{ display: "contents" }}>
+        {tabs.map((t) => (
+          <div
+            key={t.id}
+            role="presentation"
+            className={`cc-tab mn-tab${active === t.id ? " on" : ""}${t.pinned ? " mn-pinned" : ""}${t.preview ? " mn-preview" : ""}${t.fixed ? " mn-fixed" : ""}`}
+            data-testid={`tab-${t.id}`}
+            data-pinned={!!t.pinned}
+            onContextMenu={(e) => {
+              if (t.fixed) return;
               e.preventDefault();
-              onClose(t.id);
-            }
-          }}
-          onMouseDown={(e) => {
-            if (e.button === 1) e.preventDefault();
-          }}
-        >
-          <button className="cc-tabb" title={t.title} onClick={() => onPick(t.id)}>
-            {t.dot ? (
-              <i className={`mn-sd mn-sd-${t.dot}`} data-testid={`dot-${t.id}`} data-dot={t.dot} />
-            ) : t.icon ? (
-              <Icon n={t.icon} />
-            ) : null}
-            <span>{t.title}</span>
-            {t.badge ? <em>{t.badge}</em> : null}
-          </button>
-          {!t.fixed && (
+              setMenu({ id: t.id, x: e.clientX, y: e.clientY });
+            }}
+            onAuxClick={(e) => {
+              if (e.button === 1 && !t.fixed && !t.pinned) {
+                e.preventDefault();
+                onClose(t.id);
+              }
+            }}
+            onMouseDown={(e) => {
+              if (e.button === 1) e.preventDefault();
+            }}
+          >
             <button
-              className={`mn-pin${t.pinned ? " on" : ""}`}
-              aria-label={t.pinned ? `Unpin ${t.title}` : `Pin ${t.title}`}
-              aria-pressed={!!t.pinned}
-              title={t.pinned ? "Unpin tab" : "Pin tab"}
-              data-testid={`pin-${t.id}`}
-              onClick={() => onTogglePin(t.id)}
+              className="cc-tabb"
+              role="tab"
+              id={`tabbtn-${t.id}`}
+              aria-selected={active === t.id}
+              aria-controls={active === t.id ? (t.id === "map" ? "tabpanel-map" : "tabpanel") : undefined}
+              aria-keyshortcuts={t.fixed ? undefined : "Delete P"}
+              tabIndex={active === t.id ? 0 : -1}
+              title={t.title}
+              onClick={() => onPick(t.id)}
+              onKeyDown={(e) => onTabKey(e, t)}
             >
-              <Pin on={!!t.pinned} />
+              {t.dot ? (
+                <i className={`mn-sd mn-sd-${t.dot}`} data-testid={`dot-${t.id}`} data-dot={t.dot} />
+              ) : t.icon ? (
+                <Icon n={t.icon} />
+              ) : null}
+              <span>{t.title}</span>
+              {t.badge ? <em>{t.badge}</em> : null}
             </button>
-          )}
-          {!t.fixed && !t.pinned && (
-            <button className="cc-x" aria-label={`Close ${t.title}`} data-testid={`close-${t.id}`} onClick={() => onClose(t.id)}>
-              <Icon n="x" />
-            </button>
-          )}
-        </div>
-      ))}
+            {!t.fixed && (
+              <button
+                className={`mn-pin${t.pinned ? " on" : ""}`}
+                aria-hidden="true"
+                tabIndex={-1}
+                title={t.pinned ? "Unpin tab" : "Pin tab"}
+                data-testid={`pin-${t.id}`}
+                onClick={() => onTogglePin(t.id)}
+              >
+                <Pin on={!!t.pinned} />
+              </button>
+            )}
+            {!t.fixed && !t.pinned && (
+              <button className="cc-x" aria-hidden="true" tabIndex={-1} data-testid={`close-${t.id}`} onClick={() => onClose(t.id)}>
+                <Icon n="x" />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
       {tabs.length > 6 && (
         <div className="mn-alltabs" onMouseDown={(e) => e.stopPropagation()}>
           <button
@@ -192,6 +216,6 @@ export function NextTabs({
           </button>
         </div>
       )}
-    </div>
+    </nav>
   );
 }

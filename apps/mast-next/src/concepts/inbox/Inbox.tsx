@@ -189,7 +189,7 @@ function CardImpl({
       data-bare={it.ask?.bare ? "true" : undefined}
       data-id={it.id}
       data-kind={it.kind}
-      aria-selected={sel}
+      aria-current={sel ? "true" : undefined}
       onClick={onSel}
     >
       <div className="ix-row">

@@ -121,6 +121,7 @@ export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: strin
                             {cell.state === "needs" && cell.ask ? (
                               <button
                                 className="cell pj-need"
+                                data-board-item
                                 data-testid={`cell-${t.id}-${c.id}`}
                                 data-state="needs"
                                 onClick={() => onOpen(cell.ask!)}

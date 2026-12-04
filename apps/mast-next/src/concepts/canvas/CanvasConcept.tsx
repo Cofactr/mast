@@ -392,13 +392,14 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
           <button aria-label="Zoom out" data-testid="zoom-out" onClick={zoomOut} disabled={nav.level === 1}>
             −
           </button>
-          <span className="lvs" role="tablist">
+          <span className="lvs" role="group" aria-label="Zoom level">
             {[1, 2, 3, 4].map((l) =>
               G.spacious ? (
                 <span
                   key={l}
                   className={nav.level === l ? "on" : nav.level > l ? "past" : ""}
                   data-testid={`lvl-${l}`}
+                  aria-current={nav.level === l ? "true" : undefined}
                   title={`${LEVEL_PLAIN[l]} (zoom level ${l})`}
                 >
                   {LEVEL_PLAIN[l]}
@@ -713,7 +714,6 @@ function WfBlock({
               data-testid={`node-${id}-${n.id}`}
               data-state={nv.state}
               data-kind={n.kind}
-              aria-label={`${n.title}: ${nv.state}`}
               onClick={() => onNode(n.id)}
             >
               <span className="nk">{KIND_WORD[n.kind] ?? n.kind}</span>
@@ -780,7 +780,7 @@ function AgentChip({ a, verbs }: { a: import("../../world").Agent; verbs?: strin
       {a.state === "working" ? <VerbPill verbs={verbs ?? a.verb} hue={a.hue} /> : <b className="av">{a.verb}</b>}
       <span className="an">{a.name}</span>
       {a.pips && (
-        <span className="apips" aria-label={`${a.pips.done} of ${a.pips.total}`}>
+        <span className="apips" role="img" aria-label={`${a.pips.done} of ${a.pips.total}`}>
           {Array.from({ length: a.pips.total }, (_, i) => (
             <i key={i} className={i < a.pips!.done ? "on" : ""} />
           ))}

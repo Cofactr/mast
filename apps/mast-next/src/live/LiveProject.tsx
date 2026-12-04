@@ -4,6 +4,7 @@ import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { itemLink, projectById } from "./derive";
+import { boardKeys, focusOnOpen } from "./boardKeys";
 import { chatLabels } from "./roles";
 import { Loading } from "./Loading";
 import "./live.css";
@@ -16,6 +17,11 @@ function CardView({ c }: { c: Card }) {
   return (
     <article
       className={`mn-live-item${latest ? " clickable" : ""}`}
+      data-board-item
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget && latest) tabs.open(`chat:${latest.id}`);
+      }}
       data-testid={`live-item-${item.id}`}
       onClick={() => latest && tabs.open(`chat:${latest.id}`)}
     >
@@ -82,7 +88,15 @@ export function LiveProject({ pid }: { pid: string }) {
   const shown = STATES.filter((s) => (s.id === "done" ? showDone && doneCount > 0 : count(s.id) > 0));
   const cols = { gridTemplateColumns: `160px repeat(${Math.max(1, shown.length)}, minmax(200px, 1fr))` };
   return (
-    <div className="pj mn-live-project" data-testid="project-hub" data-mode="watch" data-view="board">
+    <div
+      className="pj mn-live-project"
+      data-testid="project-hub"
+      data-mode="watch"
+      data-view="board"
+      tabIndex={-1}
+      ref={focusOnOpen}
+      onKeyDown={boardKeys}
+    >
       <header className="pj-head">
         <div className="pj-title">
           <h2 data-testid="project-title">{p.name}</h2>

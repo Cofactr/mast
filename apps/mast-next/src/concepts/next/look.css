@@ -10,8 +10,8 @@
   --mn-line: color-mix(in srgb, var(--steel) 9%, var(--magnesium));
   --mn-line-2: color-mix(in srgb, var(--steel) 17%, var(--magnesium));
   --mn-ink: var(--steel-dark);
-  --mn-ink-2: color-mix(in srgb, var(--steel-dark) 72%, var(--magnesium));
-  --mn-ink-3: color-mix(in srgb, var(--steel-dark) 48%, var(--magnesium));
+  --mn-ink-2: color-mix(in srgb, var(--steel-dark) 86%, var(--magnesium));
+  --mn-ink-3: color-mix(in srgb, var(--steel-dark) 72%, var(--magnesium));
   --mn-pill: color-mix(in srgb, var(--steel) 8%, var(--magnesium));
   --mn-btn: var(--steel-dark);
   --mn-btn-ink: #fff;

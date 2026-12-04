@@ -212,7 +212,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
         </div>
       </div>
       <div className="mn-cr-content" data-testid="evidence-body">
-        <aside className="mn-cr-files">
+        <aside className="mn-cr-files" aria-label="Files">
           <h3>
             Files{" "}
             <span>
@@ -237,7 +237,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
             </div>
           ))}
         </aside>
-        <main className="mn-cr-diff">
+        <div className="mn-cr-diff" role="region" aria-label="Diff">
           <div className="mn-cr-filehead" data-testid="review-file-header">
             <strong>{files[file]}</strong>
             <span>
@@ -352,7 +352,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
               )}
             </div>
           ))}
-        </main>
+        </div>
       </div>
       <footer className="mn-cr-submit">
         <span>

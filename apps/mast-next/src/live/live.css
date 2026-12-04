@@ -497,3 +497,28 @@ button.mn-live-card:hover {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+/* readable greys: at least 4.5:1 on the light surfaces */
+.mn .cx-ag p,
+.mn .cx-card header b,
+.mn .cx-card header small,
+.mn .cx-chip,
+.mn .pj-st.done b,
+.mn .pj-st.done small,
+.mn .pj-strip li.done b,
+.mn .pj-strip li.done small {
+  color: var(--mn-ink-2);
+}
+.mn .pj-strip li.future {
+  opacity: 0.85 !important;
+}
+.mn :focus-visible {
+  outline: 2px solid var(--mn-ink);
+  outline-offset: 2px;
+}
+.mn-live-item:focus-visible {
+  outline-offset: -2px;
+}
+.pj:focus,
+.mn-live-project:focus {
+  outline: none;
+}

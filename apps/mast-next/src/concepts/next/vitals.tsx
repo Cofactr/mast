@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type R
 import { Deck, MetricCard } from "../../cards2";
 import { Dots } from "../../dots";
 import { Icon } from "../../ui";
+import { useEscapeLayer } from "../../escape";
 import { useBridge } from "../../api/bridge";
 import { useItems } from "../inbox/store";
 import { agentState } from "../../api/fromContract";
@@ -310,16 +311,10 @@ export function Vitals() {
     const d = (e: MouseEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(null);
     };
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(null);
-    };
     document.addEventListener("mousedown", d);
-    document.addEventListener("keydown", k);
-    return () => {
-      document.removeEventListener("mousedown", d);
-      document.removeEventListener("keydown", k);
-    };
+    return () => document.removeEventListener("mousedown", d);
   }, [open]);
+  useEscapeLayer(() => setOpen(null), open !== null);
   const { working, idle } = vitals;
   const decisions = useItems({ noStale: true }).open.filter((i) => !i.res).length;
   const diskGb = vitals.diskFreeBytes === null ? null : Math.round(vitals.diskFreeBytes / 1e9);

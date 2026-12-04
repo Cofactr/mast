@@ -1,3 +1,4 @@
+import { useEscapeLayer } from "../../escape";
 import { transport, useBridge } from "../../api/bridge";
 import { stamp } from "../../live/visit";
 import { Loading } from "../../live/Loading";
@@ -94,16 +95,7 @@ function ReadOnlySwitch() {
 function LayersMenu({ onClose }: { onClose: () => void }) {
   const L = layers.use();
   const S = settings.use();
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", k, true);
-    return () => window.removeEventListener("keydown", k, true);
-  }, [onClose]);
+  useEscapeLayer(onClose);
   return (
     <div className="mn-menu" role="menu" data-testid="layers-menu" aria-label="Layers">
       <h5>Layers</h5>
@@ -429,7 +421,13 @@ export default function NextApp() {
         <div className="mn-col">
           <NextTabs tabs={ntabs} active={tab} onPick={setTab} onClose={closeTab} onTogglePin={tabs.toggle} onNew={() => setPal("Open")} />
           <main className="mn-main">
-            <div className={`mn-pane${tab === "map" ? "" : " off"}`} data-testid="pane-map">
+            <div
+              className={`mn-pane${tab === "map" ? "" : " off"}`}
+              role="tabpanel"
+              id="tabpanel-map"
+              aria-labelledby="tabbtn-map"
+              data-testid="pane-map"
+            >
               {live ? (
                 loading ? (
                   <Loading />
@@ -448,42 +446,42 @@ export default function NextApp() {
               )}
             </div>
             {tab === "inbox" && (
-              <div className="mn-pane" data-testid="pane-inbox">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-inbox">
                 {loading ? <Loading /> : <InboxView variant="tab" onLocate={locate} onThread={openThread} />}
               </div>
             )}
             {tab === "chat:a-coord" && (
-              <div className="mn-pane" data-testid="pane-chat">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-chat">
                 <CoordChat />
               </div>
             )}
             {tab.startsWith("chat:") && tab !== "chat:a-coord" && (
-              <div className="mn-pane" data-testid="pane-chat">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-chat">
                 <AgentChat id={tab.slice(5)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("project:") && live && (
-              <div className="mn-pane" data-testid="pane-project">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project">
                 <LiveProject pid={tab.slice(8)} />
               </div>
             )}
             {tab.startsWith("project:") && !live && HAS_PROJECT.has(tab.slice(8)) && (
-              <div className="mn-pane" data-testid="pane-project">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project">
                 <ProjectHub key={tab} pid={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("project:") && !live && !HAS_PROJECT.has(tab.slice(8)) && (
-              <div className="mn-pane" data-testid="pane-project-region">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project-region">
                 <RegionProject id={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
             {tab.startsWith("library:") && (
-              <div className="mn-pane" data-testid="pane-library">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-library">
                 <LibraryPage space={tab.slice(8) as Space} />
               </div>
             )}
             {tab.startsWith("wf:lib-") && W.docs[tab.slice(3)] && (
-              <div className="mn-pane" data-testid="pane-wf">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-wf">
                 <LibBanner id={tab.slice(7)} />
                 <div className="mn-libed">
                   <LibEditorViews name={tab.slice(3)} />
@@ -491,12 +489,12 @@ export default function NextApp() {
               </div>
             )}
             {tab.startsWith("wf:") && !tab.startsWith("wf:lib-") && W.docs[tab.slice(3)] && (
-              <div className="mn-pane" data-testid="pane-wf">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-wf">
                 <WfEditor name={tab.slice(3)} />
               </div>
             )}
             {tab.startsWith("evidence:") && (
-              <div className="mn-pane" data-testid="pane-evidence">
+              <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-evidence">
                 <EvidencePane id={tab.slice(9)} />
               </div>
             )}
