@@ -42,7 +42,6 @@ test.describe("inbox", () => {
     )!;
     const c = card(page, ask.id);
     await c.scrollIntoViewIfNeeded();
-    await c.click();
     await c.getByTestId(`option-${ask.id}-${ask.options[0].key}`).click();
     await expect(card(page, ask.id)).toHaveCount(0);
     await expect(page.getByTestId("panel-badge")).toHaveText(String(openAsks.length - 1));
@@ -56,7 +55,6 @@ test.describe("inbox", () => {
     const opt = ask!.options.find((o) => o.danger) ?? ask!.options[0];
     const c = card(page, ask!.id);
     await c.scrollIntoViewIfNeeded();
-    await c.click();
     const b = c.getByTestId(`option-${ask!.id}-${opt.key}`);
     await b.click();
     await expect(b).toHaveText("Press again to confirm");

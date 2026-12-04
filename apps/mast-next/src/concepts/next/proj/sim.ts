@@ -312,7 +312,8 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
     const idxs = (id: string) => M.body.findIndex((s) => s.id === id);
     const curIdx = st.cur ? idxs(st.cur.id) : 99;
     const col = cols.find((c) => idxs(c.id) >= curIdx);
-    const group = st.merged ? "merged" : st.blocked ? "queued" : (col?.id ?? "merged");
+    // with no steps to place an item on, an unfinished item is not merged
+    const group = st.merged ? "merged" : st.blocked ? "queued" : (col?.id ?? (st.steps.length === 0 ? "queued" : "merged"));
     return { id: seed.id, title: seed.title, flags: seed.flags ?? {}, dep: seed.at === "queued" ? seed.dep : undefined, cells, group };
   });
   return { cols: cols.map((c) => ({ id: c.id, label: c.node.board!.col, group: c.node.board!.group ?? c.node.board!.col })), tickets };
