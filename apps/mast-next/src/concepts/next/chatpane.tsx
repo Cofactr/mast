@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
 import { useWorld } from "../../world";
 import { Card } from "../chat/cards";
@@ -36,9 +37,12 @@ export function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
 
 /** The footer of a read-only chat: a link into the same chat in Mast. */
 function ContinueInMast({ chatId }: { chatId: string }) {
+  const chat = bridge.get().snapshot.chats.find((c) => c.id === chatId);
+  const href = chat ? chat.deepLink : mastChatLink(chatId);
+  if (!href) return <footer className="mn-chatfoot mut">Mast can’t open this chat from here.</footer>;
   return (
     <footer className="mn-chatfoot">
-      <a className="btn sm primary" href={mastChatLink(chatId)} data-testid="continue-in-mast">
+      <a className="btn sm primary" href={href} data-testid="continue-in-mast">
         Continue in Mast
       </a>
       <span className="mut">This window only reads the chat.</span>

@@ -64,6 +64,12 @@ export function LiveEvidence({ id }: { id: string }) {
         )}
         <p>
           <DecideLink askId={id} label="Decide in Mast" className="btn primary" testid="ev-decide" />
+          {d.deepLink?.url === null && (
+            <span className="mut" data-testid="ev-unavailable">
+              {" "}
+              {d.deepLink.note ?? "Mast can’t open this one from here."}
+            </span>
+          )}
         </p>
       </div>
     </div>
