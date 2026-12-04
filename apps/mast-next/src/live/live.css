@@ -432,3 +432,20 @@ button.mn-live-card:hover {
   padding: 0;
   color: var(--mn-ink-3);
 }
+.pal li span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pal li small,
+.pal li em {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40%;
+}
+.pal li em {
+  flex: none;
+}

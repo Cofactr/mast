@@ -1,20 +1,8 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { useState } from "react";
+import { Inline } from "./Markdown";
 import { parseRequest } from "./parseRequest";
 import "./live.css";
 
-/** Bold and code in plain text, lightly; anything else stays as written. */
-export function Inline({ text }: { text: string }): ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((p, i) =>
-    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
-      <b key={i}>{p.slice(2, -2)}</b>
-    ) : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? (
-      <code key={i}>{p.slice(1, -1)}</code>
-    ) : (
-      <Fragment key={i}>{p}</Fragment>
-    ),
-  );
-}
 /** A request's description, kept short: two lines until expanded, web addresses as links, and Author, Requested and CI as quiet metadata. With `expanded` the caller owns the More control. */
 export function RichText({ text, clamp = true, expanded }: { text: string; clamp?: boolean; expanded?: boolean }) {
   const [own, setOwn] = useState(false);
@@ -57,3 +45,5 @@ export function RichText({ text, clamp = true, expanded }: { text: string; clamp
     </div>
   );
 }
+
+export { Inline };

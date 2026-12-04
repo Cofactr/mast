@@ -6,7 +6,7 @@ const href = (t: string) => {
   return art ? `mast://open/artifact/${encodeURIComponent(art[1])}` : t;
 };
 /** Bold, code and links inside one line. */
-function inline(text: string): ReactNode[] {
+export function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g).map((p, i) => {
     const link = p.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
     if (link)
@@ -61,3 +61,5 @@ export function Markdown({ text }: { text: string }) {
     </div>
   );
 }
+
+export const Inline = ({ text }: { text: string }) => <>{inline(text)}</>;

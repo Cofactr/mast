@@ -1,7 +1,7 @@
 import { useBridge } from "../api/bridge";
 import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
-import { Markdown } from "./Markdown";
+import { Inline, Markdown } from "./Markdown";
 import { parseRequest } from "./parseRequest";
 import { useTranscript } from "./transcript";
 import { hrefOf } from "./links";
@@ -40,7 +40,9 @@ function Latest({ chatId }: { chatId: string }) {
     <section className="mn-latest" data-testid="latest-from-chat">
       <b>Latest from the chat</b>
       {said.map((m) => (
-        <p key={m.id}>{m.text}</p>
+        <p key={m.id}>
+          <Inline text={m.text ?? ""} />
+        </p>
       ))}
       {snapshot.chats.some((c) => c.id === chatId) && (
         <button className="mn-link" onClick={() => tabs.open(`chat:${chatId}`)}>
