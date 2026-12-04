@@ -114,7 +114,7 @@ pub fn seed_fixture(directory:impl AsRef<Path>)->Result<(),String> {
     let mut store=Store::open(directory).map_err(|e|e.to_string())?;
     let marker=directory.join("fixture-seeding");
     if !marker.exists() {
-        if !store.global_snapshot().map_err(|e|e.to_string())?.map.projects.is_empty() {return Ok(())}
+        if store.global_snapshot().map_err(|e|e.to_string())?.revision != 0 {return Ok(())}
         std::fs::write(&marker,b"T6 fixture v1").map_err(|e|e.to_string())?;
     }
     let fixture:Fixture=serde_json::from_str(include_str!("../../../../crates/next-core/tests/fixtures/real/fixture.json")).map_err(|e|format!("Invalid fixture: {e}"))?;
