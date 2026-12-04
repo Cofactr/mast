@@ -9,6 +9,15 @@ interface TauriApi {
 }
 const tauri = () => (window as Window & { __TAURI__?: TauriApi }).__TAURI__;
 const base = "http://127.0.0.1:5181";
+export class ActionError extends Error implements ActionFailure {
+  constructor(public readonly code: ActionFailure["code"], message: string) { super(message); this.name = "ActionError"; }
+}
+function actionError(value: unknown, fallback: string): ActionError {
+  const error = value as { code?: unknown; message?: unknown; error?: unknown } | null;
+  const code = error?.code === "readOnly" ? "readOnly" : "failed";
+  const message = typeof error?.message === "string" ? error.message : typeof error?.error === "string" ? error.error : typeof value === "string" ? value : fallback;
+  return new ActionError(code, message);
+}
 let latestDecisions = new Map<string, Decision>();
 let decisionCacheValid = false;
 const decisionAttempts = new Map<string, { optionId: string; note: string | null; revision: string; at: number }>();
@@ -179,11 +188,14 @@ export const engineApi = {
     decisionAttempts.set(decisionId, { optionId, note: noteValue, revision, at: Date.now() });
     const input = { decisionId, optionId, note: noteValue, revision };
     const native = tauri();
-    if (native) return native.core.invoke<DecisionResult>('resolve_decision', input);
+    if (native) {
+      try { return await native.core.invoke<DecisionResult>('resolve_decision', input); }
+      catch (error) { throw actionError(error, 'Mast could not take that.'); }
+    }
     const response = await fetch(`${base}/decisions/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-    const result = await response.json() as DecisionResult & { error?: string };
-    if (!response.ok) throw new Error(result.error ?? `Bridge request failed: ${response.status}`);
-    return result;
+    const result = await response.json() as DecisionResult | ActionFailure;
+    if (!response.ok) throw actionError(result, `Bridge request failed: ${response.status}`);
+    return result as DecisionResult;
   },
   watchTranscript(chatId: string, callback: (transcript: Transcript) => void): () => void {
     const native = tauri();

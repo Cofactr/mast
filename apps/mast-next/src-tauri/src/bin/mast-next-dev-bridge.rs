@@ -147,7 +147,7 @@ async fn resolve_decision(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Jso
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.resolve_decision(&input.decision_id,&input.option_id,input.note.as_deref(),&input.revision).await {
         Ok(value)=>response(&headers,value),
-        Err(error)=>{let mut reply=response(&headers,serde_json::json!({"error":error}));*reply.status_mut()=StatusCode::CONFLICT;reply}
+        Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}
     }
 }
 async fn preflight(headers:HeaderMap) -> axum::response::Response {

@@ -62,8 +62,9 @@ async fn add_review_draft(state: State<'_, BridgeState>, chat_id:String, referen
 #[tauri::command]
 async fn set_read_only(state: State<'_, BridgeState>, read_only:bool) -> Result<(),String> {state.bridge().await?.set_read_only(read_only).await}
 #[tauri::command]
-async fn resolve_decision(state: State<'_, BridgeState>, decision_id:String, option_id:String, note:Option<String>, revision:String) -> Result<Value,String> {
-    state.bridge().await?.resolve_decision(&decision_id,&option_id,note.as_deref(),&revision).await
+async fn resolve_decision(state: State<'_, BridgeState>, decision_id:String, option_id:String, note:Option<String>, revision:String) -> Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
+    bridge.resolve_decision(&decision_id,&option_id,note.as_deref(),&revision).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
 async fn send_message(state:State<'_,BridgeState>,chat_id:String,text:String,message_id:String,attachments:Option<Vec<bridge::actions::ComposerAttachment>>) -> Result<Value,Value> {
