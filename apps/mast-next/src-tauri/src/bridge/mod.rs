@@ -35,7 +35,11 @@ pub async fn subscribe(client: &RpcClient, method: &str, params: Value) -> Resul
 
 pub async fn connect() -> Result<Arc<RpcClient>, RpcError> {
     let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(27654);
-    let client = Arc::new(mast_rpc::connect_ws(&format!("ws://127.0.0.1:{port}")).await?);
+    connect_url(&format!("ws://127.0.0.1:{port}")).await
+}
+
+pub async fn connect_url(url: &str) -> Result<Arc<RpcClient>, RpcError> {
+    let client = Arc::new(mast_rpc::connect_ws(url).await?);
     let info = call(&client, methods::ENGINE_INFO, serde_json::json!({})).await?;
     let info: mast_proto::EngineInfo = serde_json::from_value(info).map_err(|e|RpcError::Failed(format!("invalid engine identity: {e}")))?;
     if info.device_id.is_empty() { return Err(RpcError::Failed("empty engine identity".into())); }
@@ -56,14 +60,20 @@ struct State {
 
 pub struct Bridge {
     client: RwLock<Arc<RpcClient>>, state: Arc<RwLock<State>>, updates: broadcast::Sender<Value>,
+    engine_url: String,
 }
 
 impl Bridge {
     pub async fn start(client: Arc<RpcClient>) -> Result<Arc<Self>, RpcError> {
+        let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v| v.parse::<u16>().ok()).unwrap_or(27654);
+        Self::start_with_url(client, format!("ws://127.0.0.1:{port}")).await
+    }
+
+    pub async fn start_with_url(client: Arc<RpcClient>, engine_url: String) -> Result<Arc<Self>, RpcError> {
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), state:Arc::new(RwLock::new(State {accounts,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let client = bridge.client.read().await.clone();
             let stream = subscribe(&client, method, serde_json::json!({})).await?;
@@ -113,7 +123,7 @@ impl Bridge {
             match subscribe(&client, method, params.clone()).await {
                 Ok(stream) => return Some(stream),
                 Err(RpcError::UnknownMethod(_)) => return None,
-                Err(_) => match connect().await {
+                Err(_) => match connect_url(&self.engine_url).await {
                     Ok(client) => { *self.client.write().await = client; self.state.write().await.offline = false; },
                     Err(_) => { self.state.write().await.offline = true; self.publish().await; },
                 },

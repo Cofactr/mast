@@ -1,6 +1,6 @@
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
-use futures::StreamExt;
+use futures::{SinkExt, StreamExt};
 use mast_rpc::{methods, RpcError, RpcReply, RpcService};
 use mast_next_shell::bridge::{Bridge, mapping::map_snapshot};
 use serde_json::{json, Value};
@@ -73,6 +73,52 @@ async fn reconnects_ended_watch_and_reports_connection() {
             if saw_reconnecting && status == "connected" && engine.sessions.load(Ordering::SeqCst) >= 2 { break; }
         }
     }).await.unwrap();
+}
+
+fn fake_socket_server(listener: tokio::net::TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tasks = tokio::task::JoinSet::new();
+        loop {
+            let Ok((socket,_)) = listener.accept().await else {break};
+            tasks.spawn(async move {
+                let Ok(mut socket) = tokio_tungstenite::accept_async(socket).await else {return};
+                while let Some(Ok(message)) = socket.next().await {
+                    let Ok(text) = message.into_text() else {continue};
+                    let Ok(frame) = serde_json::from_str::<mast_rpc::ClientFrame>(&text) else {continue};
+                    let Some(method) = frame.method.as_deref() else {continue};
+                    let value = match method {
+                        methods::ENGINE_INFO => json!({"deviceId":"device-a","workspaceScope":"local"}),
+                        methods::ENGINE_READY => json!({}),
+                        methods::LIST_AGENT_ACCOUNTS => json!({"accounts":[],"warnings":[]}),
+                        methods::WATCH_SPACES => json!([{"id":"space-a","deviceId":"device-a","path":"/example/harbor","createdAt":"2026-01-01T00:00:00Z"}]),
+                        methods::WATCH_CHATS | methods::WATCH_SESSIONS => json!([]),
+                        methods::WATCH_WORK_OUTLINE => serde_json::to_value(outline()).unwrap(),
+                        _ => json!({}),
+                    };
+                    let result = if method.starts_with("Watch") {mast_rpc::ServerFrame {id:frame.id,item:Some(value),..Default::default()}} else {mast_rpc::ServerFrame {id:frame.id,ok:Some(value),..Default::default()}};
+                    if socket.send(tokio_tungstenite::tungstenite::Message::Text(serde_json::to_string(&result).unwrap())).await.is_err() {break;}
+                }
+            });
+        }
+    })
+}
+
+#[tokio::test]
+async fn reconnects_after_engine_socket_restart() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = fake_socket_server(listener);
+    let url = format!("ws://{addr}");
+    let client = mast_next_shell::bridge::connect_url(&url).await.unwrap();
+    let bridge = Bridge::start_with_url(client,url).await.unwrap();
+    let mut updates = bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async { loop { if bridge.snapshot().await["projects"].as_array().unwrap().len()==1 {break} updates.recv().await.unwrap(); } }).await.unwrap();
+    server.abort(); let _ = server.await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async { loop { if bridge.snapshot().await["connection"] != "connected" {break} updates.recv().await.unwrap(); } }).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    let server = fake_socket_server(listener);
+    tokio::time::timeout(std::time::Duration::from_secs(12), async {loop {let snapshot=bridge.snapshot().await; if snapshot["connection"] == "connected" && snapshot["projects"].as_array().unwrap().len()==1 {break} updates.recv().await.unwrap();}}).await.unwrap();
+    server.abort();
 }
 
 #[tokio::test]
