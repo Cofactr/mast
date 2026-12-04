@@ -88,6 +88,8 @@ async fn send_message_stages_images_before_composer_dispatch() {
         let image=||actions::ComposerAttachment {upload_id:"upload-a".into(),file_name:"image.png".into(),data:"YWJj".into()};
         assert!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap_err().contains("read-only"));
         assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+        assert!(bridge.send_message("c","Look","",vec![image()]).await.unwrap_err().contains("message ID"));
+        assert!(engine.writes.lock().unwrap().is_empty());
         assert_eq!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap()["status"],if busy {"queued"} else {"sent"});
         let writes=engine.writes.lock().unwrap();assert_eq!(writes.len(),3);
         assert_eq!(writes[0],(methods::UPLOAD_CHUNK.into(),json!({"uploadId":"upload-a","seq":0,"data":"YWJj","targetDeviceId":"device"})));

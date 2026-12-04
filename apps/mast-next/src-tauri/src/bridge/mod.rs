@@ -249,6 +249,7 @@ impl Bridge {
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
         policy.require_writable().map_err(str::to_owned)?;
         let text=text.trim();
+        if chat_id.is_empty() || message_id.is_empty() {return Err("Invalid chat or message ID.".into())}
         if text.is_empty() && attachments.is_empty() {return Err("Enter a message.".into())}
         let mut upload_ids=HashSet::new();
         for attachment in &attachments {
