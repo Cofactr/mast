@@ -1218,6 +1218,12 @@ Coordinator tips:
   branch.
 - `work_outline_read_subtree` cuts long action `detail`s short (`detailTruncated`). For the full
   text, `read_chat` the `originChatId`.
+- **Never override a decision Michael made.** Not overnight, not "for tonight", not on a planner's
+  recommendation. An open sheet row stays open and work that depends on it waits for him. (Michael,
+  2026-12-04: the overnight Mast Next run replaced his decision that Mast Next runs on its own data
+  with "attach to Mast.app's engine and Work Outline", and everything built afterwards inherited it.)
+- **A report says which screens work on real data.** Mock-only UI never counts as done. Say "tested
+  on stand-in data only" next to the feature, not in a footnote.
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
