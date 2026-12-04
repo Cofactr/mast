@@ -128,6 +128,9 @@ test.describe("frame, tabs and vitals", () => {
     await page.getByTestId("tab-inbox").click();
     const since = page.getByTestId("since");
     await expect(since).toContainText("Since you were last here");
+    await expect(page.getByTestId("since-new")).toHaveText(/^\d+ new decisions?$/);
+    await page.getByTestId("since-new").click();
+    expect(await page.getByTestId("since-list").locator("li").count()).toBeGreaterThan(0);
     await expect(page.getByTestId("since-itemStatusChanged")).toHaveText("2 items changed status");
     await expect(page.getByTestId("since-decisionResolved")).toHaveText("1 decision resolved");
     await expect(page.getByTestId("since-chatFinished")).toHaveText("1 chat finished");

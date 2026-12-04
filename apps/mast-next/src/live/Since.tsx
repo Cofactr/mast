@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useBridge } from "../api/bridge";
 import type { RecentEntry } from "../api/contract";
 import { tabs } from "../concepts/next/tabs";
+import { clipWords } from "./parseRequest";
 import { since } from "./visit";
 import "./live.css";
 
@@ -17,14 +18,25 @@ const ago = (t: number) => {
 /** What happened while you were away: one count per kind, each opening its short list. */
 export function Since() {
   const { snapshot } = useBridge();
-  const [open, setOpen] = useState<RecentEntry["kind"] | null>(null);
+  const [open, setOpen] = useState<RecentEntry["kind"] | "new" | null>(null);
   const fresh = (snapshot.recent ?? []).filter((r) => r.at > since).sort((a, b) => b.at - a.at);
-  if (!fresh.length) return null;
-  const list = open ? fresh.filter((r) => r.kind === open).slice(0, 8) : [];
+  const arrived = snapshot.decisions.filter((d) => d.createdAt > since).sort((a, b) => b.createdAt - a.createdAt);
+  if (!fresh.length && !arrived.length) return null;
+  const list = open && open !== "new" ? fresh.filter((r) => r.kind === open).slice(0, 8) : [];
   return (
     <section className="mn-since" data-testid="since">
       <div className="mn-since-head">
         <b>Since you were last here</b>
+        {arrived.length > 0 && (
+          <button
+            className="mn-link"
+            aria-expanded={open === "new"}
+            data-testid="since-new"
+            onClick={() => setOpen(open === "new" ? null : "new")}
+          >
+            {arrived.length} new {arrived.length === 1 ? "decision" : "decisions"}
+          </button>
+        )}
         {KINDS.map((k) => {
           const n = fresh.filter((r) => r.kind === k.kind).length;
           return (
@@ -42,6 +54,19 @@ export function Since() {
           );
         })}
       </div>
+      {open === "new" && (
+        <ul data-testid="since-list">
+          {arrived.slice(0, 8).map((d) => (
+            <li key={d.id}>
+              <span>{clipWords(d.text, 90)}</span>
+              <span className="mut">{ago(d.createdAt)}</span>
+              <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+                Evidence
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {list.length > 0 && (
         <ul data-testid="since-list">
           {list.map((r) => (
