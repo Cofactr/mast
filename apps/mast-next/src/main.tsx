@@ -6,6 +6,7 @@ import "./styles.css";
 
 import { selectMastApi } from "./api/engine";
 import { connect } from "./api/hydrate";
+import { bridge } from "./api/bridge";
 import { createMockApi } from "./api/mock";
 import { withActions } from "./api/bridge-actions";
 
@@ -20,5 +21,6 @@ const api = withActions(
       scale: new URLSearchParams(location.search).has("scale"),
     }),
   ),
+  () => bridge.get().snapshot.items,
 );
 connect(api).then(() => createRoot(document.getElementById("root")!).render(<NextApp />));

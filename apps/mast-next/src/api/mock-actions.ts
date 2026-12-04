@@ -1,17 +1,33 @@
 import type { Chat, Item } from "./contract";
-import type { ActionsApi, HarnessOption } from "./actions";
+import type { ActionsApi, HarnessOption, ModelChoice } from "./actions";
 
 export const MOCK_HARNESSES: HarnessOption[] = [
-  {
-    id: "claude",
-    label: "Claude Code",
-    models: [
-      { id: "sonnet", label: "Sonnet" },
-      { id: "opus", label: "Opus" },
-    ],
-  },
-  { id: "codex", label: "Codex", models: [{ id: "terra", label: "Terra" }] },
+  { id: "claude-code", label: "Claude Code" },
+  { id: "codex", label: "Codex" },
 ];
+const LEVELS = ["low", "medium", "high", "xhigh"];
+export const MOCK_MODELS: Record<string, ModelChoice[]> = {
+  "claude-code": [
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5", reasoningLevels: LEVELS, options: [] },
+    {
+      id: "claude-opus-5-5",
+      label: "Opus 5.5",
+      reasoningLevels: LEVELS,
+      options: [
+        {
+          id: "context",
+          label: "Context",
+          choices: [
+            { id: "200k", label: "200k" },
+            { id: "1m", label: "1M" },
+          ],
+          defaultChoice: "200k",
+        },
+      ],
+    },
+  ],
+  codex: [{ id: "terra", label: "Terra", reasoningLevels: ["medium", "high"], options: [] }],
+};
 
 /** What the mock bridge lets its actions change. */
 export interface MockHost {
@@ -46,6 +62,7 @@ export function createMockActions(host: MockHost): ActionsApi {
   };
   return {
     harnesses: async () => MOCK_HARNESSES,
+    models: async (harness) => MOCK_MODELS[harness] ?? [],
     sendMessage: async (chatId, text) => {
       await wait();
       const c = chatOf(chatId);
@@ -87,8 +104,8 @@ export function createMockActions(host: MockHost): ActionsApi {
         title,
         displayTitle: title,
         status: "working",
-        model: req.model,
-        harness: req.harness,
+        model: req.config.model,
+        harness: req.config.harness,
         parentId: null,
         lastActivityAt: Date.now(),
         isActive: true,

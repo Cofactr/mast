@@ -41,3 +41,38 @@ test("an answer goes to respondToInput with the request id and labels", async ()
   await a.answerInput("c1", "r1", [{ questionId: "q", labels: ["Yes"] }]);
   assert.deepEqual(got, { chatId: "c1", requestId: "r1", answers: [{ questionId: "q", labels: ["Yes"] }] });
 });
+test("a project launch starts on its top item with a stable operation id; a rejection is final", async () => {
+  const sent: { itemId: string; operationId: string; worktree: unknown }[] = [];
+  let mode: "throw" | "rejected" | "ok" = "throw";
+  const items = [
+    { id: "root", projectId: "p", isProject: true, parentId: null },
+    { id: "leaf", projectId: "p", isProject: false, parentId: "root" },
+  ] as never;
+  const a = bridgeActions(
+    {
+      startChat: async (i) => {
+        sent.push({ itemId: i.itemId, operationId: i.operationId, worktree: i.worktree });
+        if (mode === "throw") throw { code: "failed", message: "x" };
+        if (mode === "rejected")
+          return { chatId: "", messageId: "", commandId: "", executionRoot: "", state: "rejected", detail: "No such model" };
+        return { chatId: "c9", messageId: "", commandId: "", executionRoot: "", state: "started" };
+      },
+    },
+    () => items,
+  );
+  const req = {
+    target: { kind: "project", id: "p" } as const,
+    prompt: "Fix the Dock label",
+    config: { harness: "codex", model: "m", reasoning: "high", modelOptions: {} },
+    worktree: "new" as const,
+  };
+  await assert.rejects(a.startChat(req));
+  mode = "rejected";
+  await assert.rejects(a.startChat(req), /No such model/);
+  mode = "ok";
+  assert.deepEqual(await a.startChat(req), { chatId: "c9" });
+  assert.equal(sent[0].itemId, "root");
+  assert.deepEqual(sent[0].worktree, { type: "createNew", name: "fix-the-dock-label" });
+  assert.equal(sent[0].operationId, sent[1].operationId);
+  assert.notEqual(sent[1].operationId, sent[2].operationId);
+});

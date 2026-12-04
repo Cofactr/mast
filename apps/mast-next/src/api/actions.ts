@@ -1,11 +1,34 @@
 import { useBridge, transport } from "./bridge";
 
-/** One harness (a coding agent) and the models it offers. */
+/** One harness (a coding agent) Mast can start a chat with. */
 export interface HarnessOption {
   id: string;
   label: string;
-  models: { id: string; label: string }[];
 }
+/** A model, the reasoning levels it offers, and its own settings (each a list of choices with a default). */
+export interface ModelChoice {
+  id: string;
+  label: string;
+  reasoningLevels: string[];
+  options: { id: string; label: string; choices: { id: string; label: string }[]; defaultChoice: string }[];
+}
+export interface LaunchConfig {
+  harness: string;
+  model: string | null;
+  reasoning: string | null;
+  modelOptions: Record<string, string>;
+}
+/** What Mast's own picker chooses before you touch it: Claude Code's built-in default model when offered, else the first; reasoning High, else Medium, else the first level. */
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+export const defaultModel = (models: ModelChoice[]): ModelChoice | undefined =>
+  models.find((m) => m.id === DEFAULT_CLAUDE_MODEL) ?? models[0];
+export const defaultReasoning = (levels: string[]): string | null =>
+  levels.includes("high") ? "high" : levels.includes("medium") ? "medium" : (levels[0] ?? null);
+export const defaultOptions = (m: ModelChoice | undefined): Record<string, string> =>
+  Object.fromEntries((m?.options ?? []).map((o) => [o.id, o.defaultChoice]));
+/** Claude Code first when it is there, else the first harness. */
+export const defaultHarness = (list: HarnessOption[]): string => (list.find((h) => h.id === "claude-code") ?? list[0])?.id ?? "";
+
 /** One question of an agent's prompt, and the labels chosen or typed for it. */
 export interface InputAnswer {
   questionId: string;
@@ -15,8 +38,7 @@ export type WorkTarget = { kind: "project" | "item"; id: string };
 export interface StartChatRequest {
   target: WorkTarget;
   prompt: string;
-  harness: string;
-  model: string;
+  config: LaunchConfig;
   /** "new" starts the chat in its own worktree; "shared" works in the project's own checkout. */
   worktree: "new" | "shared";
 }
@@ -33,7 +55,9 @@ export interface ActionsApi {
   answerInput(chatId: string, requestId: string, answers: InputAnswer[]): Promise<{ status: "sent" }>;
   stopChat(chatId: string): Promise<{ status: "confirmationRequired" | "stopped" }>;
   startChat(request: StartChatRequest): Promise<{ chatId: string }>;
+  /** The harnesses that are installed and on. */
   harnesses(): Promise<HarnessOption[]>;
+  models(harness: string): Promise<ModelChoice[]>;
   setItemDone(itemId: string, done: boolean): Promise<void>;
   addChildItem(parent: WorkTarget, title: string): Promise<{ itemId: string }>;
   renameItem(itemId: string, title: string): Promise<void>;

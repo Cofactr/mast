@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useActions, type HarnessOption, type WorkTarget } from "../api/actions";
-import { useBridge } from "../api/bridge";
+import {
+  defaultHarness,
+  defaultModel,
+  defaultOptions,
+  defaultReasoning,
+  useActions,
+  type HarnessOption,
+  type ModelChoice,
+  type WorkTarget,
+} from "../api/actions";
+import { transport, useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { useEscapeLayer } from "../escape";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
@@ -39,25 +48,47 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const [prompt, setPrompt] = useState("");
   const [harnesses, setHarnesses] = useState<HarnessOption[]>([]);
   const [harness, setHarness] = useState("");
+  const [models, setModels] = useState<ModelChoice[] | null>(null);
   const [model, setModel] = useState("");
+  const [reasoning, setReasoning] = useState<string | null>(null);
+  const [modelOptions, setModelOptions] = useState<Record<string, string>>({});
   const [worktree, setWorktree] = useState<"new" | "shared">("new");
   const run = useRun(1000);
   const area = useRef<HTMLTextAreaElement>(null);
   useEscapeLayer(() => startChat.close());
+  const actions = transport.api?.actions;
   useEffect(() => {
     area.current?.focus();
-    void import("../api/bridge").then(({ transport }) =>
-      transport.api?.actions?.harnesses().then(
-        (h) => {
-          setHarnesses(h);
-          setHarness((cur) => cur || h[0]?.id || "");
-          setModel((cur) => cur || h[0]?.models[0]?.id || "");
-        },
-        () => {},
-      ),
+    actions?.harnesses().then(
+      (h) => {
+        setHarnesses(h);
+        setHarness((cur) => cur || defaultHarness(h));
+      },
+      () => setHarnesses([]),
     );
-  }, []);
-  const h = harnesses.find((x) => x.id === harness);
+  }, [actions]);
+  // the models of the chosen harness, and what Mast's own picker would choose among them
+  useEffect(() => {
+    if (!harness) return;
+    setModels(null);
+    actions?.models(harness).then(
+      (m) => {
+        const d = defaultModel(m);
+        setModels(m);
+        setModel(d?.id ?? "");
+        setReasoning(defaultReasoning(d?.reasoningLevels ?? []));
+        setModelOptions(defaultOptions(d));
+      },
+      () => setModels([]),
+    );
+  }, [harness, actions]);
+  const chosen = models?.find((m) => m.id === model);
+  const pickModel = (id: string) => {
+    const m = models?.find((x) => x.id === id);
+    setModel(id);
+    setReasoning((cur) => (cur && m?.reasoningLevels.includes(cur) ? cur : defaultReasoning(m?.reasoningLevels ?? [])));
+    setModelOptions(defaultOptions(m));
+  };
   const name = !target
     ? ""
     : target.kind === "project"
@@ -66,7 +97,10 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api || !target || !prompt.trim() || !harness) return;
-    const r = await run.go(() => api.startChat({ target, prompt: prompt.trim(), harness, model, worktree }), "Started.");
+    const r = await run.go(
+      () => api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree }),
+      "Started.",
+    );
     if (r.ok) {
       startChat.close();
       tabs.open(`chat:${r.value.chatId}`);
@@ -100,14 +134,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
           <div className="mn-dialog-row">
             <label>
               Agent
-              <select
-                data-testid="start-harness"
-                value={harness}
-                onChange={(e) => {
-                  setHarness(e.target.value);
-                  setModel(harnesses.find((x) => x.id === e.target.value)?.models[0]?.id ?? "");
-                }}
-              >
+              <select data-testid="start-harness" value={harness} onChange={(e) => setHarness(e.target.value)}>
                 {harnesses.map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.label}
@@ -117,14 +144,44 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
             </label>
             <label>
               Model
-              <select data-testid="start-model" value={model} onChange={(e) => setModel(e.target.value)}>
-                {(h?.models ?? []).map((m) => (
+              <select data-testid="start-model" value={model} onChange={(e) => pickModel(e.target.value)}>
+                {(models ?? []).map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}
                   </option>
                 ))}
               </select>
             </label>
+            {chosen && chosen.reasoningLevels.length > 0 && (
+              <label>
+                Reasoning
+                <select data-testid="start-reasoning" value={reasoning ?? ""} onChange={(e) => setReasoning(e.target.value)}>
+                  {chosen.reasoningLevels.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <div className="mn-dialog-row">
+            {(chosen?.options ?? []).map((o) => (
+              <label key={o.id}>
+                {o.label}
+                <select
+                  data-testid={`start-option-${o.id}`}
+                  value={modelOptions[o.id] ?? o.defaultChoice}
+                  onChange={(e) => setModelOptions({ ...modelOptions, [o.id]: e.target.value })}
+                >
+                  {o.choices.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
             <label>
               Works in
               <select data-testid="start-worktree" value={worktree} onChange={(e) => setWorktree(e.target.value as "new" | "shared")}>
@@ -137,7 +194,11 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
             {readOnly || !api ? (
               <ReadOnlyHint />
             ) : (
-              <button className="btn primary" data-testid="start-submit" disabled={!prompt.trim() || !target || run.run.t === "sending"}>
+              <button
+                className="btn primary"
+                data-testid="start-submit"
+                disabled={!prompt.trim() || !target || !harness || !models || run.run.t === "sending"}
+              >
                 Start chat
               </button>
             )}

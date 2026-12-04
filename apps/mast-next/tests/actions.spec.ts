@@ -144,8 +144,15 @@ test.describe("start a chat", () => {
     await expect(d).toContainText("Start a chat on");
     await expect(page.getByTestId("start-submit")).toBeDisabled();
     await page.getByTestId("start-prompt").fill("Check the label printer settings");
+    // Mast's own defaults: Claude Code, its built-in model, High reasoning
+    await expect(page.getByTestId("start-harness")).toHaveValue("claude-code");
+    await expect(page.getByTestId("start-model")).toHaveValue("claude-opus-5-5");
+    await expect(page.getByTestId("start-reasoning")).toHaveValue("high");
+    await expect(page.getByTestId("start-option-context")).toHaveValue("200k");
     await page.getByTestId("start-harness").selectOption("codex");
     await expect(page.getByTestId("start-model")).toHaveValue("terra");
+    await expect(page.getByTestId("start-reasoning")).toHaveValue("high");
+    await expect(page.getByTestId("start-option-context")).toHaveCount(0);
     await page.getByTestId("start-worktree").selectOption("shared");
     await page.getByTestId("start-submit").click();
     await expect(d).toHaveCount(0);
