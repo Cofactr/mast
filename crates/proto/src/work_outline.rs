@@ -429,13 +429,13 @@ pub struct WorkItemView {
     /// reviewed (`workItems.templateRevision`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_revision: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub workflow: Option<crate::work_outline_workflows::ProjectWorkflow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub workflow_step: Option<crate::work_outline_workflows::ItemWorkflowStep>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub effective_workflow_definition: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub workflow_validation_problems: Vec<crate::work_outline_workflows::WorkflowProblem>,
     /// Container templates: the rules this item's DIRECT children follow
     /// (`workItems.containerTemplate`).
@@ -933,7 +933,7 @@ pub struct WorkOutlineSnapshot {
     /// then id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub templates: Vec<crate::work_outline_templates::WorkItemTemplateView>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub workflow_definitions: Vec<crate::work_outline_workflows::WorkflowDefinitionView>,
 }
 
@@ -2490,6 +2490,10 @@ mod tests {
                     "depth": 1,
                     "chatIds": ["chat-1"],
                     "externalReferenceIds": ["ref-1"],
+                    "workflow": null,
+                    "workflowStep": null,
+                    "effectiveWorkflowDefinition": null,
+                    "workflowValidationProblems": [],
                     "rollup": {
                         "pendingCount": 1,
                         "activeCount": 2,
@@ -2535,7 +2539,8 @@ mod tests {
                 "executionExceptions": [],
                 "userActionRequests": [],
                 "instructionProposals": [],
-                "spaceSettings": {"linearEnabled": false}
+                "spaceSettings": {"linearEnabled": false},
+                "workflowDefinitions": []
             }),
         );
     }
@@ -2594,7 +2599,8 @@ mod tests {
                 "executionExceptions": [],
                 "userActionRequests": [],
                 "instructionProposals": [],
-                "spaceSettings": {"linearEnabled": false}
+                "spaceSettings": {"linearEnabled": false},
+                "workflowDefinitions": []
             })
         );
     }

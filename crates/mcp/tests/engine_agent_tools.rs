@@ -655,3 +655,43 @@ async fn workflow_pack_tools_need_admin_and_apply_and_undo_through_receipts() {
 
 #[path = "../../../test_support/isolation.rs"]
 mod test_isolation;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn workflow_tools_save_attach_and_set_step() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let core = EngineCore::assemble(&root.join("data"), Arc::new(HarnessRegistry::new()), HarnessId::Mock, None).unwrap();
+    let admin = mast_rpc::memory_client(core.rpc_service());
+    admin.call(methods::MUTATE, json!({"op":"createSpace","spaceId":SPACE,"deviceId":core.device_id,"path":root.to_string_lossy()})).await.unwrap();
+    admin.call(methods::MUTATE, json!({"op":"createChat","chatId":PARENT,"spaceId":SPACE,"deviceId":core.device_id})).await.unwrap();
+    admin.call(methods::WORK_OUTLINE_MUTATE, json!({"op":"createWorkItem","spaceId":SPACE,"title":"Project","operationId":"workflow-project"})).await.unwrap();
+    let project = derive_id("workflow-project", roles::ITEM);
+    admin.call(methods::WORK_OUTLINE_MUTATE, json!({"op":"updateWorkItem","workItemId":project,"changes":{"isProject":true},"operationId":"workflow-project-mark"})).await.unwrap();
+    admin.call(methods::WORK_OUTLINE_MUTATE, json!({"op":"assignChatToWorkItem","chatId":PARENT,"workItemId":project,"operationId":"workflow-assign"})).await.unwrap();
+    let lease = core.sessions.agent_tokens().mint(PARENT,"workflow-run",SPACE,&core.device_id);
+    let tools = Tools::new(Arc::new(Mast::with_client(mast_rpc::memory_client(core.rpc_service()),Some(lease.token().to_owned()))));
+    let definition: Value = serde_json::from_str(include_str!("../../workflow/tests/fixtures/project.json")).unwrap();
+    let input = json!({"name":"Example","definition":definition,"idempotencyKey":"save-workflow"});
+    let saved = tools.call("workflow_definition_save",input.clone()).await.unwrap();
+    assert_eq!(saved["workflowVersion"],1);
+    assert_eq!(tools.call("workflow_definition_save",input).await.unwrap(),saved);
+    let id = saved["workflowDefinitionId"].as_str().unwrap();
+    let invalid = tools.call("workflow_definition_save",json!({"name":"Bad","definition":{},"idempotencyKey":"save-invalid"})).await.unwrap();
+    assert!(invalid["problems"].as_array().is_some_and(|p| !p.is_empty()));
+    let fetched = tools.call("workflow_definition_get",json!({"definitionId":id})).await.unwrap();
+    assert_eq!(fetched["version"],1);
+    tools.call("workflow_attach_to_project",json!({"projectWorkItemId":project,"definitionId":id,"version":1,"idempotencyKey":"attach"})).await.unwrap();
+    let effective = tools.call("workflow_project_effective",json!({"projectWorkItemId":project})).await.unwrap();
+    assert_eq!(effective["definition"]["name"],"project");
+    assert!(effective["prose"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(effective["managedInstructionBlock"].as_str().is_some_and(|s| !s.is_empty()));
+    tools.call("workflow_set_item_step",json!({"itemId":project,"nodeId":"build","idempotencyKey":"set-build"})).await.unwrap();
+    let snapshot = mast_doc::materialize_work_outline(SPACE,&core.workspace.work_outline_inputs(SPACE));
+    assert_eq!(snapshot.item(&project).unwrap().workflow_step.as_ref().unwrap().node_id,"build");
+    let error = tools.call("workflow_set_item_step",json!({"itemId":project,"nodeId":"unknown","idempotencyKey":"bad-node"})).await.unwrap_err();
+    assert!(error.contains("workflowUnknownNode"),"{error}");
+    admin.call(methods::WORK_OUTLINE_MUTATE, json!({"op":"createWorkItem","spaceId":SPACE,"title":"Outside","operationId":"outside-workflow"})).await.unwrap();
+    let outside = derive_id("outside-workflow", roles::ITEM);
+    let error = tools.call("workflow_set_item_step",json!({"itemId":outside,"nodeId":"build","idempotencyKey":"outside-step"})).await.unwrap_err();
+    assert!(error.contains("unauthorized"),"{error}");
+}

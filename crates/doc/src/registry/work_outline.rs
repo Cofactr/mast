@@ -422,7 +422,10 @@ impl RegistryDoc {
             space_settings: self.overlay_row(KIND_WORK_OUTLINE_SPACE_SETTINGS, space_id),
             approval_rules: self.overlay_rows(pr_review_sync::KIND_APPROVAL_RULES),
             approval_audit: self.friction_reports(space_id),
-            workflow_definitions: self.overlay_rows(workflows::KIND_WORKFLOW_DEFINITIONS),
+            workflow_definitions: self.overlay_rows(workflows::KIND_WORKFLOW_DEFINITIONS)
+                .into_iter()
+                .filter(|row| row.fields.get("spaceId").and_then(Value::as_str) == Some(space_id))
+                .collect(),
             templates: self
                 .overlay_rows(KIND_WORK_ITEM_TEMPLATES)
                 .into_iter()

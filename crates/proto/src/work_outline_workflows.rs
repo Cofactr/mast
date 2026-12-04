@@ -1,7 +1,7 @@
 //! Wire types for stored workflow definitions and project attachments.
+use crate::work_outline::WorkOutlineActor;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use crate::work_outline::WorkOutlineActor;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

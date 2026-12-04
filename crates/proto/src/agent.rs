@@ -1540,6 +1540,8 @@ pub mod agent_tools {
                 tools::CREATE_CHILD,
                 "workItemId" | "workItem" | "itemId" | "parentId" | "parentItemId" | "parent",
             ) => "parentWorkItemId",
+            (tools::WORKFLOW_SET_ITEM_STEP, "workItemId" | "workItem") => "itemId",
+            (tools::WORKFLOW_SET_ITEM_STEP, "itemId") => "itemId",
             (_, "workItem" | "itemId") => "workItemId",
             _ => "",
         }
