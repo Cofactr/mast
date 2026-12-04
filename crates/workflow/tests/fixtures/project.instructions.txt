@@ -1,0 +1,25 @@
+<!-- BEGIN MAST WORKFLOW -->
+This workflow is called ‘Project’.
+It starts from Linear.
+The step is ‘Work on each item’.
+The following steps run for each item.
+The step is ‘Design interface items’.
+This step applies to Interface items.
+After ‘Design interface items’ ends with ‘designed’, go to ‘Choose a design’.
+After ‘Design interface items’ ends with ‘no_ui’, go to ‘Build the item’.
+The step is ‘Choose a design’.
+Choose a design.
+After ‘Choose a design’ ends with ‘chosen’, go to ‘Build the item’.
+The step is ‘Build the item’.
+After ‘Build the item’ ends with ‘done’, go to ‘Open a pull request’.
+The step is ‘Open a pull request’.
+After ‘Open a pull request’ ends with ‘done’, go to ‘Review the pull request’.
+The step is ‘Review the pull request’.
+After ‘Review the pull request’ ends with ‘approved’, go to ‘Item complete’.
+After ‘Review the pull request’ ends with ‘changes_requested’, go to ‘Build the item’.
+This loop has no limit.
+The step is ‘Item complete’.
+The per-item steps are listed above.
+After ‘Work on each item’ ends with ‘done’, go to ‘Project complete’.
+The step is ‘Project complete’.
+<!-- END MAST WORKFLOW -->

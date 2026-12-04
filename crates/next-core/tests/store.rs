@@ -1,0 +1,278 @@
+use mast_next_core::*;
+use rusqlite::Connection;
+fn setup(dir: &std::path::Path) -> Store {
+    let mut store = Store::open(dir).unwrap();
+    let definition = mast_workflow::parse_definition(include_str!(
+        "../../workflow/tests/fixtures/cofactr-project.json"
+    ))
+    .unwrap();
+    store
+        .create_project(
+            "create",
+            Project {
+                id: "p".into(),
+                name: "Warehouse".into(),
+                workflow_id: "w".into(),
+            },
+            Workflow {
+                id: "w".into(),
+                name: "Cofactr".into(),
+            },
+            WorkflowVersion {
+                id: "v1".into(),
+                workflow_id: "w".into(),
+                definition,
+                layout: None,
+            },
+        )
+        .unwrap();
+    store
+}
+fn ticket() -> Ticket {
+    Ticket {
+        id: "ENG-1".into(),
+        project_id: "p".into(),
+        title: "Build dashboard".into(),
+        node_id: Some("implement".into()),
+        group: "Building".into(),
+        status: TicketStatus::Running,
+        created_at: "2026-12-04T10:00:00Z".into(),
+        updated_at: "2026-12-04T11:00:00Z".into(),
+    }
+}
+fn ask() -> Ask {
+    Ask {
+        id: "a".into(),
+        project_id: "p".into(),
+        ticket_id: Some("ENG-1".into()),
+        run_id: None,
+        node_id: Some("ask-pr".into()),
+        kind: "Approval".into(),
+        title: "Open PR?".into(),
+        detail: "Review changes".into(),
+        options: vec![AskOption {
+            key: "yes".into(),
+            label: "Approve".into(),
+            danger: false,
+            primary: true,
+        }],
+        resolution: None,
+    }
+}
+#[test]
+fn persists_commands_and_emits_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    let project = s.subscribe_project("p").unwrap();
+    let global = s.subscribe_global().unwrap();
+    project.recv().unwrap();
+    global.recv().unwrap();
+    s.add_ticket("ticket", ticket(), vec![]).unwrap();
+    s.add_ticket("ticket", ticket(), vec![]).unwrap();
+    assert!(
+        s.add_ticket(
+            "ticket",
+            Ticket {
+                title: "changed".into(),
+                ..ticket()
+            },
+            vec![]
+        )
+        .is_err()
+    );
+    assert!(project.try_recv().is_ok());
+    assert!(project.try_recv().is_err());
+    assert!(global.try_recv().is_ok());
+    s.raise_ask("ask", ask()).unwrap();
+    let resolution = AskResolution {
+        key: "yes".into(),
+        label: "Approve".into(),
+        by: "Michael".into(),
+    };
+    s.resolve_ask("resolve", "a", resolution.clone()).unwrap();
+    s.resolve_ask("resolve", "a", resolution.clone()).unwrap();
+    assert!(s.resolve_ask("resolve-again", "a", resolution).is_err());
+    drop(s);
+    let s = Store::open(dir.path()).unwrap();
+    let p = s.project_snapshot("p").unwrap();
+    assert_eq!(p.revision, 4);
+    assert_eq!(p.tickets.len(), 1);
+    assert!(
+        p.board
+            .columns
+            .iter()
+            .any(|c| c.label == "Build" && c.tickets.len() == 1)
+    );
+    assert!(s.global_snapshot().unwrap().inbox.groups.is_empty());
+}
+#[test]
+fn migration_is_idempotent_and_rejects_newer_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(Store::open(dir.path()).unwrap());
+    drop(Store::open(dir.path()).unwrap());
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    db.pragma_update(None, "user_version", 999).unwrap();
+    drop(db);
+    assert!(matches!(
+        Store::open(dir.path()),
+        Err(Error::NewerSchema { found: 999, .. })
+    ));
+}
+#[test]
+fn measures_snapshots_and_updates_at_prototype_scale() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(dir.path()).unwrap();
+    let definition = mast_workflow::parse_definition(include_str!(
+        "../../workflow/tests/fixtures/cofactr-project.json"
+    ))
+    .unwrap();
+    for p in 0..8 {
+        let pid = format!("p{p}");
+        let wid = format!("w{p}");
+        s.create_project(
+            &format!("create{p}"),
+            Project {
+                id: pid.clone(),
+                name: format!("Project {p}"),
+                workflow_id: wid.clone(),
+            },
+            Workflow {
+                id: wid.clone(),
+                name: "Cofactr".into(),
+            },
+            WorkflowVersion {
+                id: format!("v{p}"),
+                workflow_id: wid,
+                definition: definition.clone(),
+                layout: None,
+            },
+        )
+        .unwrap();
+        for t in 0..30 {
+            s.add_ticket(
+                &format!("ticket{p}-{t}"),
+                Ticket {
+                    id: format!("{p}-{t}"),
+                    project_id: pid.clone(),
+                    ..ticket()
+                },
+                vec![],
+            )
+            .unwrap();
+        }
+        for a in 0..100 {
+            s.raise_ask(
+                &format!("ask{p}-{a}"),
+                Ask {
+                    id: format!("a{p}-{a}"),
+                    project_id: pid.clone(),
+                    ticket_id: Some(format!("{p}-{}", a % 30)),
+                    ..ask()
+                },
+            )
+            .unwrap();
+        }
+    }
+    let start = std::time::Instant::now();
+    let global = s.global_snapshot().unwrap();
+    let snapshot = start.elapsed();
+    let global_size = serde_json::to_vec(&global).unwrap().len();
+    let start = std::time::Instant::now();
+    let project = s.project_snapshot("p0").unwrap();
+    let project_time = start.elapsed();
+    let project_size = serde_json::to_vec(&project).unwrap().len();
+    let changes = s.subscribe_global().unwrap();
+    changes.recv().unwrap();
+    let start = std::time::Instant::now();
+    s.append_event(
+        "measure-update",
+        Event {
+            id: "event".into(),
+            project_id: "p0".into(),
+            kind: "run".into(),
+            text: "Run completed".into(),
+            timestamp: "now".into(),
+        },
+    )
+    .unwrap();
+    changes.recv().unwrap();
+    let update = start.elapsed();
+    println!(
+        "prototype-shaped 8 projects / 240 tickets / 800 asks: global snapshot {snapshot:?} ({global_size} bytes), project snapshot {project_time:?} ({project_size} bytes), update to subscription {update:?}"
+    );
+    assert_eq!(global.map.projects.len(), 8);
+    assert_eq!(
+        global
+            .inbox
+            .groups
+            .iter()
+            .map(|g| g.asks.len())
+            .sum::<usize>(),
+        800
+    );
+}
+#[test]
+fn run_execution_and_dependency_commands_are_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    s.add_ticket("one", ticket(), vec![]).unwrap();
+    let mut updated = ticket();
+    updated.status = TicketStatus::Waiting;
+    updated.updated_at = "2026-12-04T12:00:00Z".into();
+    s.update_ticket("update", updated.clone()).unwrap();
+    s.update_ticket("update", updated).unwrap();
+    let second = Ticket {
+        id: "ENG-2".into(),
+        ..ticket()
+    };
+    let dependency = TicketDependency {
+        ticket_id: second.id.clone(),
+        depends_on_ticket_id: "ENG-1".into(),
+    };
+    s.add_ticket("two", second, vec![dependency.clone()])
+        .unwrap();
+    let run = Run {
+        id: "run".into(),
+        project_id: "p".into(),
+        ticket_id: Some("ENG-2".into()),
+        workflow_version_id: "v1".into(),
+        title: "Build".into(),
+        state: "running".into(),
+        current_node: None,
+    };
+    s.start_run("run-op", run.clone()).unwrap();
+    s.start_run("run-op", run).unwrap();
+    let execution = NodeExecution {
+        id: "execution".into(),
+        run_id: "run".into(),
+        node_id: "implement".into(),
+        state: "running".into(),
+        chat: Some(ChatRef {
+            chat_id: "engine-chat".into(),
+        }),
+    };
+    s.advance_node("node-op", execution.clone()).unwrap();
+    s.advance_node("node-op", execution).unwrap();
+    let snapshot = s.project_snapshot("p").unwrap();
+    assert_eq!(snapshot.dependencies, vec![dependency]);
+    assert_eq!(snapshot.node_executions.len(), 1);
+    assert_eq!(snapshot.runs[0].current_node.as_deref(), Some("implement"));
+    assert_eq!(
+        s.global_snapshot().unwrap().map.projects[0].running_count,
+        1
+    );
+}
+#[test]
+fn subscriptions_observe_other_handles_in_revision_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = setup(dir.path());
+    let mut writer = Store::open(dir.path()).unwrap();
+    let changes = reader.subscribe_global().unwrap();
+    changes.recv().unwrap();
+    writer.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let Change::Global(snapshot) = changes.recv().unwrap() else {
+        panic!("expected global snapshot")
+    };
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.map.projects[0].ticket_count, 1);
+}

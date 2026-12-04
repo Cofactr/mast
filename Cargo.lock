@@ -5253,6 +5253,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-next-core"
+version = "0.2.82"
+dependencies = [
+ "mast-workflow",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "mast-preview"
 version = "0.2.82"
 dependencies = [
@@ -5513,6 +5525,16 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mast-workflow"
+version = "0.2.82"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
