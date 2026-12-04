@@ -742,9 +742,6 @@ mod tests {
 mod send_tests {
     use super::*;
     struct FakeEngine(std::sync::Mutex<Vec<(String,Value)>>);
-    #[async_trait::async_trait]
-    impl mast_rpc::RpcService for FakeEngine {
-        async fn handle(&self,method:&str,params:Value)->Result<mast_rpc::RpcReply,mast_rpc::RpcError> {
     struct LeaseEngine {calls:std::sync::Mutex<Vec<(String,Value)>>,attachments:Vec<String>}
     #[async_trait::async_trait]
     impl mast_rpc::RpcService for LeaseEngine {
@@ -769,6 +766,9 @@ mod send_tests {
         assert_eq!(engine.calls.lock().unwrap()[1],(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"chat-a","id":"item-a","leaseId":"lease-a","action":"cancel","targetDeviceId":"device-a"})));
         assert!(leases.lock().unwrap().is_empty());
     }
+    #[async_trait::async_trait]
+    impl mast_rpc::RpcService for FakeEngine {
+        async fn handle(&self,method:&str,params:Value)->Result<mast_rpc::RpcReply,mast_rpc::RpcError> {
             self.0.lock().unwrap().push((method.to_owned(),params.clone()));
             Ok(mast_rpc::RpcReply::Value(if method==methods::QUEUE_MESSAGE {json!({"id":params["messageId"]})} else {json!({"commandId":params["commandId"]})}))
         }

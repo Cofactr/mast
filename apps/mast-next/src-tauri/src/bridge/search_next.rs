@@ -40,3 +40,31 @@ impl NextBridge {
         Ok(receiver)
     }
 }
+
+use std::{collections::HashMap,convert::Infallible,sync::{Arc,OnceLock,atomic::{AtomicU64,Ordering}}};
+use axum::{extract::{Query,State},http::{header,HeaderMap,StatusCode},response::{sse::{Event,Sse},IntoResponse},routing::get,Router};
+use futures::{stream,StreamExt};
+use tauri::Emitter;
+static NEXT_SEARCH_WATCH:AtomicU64=AtomicU64::new(1);
+static SEARCH_WATCHES:OnceLock<tokio::sync::Mutex<HashMap<u64,tauri::async_runtime::JoinHandle<()>>>>=OnceLock::new();
+fn watches()->&'static tokio::sync::Mutex<HashMap<u64,tauri::async_runtime::JoinHandle<()>>> {SEARCH_WATCHES.get_or_init(Default::default)}
+#[tauri::command]
+pub async fn next_watch_workspace_search<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:tauri::State<'_,Arc<NextBridge>>,request:SearchRequest)->Result<u64,String> {
+    let mut receiver=state.workspace_search(request).await?;
+    let id=NEXT_SEARCH_WATCH.fetch_add(1,Ordering::Relaxed);
+    let task=tauri::async_runtime::spawn(async move {while let Some(frame)=receiver.recv().await {if window.emit("mast-next-search",json!({"watchId":id,"frame":frame})).is_err(){break}}});
+    watches().lock().await.insert(id,task);Ok(id)
+}
+#[tauri::command]
+pub async fn next_stop_workspace_search(watch_id:u64)->Result<(),String> {if let Some(task)=watches().lock().await.remove(&watch_id){task.abort();}Ok(())}
+pub fn register<R:tauri::Runtime>(registry:&mut crate::extensions::CommandRegistry<R>) {
+    registry.register(&["next_watch_workspace_search","next_stop_workspace_search"],tauri::generate_handler![next_watch_workspace_search,next_stop_workspace_search]);
+}
+async fn search_events(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap,Query(input):Query<HashMap<String,String>>)->axum::response::Response {
+    let Some(origin)=headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184").cloned() else {return StatusCode::FORBIDDEN.into_response()};
+    let Some(request)=input.get("request").and_then(|value|serde_json::from_str(value).ok()) else {return StatusCode::BAD_REQUEST.into_response()};
+    let receiver=match bridge.workspace_search(request).await {Ok(receiver)=>receiver,Err(_)=>return StatusCode::CONFLICT.into_response()};
+    let values=stream::unfold(receiver,|mut receiver|async move {let value=receiver.recv().await?;Some((Ok::<_,Infallible>(Event::default().data(value.to_string())),receiver))}).chain(stream::once(async {Ok::<_,Infallible>(Event::default().event("complete").data(""))}));
+    let mut reply=Sse::new(values).into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply
+}
+pub fn routes()->Router<Arc<NextBridge>> {Router::new().route("/next/search/events",get(search_events))}

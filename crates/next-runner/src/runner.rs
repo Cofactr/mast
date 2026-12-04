@@ -238,6 +238,7 @@ fn stored_chat(
         state,
         started_at: execution.started_at.clone(),
         waiting_on_ask_id: None,
+        archived: false,
     })
 }
 

@@ -36,12 +36,6 @@ async fn next_watch_queue<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state
     state.watches.lock().await.insert(id,task);Ok(id)
 }
 #[tauri::command]
-async fn next_watch_workspace_search<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,request:mast_next_shell::next_bridge::search_next::SearchRequest)->Result<u64,String>{
-    let mut receiver=state.bridge.workspace_search(request).await?;let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
-    let task=tauri::async_runtime::spawn(async move {while let Some(frame)=receiver.recv().await {if window.emit("mast-next-search",serde_json::json!({"watchId":id,"frame":frame})).is_err(){break}}});
-    state.watches.lock().await.insert(id,task);Ok(id)
-}
-#[tauri::command]
 async fn next_command(state:State<'_,BridgeState>,command:Command)->Result<Value,CommandError>{state.bridge.execute(command).await}
 #[tauri::command]
 async fn next_set_read_only(state:State<'_,BridgeState>,read_only:bool)->Result<(),String>{state.bridge.set_read_only(read_only).await}
@@ -63,11 +57,12 @@ async fn next_stop_watch(state:State<'_,BridgeState>,watch_id:u64)->Result<(),St
 #[tauri::command]
 async fn next_vitals(state:State<'_,BridgeState>)->Result<Value,String> {Ok(state.bridge.vitals().await)}
 fn main() {
+    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals]);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .setup(|app| {let bridge=tauri::async_runtime::block_on(NextBridge::open_default()).map_err(std::io::Error::other)?;app.manage(BridgeState {bridge:Arc::new(bridge),next_watch:AtomicU64::new(1),watches:Default::default()});app.manage(std::sync::Mutex::new(1.0_f64));app.set_menu(app_menu(app)?)?;Ok(())})
+        .setup(|app| {let bridge=Arc::new(tauri::async_runtime::block_on(NextBridge::open_default()).map_err(std::io::Error::other)?);app.manage(bridge.clone());app.manage(BridgeState {bridge,next_watch:AtomicU64::new(1),watches:Default::default()});app.manage(std::sync::Mutex::new(1.0_f64));app.set_menu(app_menu(app)?)?;Ok(())})
         .on_menu_event(|app,event| {let Some(window)=app.get_webview_window("main") else {return};match event.id().as_ref(){"reload"=>{let _=window.eval("location.reload()");},id @ ("actual-size"|"zoom-in"|"zoom-out")=>{let state=app.state::<std::sync::Mutex<f64>>();if let Ok(mut zoom)=state.lock(){*zoom=match id {"actual-size"=>1.0,"zoom-in"=>(*zoom+0.1).min(3.0),_=>(*zoom-0.1).max(0.5)};let _=window.set_zoom(*zoom);}},_=>{}}})
-        .invoke_handler(tauri::generate_handler![next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_watch_workspace_search,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals])
+        .invoke_handler(move |invoke| if extensions.contains(invoke.message.command()) {extensions.invoke(invoke)} else {core(invoke)})
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }

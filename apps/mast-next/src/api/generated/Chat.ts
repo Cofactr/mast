@@ -5,4 +5,4 @@ import type { JsonValue } from "./serde_json/JsonValue";
 /**
  * A persisted runtime chat. Transient activity remains on the runtime stream.
  */
-export type Chat = { id: string, projectId: string | null, ticketId: string | null, role: string | null, name: string, harness: string | null, model: string | null, reasoning?: string | null, modelOptions?: { [key in string]?: JsonValue }, state: ChatState, startedAt: string | null, waitingOnAskId: string | null, };
+export type Chat = { id: string, projectId: string | null, ticketId: string | null, role: string | null, name: string, harness: string | null, model: string | null, reasoning?: string | null, modelOptions?: { [key in string]?: JsonValue }, state: ChatState, startedAt: string | null, waitingOnAskId: string | null, archived?: boolean, };

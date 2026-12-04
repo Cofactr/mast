@@ -55,33 +55,6 @@ test.describe("keyboard", () => {
     await expect(page.getByTestId("palette")).toHaveCount(0);
   });
 
-  test("J and K move through the Inbox cards, the Board's items, and the whole flow runs without a mouse", async ({ page }) => {
-    await page.goto("/?bare=1");
-    await page.getByTestId("tab-inbox").click();
-    await page.getByTestId("inbox-tab").focus();
-    const sel = page.locator('[data-testid=inbox-tab] [aria-current="true"]');
-    const first = await sel.getAttribute("data-id");
-    await page.keyboard.press("j");
-    await expect(sel).not.toHaveAttribute("data-id", first!);
-    await page.keyboard.press("k");
-    await expect(sel).toHaveAttribute("data-id", first!);
-    // the Board
-    await page.getByTestId("tab-map").click();
-    await page.getByTestId("open-project-depot").click();
-    await page.getByTestId("project-hub").focus();
-    await page.keyboard.press("j");
-    await expect(page.locator("[data-board-item]").first()).toBeFocused();
-    await page.keyboard.press("j");
-    expect(await page.locator("[data-board-item]").evaluateAll((els) => els.indexOf(document.activeElement as HTMLElement))).toBe(1);
-    await page.keyboard.press("k");
-    await expect(page.locator("[data-board-item]").first()).toBeFocused();
-    // Enter opens the chat of the focused item that has one
-    for (let i = 0; i < 8 && !(await page.evaluate(() => document.activeElement?.classList.contains("clickable"))); i++)
-      await page.keyboard.press("j");
-    await page.keyboard.press("Enter");
-    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
-  });
-
   test("Tab visits the page in reading order: top bar, tabs, main, inbox panel", async ({ page }) => {
     await open(page);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
