@@ -132,11 +132,15 @@ fn selected_outcome(node: &Node, result: Option<&str>) -> Option<String> {
         .cloned()
 }
 
-fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
+fn agent_config(
+    node: &Node,
+    default: Option<&mast_next_core::ChatConfig>,
+) -> Result<ChatConfig, RunnerError> {
     let reviewer = node.reviewer.as_ref().filter(|_| node.kind == "review");
     let harness = match reviewer
         .and_then(|r| r.harness.as_deref())
         .or(node.harness.as_deref())
+        .or_else(|| default.and_then(|config| config.harness.as_deref()))
     {
         None | Some("claude") | Some("claude-code") => HarnessId::ClaudeCode,
         Some("codex") => HarnessId::Codex,
@@ -151,6 +155,15 @@ fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
             serde_json::from_value(value.clone())
                 .map_err(|error| RunnerError::Workflow(format!("invalid reasoning: {error}")))
         })
+        .or_else(|| {
+            default
+                .and_then(|config| config.reasoning.as_ref())
+                .map(|value| {
+                    serde_json::from_value(serde_json::Value::String(value.clone())).map_err(
+                        |error| RunnerError::Workflow(format!("invalid reasoning: {error}")),
+                    )
+                })
+        })
         .transpose()?;
     let model_options = node
         .extra
@@ -162,14 +175,19 @@ fn agent_config(node: &Node) -> Result<ChatConfig, RunnerError> {
                 .ok_or_else(|| RunnerError::Workflow("modelOptions must be an object".into()))
         })
         .transpose()?
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            default
+                .map(|config| config.model_options.clone().into_iter().collect())
+                .unwrap_or_default()
+        });
     Ok(ChatConfig {
         harness,
         model: mast_proto::resolve_model(
             harness,
             reviewer
                 .and_then(|r| r.model.as_deref())
-                .or(node.model.as_deref()),
+                .or(node.model.as_deref())
+                .or_else(|| default.and_then(|config| config.model.as_deref())),
         ),
         reasoning,
         model_options,
@@ -184,7 +202,7 @@ fn stored_chat(
     node: &Node,
     state: ChatState,
 ) -> Result<StoredChat, RunnerError> {
-    let config = agent_config(node)?;
+    let config = agent_config(node, snapshot.run.default_chat_config.as_ref())?;
     let harness = serde_json::to_value(config.harness)
         .map_err(|error| RunnerError::Workflow(error.to_string()))?;
     let reasoning = config
@@ -555,8 +573,14 @@ impl Runner {
                     "conditional node has an empty flag".into(),
                 ));
             }
-            if node.kind == "agent" {
-                agent_config(node)?;
+            if node.kind == "agent"
+                || (node.kind == "review"
+                    && node
+                        .reviewer
+                        .as_ref()
+                        .is_some_and(|reviewer| reviewer.kind != "human"))
+            {
+                agent_config(node, run.default_chat_config.as_ref())?;
             }
         }
         self.store
@@ -881,7 +905,7 @@ impl Runner {
             .as_ref()
             .map(|checkout| checkout.path.as_str())
             .unwrap_or(cwd);
-        let config = agent_config(node)?;
+        let config = agent_config(node, snapshot.run.default_chat_config.as_ref())?;
         self.runtime
             .create_chat(&chat_id, PathBuf::from(chat_cwd), Some(config.clone()))
             .await
@@ -1899,6 +1923,54 @@ mod tests {
         mast_workflow::parse_definition(r#"{"version":1,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"agent","nodes":{"agent":{"kind":"agent","title":"Agent","harness":"mock","model":"mock-1","reasoning":"high","modelOptions":{"context":"test"},"prompt":"Plan","outcomes":["ready"]},"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"agent","on":"ready","to":"gate"},{"from":"gate","on":"approved","to":"done"}]}"#).unwrap()
     }
 
+    #[test]
+    fn node_configuration_inherits_defaults_and_explicit_values_override_them() {
+        let mut agent = definition().nodes.remove("agent").unwrap();
+        let default = mast_next_core::ChatConfig {
+            harness: Some("codex".into()),
+            model: Some("run-model".into()),
+            reasoning: Some("high".into()),
+            model_options: [("source".into(), serde_json::json!("run"))]
+                .into_iter()
+                .collect(),
+        };
+        agent.harness = None;
+        agent.model = None;
+        agent.extra.remove("reasoning");
+        agent.extra.remove("modelOptions");
+        let config = agent_config(&agent, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Codex);
+        assert_eq!(config.model.as_deref(), Some("run-model"));
+        assert_eq!(config.reasoning, Some(mast_proto::ReasoningLevel::High));
+        assert_eq!(config.model_options["source"], "run");
+        agent.harness = Some("mock".into());
+        let config = agent_config(&agent, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Mock);
+        assert_eq!(config.model.as_deref(), Some("run-model"));
+        agent.harness = None;
+        agent.model = Some("node-model".into());
+        let config = agent_config(&agent, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Codex);
+        assert_eq!(config.model.as_deref(), Some("node-model"));
+        agent.harness = Some("mock".into());
+        let config = agent_config(&agent, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Mock);
+        assert_eq!(config.model.as_deref(), Some("node-model"));
+        assert_eq!(config.reasoning, Some(mast_proto::ReasoningLevel::High));
+        let mut reviewer: Node = serde_json::from_value(serde_json::json!({
+            "kind":"review","title":"Review","reviewer":{"type":"agent-then-human"}
+        }))
+        .unwrap();
+        let config = agent_config(&reviewer, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Codex);
+        assert_eq!(config.model, default.model);
+        reviewer.reviewer.as_mut().unwrap().harness = Some("mock".into());
+        reviewer.reviewer.as_mut().unwrap().model = Some("review-model".into());
+        let config = agent_config(&reviewer, Some(&default)).unwrap();
+        assert_eq!(config.harness, HarnessId::Mock);
+        assert_eq!(config.model.as_deref(), Some("review-model"));
+    }
+
     fn initialize_repository(path: &std::path::Path) {
         evidence::git_text(path, &["init"]).unwrap();
         std::fs::write(path.join("seed.txt"), "seed\n").unwrap();
@@ -2096,6 +2168,71 @@ mod tests {
         assert!(!dispatched[0].2);
         let configs = runtime.configs.lock().unwrap();
         assert_eq!(configs.values().next().unwrap().harness, HarnessId::Mock);
+    }
+
+    #[tokio::test]
+    async fn start_run_persists_defaults_and_uses_them_for_chat() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut definition = definition();
+        let agent = definition.nodes.get_mut("agent").unwrap();
+        agent.harness = None;
+        agent.model = None;
+        agent.extra.remove("reasoning");
+        agent.extra.remove("modelOptions");
+        let store = setup_workflow(&root, definition);
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        let default = mast_next_core::ChatConfig {
+            harness: Some("mock".into()),
+            model: Some("dialog-model".into()),
+            reasoning: Some("high".into()),
+            model_options: BTreeMap::new(),
+        };
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "with-default".into();
+        run.default_chat_config = Some(default.clone());
+        runner.start_run("start-with-default", run).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if store
+                    .snapshot("with-default")
+                    .await
+                    .unwrap()
+                    .run
+                    .current_node
+                    .as_deref()
+                    == Some("gate")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            store
+                .snapshot("with-default")
+                .await
+                .unwrap()
+                .run
+                .default_chat_config,
+            Some(default)
+        );
+        let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        let chat = project
+            .chats
+            .iter()
+            .find(|chat| chat.name == "Agent")
+            .unwrap();
+        assert_eq!(chat.harness.as_deref(), Some("mock"));
+        assert_eq!(chat.model.as_deref(), Some("dialog-model"));
+        assert_eq!(chat.reasoning.as_deref(), Some("high"));
+        let configs = runtime.configs.lock().unwrap();
+        let config = configs.values().next().unwrap();
+        assert_eq!(config.harness, HarnessId::Mock);
+        assert_eq!(config.model.as_deref(), Some("dialog-model"));
     }
 
     #[tokio::test]
@@ -2616,7 +2753,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"planning","cwd":directory.path().to_str().unwrap()})).unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"planning","cwd":directory.path().to_str().unwrap(),"defaultChatConfig":{"harness":"mock","model":"dialog-model"}})).unwrap();
         store.start_run("start", run).unwrap();
         let store = Arc::new(CoreStore::new(store));
         let runtime = Arc::new(FakeRuntime::default());
@@ -2710,6 +2847,12 @@ mod tests {
         let snapshot = store.snapshot("run").await.unwrap();
         assert_eq!(snapshot.run.state, RunState::Completed);
         assert_eq!(snapshot.child_runs.len(), 6);
+        assert!(
+            snapshot
+                .child_runs
+                .iter()
+                .all(|child| child.default_chat_config == snapshot.run.default_chat_config)
+        );
         assert!(
             snapshot
                 .child_runs
