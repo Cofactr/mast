@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "review",
+  "title": "Review a pull request",
+  "trigger": {
+    "kind": "webhook"
+  },
+  "start": "review",
+  "nodes": {
+    "review": {
+      "kind": "review",
+      "title": "Review the existing pull request",
+      "reviewer": {
+        "type": "agent"
+      },
+      "target": "pr",
+      "outcomes": [
+        "done"
+      ]
+    },
+    "end": {
+      "kind": "end",
+      "title": "Review complete"
+    }
+  },
+  "edges": [
+    {
+      "on": "done",
+      "to": "end",
+      "from": "review"
+    }
+  ]
+}

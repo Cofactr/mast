@@ -1,0 +1,20 @@
+This workflow is called ‘Issues’.
+It starts from GitHub.
+The step is ‘Work on each issue’.
+The following steps run for each item.
+The step is ‘Build the issue’.
+After ‘Build the issue’ ends with ‘done’, go to ‘Review the branch’.
+The step is ‘Review the branch’.
+After ‘Review the branch’ ends with ‘approved’, go to ‘Open a pull request’.
+The step is ‘Open a pull request’.
+After ‘Open a pull request’ ends with ‘done’, go to ‘Wait for checks’.
+The step is ‘Wait for checks’.
+After ‘Wait for checks’ ends with ‘passed’, go to ‘Merge the pull request’.
+After ‘Wait for checks’ ends with ‘failed’, go to ‘Build the issue’.
+After 3 trips around this loop, go to ‘Decide how to proceed’.
+The step is ‘Merge the pull request’.
+After ‘Merge the pull request’ ends with ‘done’, go to ‘Issue complete’.
+The step is ‘Issue complete’.
+The per-item steps are listed above.
+After ‘Work on each issue’ ends with ‘done’, go to ‘All issues complete’.
+The step is ‘All issues complete’.
