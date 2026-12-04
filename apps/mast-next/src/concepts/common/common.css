@@ -1,4 +1,4 @@
-/* Shared by both concepts: header, scenario bar, tabs. Palette: Cofactr only, through the app's variables. */
+/* Shared by both concepts: header, scenario bar, tabs. Palette: Northwind only, through the app's variables. */
 .cc-head {
   display: flex;
   align-items: center;
@@ -251,7 +251,7 @@
   outline: 2px solid var(--cobalt);
   outline-offset: 1px;
 }
-/* Shared bits of the two concept shells: scenario bar, kbd, chips. Cofactr palette via the global tokens only. */
+/* Shared bits of the two concept shells: scenario bar, kbd, chips. Northwind palette via the global tokens only. */
 .scn {
   display: flex;
   flex-direction: column;

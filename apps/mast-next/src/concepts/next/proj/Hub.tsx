@@ -5,11 +5,10 @@ import { changesOf, lib } from "../lib/library";
 import { hubEdit } from "./editstate";
 import { go, useSearch } from "../../nav";
 import { WfEditor } from "../wf/Editor";
-import { wf, useWf } from "../wf/store";
+import { useWf } from "../wf/store";
 import { Coordinator, BoardView } from "./Views";
 import { editView, VIEWS, viewOf, WorkflowViews } from "./Setup";
 import { useProject } from "./mock";
-import { startQuotes } from "../walk/events";
 import { PROJECTS } from "./sim";
 import "./proj.css";
 
@@ -28,9 +27,8 @@ export const projectParams = (search: string) => {
   return q.has("wf") || q.has("setup");
 };
 
-/** The Cofactr project, shown several ways so the choice can be made by clicking. */
-export function ProjectHub({ onOpenAsk, pid = "warehouse" }: { onOpenAsk: (id: string) => void; pid?: string }) {
-  const isWh = pid === "warehouse";
+/** The Northwind project, shown several ways so the choice can be made by clicking. */
+export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: string) => void; pid?: string }) {
   const PROJECT = PROJECTS[pid].name;
   const doc = PROJECTS[pid].doc;
   const q = new URLSearchParams(useSearch());
@@ -49,7 +47,7 @@ export function ProjectHub({ onOpenAsk, pid = "warehouse" }: { onOpenAsk: (id: s
     <div className="pj" data-testid="project-hub" data-mode={mode} data-view={mode === "watch" ? view : setup}>
       <header className="pj-head">
         <div className="pj-title">
-          <h2 data-testid="project-title" title="A Cofactr project. It starts from a Linear project, and its brief is the Human Doc.">
+          <h2 data-testid="project-title" title="A Northwind project. It starts from a Linear project, and its brief is the Human Doc.">
             {PROJECT}
           </h2>
           <VersionLine pid={pid} />
@@ -120,11 +118,9 @@ export function ProjectHub({ onOpenAsk, pid = "warehouse" }: { onOpenAsk: (id: s
               <dt>Linear project</dt>
               <dd>Supplier quote import</dd>
               <dt>Workflow</dt>
-              <dd>Cofactr project</dd>
+              <dd>Northwind project</dd>
             </dl>
-            <button className="btn primary" data-testid="start-project" onClick={startQuotes}>
-              Start
-            </button>
+            <p className="mut">Start it in Mast. It will appear here once its plan is approved.</p>
           </div>
         )}
         {mode === "watch" && view === "board" && p.started && <BoardView onOpen={onOpenAsk} pid={pid} />}

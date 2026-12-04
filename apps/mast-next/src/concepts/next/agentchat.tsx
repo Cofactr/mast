@@ -22,7 +22,7 @@ export function chatInfo(id: string, w: World): { name: string; dot: Dot } | nul
 export function chatForOwner(owner: string, w: World): string {
   const a = w.agents.find((x) => x.name === owner || x.id === owner);
   if (a) return a.id;
-  if (/^ENG-|^Warehouse/i.test(owner)) return "orch-warehouse";
+  if (/^DEP-|^Depot/i.test(owner)) return "orch-depot";
   if (/^QTE-|^Supplier/i.test(owner)) return "orch-quotes";
   return "a-coord";
 }
@@ -30,8 +30,8 @@ export function chatForOwner(owner: string, w: World): string {
 function OrchStatus({ w, pid, onOpenAsk }: { w: World; pid: string; onOpenAsk: (id: string) => void }) {
   const p = project(w, pid);
   const needs = w.asks.filter((a) => !a.res && a.project === pid);
-  const planned = pid === "warehouse" || !!w.proj?.[pid]?.planned;
-  const started = pid === "warehouse" || !!w.proj?.[pid]?.started;
+  const planned = pid === "depot" || !!w.proj?.[pid]?.planned;
+  const started = pid === "depot" || !!w.proj?.[pid]?.started;
   const building = p.tickets.filter((t) => t.group === "build" && t.cells.build.state === "working");
   return (
     <section className="cx-card nx-orch" data-testid="orch-status">

@@ -45,14 +45,14 @@ const flowDef = (pid: string): WorkflowDef => {
   const M = modelOf(PRESETS.find((p) => p.id === PROJECTS[pid].preset)!.file);
   const k = (n: { kind: string }) =>
     (n.kind === "gate" || n.kind === "review" ? "gate" : n.kind === "fanout" ? "fanout" : "agent") as WorkflowDef["nodes"][0]["kind"];
-  return lin(`flow-${pid}`, "Cofactr project", "generated from the workflow file", [
+  return lin(`flow-${pid}`, "Northwind project", "generated from the workflow file", [
     ...M.pre.map((s) => [s.id, k(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
     ...(M.fan ? [[M.fan.id, "fanout", M.fan.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]] : []),
     ...M.post.map((s) => [s.id, k(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
     ["end", "end", "Done"],
   ]);
 };
-for (const pid of ["warehouse", "quotes", "portal"]) DEFS[`flow-${pid}`] = flowDef(pid);
+for (const pid of ["depot", "quotes", "portal"]) DEFS[`flow-${pid}`] = flowDef(pid);
 export interface RegionDef {
   id: string;
   name: string;
@@ -66,7 +66,7 @@ export interface RegionDef {
   wfs: { id: string; x: number; y: number }[];
 }
 export const REGIONS: RegionDef[] = [
-  { id: "mast", name: "Mast", sub: "engine and app", x: 0, y: 0, wfs: [{ id: "work-outline", x: 40, y: 170 }] },
+  { id: "mast", name: "Mast", sub: "engine and app", x: 0, y: 0, wfs: [{ id: "task-board", x: 40, y: 170 }] },
   {
     id: "nextgen",
     name: "Next-gen app",
@@ -159,9 +159,9 @@ export function wfView(id: string, w: World): WfView {
     }
     return v;
   }
-  if (id === "work-outline") {
+  if (id === "task-board") {
     const q = ask("q-merge-docs");
-    const d6 = ag("a-d6");
+    const d6 = ag("a-card");
     const merged = !!q?.res && q.res.key === "approve";
     const ns: Record<string, NS> = {
       coord: "running",
@@ -174,7 +174,7 @@ export function wfView(id: string, w: World): WfView {
       release: merged ? "running" : "pending",
       done: "pending",
     };
-    const v = base(def, ns, { cur: "coord", live: true, runTitle: "Work Outline · coordinator open" });
+    const v = base(def, ns, { cur: "coord", live: true, runTitle: "Task board · coordinator open" });
     v.nodes.coord.agent = ag("a-coord");
     v.nodes.coord.verbs = ["Waiting for workers"];
     v.nodes.coord.hue = "cobalt";
@@ -250,7 +250,7 @@ export function wfView(id: string, w: World): WfView {
 /** Where an open ask lives on the map (node if the workflow has one, otherwise the project). */
 export function askHome(a: Ask, w: World): { project: string; wf?: string; node?: string } {
   if (a.project) {
-    const wfid = ["warehouse", "quotes", "portal"].includes(a.project) ? `flow-${a.project}` : undefined;
+    const wfid = ["depot", "quotes", "portal"].includes(a.project) ? `flow-${a.project}` : undefined;
     return { project: a.project, ...(wfid ? { wf: wfid, node: DEFS[wfid].nodes.find((n) => n.kind === "fanout")?.id } : {}) };
   }
   for (const r of REGIONS)
@@ -354,14 +354,14 @@ const F_REGIONS: RegionDef[] = [
   { ...REGIONS[0], col: 0, row: 0 },
   { ...REGIONS[1], col: 1, row: 0 },
   {
-    id: "warehouse",
-    name: "Warehouse dashboard",
-    sub: "Cofactr project",
+    id: "depot",
+    name: "Depot dashboard",
+    sub: "Northwind project",
     x: 0,
     y: 0,
     col: 2,
     row: 0,
-    wfs: [{ id: "flow-warehouse", x: 40, y: 170 }],
+    wfs: [{ id: "flow-depot", x: 40, y: 170 }],
   },
   { id: "portal", name: "Supplier portal", sub: "GitHub issues", x: 0, y: 0, col: 3, row: 0, wfs: [{ id: "flow-portal", x: 40, y: 170 }] },
   { ...REGIONS[2], col: 0, row: 1 },
@@ -369,7 +369,7 @@ const F_REGIONS: RegionDef[] = [
   {
     id: "quotes",
     name: "Supplier quotes",
-    sub: "Cofactr project",
+    sub: "Northwind project",
     x: 0,
     y: 0,
     col: 2,

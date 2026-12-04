@@ -1,4 +1,4 @@
-/* Workflow setup: editor on the canvas. Same node language as the map. Cofactr tokens only. */
+/* Workflow setup: editor on the canvas. Same node language as the map. Northwind tokens only. */
 .nx-newwf {
   position: absolute;
   left: 14px;
@@ -933,7 +933,7 @@
   pointer-events: auto;
 }
 
-/* lane canvas: the Cofactr project as it runs (hub, side loops, parallel ticket lanes) */
+/* lane canvas: the Northwind project as it runs (hub, side loops, parallel ticket lanes) */
 .lc {
   position: relative;
   color: var(--ink);

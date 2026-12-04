@@ -1,14 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { Icon, Mark } from "../../ui";
+import { Icon } from "../../ui";
 import { VerbPill } from "../../dots";
 import { resolveAsk, usePlayer } from "../../player";
 import type { WEdge, WNode } from "../../workflows";
-import { openAsks, store, summary, useWorld, type Ask, type World } from "../../world";
+import { openAsks, store, useWorld, type Ask, type World } from "../../world";
 import type { WfView as WfViewT } from "./layout";
-import { ScenarioBar, useScenarioBoot, type ConceptProps } from "../common/scenariobar";
 import { askHome, CLASSIC, KIND_WORD, regionStatus, SPACIOUS, wfView, type Geo, type RegionDef, type WfView } from "./layout";
 const GeoCtx = createContext<Geo>(CLASSIC);
-import { Sheet } from "./sheet";
 import "../common/common.css";
 import "./canvas.css";
 
@@ -116,40 +114,6 @@ export interface MapProps {
   onOpenProject?: (regionId: string) => void;
 }
 /** Concept D standalone: header + scenario bar around the map. */
-export default function CanvasConcept(props: ConceptProps = {}) {
-  useEffect(() => {
-    document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
-  }, []);
-  useScenarioBoot(props);
-  const w = useWorld();
-  const sm = summary(w);
-  return (
-    <CanvasMap
-      header={
-        <header className="cv-top">
-          <div className="cv-brand">
-            <span className="mk">
-              <Mark />
-            </span>
-            <b>Mast</b>
-            <span className="cv-name">The Canvas</span>
-            <span className="cv-pitch">A mission map: zoom from every project down to one node’s chat. Gates glow when they need you.</span>
-            <span className="grow" />
-            <span className="cv-syn">SYNTHETIC DATA</span>
-          </div>
-          <div className="cv-row">
-            <ScenarioBar compact />
-            <span className="grow" />
-            <span className="cv-stat" data-testid="canvas-status">
-              <b>{sm.working}</b>/{sm.total} working · <b className={sm.asks ? "hot" : ""}>{sm.asks}</b> {sm.asks === 1 ? "ask" : "asks"} ·
-              disk <b>{sm.disk} GB</b>
-            </span>
-          </div>
-        </header>
-      }
-    />
-  );
-}
 
 export function CanvasMap(props: MapProps) {
   const G = props.spacious ? SPACIOUS : CLASSIC;
@@ -476,7 +440,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
         {nav.level === 4 &&
           selWf &&
           selNode &&
-          (props.renderSheet ?? ((a: SheetArgs) => <Sheet {...a} />))({
+          props.renderSheet?.({
             wf: selWf,
             node: selNode,
             view: views[selWf],
@@ -652,7 +616,7 @@ function Region({
   );
 }
 const regionOf2 = (name: string) =>
-  /bench/.test(name) ? "bench" : /chat-proto|plan|implement|release \(|d5/.test(name) ? "nextgen" : "mast";
+  /bench/.test(name) ? "bench" : /app-proto|plan|implement|release \(|d5/.test(name) ? "nextgen" : "mast";
 
 function WfBlock({
   agentCards,
@@ -847,5 +811,3 @@ function GateBtns({ askId, armed, onPress }: { askId: string; armed: string | nu
     </span>
   );
 }
-
-export { CanvasConcept };

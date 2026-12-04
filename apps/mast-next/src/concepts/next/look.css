@@ -1,5 +1,5 @@
 /* Mast Next: the look. Light, calm and nearly monochrome. Everything is scoped under .nx so concepts A–E keep their own look.
-   Greys come from the Cofactr palette (magnesium, silicon, steel). Colour marks state only: an orange dot for waiting, a black badge for running,
+   Greys come from the Northwind palette (magnesium, silicon, steel). Colour marks state only: an orange dot for waiting, a black badge for running,
    green for additions, muted blue for links. No side borders, glows, tinted cards, caps labels or decorative icons. */
 .nx {
   --nx-code: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;

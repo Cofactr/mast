@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Deck, MetricCard } from "../../cards2";
 import { Icon } from "../../ui";
-import { ReviewPanel } from "../mission/runview";
+import { DecideLink } from "../../decide";
 import { ShellProvider, type ShellCtx } from "../mission/shellctx";
 import type { CardRef } from "../chat/cards";
 import type { Msg } from "../chat/Chat";
@@ -58,14 +58,7 @@ export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArg
           </button>
         </header>
         <div className="sh-body">
-          {reviewOpen?.k === "review" && ask && (
-            <ReviewPanel
-              round={reviewOpen.round}
-              state="open"
-              comment={reviewOpen.comment}
-              onDecide={(k) => onPress(ask.id, k === "approve" ? "approve" : "changes")}
-            />
-          )}
+          {reviewOpen && ask && <DecideLink askId={ask.id} />}
           {nv.panels.map((p) =>
             p.k === "deck" ? <Deck key={p.id} title={p.title} steps={p.steps} compact /> : p.k === "metrics" ? null : null,
           )}

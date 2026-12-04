@@ -3,7 +3,7 @@ import { store, type Agent, type Ask, type World } from "../../../world";
 import { askForRound, dependentsOf, itemOf, missingAsks, modelFor, nextGateAsk, PROJECTS, stateOf, WAREHOUSE } from "../proj/sim";
 import { isGate } from "../proj/model";
 
-/** Mast Next's larger mock world: about 6 projects, a Warehouse project with 30 tickets, about 27 open items and about 50 chats. Made-up names in Cofactr's style. */
+/** Mast Next's larger mock world: about 6 projects, a Depot project with 30 tickets, about 27 open items and about 50 chats. Made-up names in Northwind's style. */
 export const SEEDED = "next-scale";
 const ask = (
   id: string,
@@ -15,20 +15,6 @@ const ask = (
   project: string,
   extra: Partial<Ask> = {},
 ): Ask => ({ id, kind, title, detail, owner, age: "now", options, project, ...extra });
-const pr = (id: string, branch: string, project: string): Ask =>
-  ask(
-    id,
-    `Open PR: ${branch}?`,
-    "Branch pushed (committed and pushed without asking). Open a draft PR?",
-    branch,
-    "Approval",
-    [
-      { key: "approve", label: "Open draft PR", primary: true },
-      { key: "hold", label: "Hold" },
-    ],
-    project,
-    { cat: "pr", ticket: branch },
-  );
 const AGE = ["4 m", "9 m", "12 m", "25 m", "40 m", "1 h", "2 h", "3 h"];
 const agent = (id: string, name: string, state: Agent["state"], verb: string, extra: Partial<Agent> = {}): Agent => ({
   id,
@@ -176,13 +162,13 @@ export function seedScale(w: World) {
     a.age = AGE[i % AGE.length];
   });
   const names: [string, string, Agent["state"], string][] = [
-    ["s-4102", "ENG-4102 build", "working", "Editing a file"],
-    ["s-4113", "ENG-4113 build", "needs", "Needs an answer"],
-    ["s-4114", "ENG-4114 build", "working", "Running tests"],
-    ["s-4101", "ENG-4101 worker", "needs", "Branch pushed"],
-    ["s-4103", "ENG-4103 worker", "needs", "Ready for review"],
-    ["s-4109", "ENG-4109 worker", "needs", "Ready for review"],
-    ["s-4111", "ENG-4111 worker", "needs", "Ready to merge"],
+    ["s-4102", "DEP-4102 build", "working", "Editing a file"],
+    ["s-4113", "DEP-4113 build", "needs", "Needs an answer"],
+    ["s-4114", "DEP-4114 build", "working", "Running tests"],
+    ["s-4101", "DEP-4101 worker", "needs", "Branch pushed"],
+    ["s-4103", "DEP-4103 worker", "needs", "Ready for review"],
+    ["s-4109", "DEP-4109 worker", "needs", "Ready for review"],
+    ["s-4111", "DEP-4111 worker", "needs", "Ready to merge"],
     ["s-ng1", "tabs-overflow", "needs", "Branch pushed"],
     ["s-ng2", "inbox-groups", "working", "Editing a file"],
     ["s-bn", "nightly-scroll", "working", "Recording a scenario"],

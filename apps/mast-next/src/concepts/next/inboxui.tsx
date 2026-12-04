@@ -14,18 +14,18 @@ import { useFocusReq } from "./focus";
 
 /** The Decision Inbox, used twice: a side panel next to the map and a pinned tab. Both read the same world, so acting in one updates the other. */
 /** Projects in the order the inbox lists them, and their plain names. */
-export const PROJECT_ORDER = ["mast", "nextgen", "warehouse", "portal", "ops", "bench", "quotes", "runs"];
+export const PROJECT_ORDER = ["mast", "nextgen", "depot", "portal", "ops", "bench", "quotes", "runs"];
 export const PROJECT_NAME: Record<string, string> = {
   mast: "Mast",
   nextgen: "Next-gen app",
-  warehouse: "Warehouse dashboard",
+  depot: "Depot dashboard",
   portal: "Supplier portal",
   ops: "Docs and ops",
   bench: "Benchmarks",
   quotes: "Supplier quotes",
   runs: "Single runs",
 };
-const DEFAULT_OPEN = ["mast", "nextgen", "warehouse"];
+const DEFAULT_OPEN = ["mast", "nextgen", "depot"];
 /** Which inbox groups are folded. A small store, so the walkthrough can open one. */
 const dflt = () => new Set(PROJECT_ORDER.filter((p) => !DEFAULT_OPEN.includes(p)));
 let folded = dflt();

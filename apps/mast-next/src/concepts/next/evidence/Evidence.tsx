@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { MetricCard, Deck } from "../../../cards2";
-import { resolveAsk } from "../../../player";
-import { store, useWorld, type Ask, type World } from "../../../world";
+import { DecideLink } from "../../../decide";
+import { useWorld, type Ask, type World } from "../../../world";
 import { Diff } from "../../inbox/Inbox";
 import { itemOf } from "../proj/sim";
 import { tabs } from "../tabs";
@@ -41,9 +41,8 @@ const Shot = ({ label, children }: { label: string; children: ReactNode }) => (
   </figure>
 );
 
-/** Buttons for an ask's options. A dangerous option needs a second press. */
-function Decide({ a, after }: { a: Ask; after: () => void }) {
-  const [armed, setArmed] = useState<string | null>(null);
+/** The decision for an ask is made in Mast, so this is one link. */
+function Decide({ a }: { a: Ask }) {
   if (a.res)
     return (
       <p className="nx-evdone" data-testid="ev-decided">
@@ -53,23 +52,7 @@ function Decide({ a, after }: { a: Ask; after: () => void }) {
     );
   return (
     <div className="nx-evact">
-      {a.options.map((o) => (
-        <button
-          key={o.key}
-          className={`btn${o.primary ? " primary" : ""}`}
-          data-testid={`ev-act-${o.key}`}
-          onClick={() => {
-            if (o.danger && armed !== o.key) {
-              setArmed(o.key);
-              return;
-            }
-            resolveAsk(a.id, o.key, "you");
-            after();
-          }}
-        >
-          {armed === o.key ? "Press again to confirm" : o.label}
-        </button>
-      ))}
+      <DecideLink askId={a.id} testid="ev-decide" />
     </div>
   );
 }
@@ -126,16 +109,12 @@ export function EvidencePane({ id }: { id: string }) {
                     {a.res ? (
                       <p className="nx-evdone">{a.res.key === k ? "Chosen." : "Not chosen."}</p>
                     ) : (
-                      <button
+                      <DecideLink
+                        askId={a.id}
+                        label={`Decide in Mast: ${k.toUpperCase()}`}
                         className="btn primary"
-                        data-testid={`choose-${k}`}
-                        onClick={() => {
-                          resolveAsk(a.id, k, "you");
-                          close();
-                        }}
-                      >
-                        Choose {k.toUpperCase()}
-                      </button>
+                        testid={`choose-${k}`}
+                      />
                     )}
                   </article>
                 );
@@ -194,16 +173,7 @@ export function EvidencePane({ id }: { id: string }) {
                 </p>
               ) : (
                 <div className="nx-evact">
-                  <button
-                    className="btn primary"
-                    data-testid="ev-post"
-                    onClick={() => {
-                      resolveAsk(a.id, "post", "you");
-                      close();
-                    }}
-                  >
-                    Post {picked.length} finding{picked.length === 1 ? "" : "s"} to GitHub
-                  </button>
+                  <DecideLink askId={a.id} className="btn primary" testid="ev-post" />
                 </div>
               )
             ) : (
@@ -380,18 +350,7 @@ export function EvidencePane({ id }: { id: string }) {
             </Sec>
             {a ? null : w.release.restart === "ready" ? (
               <div className="nx-evact">
-                <button
-                  className="btn primary"
-                  data-testid="ev-act-restart"
-                  onClick={() => {
-                    store.mutate((x) => {
-                      x.release.restart = "pending";
-                    });
-                    close();
-                  }}
-                >
-                  Restart Mast
-                </button>
+                <DecideLink askId="rel" className="btn primary" label="Decide in Mast" testid="ev-decide" />
               </div>
             ) : (
               <p className="nx-evdone" data-testid="ev-decided">
@@ -400,8 +359,8 @@ export function EvidencePane({ id }: { id: string }) {
             )}
           </>
         )}
-        {a && !handled && <Decide a={a} after={close} />}
-        {a && has("notes") && <Decide a={a} after={close} />}
+        {a && !handled && <Decide a={a} />}
+        {a && has("notes") && <Decide a={a} />}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Icon, Mark } from "../../ui";
+import { Icon } from "../../ui";
 import { design } from "../../design";
 import { useWorld, summary, store, setSeedHook, resolveHooks, type World } from "../../world";
 import { onAnswered, seedScale, unseedScale } from "./scale/seed";
@@ -17,7 +17,7 @@ import { LAYER_INFO, layers, settings } from "./state";
 import { WfEditor } from "./wf/Editor";
 import { ProjectHub, projectParams } from "./proj/Hub";
 import { RegionProject } from "./proj/RegionProject";
-import { HAS_PROJECT, ORCHESTRATORS, PROJECT, PROJECT_TABS } from "./proj/mock";
+import { HAS_PROJECT, ORCHESTRATORS, PROJECT_TABS } from "./proj/mock";
 import { AgentChat, chatForOwner, chatInfo } from "./agentchat";
 import { NextTabs, type NTab } from "./NextTabs";
 import { orderOf, tabs, useTabs } from "./tabs";
@@ -25,7 +25,7 @@ import { REGIONS } from "../canvas/layout";
 import { inboxFocus } from "./focus";
 import { EvidencePane, evTitle } from "./evidence/Evidence";
 import { LibBanner, LibEditorViews, LibraryPage, NewWorkDialog } from "./lib/LibraryUi";
-import { lib, libOf, LIBS, SPACE_NAME, type Space } from "./lib/library";
+import { lib, libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
 import { NewWorkflowDialog, Palette, type Cmd } from "./wf/Dialogs";
 import { PRESETS } from "./wf/schema";
@@ -153,7 +153,7 @@ export default function NextApp() {
   const root = useRef<HTMLDivElement>(null);
   const coordTa = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (projectParams(location.search)) tabs.open("project:warehouse");
+    if (projectParams(location.search)) tabs.open("project:depot");
   }, []);
   // layers drive the shared card and activity styles (Mission Control's design variants)
   useEffect(() => {
@@ -190,10 +190,6 @@ export default function NextApp() {
     const h = it.ask ? askHome(it.ask, w) : ({ project: "mast" } as ReturnType<typeof askHome>);
     setTab("map");
     setTimeout(() => jumpRef.current?.(h.project, h.wf, h.node), 0);
-  };
-  const jump = (p: string, wf?: string) => {
-    setTab("map");
-    setTimeout(() => jumpRef.current?.(p, wf), 0);
   };
   useEffect(() => {
     ui.jump = (p, wf2, n) => {
@@ -238,7 +234,7 @@ export default function NextApp() {
       hint: "start work from a Linear project, a ticket, a GitHub PR or a question",
       run: () => lib.setDialog({ open: true }),
     },
-    ...(["cofactr", "mast"] as Space[]).map((sp) => ({
+    ...(["northwind", "mast"] as Space[]).map((sp) => ({
       id: `lib-${sp}`,
       label: `Workflows: ${SPACE_NAME[sp]}`,
       hint: `the ${SPACE_NAME[sp]} workflow library`,
@@ -275,7 +271,7 @@ export default function NextApp() {
     {
       id: "reset-tabs",
       label: "Reset tabs",
-      hint: "back to Map, Inbox, Mast Dev, the Warehouse dashboard coordinator and the project",
+      hint: "back to Map, Inbox, Mast Dev, the Depot dashboard coordinator and the project",
       run: () => tabs.reset(),
     },
     { id: "layers", label: "Layers…", hint: "L", run: () => setMenu(true) },
@@ -376,9 +372,9 @@ export default function NextApp() {
                       data-testid="space-name"
                       title="The workflows of this space"
                       style={{ position: "absolute", right: 136, top: 14, zIndex: 5 }}
-                      onClick={() => tabs.open("library:cofactr")}
+                      onClick={() => tabs.open("library:northwind")}
                     >
-                      Cofactr · Workflows
+                      Northwind · Workflows
                     </button>
                     <button className="nx-newwf" data-testid="new-workflow" title="New workflow (N)" onClick={() => wf.dialog(true)}>
                       New workflow

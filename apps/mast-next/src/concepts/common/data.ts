@@ -1,4 +1,4 @@
-/** Synthetic content shared by both concepts (everything here is made up, based on Michael's real work). */
+/** Synthetic content shared by both concepts (everything here is made up, based on the owner's real work). */
 export interface DL {
   t: "ctx" | "add" | "del" | "hunk";
   s: string;
@@ -96,7 +96,7 @@ export const RULES = [
   },
 ];
 
-/** Walkthrough of the D6 display-cards diff: a step list and a map highlighting the current step. */
+/** Walkthrough of the Card display-cards diff: a step list and a map highlighting the current step. */
 export interface WNodeD {
   id: string;
   label: string;

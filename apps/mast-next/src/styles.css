@@ -1,5 +1,5 @@
-/* Palette: Cofactr brand colours only (zeron/dist/brand/generate.py).
-   clover #38D059 · juniper #245F31 · fir #619C82 · moss #D6F1DB · steel #183028
+/* Palette: Northwind brand colours only (mast/dist/brand/generate.py).
+   clover #38D059 · juniper #245F31 · fir #619C82 · moss #CardsF1DB · steel #183028
    silicon #B5B5B5 · magnesium #F3F3F3 · cobalt #3F69CC · cadmium #FE4B25 · bromine #DFBE1B
    (+ the steel tile pair #24443A / #0C1A15 from TILE). Every other colour is a color-mix of these. */
 :root {
@@ -1939,7 +1939,7 @@ html[data-density="comfortable"] .u .bubble {
   font-weight: 550;
 }
 
-/* ---------- D6 display cards (product look: UI font, attention first, pills and chips) ---------- */
+/* ---------- Card display cards (product look: UI font, attention first, pills and chips) ---------- */
 .dcard {
   border: 1px solid var(--line-2);
   border-left: 3px solid var(--cobalt);

@@ -50,15 +50,15 @@ export const WORKFLOWS: Record<string, WorkflowDef> = {
       { from: "review", to: "implement", on: "changes_requested", loop: { cap: 3, node: "implement" }, arc: 62 },
     ],
   },
-  "work-outline": {
-    id: "work-outline",
-    title: "Work Outline coordinator",
+  "task-board": {
+    id: "task-board",
+    title: "Task board coordinator",
     note: "One coordinator chat stays open; workers fan out; each branch ends in a Ready-to-merge gate",
     w: 960,
     h: 270,
     nodes: [
       { id: "coord", kind: "agent", title: "Coordinator", x: 8, y: 100, note: "stays open" },
-      { id: "w-a", kind: "agent", title: "d6-display-tools", x: 210, y: 14 },
+      { id: "w-a", kind: "agent", title: "card-polish", x: 210, y: 14 },
       { id: "w-b", kind: "agent", title: "docs-sweep", x: 210, y: 100 },
       { id: "w-c", kind: "agent", title: "fix-slash-focus", x: 210, y: 186 },
       { id: "g-a", kind: "gate", title: "Ready to merge", x: 420, y: 14 },
@@ -104,4 +104,4 @@ export const WORKFLOWS: Record<string, WorkflowDef> = {
     ],
   },
 };
-export const SIDE_WORKFLOWS = ["pipeline", "work-outline", "bench"] as const;
+export const SIDE_WORKFLOWS = ["pipeline", "task-board", "bench"] as const;

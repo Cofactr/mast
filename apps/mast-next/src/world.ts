@@ -242,7 +242,7 @@ const agent = (a: Partial<Agent> & Pick<Agent, "id" | "name" | "hue" | "perm" | 
 export const initialWorld = (): World => ({
   events: [
     { id: "e1", t: "14:01", kind: "release", text: "Release 123 installed. Restart Mast to pick it up." },
-    { id: "e2", t: "13:48", kind: "worker", text: "d6-display-tools finished a round (4 of 7 steps)" },
+    { id: "e2", t: "13:48", kind: "worker", text: "card-polish finished a round (4 of 7 steps)" },
     { id: "e3", t: "13:40", kind: "gate", text: "Gate raised: Ready to merge: docs-sweep" },
     { id: "e4", t: "12:10", kind: "disk", text: "Disk freed: 77 → 139 GB" },
     { id: "e5", t: "09:32", kind: "run", text: "Benchmark stopped itself at 50 GB free (last night)" },
@@ -266,16 +266,16 @@ export const initialWorld = (): World => ({
       tools: ["t-mast", "t-github"],
       used: ["read", "bash"],
       subs: [
-        { name: "d6-display-tools", verb: "writing a file" },
+        { name: "card-polish", verb: "writing a file" },
         { name: "docs-sweep", verb: "ready to merge" },
       ],
-      conv: ["Work Outline · coordinator"],
+      conv: ["Task board · coordinator"],
       started: "2 h ago",
       calls: 41,
     }),
     agent({
-      id: "a-d6",
-      name: "d6-display-tools",
+      id: "a-card",
+      name: "card-polish",
       hue: "clover",
       perm: "auto",
       state: "working",
@@ -293,7 +293,7 @@ export const initialWorld = (): World => ({
     }),
     agent({
       id: "a-proto",
-      name: "chat-proto",
+      name: "app-proto",
       hue: "bromine",
       perm: "manual",
       state: "needs",
@@ -366,7 +366,7 @@ export const initialWorld = (): World => ({
       kind: "Question",
       title: "Preview tabs: on or off?",
       detail: "Single click in the sidebar opens a preview tab (italic) that the next click replaces. Double click pins it.",
-      owner: "chat-proto",
+      owner: "app-proto",
       age: "9 m",
       options: [
         { key: "on", label: "On", primary: true },
@@ -378,7 +378,7 @@ export const initialWorld = (): World => ({
       id: "q-merge-docs",
       kind: "Ready to merge",
       title: "Ready to merge: docs-sweep",
-      detail: "3 files · tests 2860/2860 · no conflicts with work-outline-implementation",
+      detail: "3 files · tests 2860/2860 · no conflicts with task-board-impl",
       owner: "docs-sweep",
       age: "22 m",
       options: [
@@ -433,7 +433,7 @@ export const initialWorld = (): World => ({
 export const ASK_PLAN: Ask = {
   id: "q-plan",
   kind: "Approval",
-  title: "Approve plan: chat-proto showcase",
+  title: "Approve plan: app-proto showcase",
   detail: 'Gate "approve-plan" in pipeline · run 14',
   owner: "pipeline",
   age: "now",

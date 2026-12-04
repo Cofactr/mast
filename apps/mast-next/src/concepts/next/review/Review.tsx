@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { resolveAsk } from "../../../player";
-import { store, type Ask } from "../../../world";
+import { DecideLink } from "../../../decide";
+import { type Ask } from "../../../world";
 import { useWf } from "../wf/store";
 import { reviewWorkflow } from "./workflow";
 import { PROJECTS, itemOf } from "../proj/sim";
@@ -111,8 +112,6 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
   const [editing, setEditing] = useState<number | null>(null);
   const [focused, setFocused] = useState(1);
   const [github, setGithub] = useState(false);
-  const [requestingNote, setRequestingNote] = useState(false);
-  const [note, setNote] = useState("");
   const workflows = useWf();
   const world = useWorld();
   const project = ask.project ? PROJECTS[ask.project] : undefined;
@@ -122,18 +121,8 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
   useEffect(() => {
     if (!round2) sessionStorage.setItem(storageKey(ask), JSON.stringify(comments));
   }, [ask, comments]);
-  const submit = (key: "approve" | "changes", requestNote = "") => {
-    if (key === "changes" && !comments.length && !requestNote.trim()) {
-      setRequestingNote(true);
-      return;
-    }
-    if (key === "changes")
-      store.mutate((w) => {
-        const a = w.asks.find((x) => x.id === ask.id);
-        if (a) a.reviewComments = comments.length ? comments.map((c) => c.text) : [requestNote.trim()];
-      });
-    resolveAsk(ask.id, key, "you");
-    close();
+  const submit = (_key: "approve" | "changes") => {
+    resolveAsk(ask.id);
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -377,36 +366,12 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           ))}
         </main>
       </div>
-      {requestingNote && (
-        <form
-          className="nx-cr-request"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit("changes", note);
-          }}
-        >
-          <label>
-            What needs to change?
-            <textarea autoFocus aria-label="Change request note" value={note} onChange={(event) => setNote(event.target.value)} />
-          </label>
-          <button type="submit" disabled={!note.trim()}>
-            Send request
-          </button>
-          <button type="button" onClick={() => setRequestingNote(false)}>
-            Cancel
-          </button>
-        </form>
-      )}
       <footer className="nx-cr-submit">
         <span>
           {comments.length} draft {comments.length === 1 ? "comment" : "comments"}
         </span>
-        <button data-testid="ev-act-changes" onClick={() => submit("changes")}>
-          {comments.length ? `Request changes (${comments.length} comments)` : "Request changes"}
-        </button>
-        <button data-testid="ev-act-approve" className="nx-cr-primary" onClick={() => submit("approve")}>
-          Approve
-        </button>
+        <span className="mut">Drafts stay in this window. Send them from Mast.</span>
+        <DecideLink askId={ask.id} className="nx-cr-primary" testid="ev-decide" />
       </footer>
     </div>
   );

@@ -8,11 +8,11 @@ import { outcomesOf, PRESETS, serialize, type WfFile } from "../wf/schema";
 import { getWf, wf } from "../wf/store";
 
 /** The workflow library of a space: the workflows, their versions, which projects use them, triggers, and the small per-project changes against a workflow. Synthetic data. */
-export type Space = "cofactr" | "mast";
-export const SPACE_NAME: Record<Space, string> = { cofactr: "Cofactr", mast: "Mast" };
+export type Space = "northwind" | "mast";
+export const SPACE_NAME: Record<Space, string> = { northwind: "Northwind", mast: "Mast" };
 export const SPACE_RULES: Record<Space, string[]> = {
-  cofactr: [
-    "Write Linear docs in the Cofactr format: Human Doc, Planning Specification, plan and decision sheet.",
+  northwind: [
+    "Write Linear docs in the Northwind format: Human Doc, Planning Specification, plan and decision sheet.",
     "Never approve on my behalf. Every approval stays open for me.",
     "Follow the talk-to-me rules in everything you write.",
   ],
@@ -36,11 +36,11 @@ export interface LibWf {
 export const LIBS: LibWf[] = [
   {
     id: "project",
-    space: "cofactr",
+    space: "northwind",
     name: "Project",
-    label: "Cofactr project",
+    label: "Northwind project",
     from: "a Linear project",
-    preset: "cofactr-project",
+    preset: "northwind-project",
     skills: ["project-planner", "implement-ticket", "code-review"],
     changed: "2 days ago",
     usedExtra: ["Returns portal", "Carrier API"],
@@ -48,7 +48,7 @@ export const LIBS: LibWf[] = [
   },
   {
     id: "one-off-ticket",
-    space: "cofactr",
+    space: "northwind",
     name: "One-off ticket",
     label: "One-off ticket",
     from: "a Linear ticket",
@@ -60,7 +60,7 @@ export const LIBS: LibWf[] = [
   },
   {
     id: "question",
-    space: "cofactr",
+    space: "northwind",
     name: "Question",
     label: "Question",
     from: "a question you type",
@@ -72,7 +72,7 @@ export const LIBS: LibWf[] = [
   },
   {
     id: "review-pr",
-    space: "cofactr",
+    space: "northwind",
     name: "Review someone’s PR",
     label: "Review someone’s PR",
     from: "a GitHub review request",
@@ -84,7 +84,7 @@ export const LIBS: LibWf[] = [
   },
   {
     id: "bug",
-    space: "cofactr",
+    space: "northwind",
     name: "Bug",
     label: "Bug",
     from: "a Linear bug",
@@ -96,7 +96,7 @@ export const LIBS: LibWf[] = [
   },
   {
     id: "weekly-update",
-    space: "cofactr",
+    space: "northwind",
     name: "Weekly update",
     label: "Weekly update",
     from: "a schedule",
@@ -133,7 +133,7 @@ export const LIBS: LibWf[] = [
 ];
 export const libOf = (id: string) => LIBS.find((l) => l.id === id)!;
 const presetFile = (id: string): WfFile => structuredClone(PRESETS.find((p) => p.id === id)!.file);
-/** Version 4 of the Cofactr project workflow adds a CI step before Ready to merge. */
+/** Version 4 of the Northwind project workflow adds a CI step before Ready to merge. */
 function withCi(f: WfFile): WfFile {
   const g = structuredClone(f);
   g.nodes.ci = {
@@ -195,13 +195,13 @@ export interface LibState {
 }
 export const SOURCES: { id: string; label: string; wf: string; title: string }[] = [
   { id: "linear-project", label: "A Linear project", wf: "project", title: "Returns inspection" },
-  { id: "linear-ticket", label: "A Linear ticket", wf: "one-off-ticket", title: "ENG-4150 Dock door label overlap" },
+  { id: "linear-ticket", label: "A Linear ticket", wf: "one-off-ticket", title: "DEP-4150 Dock door label overlap" },
   { id: "github-pr", label: "A GitHub pull request", wf: "review-pr", title: "PR #320 Add retry to label printer (marcus)" },
   { id: "question", label: "A question I type", wf: "question", title: "Which carriers need a cutoff timer?" },
 ];
 const initial = (): LibState => ({
   links: {
-    warehouse: { wf: "project", v: 3 },
+    depot: { wf: "project", v: 3 },
     quotes: { wf: "project", v: 3 },
     portal: { wf: "github-issues", v: 1 },
     mast: { wf: "mast-dev", v: 1 },
@@ -217,7 +217,7 @@ const initial = (): LibState => ({
       title: "PR #318 Rate limit login (priya)",
     },
     { id: "weekly", wf: "weekly-update", text: "Every Friday at 15:00, start Weekly update", on: false, title: "Weekly update, week 49" },
-    { id: "bug", wf: "bug", text: "When a Linear bug gets the label “agent”, start Bug", on: false, title: "ENG-4162 Scanner beeps twice" },
+    { id: "bug", wf: "bug", text: "When a Linear bug gets the label “agent”, start Bug", on: false, title: "DEP-4162 Scanner beeps twice" },
   ],
   runs: [],
   dialog: { open: false, source: "linear-ticket", wf: "one-off-ticket", title: SOURCES[1].title },

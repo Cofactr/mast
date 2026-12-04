@@ -47,7 +47,7 @@ export const Mark = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <defs>
       <linearGradient id="mk" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0" stopColor="#D6F1DB" />
+        <stop offset="0" stopColor="#CardsF1DB" />
         <stop offset=".5" stopColor="#38D059" />
         <stop offset="1" stopColor="#3F69CC" />
       </linearGradient>

@@ -3,7 +3,7 @@ import { Icon } from "../../../ui";
 import { useState } from "react";
 import { useProject, type Cell, type Stage } from "./mock";
 
-/** Watching a running project: the board. Every place where Michael acts opens its inbox item. */
+/** Watching a running project: the board. Every place where the owner acts opens its inbox item. */
 type Open = (askId: string) => void;
 const mark = (s: Cell["state"]) => (s === "done" ? "✓" : s === "needs" ? "" : s === "held" ? "" : s === "waiting" ? "…" : "");
 
@@ -35,7 +35,7 @@ export function Coordinator({ text }: { text?: string }) {
   );
 }
 
-export function BoardView({ onOpen, pid = "warehouse" }: { onOpen: Open; pid?: string }) {
+export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: string }) {
   const { p } = useProject(pid);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
   const empty = p.tickets.length === 0;

@@ -7,11 +7,11 @@ export interface TabEntry {
   pinned: boolean;
 }
 export const FIXED = ["map", "inbox"] as const;
-/** First load: Mast Dev, the Warehouse dashboard coordinator and the Warehouse dashboard project, all pinned. */
+/** First load: Mast Dev, the Depot dashboard coordinator and the Depot dashboard project, all pinned. */
 export const SEED: TabEntry[] = [
   { id: "chat:a-coord", pinned: true },
-  { id: "chat:orch-warehouse", pinned: true },
-  { id: "project:warehouse", pinned: true },
+  { id: "chat:orch-depot", pinned: true },
+  { id: "project:depot", pinned: true },
 ];
 const KEY = "mast-next-tabs";
 const read = (): TabEntry[] => {

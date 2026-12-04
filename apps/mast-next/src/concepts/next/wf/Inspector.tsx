@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { KINDS, outcomesOf, type EdgeF, type NodeF, type Problem, type WfFile } from "./schema";
 import { wf, type Doc } from "./store";
 
@@ -362,7 +362,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
               data-testid="insp-approver"
               onChange={(e) => set(id, { approve: { by: e.target.value, destructive: n.approve?.destructive } })}
             >
-              <option value="you">You (Michael)</option>
+              <option value="you">You (the owner)</option>
               {RULES.map((r) => (
                 <option key={r} value={r}>
                   {r.replace("rule:", "Rule ")}

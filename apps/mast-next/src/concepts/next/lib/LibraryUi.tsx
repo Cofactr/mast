@@ -140,7 +140,7 @@ export function NewWorkDialog() {
   const L = lib.use();
   const d = L.dialog;
   if (!d.open) return null;
-  const cofactr = LIBS.filter((l) => l.space === "cofactr");
+  const northwind = LIBS.filter((l) => l.space === "northwind");
   return (
     <div className="nw-back top" onMouseDown={() => lib.setDialog({ open: false })}>
       <div className="nw nw-work" role="dialog" aria-label="New work" data-testid="nw-dialog" onMouseDown={(e) => e.stopPropagation()}>
@@ -162,7 +162,7 @@ export function NewWorkDialog() {
         <label className="nw-f">
           Workflow
           <select data-testid="nw-wf" value={d.wf} onChange={(e) => lib.setDialog({ wf: e.target.value })}>
-            {cofactr.map((l) => (
+            {northwind.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
                 {l.id === SOURCES.find((s) => s.id === d.source)?.wf ? " (suggested)" : ""}

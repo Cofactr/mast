@@ -6,7 +6,7 @@ import { PROJECTS, seedsOf, stateOf, type ItemSeed } from "../proj/sim";
 import type { NodeF, Problem, WfFile } from "./schema";
 import { useWf, wf } from "./store";
 
-/** The project drawn from its workflow file: an orchestrator band, the steps before the items, one lane per item in flight (the per-item body, top to bottom), and the steps after. Nothing here names a Cofactr step. */
+/** The project drawn from its workflow file: an orchestrator band, the steps before the items, one lane per item in flight (the per-item body, top to bottom), and the steps after. Nothing here names a Northwind step. */
 type St = "done" | "working" | "needs" | "waiting" | "held" | "future";
 const NW = 150,
   GAP = 16;

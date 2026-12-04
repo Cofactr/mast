@@ -32,7 +32,7 @@ export interface NodeF {
   result?: string;
   retry?: unknown;
   records?: string;
-  /** Compact-lane title, a second line, and the kind of touchpoint (where Michael acts): approve, choose, ask, review, handoff, answer. */
+  /** Compact-lane title, a second line, and the kind of touchpoint (where the owner acts): approve, choose, ask, review, handoff, answer. */
   short?: string;
   sub?: string;
   tp?: string;
@@ -115,42 +115,18 @@ export const serialize = (f: WfFile) => JSON.stringify(f, null, 2) + "\n";
 
 /* ---------- presets (D1 examples, shortened where the original was long) ---------- */
 const P = (o: object) => o as WfFile;
-/** Move everything except the orchestrator band up (or down) by dy pixels. */
-function shiftCanvas(f: WfFile, dy: number): WfFile {
-  const c = f.canvas;
-  if (!c) return f;
-  const mv = (p: Pt): Pt => [p[0], p[1] + dy];
-  c.frames.forEach((x) => {
-    x.y += dy;
-  });
-  Object.values(c.at).forEach((x) => {
-    x.y += dy;
-  });
-  c.lane.y += dy;
-  c.docs.forEach((x) => {
-    x.y += dy;
-  });
-  c.links.forEach((l) => {
-    l.pts = l.pts.map(mv);
-  });
-  Object.values(c.edges).forEach((e) => {
-    e.pts = e.pts.map(mv);
-    if (e.label) e.label.y += dy;
-  });
-  return f;
-}
 export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[] = [
   {
-    id: "cofactr-project",
-    name: "Cofactr project",
+    id: "northwind-project",
+    name: "Northwind project",
     blurb:
-      "Your Cofactr project flow. An orchestrator supervises Planning and one lane per ticket. You decide at: approve plan, choose design, row asks, Open PR, review and merge.",
+      "Your Northwind project flow. An orchestrator supervises Planning and one lane per ticket. You decide at: approve plan, choose design, row asks, Open PR, review and merge.",
     file: P({
       version: 1,
-      name: "cofactr-project",
-      template: "cofactr-project@5",
-      title: "Cofactr project",
-      trigger: { kind: "linear", source: "Warehouse dashboard display critical info", into: "project" },
+      name: "northwind-project",
+      template: "northwind-project@5",
+      title: "Northwind project",
+      trigger: { kind: "linear", source: "Depot dashboard critical alerts", into: "project" },
       state: { project: { type: "json", merge: "setOnce" }, tickets: { type: "list", merge: "replace" } },
       start: "planning",
       nodes: {
@@ -163,7 +139,7 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
           model: "opus",
           perm: "safe",
           prompt:
-            "Read the Human Doc. Keep a plan artifact and a decision sheet. Put product questions in the Human Doc’s “Open questions (planning agent)” block; Michael answers there in Linear. At the start of each chat, fold new answers into the plan, publish a revision and sync the Planning Specification. After approval, create the Linear tickets and report their IDs in dependency order.",
+            "Read the Human Doc. Keep a plan artifact and a decision sheet. Put product questions in the Human Doc’s “Open questions (planning agent)” block; the owner answers there in Linear. At the start of each chat, fold new answers into the plan, publish a revision and sync the Planning Specification. After approval, create the Linear tickets and report their IDs in dependency order.",
           outcomes: ["plan_ready", "has_questions"],
         },
         "answer-questions": {
@@ -204,7 +180,7 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
           model: "sonnet",
           perm: "safe",
           prompt:
-            "Only for tickets with UI decisions, before that ticket is built. Run the Storybook design loop. Undecided choices go to Michael as a “choose” with an options artifact.",
+            "Only for tickets with UI decisions, before that ticket is built. Run the Storybook design loop. Undecided choices go to the owner as a “choose” with an options artifact.",
           outcomes: ["designed", "no_ui"],
         },
         "choose-design": {
@@ -237,7 +213,7 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
           perm: "auto",
           workspace: "worktree",
           prompt:
-            "Run implement-ticket against the decided sheet rows only. A needed but undecided row raises an ask to Michael and pauses this ticket. Commit and push without asking.",
+            "Run implement-ticket against the decided sheet rows only. A needed but undecided row raises an ask to the owner and pauses this ticket. Commit and push without asking.",
           outcomes: ["pushed", "needs_row"],
         },
         "ask-row": {
@@ -356,7 +332,7 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
       name: "github-issues",
       template: "github-issues@1",
       title: "GitHub issues project",
-      trigger: { kind: "github", source: "cofactr/supplier-portal", label: "agent-ready", into: "project" },
+      trigger: { kind: "github", source: "northwind/supplier-portal", label: "agent-ready", into: "project" },
       orchestrator: "Orchestrator: watching, never approves for you",
       start: "issues",
       nodes: {
@@ -1229,12 +1205,12 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
     }),
   },
   {
-    id: "work-outline",
-    name: "Work Outline coordinator",
+    id: "task-board",
+    name: "Task board coordinator",
     blurb: "A coordinator splits a request into tasks, one worker handles each, and each ends in Ready to merge. Then it releases.",
     file: P({
       version: 1,
-      name: "work-outline",
+      name: "task-board",
       title: "Coordinator and workers",
       trigger: { kind: "manual", into: "request" },
       state: {

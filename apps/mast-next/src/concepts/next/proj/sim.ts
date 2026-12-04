@@ -24,34 +24,34 @@ export interface ProjDef {
 }
 const m = (id: string, title: string, flags?: Flags, pr?: number): ItemSeed => ({ id, title, at: "merged", flags, pr });
 export const WAREHOUSE: ItemSeed[] = [
-  m("ENG-4086", "Bin label printer settings"),
-  m("ENG-4087", "Cycle count export"),
-  m("ENG-4088", "Receiving dock scan flow", { ui: true }),
-  m("ENG-4089", "Pick list sorting"),
-  m("ENG-4090", "Putaway suggestions"),
-  m("ENG-4091", "Lot expiry badges", { ui: true }),
-  m("ENG-4092", "Kit shortage banner", { ui: true }),
-  m("ENG-4093", "Shipping label retry"),
-  m("ENG-4094", "Pallet builder"),
-  m("ENG-4095", "Returns inspection form", { ui: true }),
-  m("ENG-4096", "Scanner timeout fix"),
-  m("ENG-4097", "Location search"),
-  m("ENG-4098", "Carrier cutoff timer"),
-  m("ENG-4099", "Dashboard data feed", undefined, 479),
-  { id: "ENG-4101", title: "Critical alerts tile", at: "ask-pr", flags: { ui: true }, pr: 482 },
-  { id: "ENG-4102", title: "Stock-out banner", at: "ask-row", flags: { ui: true }, q: "show stock-out as cases or each?" },
-  { id: "ENG-4103", title: "Dock schedule widget", at: "choose-design", flags: { ui: true }, pr: 483 },
-  { id: "ENG-4104", title: "Low-stock list", at: "queued", dep: "ENG-4101" },
-  { id: "ENG-4105", title: "Overdue pick alert", at: "ask-pr", flags: { ui: true }, pr: 484 },
-  { id: "ENG-4106", title: "Backorder summary", at: "ask-pr", pr: 485 },
-  { id: "ENG-4107", title: "Zone capacity gauge", at: "ask-pr", flags: { ui: true }, pr: 486 },
-  { id: "ENG-4108", title: "Hold reason column", at: "ask-pr", pr: 487 },
-  { id: "ENG-4109", title: "Printer offline tile", at: "review", flags: { ui: true }, pr: 488 },
-  { id: "ENG-4110", title: "Shift handoff note", at: "review", pr: 489 },
-  { id: "ENG-4111", title: "Cycle count variance", at: "ready", pr: 490 },
-  { id: "ENG-4112", title: "Carrier delay chip", at: "ready", flags: { ui: true }, pr: 491 },
+  m("DEP-4086", "Bin label printer settings"),
+  m("DEP-4087", "Cycle count export"),
+  m("DEP-4088", "Receiving dock scan flow", { ui: true }),
+  m("DEP-4089", "Pick list sorting"),
+  m("DEP-4090", "Putaway suggestions"),
+  m("DEP-4091", "Lot expiry badges", { ui: true }),
+  m("DEP-4092", "Kit shortage banner", { ui: true }),
+  m("DEP-4093", "Shipping label retry"),
+  m("DEP-4094", "Pallet builder"),
+  m("DEP-4095", "Returns inspection form", { ui: true }),
+  m("DEP-4096", "Scanner timeout fix"),
+  m("DEP-4097", "Location search"),
+  m("DEP-4098", "Carrier cutoff timer"),
+  m("DEP-4099", "Dashboard data feed", undefined, 479),
+  { id: "DEP-4101", title: "Critical alerts tile", at: "ask-pr", flags: { ui: true }, pr: 482 },
+  { id: "DEP-4102", title: "Stock-out banner", at: "ask-row", flags: { ui: true }, q: "show stock-out as cases or each?" },
+  { id: "DEP-4103", title: "Dock schedule widget", at: "choose-design", flags: { ui: true }, pr: 483 },
+  { id: "DEP-4104", title: "Low-stock list", at: "queued", dep: "DEP-4101" },
+  { id: "DEP-4105", title: "Overdue pick alert", at: "ask-pr", flags: { ui: true }, pr: 484 },
+  { id: "DEP-4106", title: "Backorder summary", at: "ask-pr", pr: 485 },
+  { id: "DEP-4107", title: "Zone capacity gauge", at: "ask-pr", flags: { ui: true }, pr: 486 },
+  { id: "DEP-4108", title: "Hold reason column", at: "ask-pr", pr: 487 },
+  { id: "DEP-4109", title: "Printer offline tile", at: "review", flags: { ui: true }, pr: 488 },
+  { id: "DEP-4110", title: "Shift handoff note", at: "review", pr: 489 },
+  { id: "DEP-4111", title: "Cycle count variance", at: "ready", pr: 490 },
+  { id: "DEP-4112", title: "Carrier delay chip", at: "ready", flags: { ui: true }, pr: 491 },
   {
-    id: "ENG-4113",
+    id: "DEP-4113",
     title: "Dock door status",
     at: "ask-row",
     flags: { ui: true },
@@ -61,9 +61,9 @@ export const WAREHOUSE: ItemSeed[] = [
       { key: "zero", label: "Starts at 0" },
     ],
   },
-  { id: "ENG-4114", title: "Receiving queue age", at: "implement" },
-  { id: "ENG-4115", title: "Dashboard layout presets", at: "queued", dep: "ENG-4101" },
-  { id: "ENG-4116", title: "Mobile view", at: "queued", dep: "ENG-4103" },
+  { id: "DEP-4114", title: "Receiving queue age", at: "implement" },
+  { id: "DEP-4115", title: "Dashboard layout presets", at: "queued", dep: "DEP-4101" },
+  { id: "DEP-4116", title: "Mobile view", at: "queued", dep: "DEP-4103" },
 ];
 export const QUOTES: ItemSeed[] = [
   { id: "QTE-11", title: "Quote email parser", at: "implement" },
@@ -90,7 +90,7 @@ export const PORTAL: ItemSeed[] = [
   { id: "#217", title: "Email digest", at: "queued", dep: "#214" },
 ];
 export const MAST: ItemSeed[] = [
-  { id: "d6-display-tools", title: "D6 display tools", at: "work" },
+  { id: "card-polish", title: "Card polish", at: "work" },
   { id: "docs-sweep", title: "Docs sweep", at: "ready", ask: { ready: "q-merge-docs" } },
   { id: "fix-slash-focus", title: "Fix slash focus", at: "ready", ask: { ready: "q-mast-merge-2" } },
   m("status-line-copy", "Status line copy"),
@@ -99,19 +99,19 @@ export const MAST: ItemSeed[] = [
   m("inbox-groups", "Inbox groups"),
 ];
 export const PROJECTS: Record<string, ProjDef> = {
-  warehouse: {
-    id: "warehouse",
-    name: "Warehouse dashboard display critical info",
-    doc: "cofactr-project",
-    preset: "cofactr-project",
-    idp: "warehouse",
+  depot: {
+    id: "depot",
+    name: "Depot dashboard critical alerts",
+    doc: "northwind-project",
+    preset: "northwind-project",
+    idp: "depot",
     items: () => WAREHOUSE,
   },
   quotes: {
     id: "quotes",
     name: "Supplier quote import",
-    doc: "cofactr-quotes",
-    preset: "cofactr-project",
+    doc: "northwind-quotes",
+    preset: "northwind-project",
     idp: "quotes",
     items: (w) => (w.proj?.quotes?.planned ? QUOTES : []),
   },
@@ -430,7 +430,7 @@ export interface Project {
   planned: boolean;
   started: boolean;
 }
-export function project(w: World, pid = "warehouse"): Project {
+export function project(w: World, pid = "depot"): Project {
   const info = PROJECTS[pid];
   const M = modelFor(pid);
   const { cols, tickets } = ticketsOf(w, pid);
@@ -442,7 +442,7 @@ export function project(w: World, pid = "warehouse"): Project {
   const designDone = gateCol ? withFlag.filter((t) => t.cells[gateCol.id]?.state === "done").length : 0;
   const need = w.asks.filter((a) => !a.res && a.project === pid).length;
   const hasPre = M.pre.length > 0 && pid !== "mast";
-  const planned = !hasPre || pid === "warehouse" || !!w.proj?.[pid]?.planned;
+  const planned = !hasPre || pid === "depot" || !!w.proj?.[pid]?.planned;
   const started = pid !== "quotes" || !!w.proj?.quotes?.started;
   const fanName = M.fan?.node.title ?? "Items";
   const stages: Stage[] = [

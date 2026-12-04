@@ -9,7 +9,7 @@ export const HUES = {
   fir: "#619C82",
   cadmium: "#FE4B25",
   silicon: "#B5B5B5",
-  moss: "#D6F1DB",
+  moss: "#CardsF1DB",
 } as const;
 export type Hue = keyof typeof HUES;
 
