@@ -335,5 +335,30 @@ mod tests {
             .undo_project_import(&import.project.id, "undo-operation")
             .unwrap();
         assert!(store.global_snapshot().unwrap().map.projects.is_empty());
+        store
+            .apply_project_import(import.clone(), "import-again")
+            .unwrap();
+        let mut revised = import.clone();
+        revised.tickets[0].id.push_str("-revised");
+        let original_id = import.tickets[0].id.clone();
+        for dependency in &mut revised.dependencies {
+            if dependency.ticket_id == original_id {
+                dependency.ticket_id = revised.tickets[0].id.clone();
+            }
+            if dependency.depends_on_ticket_id == original_id {
+                dependency.depends_on_ticket_id = revised.tickets[0].id.clone();
+            }
+        }
+        revised.tickets[0].title = "Revised mapping".into();
+        store
+            .apply_project_import(revised, "revised-import")
+            .unwrap();
+        let snapshot = store.project_snapshot(&import.project.id).unwrap();
+        assert!(
+            snapshot
+                .tickets
+                .iter()
+                .any(|ticket| ticket.id == original_id && ticket.title == "Revised mapping")
+        );
     }
 }
