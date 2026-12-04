@@ -17,6 +17,28 @@ export const engineApi = {
   getTranscript: (chatId: string): Promise<Transcript> =>
     tauri()?.core.invoke("get_transcript", { chatId }) ?? get(`/transcript/${encodeURIComponent(chatId)}`),
   getVitals: (): Promise<Vitals> => tauri()?.core.invoke("get_vitals") ?? get("/vitals"),
+  watchTranscript(chatId: string, callback: (transcript: Transcript) => void): () => void {
+    const native = tauri();
+    if (native) {
+      let disposed = false; let watchId: number | undefined; let unlisten: (() => void) | undefined;
+      const pending: { watchId: number; transcript: Transcript }[] = [];
+      void native.event.listen<{ watchId: number; transcript: Transcript }>('mast-transcript', event => {
+        if (watchId === undefined) pending.push(event.payload);
+        else if (event.payload.watchId === watchId && !disposed) callback(event.payload.transcript);
+      }).then(async stop => {
+        if (disposed) { stop(); return; }
+        unlisten = stop;
+        watchId = await native.core.invoke<number>('watch_transcript', { chatId });
+        if (disposed) { await native.core.invoke('stop_transcript', { watchId }); return; }
+        for (const item of pending) if (item.watchId === watchId) callback(item.transcript);
+        pending.length = 0;
+      });
+      return () => { disposed = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke('stop_transcript', { watchId }); };
+    }
+    const events = new EventSource(`${base}/transcript/${encodeURIComponent(chatId)}/events`);
+    events.onmessage = event => callback(JSON.parse(event.data) as Transcript);
+    return () => events.close();
+  },
   subscribe(callback: (delta: SnapshotDelta) => void): () => void {
     const native = tauri();
     if (native) {

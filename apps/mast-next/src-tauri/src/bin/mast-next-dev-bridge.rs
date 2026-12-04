@@ -1,6 +1,6 @@
 use std::{convert::Infallible, sync::Arc};
 use axum::{extract::{Path,State}, http::{header,HeaderMap,StatusCode}, response::{sse::{Event,KeepAlive,Sse},IntoResponse}, routing::get, Json, Router};
-use futures::stream;
+use futures::{stream,StreamExt};
 use mast_next_shell::bridge::{self,Bridge};
 
 const ORIGIN: &str = "http://127.0.0.1:5180";
@@ -15,6 +15,16 @@ async fn transcript(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,heade
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.transcript(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
 }
+async fn transcript_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.watch_transcript(id).await {
+        Ok(stream) => {
+            let stream = stream.map(|value|Ok::<_,Infallible>(Event::default().data(value.to_string())));
+            ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN),(header::VARY,"Origin")],Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
+        },
+        Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+    }
+}
 async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     let rx = bridge.updates();
@@ -27,7 +37,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 #[tokio::main]
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let bridge = Bridge::start(bridge::connect().await?).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/events",get(events)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

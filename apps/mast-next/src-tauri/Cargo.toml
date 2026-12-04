@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 mast-rpc = { path = "../../../crates/rpc" }
 mast-proto = { path = "../../../crates/proto" }
+mast-doc = { path = "../../../crates/doc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }

@@ -5,6 +5,7 @@ use mast_rpc::RpcSubscription;
 use mast_proto::{AgentAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
 use tokio::sync::{broadcast, RwLock};
 use std::collections::{HashMap, HashSet};
+use futures::{stream, StreamExt};
 
 pub mod mapping;
 pub mod contract;
@@ -101,6 +102,21 @@ impl Bridge {
         let first = stream.recv().await.ok_or(RpcError::Closed)?;
         let messages = first.get("reset").and_then(Value::as_array).cloned().ok_or_else(|| RpcError::Failed("transcript did not begin with a reset".into()))?;
         Ok(serde_json::json!({"chatId":chat_id,"messages":messages,"historyPending":false}))
+    }
+
+    pub async fn watch_transcript(&self, chat_id: String) -> Result<futures::stream::BoxStream<'static, Value>, RpcError> {
+        let client = self.client.read().await.clone();
+        let stream = subscribe(&client, methods::WATCH_DOC_MESSAGES, serde_json::json!({"chatId":chat_id,"openingTail":true})).await?;
+        Ok(stream::unfold((stream,Vec::new(),chat_id), |(mut stream,mut messages,chat_id)| async move {
+            loop {
+                let value = stream.recv().await?;
+                let pending = value.get("historyPending").and_then(Value::as_bool).unwrap_or(false);
+                let update: mast_doc::TranscriptUpdate = serde_json::from_value(value).ok()?;
+                mast_doc::apply_transcript_frame(&mut messages,update.frame).ok()?;
+                let result = serde_json::json!({"chatId":chat_id,"messages":messages,"historyPending":pending});
+                return Some((result,(stream,messages,chat_id)));
+            }
+        }).boxed())
     }
 
     pub async fn vitals(&self) -> Value {

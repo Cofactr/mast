@@ -121,6 +121,35 @@ async fn reconnects_after_engine_socket_restart() {
     server.abort();
 }
 
+struct TranscriptEngine { dropped: Arc<std::sync::atomic::AtomicBool> }
+struct DropSignal(Arc<std::sync::atomic::AtomicBool>);
+impl Drop for DropSignal { fn drop(&mut self) { self.0.store(true,Ordering::SeqCst); } }
+#[async_trait]
+impl RpcService for TranscriptEngine {
+    async fn handle(&self, method:&str, params:Value) -> Result<RpcReply,RpcError> {
+        if method == methods::WATCH_DOC_MESSAGES {
+            let guard = DropSignal(self.dropped.clone());
+            let stream = futures::stream::unfold((0,guard), |(index,guard)| async move {
+                if index >= 2 {std::future::pending::<()>().await;}
+                Some((json!({"reset":[],"historyPending":index==0}),(index+1,guard)))
+            });
+            return Ok(RpcReply::Stream(stream.boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+#[tokio::test]
+async fn transcript_stream_updates_and_cancels() {
+    let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let client = Arc::new(mast_rpc::memory_client(Arc::new(TranscriptEngine {dropped:dropped.clone()})));
+    let bridge = Bridge::start(client).await.unwrap();
+    let mut stream = bridge.watch_transcript("chat-a".into()).await.unwrap();
+    assert_eq!(stream.next().await.unwrap()["historyPending"], true);
+    assert_eq!(stream.next().await.unwrap()["historyPending"], false);
+    drop(stream);
+    tokio::time::timeout(std::time::Duration::from_secs(2),async {while !dropped.load(Ordering::SeqCst) {tokio::task::yield_now().await}}).await.unwrap();
+}
+
 #[tokio::test]
 async fn fake_engine_publishes_snapshot_delta() {
     let client = Arc::new(mast_rpc::memory_client(Arc::new(FakeEngine)));

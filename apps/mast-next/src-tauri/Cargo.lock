@@ -2542,6 +2542,7 @@ dependencies = [
  "async-trait",
  "axum",
  "futures",
+ "mast-doc",
  "mast-proto",
  "mast-rpc",
  "serde",
