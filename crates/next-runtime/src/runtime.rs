@@ -45,6 +45,7 @@ pub enum QueueAction {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     async fn shutdown(&self);
+    async fn workspace_search(&self, _id: &ChatId, _checkout: &str, _kind: crate::search::SearchKind) -> Result<mpsc::Receiver<Value>, RuntimeError> { Err(RuntimeError::Engine("Workspace search is unavailable".into())) }
     async fn list_harnesses(&self) -> Result<Value, RuntimeError> {
         Err(RuntimeError::Engine("Harness catalog is unavailable".into()))
     }
