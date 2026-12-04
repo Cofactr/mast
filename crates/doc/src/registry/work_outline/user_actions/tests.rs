@@ -1218,6 +1218,11 @@ fn agents_can_update_only_their_own_open_requests() {
     let original_revision = f.doc.user_action_request(&id).unwrap().revision;
     as_agent(&mut f, update(id.clone(), params.clone())).unwrap();
     assert_ne!(f.doc.user_action_request(&id).unwrap().revision, original_revision);
+    let mut stale = resolve_params("stale-edit", &id, None);
+    if let WorkOutlineMutation::ResolveUserActionRequest(p) = &mut stale {
+        p.expected_revision = Some(original_revision);
+    }
+    assert_eq!(apply(&mut f.doc, stale).unwrap_err().code, WorkOutlineErrorCode::RevisionConflict);
     assert_eq!(f.doc.user_action_request(&id).unwrap().text, "Updated question");
     let foreign = f.foreign_request.clone();
     denied(&mut f, update(foreign, params.clone()));

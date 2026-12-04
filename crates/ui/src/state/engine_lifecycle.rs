@@ -266,6 +266,9 @@ impl AppState {
     }
 
     pub fn open_deep_link(&mut self, url: &str, cx: &mut Context<Self>) {
+        self.pending_deep_link = None;
+        self.pending_item_deep_link = None;
+        self.ready_item_deep_link = None;
         if url.starts_with("mast://open/item/") {
             match crate::links::parse_mast_item_deep_link(url) {
                 Ok(link) => { self.pending_item_deep_link = Some(link); self.apply_pending_deep_link(cx); }
