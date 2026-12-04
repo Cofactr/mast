@@ -3500,6 +3500,7 @@ dependencies = [
 name = "mast-next-core"
 version = "0.2.82"
 dependencies = [
+ "chrono",
  "mast-workflow",
  "rusqlite",
  "serde",
