@@ -5265,6 +5265,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-next-runtime"
+version = "0.2.82"
+dependencies = [
+ "async-trait",
+ "mast-doc",
+ "mast-engine",
+ "mast-harness",
+ "mast-proto",
+ "mast-rpc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+]
+
+[[package]]
 name = "mast-preview"
 version = "0.2.82"
 dependencies = [

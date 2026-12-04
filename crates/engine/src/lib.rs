@@ -173,6 +173,19 @@ pub struct EngineConfig {
     pub workos_client_id: Option<String>,
 }
 
+/// Optional engine services, selected when assembling a profile.
+#[derive(Clone, Copy, Debug)]
+pub struct EngineOptions {
+    /// Permit importing and auto-adopting external harness sessions.
+    pub external_session_import: bool,
+}
+
+impl Default for EngineOptions {
+    fn default() -> Self {
+        Self { external_session_import: true }
+    }
+}
+
 /// The assembled engine core — also constructible without the IPC server for tests
 /// and the in-process (headed) mode.
 pub struct EngineCore {
@@ -294,6 +307,20 @@ impl EngineCore {
         edge: Option<EdgeConfig>,
         lock: InstanceLock,
     ) -> Result<Self, EngineError> {
+        Self::assemble_with_profile_locked_options(
+            profile, registry, default_harness, edge, lock, EngineOptions::default(),
+        )
+    }
+
+    /// Assemble a locked profile with explicitly selected engine services.
+    pub fn assemble_with_profile_locked_options(
+        profile: EngineProfile,
+        registry: Arc<HarnessRegistry>,
+        default_harness: HarnessId,
+        edge: Option<EdgeConfig>,
+        lock: InstanceLock,
+        options: EngineOptions,
+    ) -> Result<Self, EngineError> {
         let data_dir = profile.device_root();
         mast_proto::env::assert_test_home_isolated(data_dir);
         mast_proto::env::assert_test_home_isolated(profile.store_root());
@@ -399,10 +426,11 @@ impl EngineCore {
                 uploads.clone(),
             )
         });
-        let external_import = external_import::ExternalSessionImporter::new(
+        let external_import = external_import::ExternalSessionImporter::new_with_enabled(
             store_for_import.clone(),
             &device_id,
             workspace.clone(),
+            options.external_session_import,
         );
         // Includes one-shot repair and stale-sync jobs, not just auto-adopt.
         let external_import_enabled = external_import.enabled();

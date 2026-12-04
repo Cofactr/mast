@@ -233,17 +233,26 @@ fn external_import_switch_disables_imports() {
 
 impl ExternalSessionImporter {
     pub fn new(store: Arc<DocsStore>, device_id: &str, workspace: WorkspaceHost) -> Self {
+        Self::new_with_enabled(store, device_id, workspace, true)
+    }
+
+    pub(crate) fn new_with_enabled(
+        store: Arc<DocsStore>,
+        device_id: &str,
+        workspace: WorkspaceHost,
+        enabled: bool,
+    ) -> Self {
         Self {
             store,
             device_id: device_id.to_string(),
             workspace,
-            enabled: import_enabled(
+            enabled: enabled && import_enabled(
                 mast_proto::env::var("MAST_DISABLE_EXTERNAL_IMPORT").ok().as_deref(),
             ),
         }
     }
 
-    pub(crate) fn enabled(&self) -> bool {
+    pub fn enabled(&self) -> bool {
         self.enabled
     }
 
