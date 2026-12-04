@@ -1,7 +1,7 @@
-import type { CheckoutList, CheckoutWatch, CheckoutEvent, WorkspacePlan, CloseoutPlan, SelectCheckout, CloseCheckoutResult } from "./contract-checkouts";
+import type { CheckoutList, CheckoutWatch, CheckoutEvent, WorkspacePlan, CloseoutPlan, SelectCheckout, CheckoutSelectionResult, CloseCheckoutResult } from "./contract-checkouts";
 import type { WorkspaceSearchRequest, WorkspaceSearchEvent } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueActionResult, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -47,6 +47,17 @@ async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
   const result = await response.json() as ItemActionResult | ActionFailure;
   if (!response.ok) throw result as ActionFailure;
   return result as ItemActionResult;
+}
+type QueueCommand =
+  | { type: "move"; chatId: string; id: string; toIndex: number }
+  | { type: "remove" | "sendNow" | "steerNow"; chatId: string; id: string };
+async function queueAction(command: QueueCommand): Promise<QueueActionResult> {
+  const native = tauri();
+  if (native) return native.core.invoke<QueueActionResult>("queue_action", { command });
+  const response = await fetch(`${base}/queue/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+  const result = await response.json() as QueueActionResult | ActionFailure;
+  if (!response.ok) throw result as ActionFailure;
+  return result as QueueActionResult;
 }
 /** Stop the previous search before replacing its query. */
 function watchWorkspaceSearch(request: WorkspaceSearchRequest, onEvent: (event: WorkspaceSearchEvent) => void, onError: (error: string) => void): () => void {
@@ -126,10 +137,14 @@ async function checkoutWrite<T>(command: string, path: string, payload: Record<s
   const value = await response.json(); if (!response.ok) throw value as ActionFailure; return value as T;
 }
 export const engineApi = {
+  moveQueuedMessage: (chatId: string, id: string, toIndex: number): Promise<QueueActionResult> => queueAction({ type: "move", chatId, id, toIndex }),
+  removeQueuedMessage: (chatId: string, id: string): Promise<QueueActionResult> => queueAction({ type: "remove", chatId, id }),
+  sendQueuedMessageNow: (chatId: string, id: string): Promise<QueueActionResult> => queueAction({ type: "sendNow", chatId, id }),
+  steerQueuedMessageNow: (chatId: string, id: string): Promise<QueueActionResult> => queueAction({ type: "steerNow", chatId, id }),
   listChatCheckouts: (chatId: string): Promise<CheckoutList> => tauri()?.core.invoke("list_chat_checkouts", { chatId }) ?? read("/checkouts/list", { chatId }),
   planChatWorkspace: (chatId: string, message: string): Promise<WorkspacePlan> => tauri()?.core.invoke("plan_chat_workspace", { chatId, message }) ?? read("/checkouts/plan-workspace", { chatId, message }),
   planChatCloseout: (chatId: string): Promise<CloseoutPlan> => tauri()?.core.invoke("plan_chat_closeout", { chatId }) ?? read("/checkouts/plan-closeout", { chatId }),
-  setChatCheckout: (input: SelectCheckout): Promise<unknown> => checkoutWrite("set_chat_checkout", "/checkouts/select", { ...input }, { input }),
+  setChatCheckout: (input: SelectCheckout): Promise<CheckoutSelectionResult> => checkoutWrite("set_chat_checkout", "/checkouts/select", { ...input }, { input }),
   closeChatCheckout: (chatId: string, operationId: string): Promise<CloseCheckoutResult> => checkoutWrite("close_chat_checkout", "/checkouts/close", { chatId, operationId }, { chatId, operationId }),
   watchCheckout,
   watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void {
