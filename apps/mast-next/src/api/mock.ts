@@ -1,5 +1,5 @@
 import { PRESETS } from "../concepts/next/wf/schema";
-import { PROJECTS, setProjectItems } from "../concepts/next/proj/sim";
+import { PROJECTS, setProjectItems } from "./synthetic-projects";
 import { initialWorld } from "../world";
 import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-items";
 import { seedScale } from "./mock-world";

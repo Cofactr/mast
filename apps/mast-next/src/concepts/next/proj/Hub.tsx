@@ -1,3 +1,4 @@
+import { projectOf, useDomain } from "../../../api/domain";
 import { boardKeys, focusOnOpen } from "../../../live/boardKeys";
 import { ProjectPrompts, VersionLine } from "../lib/LibraryUi";
 import { go, useSearch } from "../../nav";
@@ -6,7 +7,6 @@ import { useWf } from "../wf/store";
 import { Coordinator, BoardView } from "./Views";
 import { editView, VIEWS, viewOf, WorkflowViews } from "./Setup";
 import { useProject } from "./mock";
-import { PROJECTS } from "./sim";
 import "./proj.css";
 
 export const WATCH = [
@@ -26,8 +26,9 @@ export const projectParams = (search: string) => {
 
 /** The Northwind project, shown several ways so the choice can be made by clicking. */
 export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: string) => void; pid?: string }) {
-  const PROJECT = PROJECTS[pid].name;
-  const doc = PROJECTS[pid].doc;
+  const meta = projectOf(useDomain(), pid);
+  const PROJECT = meta?.name ?? pid;
+  const doc = meta?.workflowDoc ?? pid;
   const q = new URLSearchParams(useSearch());
   const setupParam = q.get("setup");
   const mode = setupParam !== null ? "setup" : "watch";

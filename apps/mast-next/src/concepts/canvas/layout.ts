@@ -2,7 +2,8 @@ import type { Hue } from "../../dots";
 import { NODE_H, NODE_W, WORKFLOWS, type WorkflowDef } from "../../workflows";
 import type { Agent, Ask, NS, Panel } from "../../world";
 import { type Domain } from "../../api/domain";
-import { project, PROJECTS } from "../next/proj/sim";
+import { project } from "../next/proj/sim";
+import { PROJECTS } from "../../api/synthetic-projects";
 import { modelOf } from "../next/proj/model";
 import { PRESETS } from "../next/wf/schema";
 

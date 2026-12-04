@@ -2,15 +2,4 @@
 import type { AskOption } from "./AskOption";
 import type { AskResolution } from "./AskResolution";
 
-export type Ask = {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  runId: string | null;
-  nodeId: string | null;
-  kind: string;
-  title: string;
-  detail: string;
-  options: Array<AskOption>;
-  resolution: AskResolution | null;
-};
+export type Ask = { id: string, projectId: string, ticketId: string | null, runId: string | null, nodeId: string | null, kind: string, title: string, detail: string, options: Array<AskOption>, resolution: AskResolution | null, };

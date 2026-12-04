@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { modelOf, setBodyOrder } from "../proj/model";
-import { PROJECTS } from "../proj/sim";
+import { domainIfReady, projectOf } from "../../../api/domain";
+const projectMeta = (pid: string) => {
+  const d = domainIfReady();
+  return d ? projectOf(d, pid) : undefined;
+};
 import { PRESETS, serialize, type WfFile } from "../wf/schema";
 import { getWf, wf } from "../wf/store";
 
@@ -264,7 +268,7 @@ export function changesOf(pid: string): string[] {
   const l = st.links[pid];
   if (!l) return [];
   const base = st.files[l.wf]?.[l.v];
-  const cur = getWf().docs[PROJECTS[pid]?.doc]?.good;
+  const cur = getWf().docs[projectMeta(pid)?.workflowDoc ?? ""]?.good;
   return base && cur ? diffWords(base, cur) : [];
 }
 export const baseOf = (pid: string) => st.files[st.links[pid].wf][st.links[pid].v];
@@ -293,10 +297,10 @@ export function reapply(oldBase: WfFile, cur: WfFile, next: WfFile): WfFile {
   }
   return f;
 }
-export const usedBy = (id: string): string[] => [
+export const usedBy = (id: string, nameOf: (pid: string) => string = (pid) => projectMeta(pid)?.name ?? pid): string[] => [
   ...Object.entries(st.links)
     .filter(([, l]) => l.wf === id)
-    .map(([pid]) => PROJECTS[pid].name.replace(/ display critical info$/, "")),
+    .map(([pid]) => nameOf(pid).replace(/ display critical info$/, "")),
   ...libOf(id).usedExtra,
 ];
 export const projectLabel = (pid: string) => {

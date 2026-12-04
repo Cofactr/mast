@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../../ui";
 import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "../proj/model";
-import { PROJECTS, seedsOf, stateOf, type ItemSeed } from "../proj/sim";
+import { seedsOf, stateOf, type ItemSeed } from "../proj/sim";
 import type { NodeF, Problem, WfFile } from "./schema";
 import { useWf, wf } from "./store";
 
@@ -30,7 +30,7 @@ export function LaneGraph({
   const box = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
   const M = modelOf(f);
-  const pid = Object.values(PROJECTS).find((p) => p.doc === name)?.id;
+  const pid = w.standIn.projectMeta.find((p) => p.workflowDoc === name)?.id;
   const seeds: ItemSeed[] = pid ? seedsOf(w, pid) : [{ id: "item", title: "one item", at: "implement", flags: {} }];
   const memo = {};
   const inflight = seeds.filter((s) => s.at !== "merged").slice(0, 4);

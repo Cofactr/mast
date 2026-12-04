@@ -2,10 +2,9 @@ import { useSyncExternalStore } from "react";
 import { store } from "../../../world";
 import { type Domain, useDomain } from "../../../api/domain";
 import { useWf } from "../wf/store";
-import { project, PROJECTS, type Project } from "./sim";
+import { project, type Project } from "./sim";
 
 /** Mast Next's projects. Their data lives in sim.ts and their workflow files; this file holds names and the React hooks. */
-export const PROJECT = PROJECTS.depot.name;
 /** Orchestrators (supervising chats on a project item) that are not agents in the shared world. */
 export const ORCHESTRATORS = [
   { id: "orch-depot", name: "Depot dashboard coordinator", project: "depot" },

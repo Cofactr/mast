@@ -6,17 +6,4 @@ import type { StateField } from "./StateField";
 import type { Trigger } from "./Trigger";
 import type { JsonValue } from "./serde_json/JsonValue";
 
-export type Definition = {
-  version: number;
-  name: string;
-  title: string;
-  trigger: Trigger;
-  start: string;
-  nodes: { [key in string]?: Node };
-  edges: Array<Edge>;
-  template?: string | null;
-  orchestrator?: string | null;
-  docs?: Array<Document> | null;
-  state?: { [key in string]?: StateField } | null;
-  limits?: { [key in string]?: number } | null;
-} & { [key in string]?: number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null };
+export type Definition = { version: number, name: string, title: string, trigger: Trigger, start: string, nodes: { [key in string]?: Node }, edges: Array<Edge>, template?: string | null, orchestrator?: string | null, docs?: Array<Document> | null, state?: { [key in string]?: StateField } | null, limits?: { [key in string]?: number } | null, } & ({ [key in string]?: number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null });

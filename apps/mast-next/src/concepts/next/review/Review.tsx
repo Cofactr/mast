@@ -4,8 +4,8 @@ import { DecideLink } from "../../../decide";
 import { type Ask } from "../../../world";
 import { useWf } from "../wf/store";
 import { reviewWorkflow } from "./workflow";
-import { PROJECTS, itemOf } from "../proj/sim";
-import { useDomain } from "../../../api/domain";
+import { itemOf } from "../proj/sim";
+import { projectOf, useDomain } from "../../../api/domain";
 import type { EvKind } from "../evidence/data";
 import "./review.css";
 
@@ -114,8 +114,8 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
   const [github, setGithub] = useState(false);
   const workflows = useWf();
   const world = useDomain();
-  const project = ask.project ? PROJECTS[ask.project] : undefined;
-  const workflow = project ? workflows.docs[project.doc]?.good : undefined;
+  const project = ask.project ? projectOf(world, ask.project) : undefined;
+  const workflow = project ? workflows.docs[project.workflowDoc]?.good : undefined;
   const item = ask.project && ask.ticket ? itemOf(world, ask.project, ask.ticket) : undefined;
   const { position, reviewer } = reviewWorkflow(ask, workflow);
   useEffect(() => {

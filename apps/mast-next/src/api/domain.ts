@@ -179,3 +179,5 @@ export function summary(d: Domain, win?: 1 | 2) {
 }
 /** One project's record, with its started and planned state. */
 export const projectOf = (d: Domain, id: string) => d.standIn.projectMeta.find((p) => p.id === id);
+/** The domain when a store has been set, for code that can run before startup finishes. */
+export const domainIfReady = (): Domain | null => current?.get() ?? null;

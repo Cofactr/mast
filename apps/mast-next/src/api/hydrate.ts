@@ -1,4 +1,4 @@
-import { setProjectItems } from "../concepts/next/proj/sim";
+import { setProjectItems } from "./synthetic-projects";
 import { wf } from "../concepts/next/wf/store";
 import { store } from "../world";
 import { bridge, transport } from "./bridge";

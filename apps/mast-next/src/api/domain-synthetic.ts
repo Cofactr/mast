@@ -2,7 +2,7 @@ import { PRESETS } from "../concepts/next/wf/schema";
 import { getWf, subscribeWf } from "../concepts/next/wf/store";
 import { lib } from "../concepts/next/lib/library";
 import { LIBS, SPACE_NAME, SPACE_RULES, usedBy } from "../concepts/next/lib/library";
-import { PROJECTS, itemSetsOf } from "../concepts/next/proj/sim";
+import { PROJECTS, itemSetsOf } from "./synthetic-projects";
 import { REGIONS, WORLD } from "../concepts/canvas/layout";
 import {
   CI,
@@ -56,7 +56,7 @@ const libraryOf = (): StandIn["library"] => {
     latest: st.latest[l.id] ?? l.first,
     first: l.first,
     versions: st.files[l.id] ?? {},
-    usedBy: usedBy(l.id),
+    usedBy: usedBy(l.id, (pid) => PROJECTS[pid]?.name ?? pid),
   }));
   return {
     workflows,
