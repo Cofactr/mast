@@ -7,6 +7,11 @@ a stable start operation ID, a pinned workflow version, a start node and an
 absolute execution directory. Agent turns use deterministic chat and command
 IDs so dispatch can be retried after a restart.
 
+The first ticket agent marked `workspace: "worktree"` asks the engine to
+materialize a checkout. Its reported path and branch are stored on the ticket
+run before the runner advances; later nodes use the stored path. A retry of the
+initial command keeps its original worktree directive and operation ID.
+
 Agent prompts request a JSON `outcome` selected from the node's declared
 outcomes. A node with one outcome routes there automatically; an absent or
 invalid result on a multi-outcome node raises an Ask. A `when.flag` condition

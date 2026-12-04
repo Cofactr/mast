@@ -3,7 +3,8 @@
 use crate::{routing, store::RunnerStore};
 use mast_next_core::{
     Ask, AskKind, AskOption, Chat as StoredChat, ChatRef, ChatState, NodeExecution, NodeState, Run,
-    RunPanel, RunState, RunnerSnapshot, RunnerTransition, TicketStatus, TransitionResult,
+    RunCheckout, RunPanel, RunState, RunnerSnapshot, RunnerTransition, TicketStatus,
+    TransitionResult,
 };
 use mast_next_runtime::runtime::{ChatId, Runtime};
 use mast_proto::{AgentEvent, ChatConfig, DoneStatus, HarnessId, RunRequest, SandboxLevel};
@@ -658,7 +659,17 @@ impl Runner {
             next.chat = Some(ChatRef {
                 chat_id: stable_id(&["chat", &current.id]),
             });
-            next.command_id = Some(stable_id(&["command", &current.id]));
+            let command = stable_id(&["command", &current.id]);
+            // Persist whether this command creates the checkout, so replay
+            // keeps the same payload after the checkout is recorded.
+            next.command_id = Some(
+                if node.workspace.as_deref() == Some("worktree") && snapshot.run.checkout.is_none()
+                {
+                    format!("checkout-{}", command.trim_start_matches("next-"))
+                } else {
+                    command
+                },
+            );
             transition
                 .chats
                 .push(stored_chat(snapshot, &next, node, ChatState::Working)?);
@@ -694,14 +705,48 @@ impl Runner {
             .cwd
             .as_ref()
             .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
-        if node.workspace.as_deref() == Some("worktree") {
-            return Err(RunnerError::Workflow("worktree execution is unavailable until the checkout can be persisted".into()));
+        let worktree_node = node.workspace.as_deref() == Some("worktree");
+        if worktree_node && snapshot.run.ticket_id.is_none() {
+            return Err(RunnerError::Workflow(
+                "worktree execution requires a ticket run".into(),
+            ));
         }
+        let create_checkout = worktree_node && command.starts_with("checkout-");
+        if let Some(checkout) = &snapshot.run.checkout {
+            let path = std::path::Path::new(&checkout.path);
+            if !path.is_absolute()
+                || path
+                    .components()
+                    .any(|part| matches!(part, std::path::Component::ParentDir))
+                || checkout.path == *cwd
+                || checkout.branch.trim().is_empty()
+            {
+                return Err(RunnerError::Workflow("invalid ticket checkout".into()));
+            }
+        } else if worktree_node && !create_checkout {
+            return Err(RunnerError::Workflow("ticket checkout is missing".into()));
+        }
+        let chat_cwd = snapshot
+            .run
+            .checkout
+            .as_ref()
+            .map(|checkout| checkout.path.as_str())
+            .unwrap_or(cwd);
         let config = agent_config(node)?;
         self.runtime
-            .create_chat(&chat_id, PathBuf::from(cwd), Some(config.clone()))
+            .create_chat(&chat_id, PathBuf::from(chat_cwd), Some(config.clone()))
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        let mut chats = if create_checkout && snapshot.run.checkout.is_none() {
+            Some(
+                self.runtime
+                    .watch_chats()
+                    .await
+                    .map_err(|error| RunnerError::Runtime(error.to_string()))?,
+            )
+        } else {
+            None
+        };
         let mut events = self
             .runtime
             .watch_events(&chat_id, 0)
@@ -719,11 +764,21 @@ impl Runner {
             model: config.model,
             reasoning: config.reasoning,
             model_options: config.model_options,
-            cwd: cwd.clone(),
+            // Keep the worktree command identical on retry, even after the
+            // checkout is recorded. The engine reuses the chat's checkout.
+            cwd: if create_checkout {
+                cwd.clone()
+            } else {
+                chat_cwd.to_owned()
+            },
             sandbox: config.sandbox,
             auto_approve: config.auto_approve,
             attachments: vec![],
-            worktree: None,
+            worktree: create_checkout.then(|| mast_proto::WorktreeSpec {
+                repo_path: cwd.clone(),
+                base: "HEAD".into(),
+                space_id: None,
+            }),
             resume: None,
             instructions: None,
         };
@@ -736,6 +791,28 @@ impl Runner {
             )
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        if let Some(chats) = &mut chats {
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+            while let Ok(Some(rows)) = tokio::time::timeout_at(deadline, chats.recv()).await {
+                if let Some((path, branch)) = rows
+                    .into_iter()
+                    .find(|chat| chat.id == chat_id.0)
+                    .and_then(|chat| Some((chat.cwd?, chat.branch?)))
+                    .filter(|(path, branch)| {
+                        std::path::Path::new(path).is_absolute()
+                            && path != cwd
+                            && !branch.trim().is_empty()
+                    })
+                {
+                    let mut transition = empty_transition(snapshot);
+                    transition.run.checkout = Some(RunCheckout { path, branch });
+                    return self.commit(snapshot, transition).await;
+                }
+            }
+            // The engine may not have published the checkout yet. Replay the
+            // same command on the next pass; never dispatch later nodes here.
+            return Ok(());
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
         while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
             let event = event.map_err(|error| RunnerError::Runtime(error.to_string()))?;
@@ -947,6 +1024,10 @@ impl Runner {
             child.state = RunState::Running;
             child.generation = 0;
             child.loop_counts = BTreeMap::new();
+            child.checkout = None;
+            child.started_at = None;
+            child.elapsed_ms = None;
+            child.panels.clear();
             transition.child_runs.push(child);
         }
         let children: Vec<String> = transition
@@ -989,7 +1070,13 @@ mod tests {
         events: Mutex<HashMap<String, Vec<RuntimeEvent>>>,
         watchers: Mutex<HashMap<String, Vec<mpsc::Sender<Result<RuntimeEvent, RuntimeError>>>>>,
         configs: Mutex<HashMap<String, ChatConfig>>,
+        chats: Mutex<HashMap<String, Chat>>,
+        chat_watchers: Mutex<Vec<mpsc::Sender<Vec<Chat>>>>,
+        dispatches: Mutex<Vec<(String, String, bool)>>,
+        requests: Mutex<HashMap<String, serde_json::Value>>,
+        retries: std::sync::atomic::AtomicUsize,
         invalid_result: std::sync::atomic::AtomicBool,
+        suppress_chat_updates: std::sync::atomic::AtomicBool,
     }
     #[async_trait]
     impl Runtime for FakeRuntime {
@@ -997,13 +1084,16 @@ mod tests {
         async fn create_chat(
             &self,
             id: &ChatId,
-            _: PathBuf,
+            cwd: PathBuf,
             config: Option<ChatConfig>,
         ) -> Result<(), RuntimeError> {
             self.configs.lock().unwrap().insert(
                 id.0.clone(),
                 config.ok_or_else(|| RuntimeError::Engine("missing chat config".into()))?,
             );
+            self.chats.lock().unwrap().entry(id.0.clone()).or_insert_with(|| serde_json::from_value(serde_json::json!({
+                "id":id.0,"deviceId":"fake","archived":false,"cwd":cwd.to_string_lossy(),"createdAt":"2026-01-01T00:00:00Z"
+            })).unwrap());
             Ok(())
         }
         async fn send_message(
@@ -1030,14 +1120,62 @@ mod tests {
             operation_id: &str,
             command: mast_doc::SessionCommandPayload,
         ) -> Result<String, RuntimeError> {
+            if let mast_doc::SessionCommandPayload::Run { request, .. } = &command {
+                let value = serde_json::to_value(request).unwrap();
+                let mut requests = self.requests.lock().unwrap();
+                if let Some(previous) = requests.get(operation_id) {
+                    assert_eq!(
+                        previous, &value,
+                        "a replay must keep the same worktree command"
+                    );
+                    self.retries
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                } else {
+                    requests.insert(operation_id.into(), value);
+                }
+            }
             if self.commands.lock().unwrap().insert(operation_id.into()) {
                 let outcome = match command {
-                    mast_doc::SessionCommandPayload::Run { request, .. } => request
-                        .prompt
-                        .rsplit_once("Choose exactly one of: ")
-                        .and_then(|(_, choices)| choices.trim_end_matches('.').split(", ").next())
-                        .unwrap_or("ready")
-                        .to_string(),
+                    mast_doc::SessionCommandPayload::Run { request, .. } => {
+                        let mut chats = self.chats.lock().unwrap();
+                        let chat = chats.get_mut(&id.0).unwrap();
+                        if let Some(spec) = &request.worktree {
+                            if chat.cwd.as_deref() == Some(spec.repo_path.as_str()) {
+                                chat.cwd =
+                                    Some(format!("{}/.fake-worktrees/{}", spec.repo_path, id.0));
+                                chat.branch = Some(format!("test/{}", id.0));
+                            }
+                        }
+                        let effective = if request.worktree.is_some() {
+                            chat.cwd.clone().unwrap()
+                        } else {
+                            request.cwd.clone()
+                        };
+                        self.dispatches.lock().unwrap().push((
+                            id.0.clone(),
+                            effective,
+                            request.worktree.is_some(),
+                        ));
+                        let rows: Vec<_> = chats.values().cloned().collect();
+                        if !self
+                            .suppress_chat_updates
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                        {
+                            let mut watchers = self.chat_watchers.lock().unwrap();
+                            watchers.retain(|watcher| !watcher.is_closed());
+                            for watcher in watchers.iter() {
+                                let _ = watcher.try_send(rows.clone());
+                            }
+                        }
+                        request
+                            .prompt
+                            .rsplit_once("Choose exactly one of: ")
+                            .and_then(|(_, choices)| {
+                                choices.trim_end_matches('.').split(", ").next()
+                            })
+                            .unwrap_or("ready")
+                            .to_string()
+                    }
                     _ => "ready".into(),
                 };
                 let result = if self
@@ -1072,7 +1210,11 @@ mod tests {
             Ok(operation_id.into())
         }
         async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError> {
-            Ok(mpsc::channel(1).1)
+            let (tx, rx) = mpsc::channel(16);
+            let rows = self.chats.lock().unwrap().values().cloned().collect();
+            let _ = tx.try_send(rows);
+            self.chat_watchers.lock().unwrap().push(tx);
+            Ok(rx)
         }
         async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError> {
             Ok(mpsc::channel(1).1)
@@ -1463,6 +1605,10 @@ mod tests {
         store.start_run("start", run).unwrap();
         let store = Arc::new(CoreStore::new(store));
         let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .suppress_chat_updates
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let mut restarted_before_checkout_commit = false;
         let mut review_requested_changes = false;
         for _ in 0..80 {
             // Constructing a runner for each pass exercises recovery without
@@ -1470,6 +1616,23 @@ mod tests {
             let runner = Runner::new(store.clone(), runtime.clone());
             for active in store.resumable_runs().await.unwrap() {
                 runner.advance(&active.id).await.unwrap();
+            }
+            if !restarted_before_checkout_commit
+                && runtime
+                    .dispatches
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|(_, _, worktree)| *worktree)
+            {
+                // The engine has materialized the checkout, but its chat
+                // notification was lost before the runner could commit it.
+                // The next loop constructs a fresh runner and replays the
+                // stable command against the existing chat.
+                restarted_before_checkout_commit = true;
+                runtime
+                    .suppress_chat_updates
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
             }
             let snapshot = store.0.lock().unwrap().project_snapshot("project").unwrap();
             for ask in snapshot.asks.iter().filter(|ask| ask.resolution.is_none()) {
@@ -1539,7 +1702,31 @@ mod tests {
                 .all(|run| run.state == RunState::Completed)
         );
         assert!(review_requested_changes);
+        assert!(restarted_before_checkout_commit);
+        assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
         assert_eq!(runtime.commands.lock().unwrap().len(), 15);
+        let dispatches = runtime.dispatches.lock().unwrap().clone();
+        assert_eq!(
+            dispatches.iter().filter(|(_, _, creates)| *creates).count(),
+            6
+        );
+        for child in &snapshot.child_runs {
+            let checkout = child.checkout.as_ref().expect("ticket has a checkout");
+            assert_ne!(checkout.path, directory.path().to_string_lossy());
+            let child_snapshot = store.snapshot(&child.id).await.unwrap();
+            for execution in child_snapshot
+                .executions
+                .iter()
+                .filter(|execution| execution.chat.is_some())
+            {
+                let chat_id = &execution.chat.as_ref().unwrap().chat_id;
+                let dispatch = dispatches.iter().find(|(id, _, _)| id == chat_id).unwrap();
+                assert_eq!(
+                    dispatch.1, checkout.path,
+                    "later nodes must reuse the ticket checkout"
+                );
+            }
+        }
     }
 
     #[tokio::test]
