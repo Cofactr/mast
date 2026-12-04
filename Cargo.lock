@@ -5253,6 +5253,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-next-core"
+version = "0.2.82"
+dependencies = [
+ "mast-workflow",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "mast-preview"
 version = "0.2.82"
 dependencies = [
