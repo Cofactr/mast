@@ -316,3 +316,16 @@
 .mn-pd.working {
   background: #2f9e44;
 }
+button.mn-live-card {
+  border: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+button.mn-live-card:hover {
+  background: #fff;
+  box-shadow:
+    0 1px 0 #00000014,
+    0 2px 8px #0000000d;
+}

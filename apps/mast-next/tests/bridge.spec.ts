@@ -8,6 +8,13 @@ test.describe("contract only", () => {
     await page.goto("/?bare=1");
     await expect(page.getByTestId("next-app")).toBeVisible();
     await expect(page.getByTestId("live-map")).toBeVisible();
+    // projects with the most waiting on you come first, the card is the link, and the count is decisions
+    const counts = await page
+      .locator("[data-testid^=state-]")
+      .evaluateAll((e) => e.map((x) => Number((x.textContent ?? "").match(/^(\d+) waiting/)?.[1] ?? 0)));
+    expect(counts[0]).toBeGreaterThan(0);
+    await expect(page.getByRole("button", { name: "Open project" })).toHaveCount(0);
+    await expect(page.getByTestId("state-depot")).toHaveText(/\d+ waiting on you/);
     await page.getByTestId("open-project-depot").click();
     // "Open in Mast" on a ticket card uses its chat's link, else an ancestor's, else nothing
     await expect(page.getByTestId("live-item-DEP-4101").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(

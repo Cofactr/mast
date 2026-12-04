@@ -1,37 +1,60 @@
 import { useBridge } from "../api/bridge";
-import { projectsOf } from "./derive";
+import { agentState } from "../api/fromContract";
+import type { Snapshot } from "../api/contract";
+import { projectsOf, type LiveProject } from "./derive";
 import "./live.css";
 
-/** The map when the bridge serves only the contract: one card per project with its counts. No workflow drawings until Mast serves definitions. */
+/** A space slug as a name: "personal-workspace" becomes "Personal workspace". */
+export const humanSpace = (name: string) => {
+  const t = name.replace(/[-_]+/g, " ").trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+interface Card {
+  p: LiveProject;
+  working: number;
+  recent: number;
+}
+const cardOf = (s: Snapshot, p: LiveProject): Card => {
+  const ids = new Set(p.items.flatMap((i) => i.chatIds));
+  const chats = s.chats.filter((c) => ids.has(c.id));
+  const recent = Math.max(
+    0,
+    ...p.decisions.map((d) => d.createdAt),
+    ...chats.map((c) => c.lastActivityAt ?? 0),
+    ...p.items.map((i) => i.createdAt),
+  );
+  return { p, working: chats.filter((c) => agentState(c.status) === "working").length, recent };
+};
+/** The map when the bridge serves only the contract: one card per project, most waiting on you first, then most recent. The whole card opens the project. */
 export function LiveMap({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const { snapshot } = useBridge();
-  const projects = projectsOf(snapshot);
-  if (!projects.length)
+  const cards = projectsOf(snapshot)
+    .map((p) => cardOf(snapshot, p))
+    .sort((a, b) => b.p.decisions.length - a.p.decisions.length || b.recent - a.recent);
+  if (!cards.length)
     return (
       <div className="mn-empty" data-testid="live-map-empty">
         Mast has no projects to show yet.
       </div>
     );
-  const spaces = [...new Set(projects.map((p) => p.spaceName))];
+  const spaces = [...new Set(cards.map((c) => c.p.spaceName))]; // already in need-first order
   return (
     <div className="mn-live-map" data-testid="live-map">
       {spaces.map((sp) => (
         <section key={sp}>
-          {sp && <h2>{sp}</h2>}
+          {sp && <h2>{humanSpace(sp)}</h2>}
           <div className="mn-live-cards">
-            {projects
-              .filter((p) => p.spaceName === sp)
-              .map((p) => (
-                <article key={p.id} className="mn-live-card" data-testid={`live-project-${p.id}`}>
+            {cards
+              .filter((c) => c.p.spaceName === sp)
+              .map(({ p, working }) => (
+                <button key={p.id} className="mn-live-card" data-testid={`open-project-${p.id}`} onClick={() => onOpenProject(p.id)}>
                   <h3>{p.name}</h3>
-                  <p className="mut">
-                    {p.items.length} item{p.items.length === 1 ? "" : "s"}
-                    {p.decisions.length > 0 && ` · ${p.decisions.length} need${p.decisions.length === 1 ? "s" : ""} you`}
+                  <p className={p.decisions.length ? "" : "mut"} data-testid={`state-${p.id}`}>
+                    {[p.decisions.length ? `${p.decisions.length} waiting on you` : "", working ? `${working} working` : ""]
+                      .filter(Boolean)
+                      .join(" · ") || "Quiet"}
                   </p>
-                  <button className="btn sm" data-testid={`open-project-${p.id}`} onClick={() => onOpenProject(p.id)}>
-                    Open project
-                  </button>
-                </article>
+                </button>
               ))}
           </div>
         </section>
