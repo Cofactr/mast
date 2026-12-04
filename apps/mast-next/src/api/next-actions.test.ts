@@ -73,9 +73,6 @@ test("starting a chat on a project or ticket starts a run of the project's workf
 test("what the store cannot do yet says so and sends nothing", async () => {
   const { a, sent } = make();
   for (const call of [
-    () => a.retryTurn("c", "e"),
-    () => a.resumeRun("c"),
-    () => a.dismissRun("c"),
     () => a.setItemDone("i", true),
     () => a.addChildItem({ kind: "project", id: "p" }, "t"),
     () => a.renameItem("i", "t"),
@@ -154,4 +151,32 @@ test("the agent and model lists come from the runtime's catalogue: only installe
   assert.equal(m[0].id, "codex-m");
   assert.deepEqual(m[0].options[0].choices, [{ id: "1m", label: "1M" }]);
   assert.equal(a.ignoresConfig, true);
+});
+
+test("retry, resume and dismiss are commands with one operation id each; the interrupted list is the runtime's", async () => {
+  const sent: NextCommand[] = [];
+  const a = nextActions(async (c) => (sent.push(c), { status: "done" }), core, {
+    listHarnesses: async () => [],
+    listModels: async () => [],
+    interruptedRuns: async () => [
+      { chatId: "c1", interruptedAtMs: 5, outcome: "exhausted" },
+      { chatId: "c2", interruptedAtMs: 6, outcome: "weird" },
+    ],
+  });
+  assert.deepEqual(await a.retryTurn("c1", "e1"), { retried: true });
+  assert.deepEqual(await a.resumeRun("c1"), { resumed: true });
+  await a.dismissRun("c2");
+  assert.deepEqual(
+    sent.map((c) => c.type),
+    ["retryErroredTurn", "resumeInterruptedRun", "dismissInterruptedRun"],
+  );
+  assert.deepEqual(sent[0].input, {
+    chatId: "c1",
+    errorEntryId: "e1",
+    operationId: (sent[0].input as { operationId: string }).operationId,
+  });
+  assert.deepEqual(await a.interruptedRuns(), [
+    { chatId: "c1", interruptedAtMs: 5, outcome: "exhausted" },
+    { chatId: "c2", interruptedAtMs: 6, outcome: "stale" },
+  ]);
 });

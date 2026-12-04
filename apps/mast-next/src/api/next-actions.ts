@@ -1,12 +1,14 @@
 import type { ActionsApi } from "./actions.ts";
 import type { Domain } from "./domain.ts";
 import type { NextCommand, NextCommandResult } from "./engine.ts";
-import type { HarnessCatalogEntry, ModelCatalogEntry } from "./generated/bridge/commands";
+import type { HarnessCatalogEntry, InterruptedRun as BridgeInterruptedRun, ModelCatalogEntry } from "./generated/bridge/commands";
 
 /** The agent and model lists the runtime offers. */
 export interface Catalog {
   listHarnesses(): Promise<HarnessCatalogEntry[]>;
   listModels(harness: string): Promise<ModelCatalogEntry[]>;
+  /** Runs a restart cut off. */
+  interruptedRuns?(): Promise<BridgeInterruptedRun[]>;
 }
 
 /** What this build of Mast Next cannot do yet, said the same way everywhere. */
@@ -100,10 +102,26 @@ export function nextActions(
       }));
       return { status: "sent" };
     },
-    retryTurn: no,
-    interruptedRuns: async () => [],
-    resumeRun: no,
-    dismissRun: no,
+    retryTurn: async (chatId, errorEntryId) => {
+      const r = await once(`retry\n${chatId}\n${errorEntryId}`, (operationId) => ({
+        type: "retryErroredTurn",
+        input: { chatId, errorEntryId, operationId },
+      }));
+      return { retried: r.status === "done" };
+    },
+    interruptedRuns: async () =>
+      ((await catalog?.interruptedRuns?.()) ?? []).map((r) => ({
+        chatId: r.chatId,
+        interruptedAtMs: r.interruptedAtMs,
+        outcome: r.outcome === "resumed" || r.outcome === "exhausted" ? r.outcome : "stale",
+      })),
+    resumeRun: async (chatId) => {
+      const r = await once(`resume\n${chatId}`, (operationId) => ({ type: "resumeInterruptedRun", input: { chatId, operationId } }));
+      return { resumed: r.status === "done" };
+    },
+    dismissRun: async (chatId) => {
+      await once(`dismiss\n${chatId}`, (operationId) => ({ type: "dismissInterruptedRun", input: { chatId, operationId } }));
+    },
     setItemDone: no,
     addChildItem: no,
     renameItem: no,
