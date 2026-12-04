@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { busiest, counts, open, openProject, ticketsOf } from "./next-helpers";
+import { busiest, counts, open, openProject, scenario } from "./next-helpers";
 
 /** The project hub, Board and lanes on the real-shaped fixture. */
 test.describe("project hub and board", () => {
@@ -9,11 +9,12 @@ test.describe("project hub and board", () => {
     await expect(page.getByTestId("project-title")).toContainText(busiest.name.slice(0, 10));
     w.clean();
   });
-  test("the Board counts the project's tickets and folds the finished ones", async ({ page }) => {
+  test("the Board counts the project's tickets and folds the finished ones", async ({ page, request }) => {
+    // the scenario adds tickets, so the counts are the store's own
+    const t = (await scenario(request)).tickets;
+    const merged = t.filter((x) => x.status === "done").length;
     await open(page);
     await openProject(page, busiest.id);
-    const t = ticketsOf(busiest.id);
-    const merged = t.filter((x) => x.status === "done").length;
     await expect(page.getByTestId("stage-strip")).toContainText(`${merged} of ${t.length}`);
     await expect(page.getByTestId("group-merged")).toBeVisible();
   });

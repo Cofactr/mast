@@ -98,13 +98,10 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                   rows.map((t) => (
                     <tr key={t.id} data-testid={`row-${t.id}`}>
                       <th scope="row">
-                        {p.source.link ? (
-                          <a className="pj-idl" href="#ext" title={p.source.link} onClick={(e) => e.preventDefault()}>
-                            {t.id}
-                          </a>
-                        ) : (
-                          <b>{t.id}</b>
-                        )}{" "}
+                        {/* the store has no tracker address for a ticket, so its id is not a link */}
+                        <b className="pj-idl" title={p.source.link || undefined}>
+                          {t.id}
+                        </b>{" "}
                         {chatOf(t.id) ? (
                           <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
                             {t.title}

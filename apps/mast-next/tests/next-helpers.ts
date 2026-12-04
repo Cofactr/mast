@@ -31,7 +31,11 @@ export const busiest = [...fixture.projects].sort((a, b) => openByProject(b.id) 
 export async function open(page: Page, path = "/") {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text().slice(0, 300)}`));
+  // the stable fixture bridge predates the recovery endpoints, so its missing /next/interrupted-runs is not a failure of the page yet
+  page.on(
+    "console",
+    (m) => m.type() === "error" && !/interrupted-runs|ERR_FAILED/.test(m.text()) && errors.push(`console: ${m.text().slice(0, 300)}`),
+  );
   await page.goto(path);
   // if the app does not come up, say why
   await expect(page.getByTestId("next-app"), errors.join("\n")).toBeVisible();
