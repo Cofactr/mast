@@ -82,7 +82,15 @@ export function domainFromCore(core: Core, now = Date.now()): Domain {
  * kept current by its watch. Nothing here reads Mast.app's data or the Work Outline.
  */
 export function createNextDomain(api: NextApi): DomainStore & { start(): Promise<void>; stop(): void } {
-  let core: Core = { global: { revision: 0, map: { projects: [] }, inbox: { groups: [] } }, projects: {} };
+  let core: Core = {
+    global: {
+      revision: 0,
+      map: { projects: [], layout: { regions: [], projectPositions: {}, workflowPositions: {} } },
+      chats: [],
+      inbox: { groups: [] },
+    },
+    projects: {},
+  };
   let domain = domainFromCore(core);
   const listeners = new Set<() => void>();
   const watches = new Map<string, () => void>();

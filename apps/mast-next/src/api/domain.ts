@@ -18,6 +18,13 @@ import type { Definition, Layout } from "../workflow/index";
 
 /* ---------- core: the model's generated types (src/api/generated, from crates/next-core). Not edited by hand. ---------- */
 export type { Project } from "./generated/Project";
+export type { Chat } from "./generated/Chat";
+export type { ChatState } from "./generated/ChatState";
+export type { MapLayout } from "./generated/MapLayout";
+export type { MapRegion } from "./generated/MapRegion";
+export type { MapPosition } from "./generated/MapPosition";
+export type { RunState } from "./generated/RunState";
+export type { NodeState } from "./generated/NodeState";
 export type { Workflow } from "./generated/Workflow";
 export type { WorkflowVersion } from "./generated/WorkflowVersion";
 export type { Ticket } from "./generated/Ticket";

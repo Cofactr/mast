@@ -20,6 +20,7 @@ import { applyResolve, store, type World } from "../world";
 import { layoutOf, toDefinition } from "../workflow/adapter.ts";
 import type {
   Ask,
+  Chat,
   Domain,
   DomainStore,
   EvidenceRecord,
@@ -99,6 +100,19 @@ export function buildDomain(w: World): Domain {
   return { source: "stand-in", now: Date.now(), core: coreOf(w, standIn), standIn };
 }
 
+const chatsOf = (w: World): Chat[] =>
+  w.agents.map((a) => ({
+    id: a.id,
+    projectId: null,
+    ticketId: null,
+    role: null,
+    name: a.name,
+    harness: null,
+    model: a.model,
+    state: a.state,
+    startedAt: null,
+    waitingOnAskId: a.ask ?? null,
+  }));
 /** The model's records, made from the stand-in world. Where the world has no value for a model field, it is null or empty, never made up. */
 function coreOf(w: World, s: StandIn): Domain["core"] {
   const asksOf = (pid: string): Ask[] =>
@@ -138,7 +152,7 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
     for (const t of tickets) byNode.set(t.nodeId ?? "", [...(byNode.get(t.nodeId ?? "") ?? []), t]);
     projects[m.id] = {
       revision: 1,
-      project: { id: m.id, name: m.name, workflowId: m.workflowDoc },
+      project: { id: m.id, name: m.name, workflowId: m.workflowDoc, executionRoot: null },
       workflows: [{ id: m.workflowDoc, name: m.workflowDoc }],
       workflowVersions: file
         ? [
@@ -160,9 +174,28 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
         title: r.title,
         state: r.state,
         currentNode: r.cur,
+        cwd: null,
+        parentRunId: null,
+        parentExecutionId: null,
+        generation: 0,
+        loopCounts: r.loops,
+        startedAt: null,
+        elapsedMs: null,
       })),
       nodeExecutions: Object.values(w.runs).flatMap((r) =>
-        Object.entries(r.ns).map(([nodeId, state]) => ({ id: `${r.id}:${nodeId}`, runId: r.id, nodeId, state, chat: null })),
+        Object.entries(r.ns).map(([nodeId, state]) => ({
+          id: `${r.id}:${nodeId}`,
+          runId: r.id,
+          nodeId,
+          state,
+          chat: null,
+          visit: 1,
+          commandId: null,
+          outcome: null,
+          startedAt: null,
+          deadlineMs: null,
+          childRunIds: [],
+        })),
       ),
       asks,
       evidence: asks.map((a) => ({
@@ -186,6 +219,7 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
           title: a.title,
           comments: (a.reviewComments ?? []).map((text, i) => ({ id: `${a.id}-c${i}`, author: "reviewer", text })),
         })),
+      chats: chatsOf(w),
       events: w.events.map((e) => ({ id: e.id, projectId: m.id, kind: e.kind, text: e.text, timestamp: e.t })),
       board: {
         projectId: m.id,
@@ -210,7 +244,21 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
           openAskCount: p.asks.filter((a) => !a.resolution).length,
           runningCount: p.runs.filter((r) => r.state === "running").length,
         })),
+        layout: {
+          regions: REGIONS.map((r) => ({
+            id: r.id,
+            name: r.name,
+            subtitle: r.sub,
+            x: r.x,
+            y: r.y,
+            width: r.w ?? 1100,
+            height: r.h ?? 600,
+          })),
+          projectPositions: {},
+          workflowPositions: Object.fromEntries(REGIONS.flatMap((r) => r.wfs.map((f) => [f.id, { regionId: r.id, x: f.x, y: f.y }]))),
+        },
       },
+      chats: chatsOf(w),
       inbox: {
         groups: all.map((p) => ({ projectId: p.project.id, asks: p.asks.filter((a) => !a.resolution) })).filter((g) => g.asks.length),
       },
