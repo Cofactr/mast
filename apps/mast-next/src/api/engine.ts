@@ -403,11 +403,8 @@ export function selectMastApi(mock: MastApi): MastApi {
 }
 
 // The independent Mast Next store contract is generated from next-core.
-export type NextCommand =
-  | { type: "answerAsk"; input: { askId: string; resolution: import("./generated/AskResolution").AskResolution; operationId: string } }
-  | { type: "startRun"; input: { run: import("./generated/Run").Run; operationId: string } }
-  | { type: "sendMessage"; input: { chatId: string; text: string; operationId: string } }
-  | { type: "interrupt"; input: { chatId: string; operationId: string } };
+export type { NextCommand } from "./generated/bridge/commands";
+import type { NextCommand } from "./generated/bridge/commands";
 export type NextCommandResult = { status: "done" | "confirmationRequired" };
 function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void): () => void {
   const native = tauri();

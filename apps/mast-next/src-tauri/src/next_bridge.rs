@@ -4,6 +4,7 @@ mod policy;
 use std::{future::Future, path::{Path,PathBuf}, pin::Pin, sync::{Arc,Mutex}};
 use mast_next_core::{AskResolution,Change,GlobalSnapshot,ProjectSnapshot,Run,Store};
 use serde::{Deserialize,Serialize};
+use ts_rs::TS;
 use serde_json::json;
 use policy::WritePolicy;
 
@@ -18,20 +19,21 @@ impl Runtime for UnavailableRuntime {
     fn send_message<'a>(&'a self,_:&'a SendMessage)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
     fn interrupt<'a>(&'a self,_:&'a Interrupt)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
 }
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct AnswerAsk {pub ask_id:String,pub resolution:AskResolution,pub operation_id:String}
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct StartRun {pub run:Run,pub operation_id:String}
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct SendMessage {pub chat_id:String,pub text:String,pub operation_id:String}
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Interrupt {pub chat_id:String,pub operation_id:String}
-#[derive(Clone,Debug,Deserialize,Serialize)]
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
+#[ts(rename="NextCommand")]
 pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
