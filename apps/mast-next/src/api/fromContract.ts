@@ -41,7 +41,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
     age: "",
     options: [{ key: "mast", label: "Decide in Mast", primary: true }],
     project: groupOf(snapshot, item).key,
-    ticket: item?.title,
+    ticket: item?.title ?? d.itemTitle ?? undefined,
     cat: d.kind,
     bare: true,
   };
