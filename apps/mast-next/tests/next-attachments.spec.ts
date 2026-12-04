@@ -10,8 +10,9 @@ async function requireAttachments(request: import("@playwright/test").APIRequest
   test.skip(body.includes("unknown field") && body.includes("attachments"), "The fixture bridge predates attachment support.");
 }
 
+test.beforeAll(async ({ request }) => { await requireAttachments(request); });
+
 test("send images from the picker, paste and drop through the real fixture bridge", async ({ page, request }) => {
-  await requireAttachments(request);
   const sc = await scenario(request);
   const chat = sc.chats.find((entry) => entry.role === "reviewer")!;
   const watch = await open(page);
@@ -47,7 +48,6 @@ test("send images from the picker, paste and drop through the real fixture bridg
 });
 
 test("an image above 24 MB is refused before sending", async ({ page, request }) => {
-  await requireAttachments(request);
   const sc = await scenario(request);
   const chat = sc.chats.find((entry) => entry.role === "reviewer")!;
   await open(page);
