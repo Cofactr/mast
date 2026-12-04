@@ -1,61 +1,85 @@
 import type { QueueApi, QueuedMessage } from "./queue.ts";
-import type { QueueActionResult, QueueSnapshot } from "./contract.ts";
+import type { QueueMutation, QueueSnapshot } from "./generated/bridge/commands";
 
-/** The bridge's queue read. The mutations come later; until then the views list the queue and say "Use Mast". */
+/** The bridge's queue read. Changing the queue is not on the bridge yet: the panel lists it and says so. */
 export interface QueueReads {
   watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void;
-  moveQueuedMessage?(chatId: string, id: string, toIndex: number): Promise<QueueActionResult>;
-  removeQueuedMessage?(chatId: string, id: string): Promise<QueueActionResult>;
-  sendQueuedMessageNow?(chatId: string, id: string): Promise<QueueActionResult>;
-  steerQueuedMessageNow?(chatId: string, id: string): Promise<QueueActionResult>;
+  /** Move, remove, send now or steer a queued message. Remove and send now answer confirmationRequired first. */
+  mutateQueue?(input: QueueMutation): Promise<{ status: "done" | "confirmationRequired"; applied?: boolean }>;
 }
-const notYet = () => Promise.reject(new Error("Mast can’t do that from here yet. Use Mast."));
+const NOT_YET = "Not available in Mast Next yet.";
+const notYet = () => Promise.reject(new Error(NOT_YET));
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** The model gives a row's delivery gate and a refused send as open-ended values; read what is there, nothing more. */
 export function adaptQueue(q: QueueSnapshot) {
-  const rows: QueuedMessage[] = q.items.map((m) => ({
-    id: m.id,
-    text: m.text,
-    attachments: m.attachments?.length ?? 0,
-    holdForTurnEnd: !!m.holdForTurnEnd,
-    issuedAt: m.issuedAt,
-    editedAt: m.editedAt ?? null,
-    gate: !m.deliveryGate
-      ? null
-      : m.deliveryGate.kind === "editing"
-        ? { kind: "editing", leaseId: m.deliveryGate.leaseId, expiresAtMs: m.deliveryGate.expiresAtMs }
-        : m.deliveryGate.kind === "reviewRequired"
-          ? { kind: "reviewRequired" }
-          : { kind: "contextReset" },
-  }));
-  return { rows, rejected: q.rejectedSends.map((r) => ({ id: r.commandId || r.messageId, issuedAt: r.issuedAt, message: r.message })) };
+  const rows: QueuedMessage[] = q.items.map((m) => {
+    const g = obj(m.deliveryGate);
+    return {
+      id: m.id,
+      text: m.text,
+      attachments: m.attachments?.length ?? 0,
+      holdForTurnEnd: !!m.holdForTurnEnd,
+      issuedAt: m.issuedAt,
+      editedAt: m.editedAt ?? null,
+      gate: !g
+        ? null
+        : g.kind === "editing"
+          ? { kind: "editing", leaseId: String(g.leaseId ?? ""), expiresAtMs: Number(g.expiresAtMs ?? 0) }
+          : g.kind === "reviewRequired"
+            ? { kind: "reviewRequired" }
+            : { kind: "contextReset" },
+    };
+  });
+  const rejected = (q.rejectedSends ?? []).flatMap((r, i) => {
+    const o = obj(r);
+    return o
+      ? [
+          {
+            id: String(o.commandId || o.messageId || `rejected-${i}`),
+            issuedAt: Number(o.issuedAt ?? 0),
+            message: String(o.message ?? "This message was not sent."),
+          },
+        ]
+      : [];
+  });
+  return { rows, rejected };
 }
-/** A change Mast did not apply because the queue moved on under it. */
-const applied = (r: QueueActionResult) => {
-  if (r.applied === false) throw new Error("The queue changed. Look again and retry.");
-};
 export function queueFromBridge(reads: QueueReads): QueueApi {
-  const can = !!(reads.moveQueuedMessage && reads.removeQueuedMessage && reads.sendQueuedMessageNow && reads.steerQueuedMessageNow);
+  const ops = new Map<string, string>();
+  /** One operation id per change until it is done: a confirmation or a retry sends the same id. */
+  const mutate = async (chatId: string, id: string, action: QueueMutation["action"], toIndex: number | null = null) => {
+    if (!reads.mutateQueue) return notYet();
+    const key = `${chatId}\n${id}\n${action}\n${toIndex}`;
+    const operationId = ops.get(key) ?? newId();
+    ops.set(key, operationId);
+    const r = await reads.mutateQueue({ chatId, id, action, toIndex, operationId });
+    if (r.status === "done") {
+      ops.delete(key);
+      // the queue moved on under the change: say so rather than pretend it applied
+      if (r.applied === false) throw new Error("The queue changed. Look again and retry.");
+    }
+    return r;
+  };
   return {
-    canWrite: can,
+    canWrite: !!reads.mutateQueue,
     // the edit lease is not on the bridge yet
     canEdit: false,
     watch: (chatId, cb) => reads.watchQueue(chatId, (q) => cb(adaptQueue(q))),
     beginEdit: notYet,
     finishEdit: notYet,
     cancelEdit: notYet,
-    move: async (c, id, to) => (reads.moveQueuedMessage ? applied(await reads.moveQueuedMessage(c, id, to)) : notYet()),
+    move: async (c, id, to) => void (await mutate(c, id, "move", to)),
     remove: async (c, id) => {
-      if (!reads.removeQueuedMessage) return notYet();
-      const r = await reads.removeQueuedMessage(c, id);
-      if (r.status === "done") applied(r);
-      return { status: r.status };
+      const r = await mutate(c, id, "remove");
+      return { status: (r?.status ?? "done") as "done" | "confirmationRequired" };
     },
     sendNow: async (c, id) => {
-      if (!reads.sendQueuedMessageNow) return notYet();
-      const r = await reads.sendQueuedMessageNow(c, id);
-      if (r.status === "done") applied(r);
-      return { status: r.status === "done" ? "sent" : "confirmationRequired" };
+      const r = await mutate(c, id, "sendNow");
+      return { status: r?.status === "done" ? "sent" : "confirmationRequired" };
     },
-    steer: async (c, id) => (reads.steerQueuedMessageNow ? applied(await reads.steerQueuedMessageNow(c, id)) : notYet()),
+    steer: async (c, id) => void (await mutate(c, id, "steerNow")),
   };
 }

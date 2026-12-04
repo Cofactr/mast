@@ -47,6 +47,8 @@ fn ticket() -> Ticket {
         flags: Default::default(),
         pull_request: None,
         side_gate: None,
+        source: None,
+        linear: None,
     }
 }
 fn ask() -> Ask {
@@ -1153,4 +1155,115 @@ fn run_chat_defaults_are_immutable_and_inherited_by_children() {
             .default_chat_config,
         Some(config)
     );
+}
+
+fn imported_ticket(id: &str, source_id: &str) -> Ticket {
+    let mut item = ticket();
+    item.id = id.into();
+    item.source = Some(TicketSource {
+        kind: TicketSourceKind::MastWorkItem,
+        id: source_id.into(),
+    });
+    item.linear = Some(LinearReference {
+        id: Some("ENG-1".into()),
+        url: None,
+    });
+    item
+}
+fn import_plan(store: &Store, tickets: Vec<Ticket>) -> ImportPlan {
+    let snapshot = store.project_snapshot("p").unwrap();
+    ImportPlan {
+        project: snapshot.project,
+        workflow: snapshot.workflows[0].clone(),
+        version: snapshot.workflow_versions[0].clone(),
+        tickets,
+        dependencies: vec![],
+    }
+}
+#[test]
+fn import_matches_source_ids_and_undo_restores_prior_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let original = imported_ticket("local-id", "source-a");
+    store
+        .add_ticket("existing", original.clone(), vec![])
+        .unwrap();
+    let mut replacement = imported_ticket("proposed-id", "source-a");
+    replacement.title = "Imported name".into();
+    let second = imported_ticket("second-id", "source-b");
+    let mut plan = import_plan(&store, vec![replacement, second]);
+    plan.dependencies.push(TicketDependency {
+        ticket_id: "second-id".into(),
+        depends_on_ticket_id: "proposed-id".into(),
+    });
+    let project = store.subscribe_project("p").unwrap();
+    project.recv().unwrap();
+    store.apply_project_import(plan.clone(), "import").unwrap();
+    assert!(project.try_recv().is_ok());
+    store.apply_project_import(plan.clone(), "import").unwrap();
+    assert!(project.try_recv().is_err());
+    let snapshot = store.project_snapshot("p").unwrap();
+    assert_eq!(
+        snapshot
+            .tickets
+            .iter()
+            .find(|ticket| ticket.id == "local-id")
+            .unwrap()
+            .title,
+        "Imported name"
+    );
+    assert_eq!(snapshot.dependencies[0].depends_on_ticket_id, "local-id");
+    let mut changed = plan;
+    changed.tickets[0].title = "Different".into();
+    assert!(store.apply_project_import(changed, "import").is_err());
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    store.undo_project_import("p", "undo").unwrap();
+    store.undo_project_import("p", "undo").unwrap();
+    let restored = store.project_snapshot("p").unwrap();
+    assert_eq!(restored.tickets, vec![original]);
+    assert!(restored.dependencies.is_empty());
+}
+#[test]
+fn import_undo_refuses_ticket_activity_and_preserves_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let item = imported_ticket("ENG-1", "source-a");
+    let plan = import_plan(&store, vec![item]);
+    store.apply_project_import(plan, "import").unwrap();
+    store.raise_ask("ask", ask()).unwrap();
+    assert!(
+        store
+            .undo_project_import("p", "undo")
+            .unwrap_err()
+            .to_string()
+            .contains("runs, chats or asks")
+    );
+    assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
+}
+#[test]
+fn import_new_project_can_be_undone_and_global_subscriber_notified() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let mut plan = import_plan(&store, vec![imported_ticket("new-ticket", "source")]);
+    plan.project.id = "new-project".into();
+    plan.project.workflow_id = "new-workflow".into();
+    plan.workflow.id = "new-workflow".into();
+    plan.version.id = "new-version".into();
+    plan.version.workflow_id = "new-workflow".into();
+    plan.tickets[0].project_id = "new-project".into();
+    store.apply_project_import(plan, "new-import").unwrap();
+    let global = store.subscribe_global().unwrap();
+    global.recv().unwrap();
+    let project = store.subscribe_project("new-project").unwrap();
+    project.recv().unwrap();
+    store
+        .undo_project_import("new-project", "new-undo")
+        .unwrap();
+    assert!(matches!(global.try_recv().unwrap(), Change::Global(_)));
+    assert!(matches!(
+        project.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    ));
+    assert!(store.project_snapshot("new-project").is_err());
 }

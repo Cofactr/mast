@@ -3,6 +3,7 @@ import { setDomainStore } from "./domain";
 import { createNextDomain } from "./domain-next";
 import { wf } from "../concepts/next/wf/store";
 import { nextActions } from "./next-actions";
+import { queueFromBridge } from "./queue-bridge";
 import { nextApi } from "./engine";
 import type { MastApi } from "./types";
 
@@ -20,9 +21,9 @@ export async function startNext(): Promise<void> {
   show({ connection: "connected", ready: false, readOnly });
   // the actions that exist so far; the rest say Use Mast
   const api: MastApi = {
-    getSnapshot: async () => bridge.get().snapshot,
     getVitals: () => nextApi.vitals(),
-    subscribe: () => () => {},
+    // the queue, read only for now
+    queue: queueFromBridge({ watchQueue: (c, cb) => nextApi.watchQueue(c, cb, () => {}), mutateQueue: (i) => nextApi.mutateQueue(i) }),
     // what the store backs today; the rest of the acting UI says it is not available yet
     actions: nextActions(
       (c) => nextApi.command(c),

@@ -113,7 +113,7 @@ function Row({
             <span className="mn-composer-row">
               {q.canEdit === false ? (
                 <span className="mut mn-hint" data-testid={`queue-edit-mast-${row.id}`}>
-                  Edit in Mast
+                  Not available in Mast Next yet
                 </span>
               ) : (
                 <button className="btn sm" data-testid={`queue-edit-btn-${row.id}`} disabled={hold} onClick={() => void begin()}>
@@ -204,7 +204,7 @@ export function QueuePanel({ chatId }: { chatId: string }) {
           {snapshot.readOnly && <ReadOnlyHint verb="change the queue" />}
           {blocked && (
             <span className="mut mn-hint" data-testid="use-mast-hint">
-              Use Mast to change the queue.
+              Changing the queue is not available in Mast Next yet.
             </span>
           )}
           <ul>

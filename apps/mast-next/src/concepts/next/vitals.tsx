@@ -5,7 +5,6 @@ import { Icon } from "../../ui";
 import { useEscapeLayer } from "../../escape";
 import { useBridge } from "../../api/bridge";
 import { useItems } from "../inbox/store";
-import { agentState } from "../../api/fromContract";
 import { tabs } from "./tabs";
 import type { Account } from "../../api/contract";
 import { type Metric } from "../../world";
@@ -265,19 +264,21 @@ const cpuMetric = (w: Domain, cpu: number): Metric => ({
 
 /** One row per agent that is waiting or working: dot, name, one line of state, project. Click opens its chat. Idle agents are a count. */
 function WorkersPopover({ onInbox, onClose }: { onInbox: () => void; onClose: () => void }) {
-  const { snapshot } = useBridge();
-  const chats = snapshot.chats.map((c) => {
-    const asking = snapshot.decisions.some((d) => d.chatId === c.id);
-    return { c, asking, working: !asking && agentState(c.status) === "working" };
-  });
-  const working = chats
-    .filter((r) => r.working)
-    .map(({ c }) => {
-      const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
-      return { c, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "", line: item?.title ?? "" };
+  const w = useDomain();
+  // a chat is working when it is running and not waiting on a decision
+  const working = w.core.global.chats
+    .filter((c) => c.state === "working" && !c.waitingOnAskId)
+    .map((c) => {
+      const snap = c.projectId ? w.core.projects[c.projectId] : undefined;
+      const ticket = snap?.tickets.find((t) => t.id === c.ticketId);
+      return {
+        c: { id: c.id, title: c.name, lastActivityAt: c.startedAt ? Date.parse(c.startedAt) : null },
+        project: snap?.project.name ?? "",
+        line: ticket?.title ?? "",
+      };
     })
     .sort((a, b) => (b.c.lastActivityAt ?? 0) - (a.c.lastActivityAt ?? 0));
-  const waiting = snapshot.decisions.length;
+  const waiting = summary(w).asks;
   const shown = working.slice(0, 20);
   return (
     <div className="vt-card mn-workers" data-testid="workers-popover">
@@ -312,7 +313,7 @@ function WorkersPopover({ onInbox, onClose }: { onInbox: () => void; onClose: ()
 
 export function Vitals() {
   const w = useDomain();
-  const { vitals, snapshot } = useBridge();
+  const { vitals } = useBridge();
   const accounts = accountsOf(vitals.accounts);
   const s = summary(w);
   const tick = useTick();
@@ -329,9 +330,7 @@ export function Vitals() {
   }, [open]);
   useEscapeLayer(() => setOpen(null), open !== null);
   // one definition of working everywhere: a running chat with no open decision
-  const working = snapshot.chats.filter(
-    (c) => agentState(c.status) === "working" && !snapshot.decisions.some((d) => d.chatId === c.id),
-  ).length;
+  const working = w.core.global.chats.filter((c) => c.state === "working" && !c.waitingOnAskId).length;
   const decisions = useItems({ noStale: true }).open.filter((i) => !i.res).length;
   const diskGb = vitals.diskFreeBytes === null ? null : Math.round(vitals.diskFreeBytes / 1e9);
   const dTone = diskGb !== null && diskGb < 50 ? "err" : "ok";

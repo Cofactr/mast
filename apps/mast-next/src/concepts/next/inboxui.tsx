@@ -1,7 +1,7 @@
 import { projectOf } from "../../api/domain";
 import { DecideLink } from "../../decide";
 import { useBridge } from "../../api/bridge";
-import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
+import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../acting/groups";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
 import { Since } from "../../acting/Since";

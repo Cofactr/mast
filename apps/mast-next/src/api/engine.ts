@@ -444,6 +444,7 @@ export const nextApi = {
     void native.event.listen<Payload>("mast-next-search",event=>receive(event.payload)).then(async stop=>{if(stopped){stop();return;}unlisten=stop;watchId=await native.core.invoke<number>("next_watch_workspace_search",{request});if(stopped){stop();await native.core.invoke("next_stop_watch",{watchId});return;}pending.forEach(receive);}).catch((error:unknown)=>{unlisten?.();if(!stopped)onError(String(error));});
     return ()=>{stopped=true;unlisten?.();if(watchId!==undefined)void native.core.invoke("next_stop_watch",{watchId});};
   },
+  editQueue: (input: import("./generated/bridge/commands").QueueEdit): Promise<import("./generated/bridge/commands").QueueEditResult | {status: "confirmationRequired"}> => nextApi.command({type:"queueEdit",input}) as Promise<import("./generated/bridge/commands").QueueEditResult | {status: "confirmationRequired"}>,
   mutateQueue: (input: import("./generated/bridge/commands").QueueMutation): Promise<NextCommandResult & {applied?: boolean}> => nextApi.command({type:"queueMutation",input}),
   watchQueue(chatId: string, callback: (snapshot: import("./generated/bridge/commands").QueueSnapshot) => void, onError: (message: string) => void): () => void {
     const native=tauri();let stopped=false;let watchId:number|undefined;let unlisten:(()=>void)|undefined;

@@ -72,6 +72,38 @@ pub struct Ticket {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub side_gate: Option<SideGate>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub source: Option<TicketSource>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub linear: Option<LinearReference>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketSource {
+    pub kind: TicketSourceKind,
+    pub id: String,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+pub enum TicketSourceKind {
+    #[serde(rename = "mast-work-item")]
+    MastWorkItem,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearReference {
+    pub id: Option<String>,
+    pub url: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPlan {
+    pub project: Project,
+    pub workflow: Workflow,
+    pub version: WorkflowVersion,
+    pub tickets: Vec<Ticket>,
+    pub dependencies: Vec<TicketDependency>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]

@@ -50,7 +50,26 @@ struct State {
     map_layout: MapLayout,
     #[serde(default)]
     spaces: BTreeMap<String, Space>,
+    #[serde(default)]
+    imports: BTreeMap<String, ImportReceipt>,
 }
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct ImportSnapshot {
+    project: Option<Project>,
+    workflow: Option<Workflow>,
+    version: Option<WorkflowVersion>,
+    active_version: Option<String>,
+    tickets: BTreeMap<String, Option<Ticket>>,
+    dependencies: Vec<TicketDependency>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct ImportReceipt {
+    workflow_id: String,
+    version_id: String,
+    before: ImportSnapshot,
+    after: ImportSnapshot,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Project(ProjectSnapshot),
@@ -168,9 +187,12 @@ impl Store {
         let project = if project_id.is_empty() {
             None
         } else {
-            Some(state.project(&project_id)?)
+            state.project(&project_id).ok()
         };
         subscribers.retain(|s| {
+            if s.project.as_deref() == Some(project_id.as_str()) && project.is_none() {
+                return false;
+            }
             let value = match &s.project {
                 None => Some(Change::Global(global.clone())),
                 Some(id) if id == &project_id => project.clone().map(Change::Project),
@@ -341,6 +363,16 @@ impl Store {
             s.dependencies.extend(dependencies.clone());
             s.tickets.insert(ticket.id.clone(), ticket.clone());
             Ok(ticket.project_id.clone())
+        })
+    }
+    pub fn apply_project_import(&mut self, plan: ImportPlan, operation_id: &str) -> Result<()> {
+        let payload = ("apply_project_import", &plan);
+        self.change(operation_id, &payload, |state| state.apply_import(&plan))
+    }
+    pub fn undo_project_import(&mut self, project_id: &str, operation_id: &str) -> Result<()> {
+        let payload = ("undo_project_import", project_id);
+        self.change(operation_id, &payload, |state| {
+            state.undo_import(project_id)
         })
     }
     pub fn update_ticket(&mut self, op: &str, ticket: Ticket) -> Result<()> {
@@ -647,6 +679,303 @@ impl Store {
     }
 }
 impl State {
+    fn import_snapshot(
+        &self,
+        project_id: &str,
+        workflow_id: &str,
+        version_id: &str,
+        ticket_ids: &std::collections::BTreeSet<String>,
+    ) -> ImportSnapshot {
+        ImportSnapshot {
+            project: self.projects.get(project_id).cloned(),
+            workflow: self.workflows.get(workflow_id).cloned(),
+            version: self.versions.get(version_id).cloned(),
+            active_version: self.active_versions.get(workflow_id).cloned(),
+            tickets: ticket_ids
+                .iter()
+                .map(|id| (id.clone(), self.tickets.get(id).cloned()))
+                .collect(),
+            dependencies: self
+                .dependencies
+                .iter()
+                .filter(|dependency| ticket_ids.contains(&dependency.ticket_id))
+                .cloned()
+                .collect(),
+        }
+    }
+    fn apply_import(&mut self, plan: &ImportPlan) -> Result<String> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let project_id = &plan.project.id;
+        let workflow_id = &plan.workflow.id;
+        let version_id = &plan.version.id;
+        if project_id.is_empty()
+            || workflow_id.is_empty()
+            || version_id.is_empty()
+            || plan.project.workflow_id != *workflow_id
+            || plan.version.workflow_id != *workflow_id
+            || !mast_workflow::validate(&plan.version.definition).is_empty()
+            || self
+                .projects
+                .get(project_id)
+                .is_some_and(|project| project.workflow_id != *workflow_id)
+            || self
+                .workflows
+                .get(workflow_id)
+                .is_some_and(|workflow| workflow != &plan.workflow)
+            || self
+                .versions
+                .get(version_id)
+                .is_some_and(|version| version != &plan.version)
+            || self
+                .projects
+                .values()
+                .any(|project| project.id != *project_id && project.workflow_id == *workflow_id)
+        {
+            return Err(Error::Invalid(
+                "invalid or conflicting import project workflow".into(),
+            ));
+        }
+        let mut sources = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        let mut mapping = BTreeMap::new();
+        for ticket in &plan.tickets {
+            let source = ticket
+                .source
+                .as_ref()
+                .ok_or_else(|| Error::Invalid("imported ticket requires a source".into()))?;
+            if source.id.is_empty()
+                || ticket.id.is_empty()
+                || ticket.project_id != *project_id
+                || !sources.insert(source.id.clone())
+                || !ids.insert(ticket.id.clone())
+            {
+                return Err(Error::Invalid(
+                    "invalid or duplicate imported ticket".into(),
+                ));
+            }
+            let matches: Vec<_> = self
+                .tickets
+                .values()
+                .filter(|existing| {
+                    existing.project_id == *project_id && existing.source.as_ref() == Some(source)
+                })
+                .collect();
+            if matches.len() > 1 {
+                return Err(Error::Invalid("duplicate stored ticket source".into()));
+            }
+            let local_id = matches
+                .first()
+                .map_or_else(|| ticket.id.clone(), |existing| existing.id.clone());
+            if self
+                .tickets
+                .get(&ticket.id)
+                .is_some_and(|existing| existing.id != local_id)
+            {
+                return Err(Error::Invalid(
+                    "import ticket id already belongs to another record".into(),
+                ));
+            }
+            mapping.insert(ticket.id.clone(), local_id);
+        }
+        let affected: BTreeSet<_> = mapping.values().cloned().collect();
+        if affected.len() != mapping.len() {
+            return Err(Error::Invalid("duplicate import destination".into()));
+        }
+        let before = self.import_snapshot(project_id, workflow_id, version_id, &affected);
+        let mut imported = BTreeMap::new();
+        for ticket in &plan.tickets {
+            let mut ticket = ticket.clone();
+            ticket.id = mapping[&ticket.id].clone();
+            imported.insert(ticket.id.clone(), ticket);
+        }
+        let mut dependencies = Vec::new();
+        for dependency in &plan.dependencies {
+            let from = mapping
+                .get(&dependency.ticket_id)
+                .ok_or_else(|| {
+                    Error::Invalid("dependency must belong to an imported ticket".into())
+                })?
+                .clone();
+            let to = mapping
+                .get(&dependency.depends_on_ticket_id)
+                .cloned()
+                .unwrap_or_else(|| dependency.depends_on_ticket_id.clone());
+            if from == to
+                || (!imported.contains_key(&to)
+                    && self
+                        .tickets
+                        .get(&to)
+                        .is_none_or(|ticket| ticket.project_id != *project_id))
+            {
+                return Err(Error::Invalid("invalid import dependency".into()));
+            }
+            let dependency = TicketDependency {
+                ticket_id: from,
+                depends_on_ticket_id: to,
+            };
+            if dependencies.contains(&dependency) {
+                return Err(Error::Invalid("duplicate import dependency".into()));
+            }
+            dependencies.push(dependency);
+        }
+        self.projects
+            .insert(project_id.clone(), plan.project.clone());
+        self.workflows
+            .insert(workflow_id.clone(), plan.workflow.clone());
+        self.versions
+            .insert(version_id.clone(), plan.version.clone());
+        self.active_versions
+            .insert(workflow_id.clone(), version_id.clone());
+        self.tickets.extend(imported);
+        self.dependencies
+            .retain(|dependency| !affected.contains(&dependency.ticket_id));
+        self.dependencies.extend(dependencies);
+        let after = self.import_snapshot(project_id, workflow_id, version_id, &affected);
+        self.imports.insert(
+            project_id.clone(),
+            ImportReceipt {
+                workflow_id: workflow_id.clone(),
+                version_id: version_id.clone(),
+                before,
+                after,
+            },
+        );
+        Ok(project_id.clone())
+    }
+    fn undo_import(&mut self, project_id: &str) -> Result<String> {
+        use std::collections::BTreeSet;
+        let receipt = self
+            .imports
+            .get(project_id)
+            .cloned()
+            .ok_or_else(|| Error::Invalid("project has no import to undo".into()))?;
+        let affected: BTreeSet<_> = receipt.after.tickets.keys().cloned().collect();
+        if self.import_snapshot(
+            project_id,
+            &receipt.workflow_id,
+            &receipt.version_id,
+            &affected,
+        ) != receipt.after
+        {
+            return Err(Error::Invalid(
+                "imported records changed since import; undo refused".into(),
+            ));
+        }
+        if self.runs.values().any(|run| {
+            run.ticket_id
+                .as_ref()
+                .is_some_and(|id| affected.contains(id))
+        }) || self.chats.values().any(|chat| {
+            chat.ticket_id
+                .as_ref()
+                .is_some_and(|id| affected.contains(id))
+        }) || self.asks.values().any(|ask| {
+            ask.ticket_id
+                .as_ref()
+                .is_some_and(|id| affected.contains(id))
+        }) {
+            return Err(Error::Invalid(
+                "imported tickets have runs, chats or asks; undo refused".into(),
+            ));
+        }
+        if receipt.before.project.is_none()
+            && (self
+                .tickets
+                .values()
+                .any(|ticket| ticket.project_id == project_id && !affected.contains(&ticket.id))
+                || self.runs.values().any(|run| run.project_id == project_id)
+                || self
+                    .chats
+                    .values()
+                    .any(|chat| chat.project_id.as_deref() == Some(project_id))
+                || self.asks.values().any(|ask| ask.project_id == project_id)
+                || self
+                    .evidence
+                    .values()
+                    .any(|item| item.project_id == project_id)
+                || self
+                    .reviews
+                    .values()
+                    .any(|item| item.project_id == project_id)
+                || self
+                    .events
+                    .values()
+                    .any(|item| item.project_id.as_deref() == Some(project_id)))
+        {
+            return Err(Error::Invalid(
+                "project contains other records; undo refused".into(),
+            ));
+        }
+        if receipt.before.workflow.is_none()
+            && self.versions.values().any(|version| {
+                version.workflow_id == receipt.workflow_id && version.id != receipt.version_id
+            })
+        {
+            return Err(Error::Invalid(
+                "workflow has other versions; undo refused".into(),
+            ));
+        }
+        if self.dependencies.iter().any(|dependency| {
+            !affected.contains(&dependency.ticket_id)
+                && affected.contains(&dependency.depends_on_ticket_id)
+                && receipt
+                    .before
+                    .tickets
+                    .get(&dependency.depends_on_ticket_id)
+                    .is_some_and(Option::is_none)
+        }) {
+            return Err(Error::Invalid(
+                "other tickets depend on imported tickets; undo refused".into(),
+            ));
+        }
+        match receipt.before.project {
+            Some(project) => {
+                self.projects.insert(project_id.into(), project);
+            }
+            None => {
+                self.projects.remove(project_id);
+            }
+        }
+        match receipt.before.workflow {
+            Some(workflow) => {
+                self.workflows.insert(receipt.workflow_id.clone(), workflow);
+            }
+            None => {
+                self.workflows.remove(&receipt.workflow_id);
+            }
+        }
+        match receipt.before.version {
+            Some(version) => {
+                self.versions.insert(receipt.version_id.clone(), version);
+            }
+            None => {
+                self.versions.remove(&receipt.version_id);
+            }
+        }
+        match receipt.before.active_version {
+            Some(id) => {
+                self.active_versions.insert(receipt.workflow_id, id);
+            }
+            None => {
+                self.active_versions.remove(&receipt.workflow_id);
+            }
+        }
+        for (id, ticket) in receipt.before.tickets {
+            match ticket {
+                Some(ticket) => {
+                    self.tickets.insert(id, ticket);
+                }
+                None => {
+                    self.tickets.remove(&id);
+                }
+            }
+        }
+        self.dependencies
+            .retain(|dependency| !affected.contains(&dependency.ticket_id));
+        self.dependencies.extend(receipt.before.dependencies);
+        self.imports.remove(project_id);
+        Ok(project_id.into())
+    }
     fn apply_runner_transition(
         &mut self,
         expected: u64,
