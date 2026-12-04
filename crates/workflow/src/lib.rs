@@ -1,9 +1,9 @@
 //! Workflow definitions and validation. This crate does not execute workflows.
-use ts_rs::TS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
+use ts_rs::TS;
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -547,6 +547,28 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             }
         }
     }
+    // An open edge may be visited indefinitely, so every path around its
+    // cycle must contain a human touchpoint. Search for a bypass path.
+    fn bypasses_human(d: &Definition, from: &str, to: &str) -> bool {
+        let mut pending = vec![from];
+        let mut visited = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !visited.insert(id) {
+                continue;
+            }
+            let Some(node) = d.nodes.get(id) else {
+                continue;
+            };
+            if matches!(node.kind.as_str(), "gate" | "review" | "ask") || node.ask.is_some() {
+                continue;
+            }
+            if id == to {
+                return true;
+            }
+            pending.extend(next(d, id, true));
+        }
+        false
+    }
     for edge in &d.edges {
         if !d.nodes.contains_key(&edge.from) || !d.nodes.contains_key(&edge.to) {
             problems.push(problem(
@@ -565,6 +587,13 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             }
         }
         if let Some(rule) = &edge.loop_rule {
+            if rule.open == Some(true) && bypasses_human(d, &edge.to, &edge.from) {
+                problems.push(problem(
+                    "open_loop_without_human",
+                    Some(&edge.from),
+                    "Every path around an open loop must pass through a human step.".into(),
+                ));
+            }
             if rule.open == Some(true) && (rule.cap.is_some() || rule.on_cap.is_some()) {
                 problems.push(problem(
                     "invalid_loop",

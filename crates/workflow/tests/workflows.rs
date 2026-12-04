@@ -233,3 +233,64 @@ fn duplicate_id_is_a_structured_parse_problem() {
     assert_eq!(problem.code, "duplicate_id");
     assert_eq!(problem.node.as_deref(), Some("a"));
 }
+
+#[test]
+fn open_loops_require_a_human_on_every_cycle() {
+    let mut d = fixture("cofactr-project");
+    let loops: Vec<_> = d
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.loop_rule
+                .as_ref()
+                .is_some_and(|rule| rule.open == Some(true))
+        })
+        .map(|edge| edge.from.clone())
+        .collect();
+    assert_eq!(loops.len(), 3);
+    assert!(
+        validate(&d)
+            .iter()
+            .all(|p| p.code != "open_loop_without_human")
+    );
+    // Remove the human touchpoint from the first cycle, preserving its graph.
+    let node = d.nodes.get_mut("answer-questions").unwrap();
+    node.kind = "agent".into();
+    node.ask = None;
+    assert!(
+        validate(&d)
+            .iter()
+            .any(|p| p.code == "open_loop_without_human"
+                && p.node.as_deref() == Some("answer-questions"))
+    );
+    let rule = d
+        .edges
+        .iter_mut()
+        .find(|edge| edge.from == "answer-questions")
+        .unwrap()
+        .loop_rule
+        .as_mut()
+        .unwrap();
+    rule.open = None;
+    assert!(validate(&d).iter().any(|p| p.code == "invalid_loop"));
+    let rule = d
+        .edges
+        .iter_mut()
+        .find(|edge| edge.from == "answer-questions")
+        .unwrap()
+        .loop_rule
+        .as_mut()
+        .unwrap();
+    rule.cap = Some(3);
+    assert!(validate(&d).iter().any(|p| p.code == "invalid_loop"));
+    let rule = d
+        .edges
+        .iter_mut()
+        .find(|edge| edge.from == "answer-questions")
+        .unwrap()
+        .loop_rule
+        .as_mut()
+        .unwrap();
+    rule.on_cap = Some("approve-plan".into());
+    assert!(validate(&d).iter().all(|p| p.code != "invalid_loop"));
+}
