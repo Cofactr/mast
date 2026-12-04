@@ -371,7 +371,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           {comments.length} draft {comments.length === 1 ? "comment" : "comments"}
         </span>
         <span className="mut">Drafts stay in this window. Send them from Mast.</span>
-        <DecideLink askId={ask.id} className="mn-cr-primary" testid="ev-decide" />
+        <DecideLink askId={ask.id} className="btn primary" testid="ev-decide" />
       </footer>
     </div>
   );
