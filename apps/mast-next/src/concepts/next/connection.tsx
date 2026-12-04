@@ -1,11 +1,11 @@
 import { useBridge } from "../../api/bridge";
 
-const WORDS = { connected: "Connected", reconnecting: "Reconnecting", offline: "Offline" } as const;
-/** Quiet connection status, shown only when the app reads a running Mast. */
+const WORDS = { reconnecting: "Reconnecting…", offline: "Offline · showing last data" } as const;
+/** Quiet connection status: nothing while connected. */
 export function ConnectionNote() {
   const { snapshot } = useBridge();
   const status = snapshot.connection ?? "connected";
-  if (import.meta.env.VITE_MAST_API !== "bridge" && !(window as Window & { __TAURI__?: unknown }).__TAURI__) return null;
+  if (status === "connected") return null;
   return (
     <span className="mn-syn" data-testid="connection" data-status={status} title="Connection to Mast">
       {WORDS[status]}
