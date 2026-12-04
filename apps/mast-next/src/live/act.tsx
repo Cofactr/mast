@@ -26,7 +26,9 @@ export function useRun(doneMs = 4000) {
         timer.current = setTimeout(() => setRun({ t: "idle" }), doneMs);
         return { ok: true, value: r };
       } catch (e) {
-        setRun({ t: "failed", text: e instanceof Error && e.message ? e.message : "Mast could not do that. Try again." });
+        // the bridge rejects with { code, message } as well as Error
+        const message = (e as { message?: unknown } | null)?.message;
+        setRun({ t: "failed", text: typeof message === "string" && message ? message : "Mast could not do that. Try again." });
         return { ok: false };
       }
     },

@@ -7,15 +7,18 @@ import "./styles.css";
 import { selectMastApi } from "./api/engine";
 import { connect } from "./api/hydrate";
 import { createMockApi } from "./api/mock";
+import { withActions } from "./api/bridge-actions";
 
 /** VITE_MAST_API=bridge (or running inside the Tauri shell) reads the running Mast; VITE_MAST_API=mock or no setting uses the mock, so tests stay deterministic. ?bare=1 makes the mock serve only the contract. */
-const api = selectMastApi(
-  createMockApi({
-    bare: new URLSearchParams(location.search).has("bare"),
-    loading: new URLSearchParams(location.search).has("loading"),
-    patch: new URLSearchParams(location.search).has("patch"),
-    long: new URLSearchParams(location.search).has("long"),
-    scale: new URLSearchParams(location.search).has("scale"),
-  }),
+const api = withActions(
+  selectMastApi(
+    createMockApi({
+      bare: new URLSearchParams(location.search).has("bare"),
+      loading: new URLSearchParams(location.search).has("loading"),
+      patch: new URLSearchParams(location.search).has("patch"),
+      long: new URLSearchParams(location.search).has("long"),
+      scale: new URLSearchParams(location.search).has("scale"),
+    }),
+  ),
 );
 connect(api).then(() => createRoot(document.getElementById("root")!).render(<NextApp />));

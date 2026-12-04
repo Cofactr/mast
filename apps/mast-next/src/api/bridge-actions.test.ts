@@ -1,0 +1,26 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { bridgeActions } from "./bridge-actions.ts";
+
+test("a retry of the same text reuses its message id; new text gets a new one", async () => {
+  const ids: string[] = [];
+  let fail = true;
+  const a = bridgeActions({
+    sendMessage: async (i) => {
+      ids.push(i.messageId);
+      if (fail) throw { code: "failed", message: "no" };
+      return { status: "queued" };
+    },
+  });
+  await assert.rejects(a.sendMessage("c1", "hi"));
+  fail = false;
+  assert.deepEqual(await a.sendMessage("c1", "hi"), { status: "queued" });
+  await a.sendMessage("c1", "hi");
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[1], ids[2]);
+});
+test("writes that have not landed say so in plain words", async () => {
+  const a = bridgeActions({});
+  await assert.rejects(a.stopChat("c1"), /yet/);
+  await assert.rejects(a.sendMessage("c1", "x"), /yet/);
+});
