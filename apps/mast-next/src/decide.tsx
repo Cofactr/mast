@@ -19,13 +19,26 @@ export const mastLink = (askId: string): string | null => {
   const chat = chatIdForAsk(askId);
   return chat ? `mast://open/chat/${chat}` : `mast://open/item/${askId}`;
 };
+/** What the decision asks of you, as a verb: "Merge in Mast", "Review in Mast", "Answer in Mast". */
+export function verbFor(askId: string): string {
+  const d = bridge.get().snapshot.decisions.find((x) => x.id === askId);
+  const a = store.get().asks.find((x) => x.id === askId);
+  const text = a?.title ?? d?.text ?? "";
+  const ids = d?.options.map((o) => o.id) ?? [];
+  if (a?.kind === "Ready to merge" || /^Ready to merge/i.test(text)) return "Merge in Mast";
+  if (a?.cat === "review" || ids.includes("changesRequested")) return "Review in Mast";
+  if (a?.cat === "choose") return "Choose in Mast";
+  if (ids.includes("answered") || (a?.kind === "Question" && a.cat !== "approve")) return "Answer in Mast";
+  if (a?.kind === "Approval" || ids.includes("approved")) return "Approve in Mast";
+  return "Open in Mast";
+}
 /** The deep link for a chat tab. */
 export const mastChatLink = (chatId: string) => `mast://open/chat/${chatId}`;
 
 /** The one decision button of the read-only app: a link into Mast. */
 export function DecideLink({
   askId,
-  label = "Decide in Mast",
+  label,
   className = "btn sm primary",
   testid,
 }: {
@@ -35,6 +48,7 @@ export function DecideLink({
   testid?: string;
 }) {
   const href = mastLink(askId);
+  label ??= verbFor(askId);
   if (!href) {
     const note = bridge.get().snapshot.decisions.find((x) => x.id === askId)?.deepLink?.note;
     return (

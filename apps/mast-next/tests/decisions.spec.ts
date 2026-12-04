@@ -30,6 +30,9 @@ test.describe("decisions behind the read-only switch (mock only)", () => {
     await start(page, true);
     const c = card(page, "rev-d1");
     await expect(c.getByTestId("option-rev-d1-approved")).toHaveText("Approve");
+    // only the focused card shows its first option in black
+    await expect(c.getByTestId("option-rev-d1-approved")).not.toHaveClass(/primary/);
+    await c.click();
     await expect(c.getByTestId("option-rev-d1-approved")).toHaveClass(/primary/);
     await expect(c.getByTestId("option-rev-d1-changesRequested")).not.toHaveClass(/primary/);
     await expect(c.getByTestId("decide-rev-d1")).toHaveAttribute("href", /^mast:\/\//);

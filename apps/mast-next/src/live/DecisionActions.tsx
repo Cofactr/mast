@@ -12,10 +12,13 @@ export function DecisionActions({
   askId,
   linkClass = "btn sm primary",
   linkTestId,
+  focused = true,
 }: {
   askId: string;
   linkClass?: string;
   linkTestId?: string;
+  /** Only the focused card shows its primary action in black. */
+  focused?: boolean;
 }) {
   const { snapshot } = useBridge();
   const d = snapshot.decisions.find((x) => x.id === askId);
@@ -71,7 +74,7 @@ export function DecisionActions({
         {d.options.map((o, i) => (
           <button
             key={o.id}
-            className={`btn sm${i === 0 ? " primary" : ""}`}
+            className={`btn sm${i === 0 && focused ? " primary" : ""}`}
             data-testid={`option-${askId}-${o.id}`}
             title={o.detail ?? undefined}
             disabled={o.id === "answered" && !note.trim()}

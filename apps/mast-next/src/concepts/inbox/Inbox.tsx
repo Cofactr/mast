@@ -226,9 +226,9 @@ export function Card({
         {!it.res && (
           <div className="ix-acts">
             {it.ask?.bare ? (
-              <DecisionActions askId={it.id} linkClass="ix-b p" linkTestId={`decide-${it.id}`} />
+              <DecisionActions askId={it.id} focused={sel} linkClass={sel ? "ix-b p" : "mn-link mn-quiet"} linkTestId={`decide-${it.id}`} />
             ) : (
-              <DecideLink askId={it.id} className="ix-b p" testid={`decide-${it.id}`} />
+              <DecideLink askId={it.id} className={sel ? "ix-b p" : "mn-link mn-quiet"} testid={`decide-${it.id}`} />
             )}
             <button
               className="ix-ib"

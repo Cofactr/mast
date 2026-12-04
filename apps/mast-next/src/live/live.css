@@ -218,3 +218,12 @@
 .mn-actions-error {
   color: #c92a2a;
 }
+.mn-link.mn-quiet {
+  color: var(--mn-ink-2);
+  font: 500 12.5px var(--font);
+  text-decoration: none;
+}
+.mn-link.mn-quiet:hover {
+  color: var(--mn-ink);
+  text-decoration: underline;
+}

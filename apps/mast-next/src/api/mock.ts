@@ -253,7 +253,6 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
     ready: snapshot.ready,
     readOnly,
     loading: snapshot.loading,
-    recent: snapshot.recent,
     spaces: snapshot.spaces,
   });
   const none = { projects: [], items: [], decisions: [], chats: [], accounts: [] };
@@ -270,8 +269,8 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
         contractVersion: 1,
         type: "patch",
         seq: next,
-        upserts: none,
-        removes: { ...none, decisions: removedDecisions },
+        upserts: { ...none, recent: [] },
+        removes: { ...none, decisions: removedDecisions, recent: [] },
         metadata: metadata(),
       });
     }
