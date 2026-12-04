@@ -29,3 +29,27 @@ pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new()}
 pub fn attachment_body_limit()->axum::extract::DefaultBodyLimit {
     axum::extract::DefaultBodyLimit::max(130 * 1024 * 1024)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{routing::post,Json};
+    use tokio::io::{AsyncReadExt,AsyncWriteExt};
+
+    #[tokio::test]
+    async fn attachment_limit_is_scoped_to_its_route() {
+        async fn accept(Json(_):Json<String>)->axum::http::StatusCode {axum::http::StatusCode::OK}
+        let app=axum::Router::new().route("/command",post(accept).layer(attachment_body_limit())).route("/other",post(accept));
+        let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).await.unwrap();let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move {axum::serve(listener,app).await.unwrap()});
+        let body=format!("\"{}\"","a".repeat(2*1024*1024));
+        for (path,status) in [("/command","200"),("/other","413")] {
+            let mut stream=tokio::net::TcpStream::connect(address).await.unwrap();
+            let headers=format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len());
+            stream.write_all(headers.as_bytes()).await.unwrap();stream.write_all(body.as_bytes()).await.unwrap();
+            let mut response=Vec::new();tokio::time::timeout(std::time::Duration::from_secs(10),stream.read_to_end(&mut response)).await.unwrap().unwrap();
+            assert!(String::from_utf8_lossy(&response).starts_with(&format!("HTTP/1.1 {status}")));
+        }
+        server.abort();
+    }
+}
