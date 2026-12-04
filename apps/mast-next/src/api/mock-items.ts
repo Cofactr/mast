@@ -75,6 +75,6 @@ export const MAST_ITEMS: ItemSeed[] = [
   { id: "fix-slash-focus", title: "Fix slash focus", at: "ready", ask: { ready: "q-mast-merge-2" } },
   m("status-line-copy", "Status line copy"),
   m("tabs-pin", "Pinned tabs"),
-  m("map-spacing", "Map spacing"),
+  m("map-spacing", "Map spacing", undefined, 31),
   m("inbox-groups", "Inbox groups"),
 ];

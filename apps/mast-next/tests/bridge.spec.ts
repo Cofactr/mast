@@ -26,7 +26,6 @@ test.describe("contract only", () => {
     await page.getByTestId("live-item-DEP-4101").click();
     await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
     await page.getByTestId("tab-project:depot").click();
-    await expect(page.getByTestId("workflow-unavailable")).toContainText("Workflow definitions aren’t available from Mast yet");
     await expect(page.getByTestId("live-board")).toBeVisible();
     // leaf tickets are the cards, grouped under their section, never the project item or a raw status
     await expect(page.getByTestId("live-section-depot-tickets")).toBeVisible();
@@ -145,5 +144,14 @@ test.describe("contract only", () => {
     await page.getByTestId("pane-inbox").getByTestId("evidence-rev-d1").click();
     await expect(page.getByTestId("evidence-body").locator("ol li")).toHaveCount(3);
     await expect(page.getByTestId("evidence-body")).not.toContainText("1. The empty state. 2.");
+  });
+
+  test("the Board leaves out empty columns and keeps Done folded until asked", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("open-project-depot").click();
+    await expect(page.getByTestId("live-col-needs")).toBeVisible();
+    await expect(page.getByTestId("live-col-done")).toHaveCount(0);
+    await page.getByTestId("live-show-done").click();
+    await expect(page.getByTestId("live-col-done")).toBeVisible();
   });
 });

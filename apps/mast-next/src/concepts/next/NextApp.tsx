@@ -420,19 +420,6 @@ export default function NextApp() {
                 <CanvasMap
                   spacious
                   onOpenProject={(id) => tabs.open(`project:${id}`)}
-                  extra={
-                    <>
-                      <button
-                        className="mn-space"
-                        data-testid="space-name"
-                        title="The workflows of this space"
-                        style={{ position: "absolute", right: 22, top: 14, zIndex: 5 }}
-                        onClick={() => tabs.open("library:northwind")}
-                      >
-                        Northwind · Workflows
-                      </button>{" "}
-                    </>
-                  }
                   showNeeds={false}
                   agentCards={L.agentCards}
                   renderSheet={(a) => <NextSheet {...a} />}

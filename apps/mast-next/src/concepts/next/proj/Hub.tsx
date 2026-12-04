@@ -53,8 +53,7 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
         )}
       </header>
       <div className="pj-switch">
-        <div className="pjseg" role="tablist" aria-label="Watch the run">
-          <span className="pjlab">Watch the run</span>
+        <div className="pjseg" role="tablist" aria-label="View">
           {WATCH.map(([k, l]) => (
             <button
               key={k}
@@ -67,10 +66,7 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
               {l}
             </button>
           ))}
-        </div>
-        <div className="pjseg" role="tablist" aria-label="Set it up">
-          <span className="pjlab">Set it up</span>
-          {SETUP.map(([k, l]) => (
+          {SETUP.filter(([k]) => k !== "graph").map(([k, l]) => (
             <button
               key={k}
               role="tab"

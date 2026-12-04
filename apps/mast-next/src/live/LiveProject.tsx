@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useBridge } from "../api/bridge";
 import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
@@ -65,6 +66,7 @@ function CardView({ c }: { c: Card }) {
 /** A project when the bridge serves only the contract: the leaf work items as cards, in rows by section and columns by state. Graph and the workflow views wait for definitions. */
 export function LiveProject({ pid }: { pid: string }) {
   const { snapshot } = useBridge();
+  const [showDone, setShowDone] = useState(false);
   const p = projectById(snapshot, pid);
   if (snapshot.ready === false) return <Loading />;
   if (!p)
@@ -74,6 +76,11 @@ export function LiveProject({ pid }: { pid: string }) {
       </div>
     );
   const sections = boardOf(snapshot, pid);
+  const count = (state: string) => sections.reduce((n, sec) => n + sec.cards.filter((c) => c.state === state).length, 0);
+  // empty columns are left out, and Done stays folded until you ask for it
+  const doneCount = count("done");
+  const shown = STATES.filter((s) => (s.id === "done" ? showDone && doneCount > 0 : count(s.id) > 0));
+  const cols = { gridTemplateColumns: `160px repeat(${Math.max(1, shown.length)}, minmax(200px, 1fr))` };
   return (
     <div className="pj mn-live-project" data-testid="project-hub" data-mode="watch" data-view="board">
       <header className="pj-head">
@@ -87,22 +94,26 @@ export function LiveProject({ pid }: { pid: string }) {
           </span>
         )}
       </header>
-      <p className="mut mn-live-note" data-testid="workflow-unavailable">
-        Workflow definitions aren’t available from Mast yet. The Board groups work items by section and state.
-      </p>
       <div className="mn-live-grid" data-testid="live-board">
-        <div className="mn-live-head">
+        <div className="mn-live-head" style={cols}>
           <span />
-          {STATES.map((s) => (
-            <b key={s.id}>{s.label}</b>
+          {shown.map((s) => (
+            <b key={s.id} data-testid={`live-col-${s.id}`}>
+              {s.label} <small>{count(s.id)}</small>
+            </b>
           ))}
+          {doneCount > 0 && !showDone && (
+            <button className="mn-link" data-testid="live-show-done" onClick={() => setShowDone(true)}>
+              Done {doneCount}
+            </button>
+          )}
         </div>
         {sections.map((sec) => (
-          <section key={sec.key} className="mn-live-row" data-testid={`live-section-${sec.key}`}>
+          <section key={sec.key} className="mn-live-row" style={cols} data-testid={`live-section-${sec.key}`}>
             <h3>
               {sec.title} <small>{sec.cards.length}</small>
             </h3>
-            {STATES.map((s) => (
+            {shown.map((s) => (
               <div key={s.id} className="mn-live-cell" data-testid={`live-cell-${sec.key}-${s.id}`}>
                 {sec.cards
                   .filter((c) => c.state === s.id)

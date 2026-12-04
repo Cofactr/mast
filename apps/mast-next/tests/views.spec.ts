@@ -25,7 +25,7 @@ test.describe("four views of one workflow, read-only", () => {
       await page.getByTestId("setupsw-prose").click();
       await expect(page.getByTestId("prose-text")).toHaveValue(new RegExp(`${title}:`));
       await expect(page.getByTestId("prose-text")).toBeDisabled();
-      await page.getByTestId("setupsw-graph").click();
+      await page.getByTestId("wf-graph").click();
       await expect(page.getByTestId("wf-editor")).toBeVisible();
       await expect(page.getByTestId(`wn-${S.graph}`).first()).toHaveAttribute("title", graphTitle);
       w.clean();

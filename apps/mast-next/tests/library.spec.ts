@@ -5,7 +5,7 @@ test.describe("workflow library, read-only", () => {
   test("the Northwind library lists its workflows, rules and triggers; the Mast library is separate", async ({ page }) => {
     const w = watch(page);
     await open(page);
-    await page.getByTestId("space-name").click();
+    await palette(page, "Workflows: Northwind");
     await expect(page.getByTestId("library-page")).toHaveAttribute("data-space", "northwind");
     await expect(page.getByTestId("space-rules").locator("li")).toHaveCount(3);
     const rows: Record<string, string[]> = {
@@ -35,7 +35,7 @@ test.describe("workflow library, read-only", () => {
     await expect(page.getByTestId("proj-newer")).toHaveText("v4 available");
     await expect(page.getByTestId("proj-upgrade")).toHaveCount(0);
     await page.getByTestId("tab-map").click();
-    await page.getByTestId("space-name").click();
+    await palette(page, "Workflows: Northwind");
     await page.getByTestId("lib-row-question").click();
     await page.getByTestId("edview-prose").click();
     await expect(page.getByTestId("prose-text")).toBeDisabled();
