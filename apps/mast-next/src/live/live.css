@@ -329,3 +329,35 @@ button.mn-live-card:hover {
     0 1px 0 #00000014,
     0 2px 8px #0000000d;
 }
+.mn-since {
+  margin: 4px 0 14px;
+  font: 13px var(--font);
+}
+.mn-since-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+}
+.mn-since ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mn-since li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+.mn-newdot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e8590c;
+  margin-right: 6px;
+  vertical-align: middle;
+}

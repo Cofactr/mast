@@ -51,6 +51,32 @@ function optionsOf(a: Ask): Snapshot["decisions"][number]["options"] {
 }
 /** The mock model written out as the bridge would serve it. */
 const NOW = Date.now();
+const entry = (
+  id: string,
+  hoursAgo: number,
+  kind: Snapshot["recent"][number]["kind"],
+  title: string,
+  extra: Partial<Snapshot["recent"][number]> = {},
+): Snapshot["recent"][number] => ({
+  id,
+  at: NOW - hoursAgo * 3_600_000,
+  kind,
+  title,
+  projectId: "depot",
+  itemId: null,
+  chatId: null,
+  deepLink: `mast://open/item/${id}`,
+  outcome: null,
+  via: null,
+  ...extra,
+});
+const MOCK_RECENT = [
+  entry("r1", 2, "itemStatusChanged", "Cycle count variance", { outcome: "merged" }),
+  entry("r2", 3, "itemStatusChanged", "Carrier delay chip", { outcome: "merged" }),
+  entry("r3", 5, "chatFinished", "DEP-4101 worker", { chatId: "s-4101" }),
+  entry("r4", 6, "decisionResolved", "Open PR: DEP-4099", { outcome: "approved", via: "you" }),
+  entry("r5", 30, "chatFinished", "An older chat"),
+];
 /** Items shaped like a real Mast: a project item with sections, tickets under Tickets, and a "PR reviews" container with review requests. */
 function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; decisions: Snapshot["decisions"] } {
   const base = { spaceId: "northwind", externalReferences: [], chatIds: [], completedAt: null, itemRef: null };
@@ -134,7 +160,7 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
     ready: true,
     readOnly: true,
     loading: [],
-    recent: [],
+    recent: MOCK_RECENT,
     spaces: [
       { id: "northwind", name: "Northwind" },
       { id: "mast", name: "Mast" },

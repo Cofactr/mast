@@ -1,4 +1,5 @@
 import { DecisionActions } from "../../live/DecisionActions";
+import { since } from "../../live/visit";
 import { RichText } from "../../live/RichText";
 import { useEffect, useRef } from "react";
 import { Icon } from "../../ui";
@@ -198,7 +199,12 @@ export function Card({
         <div className="ix-main">
           <div className="ix-t">
             <span className="ix-kl">{K.label}</span>
-            <h3>{it.title}</h3>
+            <h3>
+              {it.ask?.createdAt !== undefined && it.ask.createdAt > since && (
+                <i className="mn-newdot" data-testid="new-dot" title="New since you were last here" />
+              )}
+              {it.title}
+            </h3>
           </div>
           <div className="ix-s">
             {it.res ? (

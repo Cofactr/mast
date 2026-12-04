@@ -38,6 +38,7 @@ export interface AskOpt {
 export interface Ask {
   reviewComments?: string[];
   /** Built from the bridge contract alone: no workflow step, no evidence content. */ bare?: boolean;
+  /** When the request was raised, in milliseconds; only for requests from the bridge. */ createdAt?: number;
   /** Mast Next only: the project and item an ask belongs to, the workflow step and gate type it comes from, what its evidence shows, and the label for approving a batch. */ project?: string;
   ticket?: string;
   cat?: string;

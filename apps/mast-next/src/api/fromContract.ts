@@ -46,6 +46,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
     ticket: item?.title ?? d.itemTitle ?? undefined,
     cat: d.kind,
     bare: true,
+    createdAt: d.createdAt,
   };
 };
 /** A world with nothing in it, for a bridge that serves only the contract. */

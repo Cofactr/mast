@@ -106,4 +106,26 @@ test.describe("frame, tabs and vitals", () => {
     await expect(row.locator(".mn-pd")).toHaveClass(/waiting/);
     await expect(row.locator("em")).toHaveText(/\d+ [mhd]/);
   });
+
+  test("Since you were last here: counts by kind, a short list for each, and a dot on cards that arrived since", async ({ page }) => {
+    // last visit 12 hours ago; the mock's recent entries are 2, 3, 5, 6 and 30 hours old
+    await page.addInitScript(() => localStorage.setItem("mast-next-last-visit", String(Date.now() - 12 * 3_600_000)));
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    const since = page.getByTestId("since");
+    await expect(since).toContainText("Since you were last here");
+    await expect(page.getByTestId("since-itemStatusChanged")).toHaveText("2 items changed status");
+    await expect(page.getByTestId("since-chatFinished")).toHaveText("1 chat finished");
+    await expect(since).not.toContainText("An older chat");
+    await page.getByTestId("since-itemStatusChanged").click();
+    await expect(page.getByTestId("since-list").locator("li")).toHaveCount(2);
+    await expect(page.getByTestId("pane-inbox").getByTestId("new-dot").first()).toBeVisible();
+  });
+
+  test("on a first visit nothing is marked new", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("tab-inbox").click();
+    await expect(page.getByTestId("since")).toHaveCount(0);
+    await expect(page.getByTestId("new-dot")).toHaveCount(0);
+  });
 });

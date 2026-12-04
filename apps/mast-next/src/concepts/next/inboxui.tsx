@@ -3,6 +3,7 @@ import { useBridge } from "../../api/bridge";
 import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
+import { Since } from "../../live/Since";
 import { isLong } from "../../live/parseRequest";
 import { evKind, EV_LABEL } from "./evidence/data";
 import { evTabId } from "./evidence/Evidence";
@@ -373,6 +374,7 @@ export function InboxView({
         )}
       </div>
       <div className="mn-ixb">
+        {variant === "tab" && view === "inbox" && <Since />}
         {(variant === "panel" || view === "inbox") && list}
         {variant === "tab" && view === "done" && (
           <ul className="ix-done" data-testid="done-list">
