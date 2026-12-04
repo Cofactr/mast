@@ -9,7 +9,7 @@ try { await access(binary); } catch {
   process.exit(1);
 }
 const bridge = spawn(binary, [], { cwd: app, stdio: 'inherit' });
-const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5180', '--strictPort'], {
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5182', '--strictPort'], {
   cwd: app, stdio: 'inherit', env: { ...process.env, VITE_MAST_API: 'bridge' },
 });
 let stopping = false;

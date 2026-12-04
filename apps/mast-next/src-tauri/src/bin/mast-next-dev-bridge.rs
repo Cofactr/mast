@@ -3,11 +3,16 @@ use axum::{extract::{Path,State}, http::{header,HeaderMap,StatusCode}, response:
 use futures::{stream,StreamExt};
 use mast_next_shell::bridge::{self,Bridge};
 
-const ORIGIN: &str = "http://127.0.0.1:5180";
-fn allowed(headers:&HeaderMap) -> bool { headers.get(header::ORIGIN).is_some_and(|v|v == ORIGIN) }
+fn origin(headers:&HeaderMap) -> Option<axum::http::HeaderValue> {
+    headers.get(header::ORIGIN).filter(|v|*v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182").cloned()
+}
+fn allowed(headers:&HeaderMap) -> bool { origin(headers).is_some() }
 fn response(headers:&HeaderMap, value:serde_json::Value) -> axum::response::Response {
-    if !allowed(headers) { return StatusCode::FORBIDDEN.into_response(); }
-    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN), (header::VARY,"Origin")],Json(value)).into_response()
+    let Some(origin) = origin(headers) else {return StatusCode::FORBIDDEN.into_response()};
+    let mut response = Json(value).into_response();
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);
+    response.headers_mut().insert(header::VARY,"Origin".parse().unwrap());
+    response
 }
 async fn snapshot(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response { response(&headers,bridge.snapshot().await) }
 async fn vitals(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response { if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()} response(&headers,bridge.vitals().await) }
@@ -20,7 +25,10 @@ async fn transcript_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String
     match bridge.watch_transcript(id).await {
         Ok(stream) => {
             let stream = stream.map(|value|Ok::<_,Infallible>(Event::default().data(value.to_string())));
-            ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN),(header::VARY,"Origin")],Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
+            let mut response = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
+            response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin(&headers).unwrap());
+            response.headers_mut().insert(header::VARY,"Origin".parse().unwrap());
+            response
         },
         Err(_) => StatusCode::BAD_GATEWAY.into_response(),
     }
@@ -32,7 +40,10 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
         let value = if first {serde_json::json!({"snapshot":bridge.snapshot().await})} else {loop {match rx.recv().await {Ok(value)=>break value,Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>break serde_json::json!({"snapshot":bridge.snapshot().await}),Err(_)=>return None}}};
         Some((Ok::<_,Infallible>(Event::default().data(value.to_string())),(rx,bridge,false)))
     });
-    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN),(header::VARY,"Origin")],Sse::new(stream).keep_alive(KeepAlive::default())).into_response()
+    let mut response = Sse::new(stream).keep_alive(KeepAlive::default()).into_response();
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin(&headers).unwrap());
+    response.headers_mut().insert(header::VARY,"Origin".parse().unwrap());
+    response
 }
 #[tokio::main]
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
@@ -51,7 +62,13 @@ mod tests {
         assert!(!allowed(&headers));
         headers.insert(header::ORIGIN, "http://localhost:5180".parse().unwrap());
         assert!(!allowed(&headers));
-        headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
-        assert!(allowed(&headers));
+        for value in ["http://127.0.0.1:5180", "http://127.0.0.1:5182"] {
+            headers.insert(header::ORIGIN, value.parse().unwrap());
+            assert!(allowed(&headers));
+            let response = response(&headers,serde_json::json!({}));
+            assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],value);
+        }
+        headers.insert(header::ORIGIN, "http://127.0.0.1:5183".parse().unwrap());
+        assert!(!allowed(&headers));
     }
 }
