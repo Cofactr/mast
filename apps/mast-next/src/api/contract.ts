@@ -164,6 +164,7 @@ export interface ChatConfiguration { harness: HarnessId; model: string | null; r
 export type WorktreeChoice = { type: "createNew"; name: string } | { type: "useExisting"; worktreeId: string; worktreePath: string };
 export interface StartChatInput { itemId: string; prompt: string; config: ChatConfiguration; worktree?: WorktreeChoice | null; operationId: string; accountId?: string | null }
 export interface StartChatResult { chatId: string; messageId: string; commandId: string; executionRoot: string; state: "queued" | "started" | "rejected"; detail?: string; revisionId?: string; applicationId?: string }
+export interface ItemActionResult { status: "done" | "confirmationRequired"; itemId?: string | null }
 export interface ActionFailure { code: "readOnly" | "failed"; message: string }
 export interface DecisionActions {
   setReadOnly(readOnly: boolean): Promise<void>;

@@ -78,6 +78,10 @@ async fn start_chat(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(inpu
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.start_chat(&input.item_id,&input.prompt,input.config,input.worktree,&input.operation_id,input.account_id).await {Ok(value)=>response(&headers,value),Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}}
 }
+async fn item_action(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(command):Json<bridge::actions::ItemCommand>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.item_action(command).await {Ok(value)=>response(&headers,value),Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}}
+}
 async fn respond_to_input(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<RespondToInput>) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.respond_to_input(&input.chat_id,&input.request_id,input.answers).await {
@@ -149,7 +153,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/{id}",get(artifact_content)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

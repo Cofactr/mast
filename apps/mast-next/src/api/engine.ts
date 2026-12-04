@@ -1,4 +1,4 @@
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -22,7 +22,24 @@ async function read<T>(path: string, input: Record<string, unknown>): Promise<T>
   if (!response.ok) throw new Error(value.error ?? `Bridge request failed: ${response.status}`);
   return value as T;
 }
+type ItemCommand =
+  | { type: "setStatus"; itemId: string; status: "active" | "completed"; operationId: string }
+  | { type: "createChild"; parentId: string; title: string; operationId: string }
+  | { type: "rename"; itemId: string; title: string; operationId: string }
+  | { type: "archiveChat"; chatId: string };
+async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
+  const native = tauri();
+  if (native) return native.core.invoke<ItemActionResult>("item_action", { command });
+  const response = await fetch(`${base}/items/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+  const result = await response.json() as ItemActionResult | ActionFailure;
+  if (!response.ok) throw result as ActionFailure;
+  return result as ItemActionResult;
+}
 export const engineApi = {
+  setItemStatus: (itemId: string, status: "active" | "completed", operationId: string): Promise<ItemActionResult> => itemAction({ type: "setStatus", itemId, status, operationId }),
+  createChildItem: (parentId: string, title: string, operationId: string): Promise<ItemActionResult> => itemAction({ type: "createChild", parentId, title, operationId }),
+  renameItem: (itemId: string, title: string, operationId: string): Promise<ItemActionResult> => itemAction({ type: "rename", itemId, title, operationId }),
+  archiveChat: (chatId: string): Promise<ItemActionResult> => itemAction({ type: "archiveChat", chatId }),
   harnesses: (targetDeviceId?: string): Promise<HarnessDescriptor[]> => {
     const input = { targetDeviceId: targetDeviceId ?? null };
     return tauri()?.core.invoke("list_harnesses", input) ?? read("/harnesses", input);

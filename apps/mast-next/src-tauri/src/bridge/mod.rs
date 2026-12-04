@@ -329,6 +329,49 @@ impl Bridge {
         serde_json::to_value(decoded).map_err(|e|e.to_string())
     }
 
+    /// Item edits mirror crates/ui/src/work_outline/outline_view.rs
+    /// `commit_edit`, details_user_actions.rs `send_completion`, and
+    /// crates/ui/src/shell.rs `set_chat_archived`.
+    pub async fn item_action(&self,command:actions::ItemCommand) -> Result<Value,String> {
+        use actions::ItemCommand;
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let client=self.client.read().await.clone();
+        if let ItemCommand::ArchiveChat {chat_id}=&command {
+            if !self.state.read().await.chats.iter().any(|c|c.id==*chat_id && !c.archived) {return Err("Chat is unavailable.".into())}
+            if !policy.confirm(&format!("archive:{chat_id}"),chat_id,true) {return Ok(serde_json::json!({"status":"confirmationRequired"}))}
+            policy.audit(&serde_json::json!({"event":"archiveChatAttempt","chatId":chat_id})).map_err(|e|e.to_string())?;
+            client.call(actions::write_method(actions::WriteOperation::ArchiveChat,false),serde_json::json!({"op":"setChatArchived","chatId":chat_id,"archived":true})).await.map_err(|e|e.to_string())?;
+            policy.audit(&serde_json::json!({"event":"archiveChatSent","chatId":chat_id})).map_err(|e|format!("Chat was archived but audit failed: {e}"))?;
+            return Ok(serde_json::json!({"status":"done"}));
+        }
+        let (item_id,operation_id)=match &command {ItemCommand::SetStatus {item_id,operation_id,..}|ItemCommand::Rename {item_id,operation_id,..}=>(item_id,operation_id),ItemCommand::CreateChild {parent_id,operation_id,..}=>(parent_id,operation_id),ItemCommand::ArchiveChat {..}=>unreachable!()};
+        if operation_id.is_empty() || operation_id.len()>64 {return Err("Invalid operation ID.".into())}
+        let item={let state=self.state.read().await;state.outlines.values().flat_map(|o|&o.items).find(|item|item.id==*item_id && item.archived_at.is_none()).cloned().ok_or("Work item is unavailable.")?};
+        let operation_id=operation_id.clone();
+        let clean_title=|title:&str| -> Result<String,String> {let value:String=title.trim().chars().take(mast_proto::limits::MAX_TITLE_CHARS).collect();if value.is_empty(){Err("Enter a title.".into())}else{Ok(value)}};
+        let mutation=match command {
+            ItemCommand::SetStatus {status,operation_id,..}=>{
+                let status=match status {actions::ItemStatus::Active=>mast_proto::WorkItemStatus::Active,actions::ItemStatus::Completed=>mast_proto::WorkItemStatus::Completed};
+                let has_open=item.rollup.unresolved_user_action_count>0;
+                if item.status==status && !(has_open && status==mast_proto::WorkItemStatus::Completed) {return Ok(serde_json::json!({"status":"done"}))}
+                let resolve_open_requests=has_open && status==mast_proto::WorkItemStatus::Completed;
+                if resolve_open_requests && !policy.confirm(&format!("complete:{}",item.id),&operation_id,true) {return Ok(serde_json::json!({"status":"confirmationRequired"}))}
+                mast_proto::WorkOutlineMutation::UpdateWorkItem(mast_proto::UpdateWorkItemParams {work_item_id:item.id.clone(),changes:mast_proto::WorkItemChanges {status:Some(status),resolve_open_requests,..Default::default()},operation_id})
+            },
+            ItemCommand::CreateChild {title,operation_id,..}=>mast_proto::WorkOutlineMutation::CreateWorkItem(mast_proto::CreateWorkItemParams {space_id:item.space_id.clone(),parent_work_item_id:Some(item.id.clone()),placement:mast_proto::WorkOutlinePlacement::Last,title:clean_title(&title)?,description:None,status:None,operation_id}),
+            ItemCommand::Rename {title,operation_id,..}=>mast_proto::WorkOutlineMutation::UpdateWorkItem(mast_proto::UpdateWorkItemParams {work_item_id:item.id.clone(),changes:mast_proto::WorkItemChanges {title:Some(clean_title(&title)?),..Default::default()},operation_id}),
+            ItemCommand::ArchiveChat {..}=>unreachable!(),
+        };
+        let params=serde_json::to_value(mutation).map_err(|e|e.to_string())?;
+        policy.audit(&serde_json::json!({"event":"itemActionAttempt","itemId":item.id,"operationId":operation_id})).map_err(|e|e.to_string())?;
+        let reply=client.call(actions::write_method(actions::WriteOperation::WorkItem,false),params).await.map_err(|e|e.to_string())?;
+        policy.audit(&serde_json::json!({"event":"itemActionSent","itemId":item.id,"operationId":operation_id})).map_err(|e|format!("Item was changed but audit failed: {e}"))?;
+        Ok(serde_json::json!({"status":"done","itemId":reply.get("workItemId")}))
+    }
+
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.
     pub async fn resolve_decision(&self, decision_id:&str, option_id:&str, note:Option<&str>, revision:&str) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;

@@ -20,6 +20,22 @@ pub struct StartChatCommand {
     pub worktree:Option<mast_proto::WorktreeChoice>, pub operation_id:String, pub account_id:Option<String>,
 }
 
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+pub enum ItemStatus { Active, Completed }
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(tag="type",rename_all="camelCase",deny_unknown_fields)]
+pub enum ItemCommand {
+    #[serde(rename_all="camelCase")]
+    SetStatus { item_id:String, status:ItemStatus, operation_id:String },
+    #[serde(rename_all="camelCase")]
+    CreateChild { parent_id:String, title:String, operation_id:String },
+    #[serde(rename_all="camelCase")]
+    Rename { item_id:String, title:String, operation_id:String },
+    #[serde(rename_all="camelCase")]
+    ArchiveChat { chat_id:String },
+}
+
 /// Uploads follow the composer's bounded, three-chunk window and retry policy
 /// (crates/ui/src/attachments.rs `upload_attachment`). The caller holds the
 /// policy's cross-process lock throughout staging and dispatch.
@@ -168,7 +184,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -182,6 +198,8 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::Interrupt => mast_rpc::methods::QUEUE_COMMAND,
         WriteOperation::RespondInput => mast_rpc::methods::QUEUE_COMMAND,
         WriteOperation::StartChat => mast_rpc::methods::CREATE_CHAT_FOR_WORK_ITEM,
+        WriteOperation::WorkItem => mast_rpc::methods::WORK_OUTLINE_MUTATE,
+        WriteOperation::ArchiveChat => mast_rpc::methods::MUTATE,
     }
 }
 

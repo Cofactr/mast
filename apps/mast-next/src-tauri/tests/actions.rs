@@ -33,7 +33,8 @@ impl RpcService for FakeEngine {
             methods::QUEUE_COMMAND=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"commandId":"message-a"})))},
             methods::UPLOAD_CHUNK=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             methods::UPLOAD_COMMIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"path":"/example/image.png"})))},
-            methods::WORK_OUTLINE_MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(json!({})))},
+            methods::WORK_OUTLINE_MUTATE=>{let create=params["op"]=="createWorkItem";self.writes.lock().unwrap().push((method.into(),params));if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(if create {json!({"workItemId":"child-a"})} else {json!({})}))},
+            methods::MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
         };
         Ok(RpcReply::Stream(futures::stream::iter(vec![frame]).chain(futures::stream::pending()).boxed()))
@@ -111,6 +112,35 @@ async fn start_chat_matches_gpui_and_keeps_operation_id() {
     let expected=json!({"workItemId":"i","initialPrompt":{"text":"Build"},"config":{"harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"sandbox":"workspace-write","autoApprove":false},"worktreeChoice":{"type":"createNew","name":"feature"},"operationId":"operation-a"});
     let writes=engine.writes.lock().unwrap();assert_eq!(writes.len(),2);assert_eq!(writes[0],(methods::CREATE_CHAT_FOR_WORK_ITEM.into(),expected.clone()));assert_eq!(writes[1].1,expected);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("startChatResult"));
+}
+#[tokio::test]
+async fn item_commands_match_gpui_and_archive_confirms() {
+    use actions::{ItemCommand,ItemStatus};
+    let (dir,engine,bridge)=setup(false).await;
+    let status=||ItemCommand::SetStatus {item_id:"i".into(),status:ItemStatus::Completed,operation_id:"op-status".into()};
+    assert!(bridge.item_action(status()).await.unwrap_err().contains("read-only"));bridge.set_read_only(false).await.unwrap();
+    assert_eq!(bridge.item_action(status()).await.unwrap()["status"],"done");
+    assert_eq!(bridge.item_action(ItemCommand::CreateChild {parent_id:"i".into(),title:" Child ".into(),operation_id:"op-child".into()}).await.unwrap()["itemId"],"child-a");
+    assert_eq!(bridge.item_action(ItemCommand::Rename {item_id:"i".into(),title:" Renamed ".into(),operation_id:"op-rename".into()}).await.unwrap()["status"],"done");
+    let archive=||ItemCommand::ArchiveChat {chat_id:"c".into()};
+    assert_eq!(bridge.item_action(archive()).await.unwrap()["status"],"confirmationRequired");
+    assert_eq!(bridge.item_action(archive()).await.unwrap()["status"],"done");
+    let writes=engine.writes.lock().unwrap();
+    assert_eq!(writes[0],(methods::WORK_OUTLINE_MUTATE.into(),json!({"op":"updateWorkItem","workItemId":"i","changes":{"status":"completed"},"operationId":"op-status"})));
+    assert_eq!(writes[1],(methods::WORK_OUTLINE_MUTATE.into(),json!({"op":"createWorkItem","spaceId":"s","parentWorkItemId":"i","placement":{"type":"last"},"title":"Child","operationId":"op-child"})));
+    assert_eq!(writes[2],(methods::WORK_OUTLINE_MUTATE.into(),json!({"op":"updateWorkItem","workItemId":"i","changes":{"title":"Renamed"},"operationId":"op-rename"})));
+    assert_eq!(writes[3],(methods::MUTATE.into(),json!({"op":"setChatArchived","chatId":"c","archived":true})));
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("archiveChatSent"));
+}
+#[tokio::test]
+async fn completing_with_open_requests_confirms_resolution() {
+    use actions::{ItemCommand,ItemStatus};
+    let fake=FakeEngine::new(false);fake.outline.lock().unwrap()["items"][0]["rollup"]=json!({"unresolvedUserActionCount":1});
+    let (_dir,engine,bridge)=setup_engine(fake).await;bridge.set_read_only(false).await.unwrap();
+    let command=||ItemCommand::SetStatus {item_id:"i".into(),status:ItemStatus::Completed,operation_id:"op-complete".into()};
+    assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"confirmationRequired");assert!(engine.writes.lock().unwrap().is_empty());
+    assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"done");
+    assert_eq!(engine.writes.lock().unwrap()[0],(methods::WORK_OUTLINE_MUTATE.into(),json!({"op":"updateWorkItem","workItemId":"i","changes":{"status":"completed","resolveOpenRequests":true},"operationId":"op-complete"})));
 }
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await
