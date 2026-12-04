@@ -127,7 +127,7 @@ export function wfView(id: string, w: World): WfView {
   const ag = (i: string) => w.agents.find((a) => a.id === i);
   const ask = (i: string) => w.asks.find((a) => a.id === i);
   if (id === "pipeline") {
-    const run = w.runs["r-pipe"] ?? w.runs["r-13"];
+    const run = w.runs["r-pipe"] ?? w.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
     const v = base(
       def,
       { ...run.ns },
@@ -236,7 +236,7 @@ export function wfView(id: string, w: World): WfView {
     return base(
       def,
       { t: "done", chk: "done", clean: "pending", end: "pending" },
-      { runTitle: `last check 14:10 · ${w.metrics.disk.value} GB free` },
+      { runTitle: `last check 14:10 · ${w.metrics.disk?.value ?? "?"} GB free` },
     );
   if (id === "link-check")
     return base(

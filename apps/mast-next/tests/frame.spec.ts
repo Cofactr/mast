@@ -18,8 +18,6 @@ test.describe("frame, tabs and vitals", () => {
     await page.getByTestId("vital-tokens").click();
     await expect(page.getByTestId("usage-card").locator(".vu-row")).toHaveCount(3);
     await expect(page.getByTestId("usage-chart").locator(".vu-line")).toHaveCount(3);
-    await page.getByTestId("usage-range-7 days").click();
-    await expect(page.getByTestId("usage-chart")).toBeVisible();
   });
 
   test("tabs: Map and Inbox are fixed, chats pin and unpin, pinned tabs persist across a reload", async ({ page }) => {

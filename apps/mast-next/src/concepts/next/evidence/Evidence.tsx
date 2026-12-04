@@ -1,3 +1,4 @@
+import { LiveEvidence } from "../../../live/LiveEvidence";
 import { useState, type ReactNode } from "react";
 import { MetricCard, Deck } from "../../../cards2";
 import { DecideLink } from "../../../decide";
@@ -65,6 +66,7 @@ export function EvidencePane({ id }: { id: string }) {
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
   const has = (k: string) => inp.includes(k);
+  if (a?.bare) return <LiveEvidence id={id} />;
   if (!a && id !== "rel")
     return (
       <div className="nx-empty" data-testid="evidence-missing">

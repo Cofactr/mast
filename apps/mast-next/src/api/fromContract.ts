@@ -1,0 +1,83 @@
+import type { Agent, Ask, World } from "../world";
+import { initialWorld } from "../world";
+import type { Chat, Decision, Snapshot, Vitals } from "./contract";
+import type { Extras, ViewModel } from "./types";
+
+const agentState = (status: string): Agent["state"] => {
+  const s = status.toLowerCase();
+  if (s.includes("error") || s.includes("fail")) return "error";
+  if (s.includes("need") || s.includes("input")) return "needs";
+  if (s.includes("wait")) return "waiting";
+  if (s.includes("work") || s.includes("run")) return "working";
+  return "idle";
+};
+const bareAgent = (c: Chat): Agent => ({
+  id: c.id,
+  name: c.title,
+  hue: "cobalt",
+  perm: "manual",
+  state: agentState(c.status),
+  verb: c.status,
+  model: c.model ?? "",
+  win: 1,
+  tools: [],
+  used: [],
+  subs: [],
+  conv: [],
+  started: "",
+  calls: 0,
+});
+const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
+  const item = snapshot.items.find((i) => i.id === d.itemId);
+  return {
+    id: d.id,
+    kind: "Question",
+    title: d.text,
+    detail: d.info ?? "",
+    owner: d.chatId ?? d.itemId,
+    age: "",
+    options: [{ key: "mast", label: "Decide in Mast", primary: true }],
+    project: item?.projectId ?? undefined,
+    ticket: item?.title ? item.id : undefined,
+    cat: d.kind,
+    bare: true,
+  };
+};
+/** A world with nothing in it, for a bridge that serves only the contract. */
+const emptyWorld = (): World => {
+  const w = initialWorld();
+  return {
+    ...w,
+    agents: [],
+    asks: [],
+    runs: {},
+    events: [],
+    metrics: {},
+    decisions: [],
+    proj: {},
+    rules: [],
+    chat: [],
+    banner: null,
+    spot: null,
+  };
+};
+
+/** Adapt the bridge data to what the screens read. Contract data decides which chats and decisions exist; extras add the detail the contract lacks. */
+export function toViewModel(snapshot: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
+  const base = extras?.world ?? emptyWorld();
+  const richAgent = new Map(base.agents.map((a) => [a.id, a]));
+  const richAsk = new Map(base.asks.map((a) => [a.id, a]));
+  const world: World = {
+    ...base,
+    agents: snapshot.chats.map((c) => ({ ...(richAgent.get(c.id) ?? bareAgent(c)), id: c.id, name: c.title, state: agentState(c.status) })),
+    asks: snapshot.decisions.map((d) => richAsk.get(d.id) ?? bareAsk(d, snapshot)),
+  };
+  return {
+    snapshot,
+    vitals,
+    world,
+    items: extras?.items ?? {},
+    workflows: extras?.workflows ?? {},
+    hasWorkflows: !!extras && Object.keys(extras.workflows).length > 0,
+  };
+}

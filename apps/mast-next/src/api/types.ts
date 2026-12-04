@@ -1,19 +1,38 @@
 import type { ItemSeed } from "../concepts/next/proj/sim";
 import type { WfFile } from "../concepts/next/wf/schema";
 import type { World } from "../world";
+import type { Snapshot, SnapshotDelta, Vitals } from "./contract";
 
-/** What the Mast Next UI reads: the world of chats and asks, the items of each project, and each project's workflow file. Plain and serialisable. */
-export interface ViewModel {
+/**
+ * Not served by the bridge in slice 1. The views that need more than the contract gives (workflow definitions for the Graph and the
+ * four setup views, item steps for the full Board, rich chat and ask detail) read it from here. Only the mock provides it.
+ * Without it the Board uses derived columns and the other views say "Open in Mast".
+ */
+export interface Extras {
   world: World;
-  /** Items by project id. */
+  /** Items by project id, with the workflow step each one is at. */
   items: Record<string, ItemSeed[]>;
   /** Workflow files by document name. */
   workflows: Record<string, WfFile>;
 }
 
-/** Read-only access to Mast. The UI never writes; decisions are deep links into Mast. */
+/** Read-only access to Mast, shaped like the bridge. The UI never writes; decisions are deep links into Mast. */
 export interface MastApi {
-  readModel(): Promise<ViewModel>;
-  /** Called with the new model whenever anything changes. Returns a function that stops the subscription. */
-  subscribe(callback: (model: ViewModel) => void): () => void;
+  getSnapshot(): Promise<Snapshot>;
+  getVitals(): Promise<Vitals>;
+  /** Absent or null when the bridge has nothing beyond the contract. */
+  getExtras?(): Promise<Extras | null>;
+  /** Each delta replaces the snapshot. Returns a function that stops the subscription. */
+  subscribe(callback: (delta: SnapshotDelta) => void): () => void;
+}
+
+/** What the screens read, after the contract is adapted. */
+export interface ViewModel {
+  snapshot: Snapshot;
+  vitals: Vitals;
+  world: World;
+  items: Record<string, ItemSeed[]>;
+  workflows: Record<string, WfFile>;
+  /** False when the bridge gave no workflow definitions. */
+  hasWorkflows: boolean;
 }

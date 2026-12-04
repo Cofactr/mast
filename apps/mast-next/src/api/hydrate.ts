@@ -1,17 +1,35 @@
 import { setProjectItems } from "../concepts/next/proj/sim";
 import { wf } from "../concepts/next/wf/store";
 import { store } from "../world";
-import type { MastApi, ViewModel } from "./types";
+import { bridge } from "./bridge";
+import type { Snapshot } from "./contract";
+import { toViewModel } from "./fromContract";
+import type { Extras, MastApi, ViewModel } from "./types";
 
-/** Put a model from the API into the stores the UI reads. */
+/** Put a model into the stores the UI reads. */
 export function hydrate(model: ViewModel) {
   setProjectItems(model.items);
   wf.hydrate(model.workflows);
   store.restore(model.world);
+  bridge.set({ snapshot: model.snapshot, vitals: model.vitals, hasWorkflows: model.hasWorkflows });
 }
 
 /** Read the first model, then keep the stores up to date. Resolves once the UI can render. */
 export async function connect(api: MastApi): Promise<() => void> {
-  hydrate(await api.readModel());
-  return api.subscribe(hydrate);
+  const extras: Extras | null = (await api.getExtras?.()) ?? null;
+  const load = async (snapshot?: Snapshot) => {
+    try {
+      hydrate(toViewModel(snapshot ?? (await api.getSnapshot()), await api.getVitals(), extras));
+    } catch {
+      const { snapshot: last, ...rest } = bridge.get();
+      bridge.set({ ...rest, snapshot: { ...last, connection: "offline" } });
+    }
+  };
+  await load();
+  const stop = api.subscribe((delta) => void load(delta.snapshot));
+  const poll = setInterval(() => void load(), 10_000);
+  return () => {
+    stop();
+    clearInterval(poll);
+  };
 }

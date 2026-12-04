@@ -1,3 +1,8 @@
+import { useBridge } from "../../api/bridge";
+import { LiveMap } from "../../live/LiveMap";
+import { LiveProject } from "../../live/LiveProject";
+import { projectsOf } from "../../live/derive";
+import { ConnectionNote } from "./connection";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../ui";
 import { design } from "../../design";
@@ -105,6 +110,8 @@ export default function NextApp() {
     };
   }, []);
   const w = useWorld();
+  const { snapshot, hasWorkflows } = useBridge();
+  const live = !hasWorkflows;
   const L = layers.use();
   const S = settings.use();
   const { open } = useItems({ noStale: true });
@@ -193,23 +200,40 @@ export default function NextApp() {
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   }, []);
+  const chatCmds = [
+    ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name }))),
+    ...w.agents.map((a) => ({ id: a.id, name: a.name })),
+  ]
+    .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
+    .map((x) => ({ id: `chat-${x.id}`, label: `Chat: ${x.name}`, hint: "open in a tab", run: () => tabs.open(`chat:${x.id}`) }));
+  const projectCmds = live
+    ? projectsOf(snapshot).map((p) => ({
+        id: `project:${p.id}`,
+        label: `Project: ${p.name}`,
+        hint: "open in a tab",
+        run: () => tabs.open(`project:${p.id}`),
+      }))
+    : [
+        ...PROJECT_TABS.map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, hint: "open in a tab", run: () => tabs.open(pt.id) })),
+        ...REGIONS.filter((r) => !HAS_PROJECT.has(r.id)).map((r) => ({
+          id: `project:${r.id}`,
+          label: `Project: ${r.name}`,
+          hint: "open in a tab",
+          run: () => tabs.open(`project:${r.id}`),
+        })),
+      ];
+  const libraryCmds = live
+    ? []
+    : (["northwind", "mast"] as Space[]).map((sp) => ({
+        id: `lib-${sp}`,
+        label: `Workflows: ${SPACE_NAME[sp]}`,
+        hint: `the ${SPACE_NAME[sp]} workflow library`,
+        run: () => tabs.open(`library:${sp}`),
+      }));
   const cmds: Cmd[] = [
-    ...(["northwind", "mast"] as Space[]).map((sp) => ({
-      id: `lib-${sp}`,
-      label: `Workflows: ${SPACE_NAME[sp]}`,
-      hint: `the ${SPACE_NAME[sp]} workflow library`,
-      run: () => tabs.open(`library:${sp}`),
-    })),
-    ...[...ORCHESTRATORS.map((o) => ({ id: o.id, name: o.name })), ...w.agents.map((a) => ({ id: a.id, name: a.name }))]
-      .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i)
-      .map((x) => ({ id: `chat-${x.id}`, label: `Chat: ${x.name}`, hint: "open in a tab", run: () => tabs.open(`chat:${x.id}`) })),
-    ...PROJECT_TABS.map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, hint: "open in a tab", run: () => tabs.open(pt.id) })),
-    ...REGIONS.filter((r) => !HAS_PROJECT.has(r.id)).map((r) => ({
-      id: `project:${r.id}`,
-      label: `Project: ${r.name}`,
-      hint: "open in a tab",
-      run: () => tabs.open(`project:${r.id}`),
-    })),
+    ...libraryCmds,
+    ...chatCmds,
+    ...projectCmds,
     {
       id: "reset-tabs",
       label: "Reset tabs",
@@ -230,15 +254,21 @@ export default function NextApp() {
         const cid = e.id.slice(5);
         const info = chatInfo(cid, w);
         if (info) names.current[e.id] = info.name;
+        if (live && !info) return [];
         return [{ id: e.id, title: info?.name ?? names.current[e.id] ?? cid, dot: info?.dot ?? "idle", pinned: e.pinned }];
       }
       if (e.id.startsWith("project:")) {
         const pid = e.id.slice(8);
-        const name = PROJECT_TABS.find((x) => x.id === e.id)?.name ?? REGIONS.find((r) => r.id === pid)?.name ?? pid;
+        if (live && !projectsOf(snapshot).some((p) => p.id === pid)) return [];
+        const name = live
+          ? projectsOf(snapshot).find((p) => p.id === pid)!.name
+          : (PROJECT_TABS.find((x) => x.id === e.id)?.name ?? REGIONS.find((r) => r.id === pid)?.name ?? pid);
         return [{ id: e.id, title: name, icon: "flag", pinned: e.pinned }];
       }
       if (e.id.startsWith("library:"))
-        return [{ id: e.id, title: `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`, icon: "file", pinned: e.pinned }];
+        return live
+          ? []
+          : [{ id: e.id, title: `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`, icon: "file", pinned: e.pinned }];
       if (e.id.startsWith("wf:lib-"))
         return W.docs[e.id.slice(3)]
           ? [{ id: e.id, title: `Workflow · ${libOf(e.id.slice(7))?.name ?? e.id}`, icon: "file", pinned: e.pinned }]
@@ -268,6 +298,7 @@ export default function NextApp() {
           <span className="nx-syn" title="Decisions and edits are made in Mast. This window only shows them.">
             Read-only
           </span>
+          <ConnectionNote />
           <span className="nx-sr" data-testid="concept-pitch">
             {PITCH}
           </span>
@@ -304,27 +335,31 @@ export default function NextApp() {
           <NextTabs tabs={ntabs} active={tab} onPick={setTab} onClose={closeTab} onTogglePin={tabs.toggle} onNew={() => setPal("Open")} />
           <main className="nx-main">
             <div className={`nx-pane${tab === "map" ? "" : " off"}`} data-testid="pane-map">
-              <CanvasMap
-                spacious
-                onOpenProject={(id) => tabs.open(`project:${id}`)}
-                extra={
-                  <>
-                    <button
-                      className="nx-space"
-                      data-testid="space-name"
-                      title="The workflows of this space"
-                      style={{ position: "absolute", right: 22, top: 14, zIndex: 5 }}
-                      onClick={() => tabs.open("library:northwind")}
-                    >
-                      Northwind · Workflows
-                    </button>{" "}
-                  </>
-                }
-                showNeeds={false}
-                agentCards={L.agentCards}
-                renderSheet={(a) => <NextSheet {...a} />}
-                jumpRef={jumpRef}
-              />
+              {live ? (
+                <LiveMap onOpenProject={(id) => tabs.open(`project:${id}`)} />
+              ) : (
+                <CanvasMap
+                  spacious
+                  onOpenProject={(id) => tabs.open(`project:${id}`)}
+                  extra={
+                    <>
+                      <button
+                        className="nx-space"
+                        data-testid="space-name"
+                        title="The workflows of this space"
+                        style={{ position: "absolute", right: 22, top: 14, zIndex: 5 }}
+                        onClick={() => tabs.open("library:northwind")}
+                      >
+                        Northwind · Workflows
+                      </button>{" "}
+                    </>
+                  }
+                  showNeeds={false}
+                  agentCards={L.agentCards}
+                  renderSheet={(a) => <NextSheet {...a} />}
+                  jumpRef={jumpRef}
+                />
+              )}
             </div>
             {tab === "inbox" && (
               <div className="nx-pane" data-testid="pane-inbox">
@@ -341,12 +376,17 @@ export default function NextApp() {
                 <AgentChat id={tab.slice(5)} onOpenAsk={openAsk} />
               </div>
             )}
-            {tab.startsWith("project:") && HAS_PROJECT.has(tab.slice(8)) && (
+            {tab.startsWith("project:") && live && (
+              <div className="nx-pane" data-testid="pane-project">
+                <LiveProject pid={tab.slice(8)} />
+              </div>
+            )}
+            {tab.startsWith("project:") && !live && HAS_PROJECT.has(tab.slice(8)) && (
               <div className="nx-pane" data-testid="pane-project">
                 <ProjectHub key={tab} pid={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
-            {tab.startsWith("project:") && !HAS_PROJECT.has(tab.slice(8)) && (
+            {tab.startsWith("project:") && !live && !HAS_PROJECT.has(tab.slice(8)) && (
               <div className="nx-pane" data-testid="pane-project-region">
                 <RegionProject id={tab.slice(8)} onOpenAsk={openAsk} />
               </div>

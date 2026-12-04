@@ -1,3 +1,5 @@
+import { bridge } from "./api/bridge";
+import { decideInMast } from "./api/contract";
 import { store } from "./world";
 
 /** Mast Next is read-only in v1: a decision is made in Mast itself. This builds the deep link for an ask. */
@@ -11,6 +13,12 @@ export function chatIdForAsk(askId: string): string | undefined {
   return w.agents[0]?.id;
 }
 export const mastLink = (askId: string) => {
+  const { snapshot } = bridge.get();
+  const d = snapshot.decisions.find((x) => x.id === askId);
+  if (d) {
+    const link = decideInMast(d.chatId, snapshot.items.find((i) => i.id === d.itemId)?.itemUrl ?? null);
+    if (link) return link;
+  }
   const chat = chatIdForAsk(askId);
   return chat ? `mast://open/chat/${chat}` : `mast://open/item/${askId}`;
 };
