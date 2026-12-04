@@ -75,25 +75,36 @@ pub fn validate_resolve(mutation:&WorkOutlineMutation) -> Result<(),String> {
     Ok(())
 }
 
-pub struct WritePolicy { directory: Option<PathBuf>, read_only: bool, confirmations:HashMap<String,(String,Instant)> }
+pub struct WritePolicy { directory: Option<PathBuf>, read_only: bool, observed:Option<String>, confirmations:HashMap<String,(String,Instant)> }
 
 impl WritePolicy {
     /// Missing, unreadable, or invalid settings always leave writes disabled.
     pub fn load(directory: PathBuf) -> Self {
-        let read_only = match fs::read_to_string(directory.join("write-policy.json")) {
-            Ok(text) => serde_json::from_str::<serde_json::Value>(&text).ok()
+        let observed = fs::read_to_string(directory.join("write-policy.json")).ok();
+        let read_only = match observed.as_ref() {
+            Some(text) => serde_json::from_str::<serde_json::Value>(text).ok()
                 .and_then(|value|value.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true),
-            Err(_) => true,
+            None => true,
         };
-        Self {directory:Some(directory),read_only,confirmations:HashMap::new()}
+        Self {directory:Some(directory),read_only,observed,confirmations:HashMap::new()}
     }
     /// Tests and unconfigured hosts stay read-only and cannot enable writes.
-    pub fn disabled() -> Self { Self {directory:None,read_only:true,confirmations:HashMap::new()} }
-    pub fn read_only(&self) -> bool {self.read_only}
-    pub fn require_writable(&self) -> Result<(), &'static str> {
+    pub fn disabled() -> Self { Self {directory:None,read_only:true,observed:None,confirmations:HashMap::new()} }
+    fn refresh(&mut self) {
+        let observed=self.directory.as_ref().and_then(|directory|fs::read_to_string(directory.join("write-policy.json")).ok());
+        if observed != self.observed {
+            self.read_only=observed.as_ref().and_then(|text|serde_json::from_str::<serde_json::Value>(text).ok()).and_then(|v|v.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true);
+            self.observed=observed;
+            self.confirmations.clear();
+        }
+    }
+    pub fn read_only(&mut self) -> bool {self.refresh();self.read_only}
+    pub fn require_writable(&mut self) -> Result<(), &'static str> {
+        self.refresh();
         if self.read_only {Err("Mast Next is read-only.")} else {Ok(())}
     }
     pub fn set_read_only(&mut self, value: bool) -> io::Result<()> {
+        self.refresh();
         if value == self.read_only {return Ok(())}
         let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
         fs::create_dir_all(directory)?;
@@ -101,10 +112,13 @@ impl WritePolicy {
         let temporary = directory.join("write-policy.pending");
         let target = directory.join("write-policy.json");
         let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
-        serde_json::to_writer(&mut file,&json!({"readOnly":value}))?;
+        let version=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos().to_string();
+        let text=serde_json::to_string(&json!({"readOnly":value,"version":version}))?;
+        file.write_all(text.as_bytes())?;
         file.sync_all()?;
         fs::rename(temporary,target)?;
         self.read_only=value;
+        self.observed=Some(text);
         self.confirmations.clear();
         Ok(())
     }
@@ -201,5 +215,14 @@ mod tests {
         assert!(!policy.confirm("r","second",true));
         assert!(policy.confirm("r","second",true));
         assert!(!policy.confirm("r","second",true));
+    }
+    #[test]
+    fn switch_changes_in_another_process_invalidate_confirmation() {
+        let dir=tempfile::tempdir().unwrap();let mut first=WritePolicy::load(dir.path().into());let mut second=WritePolicy::load(dir.path().into());
+        first.set_read_only(false).unwrap();assert!(second.require_writable().is_ok());
+        assert!(!second.confirm("r","op",true));
+        first.set_read_only(true).unwrap();assert!(second.require_writable().is_err());
+        first.set_read_only(false).unwrap();assert!(second.require_writable().is_ok());
+        assert!(!second.confirm("r","op",true));
     }
 }

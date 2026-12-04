@@ -177,12 +177,13 @@ impl Bridge {
             // An older engine may ignore messageId. Persist the uncertain state before
             // sending so a lost acknowledgement cannot cause a duplicate reply.
             if busy {policy.audit(&serde_json::json!({"event":"queueSending","operationId":operation,"requestId":decision_id})).map_err(|e|e.to_string())?;}
+            policy.require_writable().map_err(str::to_owned)?;
             let mut result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;
             if busy {
                 let expected=mast_proto::derive_id(&operation,"message");
                 if result.get("id").and_then(Value::as_str)!=Some(expected.as_str()) {return Err("Reply queue did not confirm the message ID.".into())}
             } else {
-                for _ in 0..6 {if result["state"]!="queued" {break} tokio::time::sleep(std::time::Duration::from_millis(500)).await;result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;}
+                for _ in 0..6 {if result["state"]!="queued" {break} tokio::time::sleep(std::time::Duration::from_millis(500)).await;policy.require_writable().map_err(str::to_owned)?;result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;}
                 if result["state"]=="rejected" {return Err("The chat rejected the reply.".into())}
                 if !matches!(result["state"].as_str(),Some("queued"|"started")) {return Err("The chat did not confirm the reply.".into())}
             }
@@ -191,6 +192,7 @@ impl Bridge {
             if !latest.is_unresolved() || actions::request_revision(&latest).map_err(|e|e.to_string())? != revision {return Err("Reply was sent, but the request changed; it was not resolved.".into())}
         }
         let params=serde_json::to_value(&intent.mutation).map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
         client.call(actions::write_method(actions::WriteOperation::ResolveRequest,false),params).await.map_err(|e|format!("Reply may have been sent, but the request could not be resolved: {e}"))?;
         policy.audit(&serde_json::json!({"event":"decisionResolved","source":"mast-next","operationId":operation,"requestId":decision_id})).map_err(|e|format!("Resolution succeeded but audit failed: {e}"))?;
         Ok(serde_json::json!({"status":"resolved"}))
