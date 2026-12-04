@@ -265,9 +265,9 @@ mod write_tests {
     use mast_rpc::{RpcReply,RpcService};
     use std::sync::{Arc,Mutex,atomic::{AtomicUsize,Ordering}};
 
-    struct Engine { view:Mutex<Value>, writes:AtomicUsize, mode:&'static str }
+    struct Engine { view:Mutex<Value>, writes:AtomicUsize, messages:Mutex<Vec<Value>>, mode:&'static str }
     impl Engine {
-        fn new(mode:&'static str)->Self {Self {view:Mutex::new(json!({"id":"artifact","spaceId":"space","title":"Example","chatId":"chat","currentRevision":1})),writes:AtomicUsize::new(0),mode}}
+        fn new(mode:&'static str)->Self {Self {view:Mutex::new(json!({"id":"artifact","spaceId":"space","title":"Example","chatId":"chat","currentRevision":1})),writes:AtomicUsize::new(0),messages:Mutex::new(vec![]),mode}}
         fn land(&self,method:&str,params:&Value) {
             let mut view=self.view.lock().unwrap();
             match method {
@@ -288,12 +288,14 @@ mod write_tests {
                 methods::WATCH_ARTIFACTS if self.mode=="watchfail" && self.writes.load(Ordering::SeqCst)>0 => Err(RpcError::Failed("watch unavailable".into())),
                 methods::WATCH_ARTIFACTS => Ok(RpcReply::Stream(futures::stream::iter(vec![json!({"spaceId":"space","artifacts":[self.view.lock().unwrap().clone()]})]).boxed())),
                 methods::WATCH_SPACES|methods::WATCH_CHATS|methods::WATCH_SESSIONS|methods::WATCH_DEVICES => Ok(RpcReply::Stream(futures::stream::pending().boxed())),
+                methods::ENGINE_INFO if self.mode=="notify" => Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":["message-queue-v1"]}))),
+                methods::QUEUE_MESSAGE if self.mode=="notify" => {let id=params["messageId"].clone();self.messages.lock().unwrap().push(params);Ok(RpcReply::Value(json!({"id":id})))},
                 methods::ARTIFACT_DRIFT => Ok(RpcReply::Value(json!({"artifactId":"artifact","commitsSince":if self.mode=="drift" {1} else {0},"since":0}))),
                 methods::ARTIFACT_ANSWER_QUESTIONS|methods::ARTIFACT_ANSWER_QUESTION|methods::ARTIFACT_SUBMIT_SHEET_DECISIONS|methods::ARTIFACT_PICK_OPTION|methods::ARTIFACT_ADD_COMMENT|methods::ARTIFACT_RESOLVE_COMMENT => {
                     let count=self.writes.fetch_add(1,Ordering::SeqCst);
-                    if self.mode=="landed" || (matches!(self.mode,"retry"|"retry_landed") && count>0) {self.land(method,&params)}
+                    if matches!(self.mode,"landed"|"notify") || (matches!(self.mode,"retry"|"retry_landed") && count>0) {self.land(method,&params)}
                     if self.mode=="stale" {self.view.lock().unwrap()["currentRevision"]=json!(2)}
-                    if self.mode=="retry" && count>0 {Ok(RpcReply::Value(json!({})))} else {Err(RpcError::Failed("test transport failure".into()))}
+                    if self.mode=="notify" || (self.mode=="retry" && count>0) {Ok(RpcReply::Value(json!({})))} else {Err(RpcError::Failed("test transport failure".into()))}
                 },
                 _=>Err(RpcError::UnknownMethod(method.into()))
             }
@@ -341,6 +343,17 @@ mod write_tests {
             let result=bridge.artifact_action(action(mutation)).await.unwrap_err();
             assert_eq!(result["code"],"unknown");assert_eq!(engine.writes.load(Ordering::SeqCst),1);
         }
+    }
+    #[tokio::test]
+    async fn confirmed_answer_notifies_owner_with_stable_message_id() {
+        let engine=Arc::new(Engine::new("notify"));let dir=tempfile::tempdir().unwrap();let bridge=bridge(engine.clone(),dir.path()).await;
+        let session:mast_proto::Session=serde_json::from_value(json!({"chatId":"chat","deviceId":"device","status":"working","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        bridge.state.write().await.sessions=vec![session];
+        let request=action(batch());let result=bridge.artifact_action(request.clone()).await.unwrap();
+        assert_eq!(result["notified"],true);
+        let messages=engine.messages.lock().unwrap();assert_eq!(messages.len(),1);
+        assert_eq!(messages[0]["chatId"],"chat");assert_eq!(messages[0]["text"],"Answers for Example: Q-1: Yes");
+        assert_eq!(messages[0]["messageId"],mast_proto::derive_id(&format!("{}:{}:{}:{}",request.artifact_id,methods::ARTIFACT_ANSWER_QUESTIONS,request.revision,serde_json::to_string(&request.mutation).unwrap()),"artifact-notification"));
     }
     #[tokio::test]
     async fn drift_change_refuses_single_answer_and_pick() {
