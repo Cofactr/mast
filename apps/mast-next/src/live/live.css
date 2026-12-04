@@ -724,3 +724,10 @@ button.mn-live-card:hover {
   outline-offset: -3px;
   border-radius: 8px;
 }
+.mn-live-card p {
+  margin: 0;
+  font: 12.5px var(--font);
+}
+.mn-oldest {
+  color: var(--mn-ink-2);
+}

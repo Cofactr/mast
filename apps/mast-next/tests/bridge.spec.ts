@@ -369,4 +369,15 @@ test.describe("contract only", () => {
     await done.click();
     await expect(done).toHaveText("Hide done");
   });
+
+  test("Map cards say what is waiting where, when it was last active, and how old the oldest decision is", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await expect(page.getByTestId("state-depot")).toHaveText(/^\d+ decisions?( · \d+ agents? working)?$/);
+    await expect(page.getByTestId("active-depot")).toHaveText(/^Active (now|\d+ [mhd] ago)$/);
+    await expect(page.getByTestId("where-depot")).toHaveText(/^.+: \d+ decisions?( · .+ done)?$/);
+    await expect(page.getByTestId("where-depot")).toContainText("Planning done");
+    await expect(page.getByTestId("oldest-depot")).toHaveText(/^Oldest decision: 3 d$/);
+    // a project with nothing older than a day does not mention it
+    await expect(page.getByTestId("oldest-i:reviews")).toHaveCount(0);
+  });
 });
