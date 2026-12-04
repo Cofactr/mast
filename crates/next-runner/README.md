@@ -21,6 +21,22 @@ Open loops require a human node on every cycle; capped loops route to `onCap`.
 Gate deadlines and timeout resolutions are stored and race human answers
 through a single store transaction.
 
+## Review evidence contract
+
+For a review requesting `diff`, the runner reads the committed changes with
+`git diff <checkout-base>...HEAD` from the ticket's persisted checkout directory.
+The checkout base is the commit captured when the ticket checkout is created.
+The diff does not include uncommitted or untracked files. The resulting evidence
+contains the full diff as content and typed file and line details.
+
+An agent reviewer is prompted to return JSON such as
+`{"outcome":"approved","findings":[{"file":"src/example.rs","line":12,"severity":"high","text":"Explain the issue"}]}`.
+The runner maps each finding to typed findings evidence. Severity is retained in
+the finding text when present. If the output is not structured findings JSON,
+the complete result is kept as a plain-text finding. Human reviewers receive
+the diff without agent findings. The review, evidence and human Ask are stored
+together; the review round and reviewer identify the decision being requested.
+
 The fixture-scale test is ignored by default and runs with:
 
 ```sh
