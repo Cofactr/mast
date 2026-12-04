@@ -27,10 +27,16 @@ export interface WorkflowProblem {
   node: string | null;
   message: string;
 }
+export interface WorkOutlineActor {
+  kind: "user" | "agent" | "system";
+  deviceId: string;
+  chatId?: string;
+  messageId?: string;
+}
 export interface WorkflowStep {
   nodeId: string;
   updatedAt: number;
-  setBy: string;
+  setBy: WorkOutlineActor;
 }
 export interface ExternalReference {
   kind: string;

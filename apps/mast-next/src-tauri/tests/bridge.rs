@@ -410,12 +410,12 @@ impl RpcService for WorkflowEngine {
         if method==methods::WATCH_WORK_OUTLINE {
             let mut first=serde_json::to_value(outline()).unwrap();
             first["items"].as_array_mut().unwrap().push(json!({"id":"project-b","spaceId":"space-a","title":"Other","isProject":true,"workflowStep":null}));
-            first["workflowDefinitions"]=json!([{ "id":"flow", "spaceId":"space-a", "name":"Release", "version":1, "definition":{}, "layout":{"positions":{}}, "updatedAt":1, "createdBy":"actor" }]);
+            first["workflowDefinitions"]=json!([{ "id":"flow", "spaceId":"space-a", "name":"Release", "version":1, "definition":{}, "layout":{"positions":{}}, "updatedAt":1, "createdBy":{"kind":"user","deviceId":"device"} }]);
             first["items"][0]["workflow"]=json!({"definitionId":"flow","version":1,"overrides":{"title":"Custom"}});
             first["items"][0]["effectiveWorkflowDefinition"]=json!({"title":"Custom"});
             first["items"][0]["workflowValidationProblems"]=json!([{"code":"missing","node":null,"message":"Missing step"}]);
-            first["items"][1]["workflowStep"]=json!({"nodeId":"review","updatedAt":123,"setBy":"actor"});
-            let mut next=first.clone(); next["workflowDefinitions"].as_array_mut().unwrap().push(json!({"id":"flow","spaceId":"space-a","name":"Release","version":2,"definition":{},"updatedAt":2,"createdBy":"actor"}));
+            first["items"][1]["workflowStep"]=json!({"nodeId":"review","updatedAt":123,"setBy":{"kind":"agent","deviceId":"device","chatId":"chat","messageId":"message"}});
+            let mut next=first.clone(); next["workflowDefinitions"].as_array_mut().unwrap().push(json!({"id":"flow","spaceId":"space-a","name":"Release","version":2,"definition":{},"updatedAt":2,"createdBy":{"kind":"user","deviceId":"device"}}));
             let stream=futures::stream::iter(vec![first]).chain(futures::stream::once(async move {tokio::time::sleep(std::time::Duration::from_millis(100)).await;next})).chain(futures::stream::pending());
             return Ok(RpcReply::Stream(stream.boxed()));
         }
@@ -434,7 +434,8 @@ async fn workflow_frames_map_and_version_bumps_emit_project_patches() {
             assert_eq!(w["name"],"Release"); assert_eq!(w["definitionId"],"flow"); assert_eq!(w["version"],1);
             assert_eq!(w["hasOverrides"],true); assert_eq!(w["definition"]["title"],"Custom");
             assert_eq!(w["problems"][0]["code"],"missing"); assert!(w["layout"].is_object());
-            assert_eq!(s["items"][1]["workflowStep"]["nodeId"],"review");
+            assert_eq!(s["items"][1]["workflowStep"],json!({"nodeId":"review","updatedAt":123,"setBy":{"kind":"agent","deviceId":"device","chatId":"chat","messageId":"message"}}));
+            assert_eq!(w["problems"][0],json!({"code":"missing","node":null,"message":"Missing step"}));
             assert!(s["projects"][1].get("workflow").is_none());
             assert!(s["items"][2]["workflowStep"].is_null());
             if w["latestVersion"]==2 {

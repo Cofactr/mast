@@ -16,7 +16,7 @@ pub struct Project { pub id:String, pub space_id:String, pub name:String, #[serd
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectWorkflow { pub name:String, pub definition_id:String, pub version:u64, pub latest_version:u64, pub has_overrides:bool, pub definition:Value, pub problems:Vec<WorkflowProblem>, #[serde(default, skip_serializing_if = "Option::is_none")] pub layout:Option<Value> }
 record!(WorkflowProblem { code:String, node:Option<String>, message:String });
-record!(WorkflowStep { node_id:String, updated_at:i64, set_by:String });
+record!(WorkflowStep { node_id:String, updated_at:i64, set_by:mast_proto::WorkOutlineActor });
 fn present_value<'de, D: serde::Deserializer<'de>>(d:D) -> Result<Option<Value>, D::Error> { Value::deserialize(d).map(Some) }
 record!(ExternalReference { kind:String, url:String, label:Option<String> });
 #[derive(Debug, Clone, Serialize, Deserialize)]

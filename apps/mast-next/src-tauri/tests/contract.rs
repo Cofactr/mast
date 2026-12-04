@@ -18,7 +18,8 @@ fn serialized_records_match_typescript_fields() {
     check::<contract::Project>("Project",json!({"id":"p","spaceId":"s","name":"Project","workflow":{"name":"Flow","definitionId":"flow","version":1,"latestVersion":2,"hasOverrides":false,"definition":{},"problems":[],"layout":{}}}));
     check::<contract::ProjectWorkflow>("ProjectWorkflow",json!({"name":"Flow","definitionId":"flow","version":1,"latestVersion":2,"hasOverrides":false,"definition":{},"problems":[],"layout":{}}));
     check::<contract::WorkflowProblem>("WorkflowProblem",json!({"code":"missing","node":null,"message":"Missing"}));
-    check::<contract::WorkflowStep>("WorkflowStep",json!({"nodeId":"review","updatedAt":1,"setBy":"actor"}));
+    check::<mast_proto::WorkOutlineActor>("WorkOutlineActor",json!({"kind":"agent","deviceId":"device","chatId":"chat","messageId":"message"}));
+    check::<contract::WorkflowStep>("WorkflowStep",json!({"nodeId":"review","updatedAt":1,"setBy":{"kind":"agent","deviceId":"device","chatId":"chat","messageId":"message"}}));
     check::<contract::ExternalReference>("ExternalReference",json!({"kind":"pr","url":"https://example.com","label":null}));
     check::<contract::Item>("Item",json!({"id":"i","spaceId":"s","projectId":null,"parentId":null,"depth":0,"isProject":false,"completedAt":null,"createdAt":1,"title":"Item","status":"active","statusLabel":"In progress","externalReferences":[],"chatIds":[],"itemUrl":null,"itemRef":null,"workflowStep":null}));
     check::<contract::DecisionLink>("DecisionLink",json!({"label":"Evidence","target":{"type":"artifact","id":"a"}}));
