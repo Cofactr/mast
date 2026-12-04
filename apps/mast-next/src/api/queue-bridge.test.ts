@@ -49,6 +49,30 @@ test("queue entries, their gates and refused sends read as the views draw them",
   assert.equal(a.rows[1].holdForTurnEnd, true);
   assert.deepEqual(a.rejected, [{ id: "k1", issuedAt: 3, message: "Needs a fresh session" }]);
 });
+test("move, remove, send now and steer are queue mutations with one operation id until done; an unapplied change says the queue changed", async () => {
+  const sent: { action: string; toIndex: number | null; operationId: string }[] = [];
+  let remove = 0;
+  const q = queueFromBridge({
+    watchQueue: () => () => {},
+    mutateQueue: async (i) => {
+      sent.push({ action: i.action, toIndex: i.toIndex, operationId: i.operationId });
+      if (i.action === "remove") return { status: ++remove === 1 ? "confirmationRequired" : "done", applied: true };
+      if (i.action === "move") return { status: "done", applied: false };
+      return { status: i.action === "sendNow" ? "confirmationRequired" : "done", applied: true };
+    },
+  });
+  assert.equal(q.canWrite, true);
+  assert.equal(q.canEdit, false);
+  assert.deepEqual(await q.remove("c", "m"), { status: "confirmationRequired" });
+  assert.deepEqual(await q.remove("c", "m"), { status: "done" });
+  assert.equal(sent[0].operationId, sent[1].operationId);
+  assert.deepEqual(await q.sendNow("c", "m"), { status: "confirmationRequired" });
+  await assert.rejects(q.move("c", "m", 2), /queue changed/);
+  assert.equal(sent.find((x) => x.action === "move")?.toIndex, 2);
+  await q.steer("c", "m");
+  assert.equal(sent[sent.length - 1].action, "steerNow");
+  await assert.rejects(q.beginEdit("c", "m"), /Not available in Mast Next yet/);
+});
 test("the queue reads through the bridge and says it is not available for changes", async () => {
   const seen: unknown[] = [];
   const q = queueFromBridge({ watchQueue: (_c, cb) => (setTimeout(() => cb({ chatId: "c", items: [], rejectedSends: [] }), 0), () => {}) });
