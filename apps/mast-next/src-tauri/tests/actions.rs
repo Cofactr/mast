@@ -29,6 +29,7 @@ impl RpcService for FakeEngine {
             methods::WATCH_SESSIONS=>if self.errored {json!([{"chatId":"c","deviceId":"device","status":"errored","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
             methods::WATCH_DOC_MESSAGES=>if self.errored {json!({"reset":[{"id":"failure-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"error","id":"part-a","message":"API overloaded"}]}]})} else {json!({"reset":[{"id":"entry-a","role":"assistant","createdAt":1,"deviceId":"device","parts":[{"kind":"input","id":"part-a","requestId":"request-a","questions":[{"id":"question-a","header":"Choice","question":"Proceed?","options":["Yes","No"]}],"resolved":false}]}]})},
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
+            methods::WATCH_QUEUE=>{self.writes.lock().unwrap().push((method.into(),params));json!({"items":[{"id":"queue-a","text":"Next","issuedBy":"device","issuedAt":1}],"rejectedSends":[]})},
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.pause_reply.load(Ordering::SeqCst){self.reply_started.notify_one();self.reply_release.notified().await;}return Ok(RpcReply::Value(json!({"state":"started"})))},
             methods::QUEUE_MESSAGE=>{let id=params["messageId"].clone();self.writes.lock().unwrap().push((method.into(),params));if self.fail_queue.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated lost acknowledgement".into()))}return Ok(RpcReply::Value(json!({"id":id})))},
             methods::QUEUE_COMMAND=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"commandId":"message-a"})))},
@@ -154,6 +155,13 @@ async fn interrupted_run_actions_match_gpui() {
     assert_eq!(bridge.interrupted_run_action("c",false).await.unwrap(),json!({}));
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::RESUME_INTERRUPTED_RUN.into(),json!({"chatId":"c"})),(methods::DISMISS_INTERRUPTED_RUN.into(),json!({"chatId":"c"}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("interruptedRunResult"));
+}
+#[tokio::test]
+async fn queue_watch_uses_gpui_params_and_remains_available_read_only() {
+    let (_dir,engine,bridge)=setup(false).await;let mut stream=bridge.watch_queue("c".into());
+    let value=tokio::time::timeout(std::time::Duration::from_secs(2),stream.next()).await.unwrap().unwrap();
+    assert_eq!(value,json!({"chatId":"c","items":[{"id":"queue-a","text":"Next","issuedBy":"device","issuedAt":1}],"rejectedSends":[]}));
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::WATCH_QUEUE.into(),json!({"chatId":"c"}))]);
 }
 #[tokio::test]
 async fn start_chat_matches_gpui_and_keeps_operation_id() {

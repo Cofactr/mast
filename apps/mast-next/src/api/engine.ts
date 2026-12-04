@@ -1,6 +1,6 @@
 import type { WorkspaceSearchRequest, WorkspaceSearchEvent } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, QueueSnapshot, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -93,6 +93,27 @@ function watchWorkspaceSearch(request: WorkspaceSearchRequest, onEvent: (event: 
   return () => { stopped = true; window.clearTimeout(timer); controller.abort(); unlisten?.(); if (watchId !== undefined) void tauri()?.core.invoke("stop_transcript", { watchId }); };
 }
 export const engineApi = {
+  watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void {
+    const native = tauri();
+    if (native) {
+      let disposed = false; let watchId: number | undefined; let unlisten: (() => void) | undefined;
+      const pending: { watchId: number; queue: QueueSnapshot }[] = [];
+      void native.event.listen<{ watchId: number; queue: QueueSnapshot }>("mast-queue", event => {
+        if (watchId === undefined) pending.push(event.payload);
+        else if (!disposed && event.payload.watchId === watchId) callback(event.payload.queue);
+      }).then(async stop => {
+        if (disposed) { stop(); return; }
+        unlisten = stop; watchId = await native.core.invoke<number>("watch_queue", { chatId });
+        if (disposed) { await native.core.invoke("stop_transcript", { watchId }); return; }
+        for (const item of pending) if (item.watchId === watchId) callback(item.queue);
+        pending.length = 0;
+      });
+      return () => { disposed = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("stop_transcript", { watchId }); };
+    }
+    const events = new EventSource(`${base}/queue/${encodeURIComponent(chatId)}/events`);
+    events.onmessage = event => callback(JSON.parse(event.data) as QueueSnapshot);
+    return () => events.close();
+  },
   watchWorkspaceSearch,
   interruptedRuns: (): Promise<InterruptedRun[]> => tauri()?.core.invoke("list_interrupted_runs") ?? get("/interrupted-runs"),
   resumeInterruptedRun: async (chatId: string): Promise<ResumeInterruptedRunResult> => {

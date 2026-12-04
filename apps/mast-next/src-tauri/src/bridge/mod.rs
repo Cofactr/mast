@@ -25,6 +25,7 @@ pub mod checkouts;
 const ALLOWED_METHODS: &[&str] = &[
     methods::ENGINE_INFO, methods::ENGINE_READY, methods::WATCH_SPACES,
     methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
+    methods::WATCH_QUEUE,
     methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
     methods::LIST_MANAGED_ACCOUNTS,
     methods::LIST_MODELS, methods::LIST_HARNESSES,
@@ -594,6 +595,34 @@ impl Bridge {
                 return Some((result,(stream,messages,chat_id)));
             }
         }).boxed())
+    }
+
+    /// The queue watch receives whole-list frames and backs off after a lost
+    /// stream, like crates/ui/src/state/watch_tasks.rs `spawn_queue_watch`.
+    pub fn watch_queue(self:&Arc<Self>,chat_id:String) -> futures::stream::BoxStream<'static,Value> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all="camelCase")]
+        struct QueueFrame {#[serde(default)] items:Vec<mast_doc::QueuedMessage>,#[serde(default)] rejected_sends:Vec<mast_proto::InstructionRejectedSend>}
+        let bridge=self.clone();
+        stream::unfold((bridge,chat_id,None::<RpcSubscription>,std::time::Duration::from_secs(2)),|(bridge,chat_id,mut subscription,mut delay)| async move {
+            loop {
+                if subscription.is_none() {
+                    let client=bridge.client.read().await.clone();
+                    match subscribe(&client,methods::WATCH_QUEUE,serde_json::json!({"chatId":chat_id})).await {
+                        Ok(stream)=>subscription=Some(stream),
+                        Err(_)=>{tokio::time::sleep(delay).await;delay=(delay*2).min(std::time::Duration::from_secs(30));if let Ok(client)=connect_url(&bridge.engine_url).await {*bridge.client.write().await=client;}continue},
+                    }
+                }
+                match subscription.as_mut().expect("queue subscription").recv().await {
+                    Some(value)=>if let Ok(frame)=serde_json::from_value::<QueueFrame>(value) {
+                        delay=std::time::Duration::from_secs(2);
+                        let result=serde_json::json!({"chatId":chat_id,"items":frame.items,"rejectedSends":frame.rejected_sends});
+                        return Some((result,(bridge,chat_id,subscription,delay)));
+                    },
+                    None=>{subscription=None;tokio::time::sleep(delay).await;delay=(delay*2).min(std::time::Duration::from_secs(30));},
+                }
+            }
+        }).boxed()
     }
 
     pub async fn vitals(&self) -> Value {

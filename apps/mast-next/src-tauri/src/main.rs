@@ -134,6 +134,13 @@ async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, st
     Ok(id)
 }
 #[tauri::command]
+async fn watch_queue<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,chat_id:String) -> Result<u64,String> {
+    let mut stream=state.bridge().await?.watch_queue(chat_id);
+    let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
+    let task=tauri::async_runtime::spawn(async move {while let Some(queue)=stream.next().await {if window.emit("mast-queue",serde_json::json!({"watchId":id,"queue":queue})).is_err(){break}}});
+    state.transcripts.lock().await.insert(id,task);Ok(id)
+}
+#[tauri::command]
 async fn stop_transcript(state: State<'_, BridgeState>, watch_id:u64) -> Result<(),String> {
     if let Some(task) = state.transcripts.lock().await.remove(&watch_id) {task.abort();}
     Ok(())
@@ -170,7 +177,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_workspace_search,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_workspace_search,watch_transcript,watch_queue,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

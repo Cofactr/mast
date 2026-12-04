@@ -163,6 +163,13 @@ export interface InterruptChatResult { status: "confirmationRequired" | "stopped
 export interface RetryErroredTurnResult { retried: boolean }
 export interface InterruptedRun { chatId: string; interruptedAtMs: number; outcome: "resumed" | "exhausted" | "stale" }
 export interface ResumeInterruptedRunResult { resumed: boolean }
+export type QueueDeliveryGate =
+  | { kind: "editing"; leaseId: string; ownerDeviceId: string; ownerInstanceId: string; acquiredAtMs: number; expiresAtMs: number; baseTextHash: string }
+  | { kind: "reviewRequired"; previousLeaseId: string; ownerDeviceId: string; sinceMs: number; baseTextHash: string }
+  | { kind: "instructionContextResetRequired"; harness: HarnessId; revisionId: string; revisionHash: string; previousRevisionId?: string; sinceMs: number };
+export interface QueuedMessage { id: string; text: string; attachments?: string[]; holdForTurnEnd?: boolean; issuedBy: string; issuedAt: number; editedAt?: number; deliveryGate?: QueueDeliveryGate }
+export interface RejectedQueueSend { commandId: string; messageId: string; issuedAt: number; message: string; request: Record<string, unknown>; outcome: { code: "instructionContextResetRequired" | "instructionHostUnsupported" } & Record<string, unknown> }
+export interface QueueSnapshot { chatId: string; items: QueuedMessage[]; rejectedSends: RejectedQueueSend[] }
 export interface UserInputAnswer { questionId: string; labels: string[] }
 export interface RespondToInput { chatId: string; requestId: string; answers: UserInputAnswer[] }
 export interface RespondToInputResult { status: "sent" }
