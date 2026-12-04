@@ -317,7 +317,14 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
   const model = buildMockModel();
   const full = opts.scale ? scaleSnapshot() : mockSnapshot(model, !!opts.bare);
   const many = (x: Snapshot): Snapshot =>
-    opts.long ? { ...x, chats: x.chats.map((c, i) => (i < 30 ? { ...c, status: "waiting", isActive: true } : c)) } : x;
+    opts.long
+      ? {
+          ...x,
+          chats: x.chats.map((c, i) =>
+            i < 12 ? { ...c, status: "waiting", isActive: true } : { ...c, status: "working", isActive: true },
+          ),
+        }
+      : x;
   const snapshot: Snapshot = opts.loading
     ? { ...full, ready: false, loading: ["spaces"], projects: [], items: [], decisions: [] }
     : many(full);

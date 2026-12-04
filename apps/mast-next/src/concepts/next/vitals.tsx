@@ -263,36 +263,48 @@ const cpuMetric = (w: World, cpu: number): Metric => ({
 });
 
 /** One row per agent that is waiting or working: dot, name, one line of state, project. Click opens its chat. Idle agents are a count. */
-function WorkersPopover({ idle }: { idle: number }) {
+function WorkersPopover({ onInbox, onClose }: { onInbox: () => void; onClose: () => void }) {
   const { snapshot } = useBridge();
-  const rows = snapshot.chats
-    .map((c) => {
-      const asks = snapshot.decisions.filter((d) => d.chatId === c.id);
-      const state = asks.length || /wait|need|input/i.test(c.status) ? "waiting" : agentState(c.status) === "working" ? "working" : "idle";
+  const chats = snapshot.chats.map((c) => {
+    const asking = snapshot.decisions.some((d) => d.chatId === c.id);
+    return { c, asking, working: !asking && agentState(c.status) === "working" };
+  });
+  const working = chats
+    .filter((r) => r.working)
+    .map(({ c }) => {
       const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
-      const project = snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "";
-      return { c, state, project, line: asks[0]?.text ?? c.status };
+      return { c, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "", line: item?.title ?? "" };
     })
-    .filter((r) => r.state !== "idle")
-    .sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || (b.c.lastActivityAt ?? 0) - (a.c.lastActivityAt ?? 0));
-  const shown = rows.slice(0, 20);
+    .sort((a, b) => (b.c.lastActivityAt ?? 0) - (a.c.lastActivityAt ?? 0));
+  const waiting = snapshot.decisions.length;
+  const shown = working.slice(0, 20);
   return (
     <div className="vt-card mn-workers" data-testid="workers-popover">
-      {rows.length === 0 && <span className="mut">Nobody is working or waiting.</span>}
-      {shown.map(({ c, state, project, line }) => (
-        <button key={c.id} className="mn-wrow" data-testid={`worker-${c.id}`} data-state={state} onClick={() => tabs.open(`chat:${c.id}`)}>
-          <i className={`mn-wd ${state}`} />
+      {working.length === 0 && <span className="mut">No agents are working.</span>}
+      {shown.map(({ c, project, line }) => (
+        <button
+          key={c.id}
+          className="mn-wrow"
+          data-testid={`worker-${c.id}`}
+          data-state="working"
+          onClick={() => (onClose(), tabs.open(`chat:${c.id}`))}
+        >
+          <i className="mn-wd working" />
           <b>{c.title}</b>
           <span className="mut mn-wline">{line}</span>
           <span className="mut mn-wproj">{project}</span>
         </button>
       ))}
-      {rows.length > shown.length && (
-        <button className="mn-link mn-wmore" data-testid="workers-show-all" onClick={() => tabs.open("map")}>
-          Show all in Map ({rows.length - shown.length} more)
+      {working.length > shown.length && (
+        <button className="mn-link mn-wmore" data-testid="workers-show-all" onClick={() => (onClose(), tabs.open("map"))}>
+          Show all in Map ({working.length - shown.length} more)
         </button>
       )}
-      {idle > 0 && <span className="mut mn-widle">{idle} idle</span>}
+      {waiting > 0 && (
+        <button className="mn-link mn-wmore" data-testid="workers-waiting" onClick={onInbox}>
+          {waiting} {waiting === 1 ? "decision" : "decisions"} waiting
+        </button>
+      )}
     </div>
   );
 }
@@ -315,7 +327,6 @@ export function Vitals() {
     return () => document.removeEventListener("mousedown", d);
   }, [open]);
   useEscapeLayer(() => setOpen(null), open !== null);
-  const { idle } = vitals;
   // one definition of working everywhere: a running chat with no open decision
   const working = snapshot.chats.filter(
     (c) => agentState(c.status) === "working" && !snapshot.decisions.some((d) => d.chatId === c.id),
@@ -350,7 +361,7 @@ export function Vitals() {
         open={open === "agents"}
         onToggle={() => toggle("agents")}
         tone={s.lamp === "error" ? "err" : "idle"}
-        pop={<WorkersPopover idle={idle} />}
+        pop={<WorkersPopover onClose={() => setOpen(null)} onInbox={() => (setOpen(null), tabs.open("inbox"))} />}
       >
         <Dots pattern="equalizer" cols={5} rows={5} h={13} hue={working ? "clover" : "silicon"} live={working > 0} />
         <b data-testid="v-working">{working}</b> agents working · {decisions > 0 && <i className="mn-wdot" />}

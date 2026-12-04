@@ -591,3 +591,21 @@ button.mn-live-card:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* the popover sits above the Inbox panel, right-aligned to its item, and nothing in it is clipped */
+.mn-top {
+  position: relative;
+  z-index: 60;
+}
+.mn .vt-wrap:first-child .vt-pop,
+.mn .vt-wrap .vt-pop {
+  z-index: 70;
+}
+.mn .vt-pop:has(.mn-workers) {
+  left: auto;
+  right: 0;
+  width: auto;
+}
+.mn-workers {
+  min-width: 520px;
+  max-width: min(720px, calc(100vw - 48px));
+}

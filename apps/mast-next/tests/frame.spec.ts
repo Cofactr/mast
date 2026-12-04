@@ -78,19 +78,33 @@ test.describe("frame, tabs and vitals", () => {
     await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
   });
 
-  test("the top bar counts decisions waiting on you and agents working; the workers popover lists rows that open chats", async ({
+  test("the top bar counts decisions and agents working; the popover lists the working agents, links to the decisions, and sits above the panel", async ({
     page,
   }) => {
     await open(page);
     await expect(page.getByTestId("v-waiting")).toHaveText(await page.getByTestId("panel-badge").innerText());
     await expect(page.getByTestId("vital-agents")).not.toContainText("idle");
+    const working = Number(await page.getByTestId("v-working").innerText());
     await page.getByTestId("vital-agents").click();
-    const rows = page.getByTestId("workers-popover").locator(".mn-wrow");
-    expect(await rows.count()).toBeGreaterThan(3);
+    const pop = page.getByTestId("workers-popover");
+    const rows = pop.locator(".mn-wrow");
+    await expect(rows).toHaveCount(working);
     expect((await rows.first().boundingBox())!.height).toBeLessThanOrEqual(30);
-    await expect(rows.first()).toHaveAttribute("data-state", "waiting");
+    // nothing is clipped, and the Inbox panel does not cover it
+    const box = (await pop.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1725);
+    const covered = await page.evaluate(
+      ([x, y]) => !!document.elementFromPoint(x, y)?.closest("[data-testid=workers-popover]"),
+      [box.x + box.width - 20, box.y + 20],
+    );
+    expect(covered).toBe(true);
+    await expect(pop.getByTestId("workers-waiting")).toContainText(/\d+ decisions? waiting/);
     await rows.first().click();
     await expect(page.locator("[data-testid^=chat-][data-chat], [data-testid=coord-chat]").first()).toBeVisible();
+    await page.getByTestId("vital-agents").click();
+    await page.getByTestId("workers-waiting").click();
+    await expect(page.getByRole("tab", { name: /^Inbox/ })).toHaveAttribute("aria-selected", "true");
   });
 
   test("⌘K groups Waiting, Recent and Everything else; chat rows have a dot, project and age and no prefix", async ({ page }) => {
