@@ -13,7 +13,7 @@ fn seed(path:&std::path::Path) {
     let mut store=mast_next_core::Store::open(path).unwrap();
     let definition=serde_json::from_value(json!({"version":1,"name":"sample","title":"Sample","trigger":{"kind":"manual"},"start":"work","nodes":{"work":{"kind":"end","title":"Work"}},"edges":[]})).unwrap();
     store.create_project("project",Project{id:"project-a".into(),name:"Example".into(),workflow_id:"workflow-a".into()},Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
-    store.raise_ask("ask",Ask{id:"ask-a".into(),project_id:"project-a".into(),ticket_id:None,run_id:None,node_id:None,kind:"choose".into(),title:"Proceed?".into(),detail:"Choose".into(),options:vec![AskOption{key:"yes".into(),label:"Yes".into(),danger:false,primary:true}],resolution:None}).unwrap();
+    store.raise_ask("ask",Ask{id:"ask-a".into(),project_id:"project-a".into(),ticket_id:None,run_id:None,node_id:None,kind:"choose".into(),title:"Proceed?".into(),detail:"Choose".into(),options:vec![AskOption{key:"yes".into(),label:"Yes".into(),danger:false,primary:true},AskOption{key:"stop".into(),label:"Stop".into(),danger:true,primary:false}],resolution:None}).unwrap();
 }
 #[tokio::test]
 async fn snapshots_and_guarded_commands_use_the_independent_store() {
@@ -46,4 +46,33 @@ fn real_fixture_populates_empty_store_without_overwriting_existing_data() {
     drop(store);
     mast_next_shell::next_bridge::seed_fixture(directory.path()).unwrap();
     assert_eq!(mast_next_core::Store::open(directory.path()).unwrap().global_snapshot().unwrap().revision,snapshot.revision);
+}
+
+#[tokio::test]
+async fn every_write_command_obeys_the_guard() {
+    let directory=tempfile::tempdir().unwrap();seed(directory.path());
+    let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(directory.path(),runtime.clone()).unwrap();
+    let run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Run","state":"queued","currentNode":null})).unwrap();
+    let commands=vec![
+        Command::AnswerAsk(AnswerAsk{ask_id:"ask-a".into(),operation_id:"answer-a".into(),resolution:AskResolution{key:"yes".into(),label:"Yes".into(),by:"user".into()}}),
+        Command::StartRun(mast_next_shell::next_bridge::StartRun{run,operation_id:"run-a".into()}),
+        Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()}),
+        Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()}),
+    ];
+    for command in commands.clone(){assert_eq!(bridge.execute(command).await.unwrap_err().code,"readOnly");}
+    assert!(runtime.calls.lock().unwrap().is_empty());
+    assert!(bridge.project("project-a").unwrap().runs.is_empty());
+    bridge.set_read_only(false).await.unwrap();
+    bridge.execute(commands[1].clone()).await.unwrap();
+    assert_eq!(bridge.project("project-a").unwrap().runs.len(),1);
+    assert!(serde_json::from_value::<Command>(json!({"type":"arbitraryRpc","input":{"method":"danger"}})).is_err());
+}
+
+#[tokio::test]
+async fn dangerous_ask_option_requires_the_same_intent_twice() {
+    let dir=tempfile::tempdir().unwrap();seed(dir.path());let bridge=NextBridge::open(dir.path(),Arc::new(FakeRuntime::default())).unwrap();bridge.set_read_only(false).await.unwrap();
+    let answer=||Command::AnswerAsk(AnswerAsk{ask_id:"ask-a".into(),operation_id:"answer-danger".into(),resolution:AskResolution{key:"stop".into(),label:"Stop".into(),by:"user".into()}});
+    assert_eq!(bridge.execute(answer()).await.unwrap()["status"],"confirmationRequired");
+    assert!(bridge.project("project-a").unwrap().asks[0].resolution.is_none());
+    assert_eq!(bridge.execute(answer()).await.unwrap()["status"],"done");
 }

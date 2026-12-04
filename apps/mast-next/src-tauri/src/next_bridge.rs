@@ -60,6 +60,14 @@ impl NextBridge {
         let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
+        if let Command::AnswerAsk(v)=&command {
+            let snapshot=self.global().map_err(failed)?;
+            if let Some(ask)=snapshot.inbox.groups.iter().flat_map(|group|group.asks.iter()).find(|ask|ask.id==v.ask_id) {
+                let option=ask.options.iter().find(|option|option.key==v.resolution.key && option.label==v.resolution.label).ok_or_else(||failed("Resolution is not an ask option."))?;
+                let intent=format!("{}:{}:{}",op,v.resolution.key,v.resolution.label);
+                if !policy.confirm(&v.ask_id,&intent,option.danger) {return Ok(json!({"status":"confirmationRequired"}))}
+            }
+        }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
@@ -76,8 +84,13 @@ impl NextBridge {
 struct Fixture {version:u32,projects:Vec<mast_next_core::Project>,tickets:Vec<mast_next_core::Ticket>,dependencies:Vec<mast_next_core::TicketDependency>,asks:Vec<mast_next_core::Ask>}
 /// Seed only a dedicated empty dev store. The fixture is scrubbed and contains no runtime history.
 pub fn seed_fixture(directory:impl AsRef<Path>)->Result<(),String> {
+    let directory=directory.as_ref();
     let mut store=Store::open(directory).map_err(|e|e.to_string())?;
-    if !store.global_snapshot().map_err(|e|e.to_string())?.map.projects.is_empty() {return Ok(())}
+    let marker=directory.join("fixture-seeding");
+    if !marker.exists() {
+        if !store.global_snapshot().map_err(|e|e.to_string())?.map.projects.is_empty() {return Ok(())}
+        std::fs::write(&marker,b"T6 fixture v1").map_err(|e|e.to_string())?;
+    }
     let fixture:Fixture=serde_json::from_str(include_str!("../../../../crates/next-core/tests/fixtures/real/fixture.json")).map_err(|e|format!("Invalid fixture: {e}"))?;
     if fixture.version!=1 {return Err("Unsupported fixture version".into())}
     let definition=json!({"version":1,"name":"sample","title":"Sample workflow","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]});
@@ -89,6 +102,7 @@ pub fn seed_fixture(directory:impl AsRef<Path>)->Result<(),String> {
     for ticket in fixture.tickets {store.add_ticket(&format!("fixture-ticket-{}",ticket.id),ticket,vec![]).map_err(|e|e.to_string())?;}
     for (index,dependency) in fixture.dependencies.into_iter().enumerate() {store.add_dependency(&format!("fixture-dependency-{index}"),dependency).map_err(|e|e.to_string())?;}
     for mut ask in fixture.asks {let resolution=ask.resolution.take();let id=ask.id.clone();store.raise_ask(&format!("fixture-ask-{id}"),ask).map_err(|e|e.to_string())?;if let Some(resolution)=resolution {store.resolve_ask(&format!("fixture-resolution-{id}"),&id,resolution).map_err(|e|e.to_string())?;}}
+    std::fs::remove_file(marker).map_err(|e|e.to_string())?;
     Ok(())
 }
 

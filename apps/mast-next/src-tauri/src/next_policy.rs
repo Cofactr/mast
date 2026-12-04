@@ -14,8 +14,6 @@ impl WritePolicy {
         };
         Self {directory:Some(directory),read_only,observed,confirmations:HashMap::new()}
     }
-    /// Tests and unconfigured hosts stay read-only and cannot enable writes.
-    pub fn disabled() -> Self { Self {directory:None,read_only:true,observed:None,confirmations:HashMap::new()} }
     fn refresh(&mut self) {
         let observed=self.directory.as_ref().and_then(|directory|fs::read_to_string(directory.join("write-policy.json")).ok());
         if observed != self.observed {
@@ -54,31 +52,6 @@ impl WritePolicy {
         if accepted {self.confirmations.remove(request_id);} else {self.confirmations.insert(request_id.into(),(operation_id.into(),Instant::now()));}
         accepted
     }
-    pub fn has_event(&self, event:&str, operation_id:&str) -> io::Result<bool> {
-        let directory=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
-        let data=match fs::read_to_string(directory.join("actions.jsonl")) {Ok(data)=>data,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(false),Err(e)=>return Err(e)};
-        for line in data.lines() {
-            let value:serde_json::Value=serde_json::from_str(line).map_err(|_|io::Error::other("Invalid audit record"))?;
-            if value["event"]==event && value["operationId"]==operation_id {return Ok(true)}
-        }
-        Ok(false)
-    }
-    pub fn pending_reply(&self, request_id:&str) -> io::Result<Option<String>> {
-        let directory=self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
-        let data=match fs::read_to_string(directory.join("actions.jsonl")) {Ok(data)=>data,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)};
-        let mut pending=None;
-        for line in data.lines() {
-            let value:serde_json::Value=serde_json::from_str(line).map_err(|_|io::Error::other("Invalid audit record"))?;
-            if value["requestId"]!=request_id {continue}
-            let Some(operation)=value["operationId"].as_str() else {continue};
-            match value["event"].as_str() {
-                Some("queueSending"|"replySent")=>pending=Some(operation.to_owned()),
-                Some("decisionResolved") if pending.as_deref()==Some(operation)=>pending=None,
-                _=>{},
-            }
-        }
-        Ok(pending)
-    }
     pub fn audit(&self, entry:&serde_json::Value) -> io::Result<()> {
         let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
         fs::create_dir_all(directory)?;
@@ -93,7 +66,6 @@ impl WritePolicy {
         writeln!(file)?;
         file.sync_all()
     }
-    pub fn directory(&self) -> Option<&Path> {self.directory.as_deref()}
     pub fn lock_directory(directory:&Path) -> io::Result<fs::File> {
         fs::create_dir_all(directory)?;
         let file=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(directory.join("write-policy.lock"))?;

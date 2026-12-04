@@ -20,39 +20,9 @@ pub mod artifacts;
 pub mod search;
 pub mod checkouts;
 
-// EngineReady is the startup barrier. The remaining methods supply read-only
-// snapshot, transcript, PR and account data to the bridge.
-const ALLOWED_METHODS: &[&str] = &[
-    methods::ENGINE_INFO, methods::ENGINE_READY, methods::WATCH_SPACES,
-    methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
-    methods::WATCH_QUEUE, methods::READ_ATTACHMENT_CHUNK,
-    methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
-    methods::LIST_MANAGED_ACCOUNTS,
-    methods::LIST_MODELS, methods::LIST_HARNESSES,
-    methods::VALIDATE_EXECUTION_CONFIGURATION,
-    methods::LIST_INTERRUPTED_RUNS,
-    // Session state is the authoritative live source for agent status.
-    methods::WATCH_SESSIONS,
-    // AuthStatus is a read-only stream used to compute the workspace locator.
-    methods::AUTH_STATUS,
-    // Resolve a chat's available checkouts and ref targets without changing them.
-    methods::LIST_CHAT_DIFF_CHECKOUTS, methods::LIST_CHAT_REF_DIFF_CANDIDATES,
-    methods::WATCH_CHAT_DIFF_TARGETS,
-    // Capture a comparison and retrieve a single file's patch on demand.
-    methods::GET_CHECKOUT_DIFF, methods::GET_CHECKOUT_FILE_DIFF_TEXT,
-    // Read review marks, drafts, posted reviews, and GitHub review threads.
-    methods::GET_DIFF_REVIEW_STATE, methods::GET_REVIEW_DRAFTS,
-    methods::GET_POSTED_REVIEWS, methods::GET_REVIEW_THREADS,
-    // Discover linked artifacts and read their content.
-    methods::WATCH_ARTIFACTS, methods::ARTIFACT_CONTENT,
-    methods::SEARCH_WORKSPACE_FILES, methods::SEARCH_WORKSPACE_CONTENT,
-    methods::QUERY_WORKSPACE_SYMBOLS, methods::SEARCH_GIT_HISTORY, methods::WATCH_WORKSPACE_SEARCH_FILES,
-    methods::WATCH_CHECKOUT_DIFFS, methods::WATCH_WORKSPACE_GIT_STATUS, methods::WATCH_CHECKOUT_CHANGE_REQUEST,
-    methods::PLAN_CHAT_WORKSPACE, methods::PLAN_CHAT_CLOSEOUT,
-];
-
+// Retired with the Mast.app adapter. Runtime calls are classified by next_bridge::Command.
 pub fn validate_method(method: &str) -> Result<(), RpcError> {
-    if ALLOWED_METHODS.contains(&method) { Ok(()) } else { Err(RpcError::Failed(format!("method not allowed: {method}"))) }
+    Err(RpcError::Failed(format!("retired engine method: {method}")))
 }
 
 pub async fn call(client: &RpcClient, method: &str, params: Value) -> Result<Value, RpcError> {
