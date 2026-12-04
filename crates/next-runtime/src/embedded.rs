@@ -168,6 +168,21 @@ fn domain_event(mut event: mast_proto::AgentEvent, id: &ChatId) -> mast_proto::A
 }
 
 impl EmbeddedRuntime {
+    /// Isolated fixture engine with representative mock transcript events.
+    pub async fn start_fixture(path:PathBuf,port:u16)->Result<Self,RuntimeError> {
+        let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);
+        let protected=home.join(".zeron");validate_directory(&path,&protected)?;validate_directory(&path,&home.join(".mast"))?;
+        if let Some(configured)=mast_proto::env::var_os("MAST_DATA_DIR") {validate_directory(&path,Path::new(&configured))?;}
+        let registry=HarnessRegistry::new();
+        registry.register(Arc::new(mast_harness::mock::MockHarness {script:vec![
+            mast_proto::AgentEvent::TextDelta {text:"Example assistant response.".into()},
+            mast_proto::AgentEvent::ToolCall {id:"fixture-tool".into(),call:mast_proto::ToolCall::ReadFile {path:"example.txt".into()}},
+            mast_proto::AgentEvent::ToolResult {id:"fixture-tool".into(),is_error:false,output:Some("Example file contents".into()),exit_code:None,diff:None},
+            mast_proto::AgentEvent::DisplayCard {id:"fixture-card".into(),card:json!({"version":1,"kind":"display_status","stateLine":"Example task","sections":[{"rows":[{"text":"Example result"}]}]}),text:"Example task\n- Example result".into()},
+            mast_proto::AgentEvent::Done {status:mast_proto::DoneStatus::Completed,result:None,error:None,session_id:None},
+        ]}));
+        Self::start_with_registry(path,port,protected,Arc::new(registry),HarnessId::Mock).await
+    }
     pub async fn start(path: PathBuf, port: u16) -> Result<Self, RuntimeError> {
         let home = std::env::var_os("HOME").ok_or_else(|| failure("HOME is unavailable"))?;
         let home = PathBuf::from(home);
@@ -559,6 +574,22 @@ mod tests {
     use mast_harness::mock::MockHarness;
     use mast_proto::{AgentEvent, DoneStatus, RunRequest, SandboxLevel};
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn fixture_mock_emits_transcript_text_tools_and_cards() {
+        let directory=tempfile::tempdir().unwrap();let root=std::fs::canonicalize(directory.path()).unwrap();
+        let reservation=std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).unwrap();let port=reservation.local_addr().unwrap().port();drop(reservation);
+        let runtime=EmbeddedRuntime::start_fixture(root.join("profile"),port).await.unwrap();let id=ChatId("fixture-chat".into());
+        runtime.create_chat(&id,root.clone(),None).await.unwrap();let mut transcript=runtime.watch_transcript(&id).await.unwrap();
+        let request=RunRequest {prompt:"Example user request".into(),harness:Some(HarnessId::Mock),model:None,reasoning:None,model_options:Default::default(),cwd:root.to_string_lossy().into(),sandbox:SandboxLevel::WorkspaceWrite,auto_approve:false,attachments:vec![],worktree:None,resume:None,instructions:None};
+        runtime.run(&id,"fixture-operation",request,"fixture-message".into()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(20),async {let mut messages=Vec::new();loop {
+            let frame=transcript.recv().await.unwrap();let update:mast_doc::TranscriptUpdate=serde_json::from_value(frame).unwrap();mast_doc::apply_transcript_frame(&mut messages,update.frame).unwrap();
+            let user=messages.iter().any(|entry|entry.role==mast_doc::MessageRole::User && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Text {..})));
+            let assistant=messages.iter().any(|entry|entry.role==mast_doc::MessageRole::Assistant && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Text {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Tool {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Card {..})));
+            if user && assistant {break}
+        }}).await.unwrap();runtime.shutdown().await;
+    }
 
     #[tokio::test]
     async fn isolated_profile_runs_a_chat_without_opening_mast_profile() {

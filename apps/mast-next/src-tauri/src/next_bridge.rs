@@ -31,6 +31,10 @@ pub trait Runtime:Send+Sync {
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
+fn transcript_reset(value:serde_json::Value)->Result<Vec<mast_doc::SessionMessageEntry>,String> {
+    let update:mast_doc::TranscriptUpdate=serde_json::from_value(value).map_err(|e|e.to_string())?;
+    match update.frame {mast_doc::TranscriptFrame::Reset {reset}=>Ok(reset),_=>Err("Transcript did not start with a reset.".into())}
+}
 impl Runtime for EmbeddedAdapter {
     fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
@@ -50,7 +54,7 @@ impl Runtime for EmbeddedAdapter {
         if !sessions.iter().any(|s|s.chat_id==command.chat_id && s.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
         let mut stream=self.0.watch_transcript(&id).await.map_err(|e|e.to_string())?;
         let transcript=tokio::time::timeout(std::time::Duration::from_secs(5),stream.recv()).await.map_err(|_|"Transcript lookup timed out.")?.ok_or("Transcript lookup closed.")?;
-        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(transcript["messages"].clone()).map_err(|e|e.to_string())?;
+        let messages=transcript_reset(transcript)?;
         let latest=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::User || entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Error {..})));
         let message=latest.filter(|entry|entry.id==command.error_entry_id && entry.role!=mast_doc::MessageRole::User).and_then(|entry|entry.parts.iter().rev().find_map(|part|match part {mast_doc::MessagePart::Error {message,..}=>Some(message),_=>None})).ok_or("The error is no longer retryable.")?;
         let lower=message.to_lowercase();if ["capability","policy","not supported","unsupported","refused","permission denied","authentication failed","authentication_failed","not logged in","not authenticated","unauthenticated","unauthorized","invalid api key","status 401","http 401","status code: 401","status code 401"].iter().any(|phrase|lower.contains(phrase)){return Err("This error cannot be retried here.".into())}Ok(())
@@ -70,7 +74,7 @@ impl Runtime for EmbeddedAdapter {
         let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
         let mut transcript=self.0.watch_transcript(&id).await.map_err(|e|e.to_string())?;
         let snapshot=tokio::time::timeout(std::time::Duration::from_secs(5),transcript.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
-        let messages:Vec<mast_doc::SessionMessageEntry>=serde_json::from_value(snapshot["messages"].clone()).map_err(|e|e.to_string())?;
+        let messages=transcript_reset(snapshot)?;
         let pending=messages.iter().rev().find(|entry|entry.role==mast_doc::MessageRole::Assistant).and_then(|entry|entry.parts.iter().find_map(|part|match part {mast_doc::MessagePart::Input {request_id,questions,resolved:false,..}=>Some((request_id,questions)),_=>None})).ok_or("The question is no longer available.")?;
         if pending.0!=&command.request_id{return Err("The question changed. Review it again.".into())}
         let mut answers:Vec<mast_proto::UserInputAnswer>=command.answers.iter().map(|answer|mast_proto::UserInputAnswer {question_id:answer.question_id.clone(),labels:answer.labels.clone()}).collect();
@@ -241,9 +245,15 @@ impl NextBridge {
         Ok(bridge)
     }
     pub async fn start_embedded(directory:impl AsRef<Path>)->Result<Self,String>{
+        Self::start_embedded_mode(directory,false).await
+    }
+    pub async fn start_embedded_fixture(directory:impl AsRef<Path>)->Result<Self,String>{
+        Self::start_embedded_mode(directory,true).await
+    }
+    async fn start_embedded_mode(directory:impl AsRef<Path>,fixture:bool)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
         let port=std::env::var("MAST_NEXT_RUNTIME_PORT").ok().map(|value|value.parse::<u16>().map_err(|_|"Invalid Mast Next runtime port.".to_string())).transpose()?.unwrap_or(mast_next_runtime::embedded::NEXT_PORT);
-        let runtime=Arc::new(mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await.map_err(|e|e.to_string())?);
+        let runtime=Arc::new(if fixture {mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(directory.join("runtime"),port).await} else {mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await}.map_err(|e|e.to_string())?);
         let store=Store::open(&directory).map_err(|e|e.to_string())?;
         let runner=Arc::new(RunnerAdapter(mast_next_runner::runner::Runner::new(Arc::new(mast_next_runner::store::CoreStore::new(store)),runtime.clone())));
         Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await
@@ -349,6 +359,12 @@ impl NextBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transcript_checks_require_the_initial_reset_frame() {
+        let messages=transcript_reset(json!({"reset":[{"id":"message-a","role":"assistant","parts":[],"createdAt":0,"deviceId":"device-a"}]})).unwrap();
+        assert_eq!(messages[0].id,"message-a");
+        assert!(transcript_reset(json!({"upsert":[],"append":[],"remove":[],"count":0})).is_err());
+    }
     #[test]
     fn run_uses_pinned_definition_and_project_directory() {
         let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();
