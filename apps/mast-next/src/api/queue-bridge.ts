@@ -1,15 +1,18 @@
 import type { QueueApi, QueuedMessage } from "./queue.ts";
-import type { QueueSnapshot } from "./generated/bridge/commands";
+import type { QueueMutation, QueueSnapshot } from "./generated/bridge/commands";
 
 /** The bridge's queue read. Changing the queue is not on the bridge yet: the panel lists it and says so. */
 export interface QueueReads {
   watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void;
+  /** Move, remove, send now or steer a queued message. Remove and send now answer confirmationRequired first. */
+  mutateQueue?(input: QueueMutation): Promise<{ status: "done" | "confirmationRequired"; applied?: boolean }>;
 }
 const NOT_YET = "Not available in Mast Next yet.";
 const notYet = () => Promise.reject(new Error(NOT_YET));
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 /** The model gives a row's delivery gate and a refused send as open-ended values; read what is there, nothing more. */
 export function adaptQueue(q: QueueSnapshot) {
   const rows: QueuedMessage[] = q.items.map((m) => {
@@ -45,16 +48,38 @@ export function adaptQueue(q: QueueSnapshot) {
   return { rows, rejected };
 }
 export function queueFromBridge(reads: QueueReads): QueueApi {
+  const ops = new Map<string, string>();
+  /** One operation id per change until it is done: a confirmation or a retry sends the same id. */
+  const mutate = async (chatId: string, id: string, action: QueueMutation["action"], toIndex: number | null = null) => {
+    if (!reads.mutateQueue) return notYet();
+    const key = `${chatId}\n${id}\n${action}\n${toIndex}`;
+    const operationId = ops.get(key) ?? newId();
+    ops.set(key, operationId);
+    const r = await reads.mutateQueue({ chatId, id, action, toIndex, operationId });
+    if (r.status === "done") {
+      ops.delete(key);
+      // the queue moved on under the change: say so rather than pretend it applied
+      if (r.applied === false) throw new Error("The queue changed. Look again and retry.");
+    }
+    return r;
+  };
   return {
-    canWrite: false,
+    canWrite: !!reads.mutateQueue,
+    // the edit lease is not on the bridge yet
     canEdit: false,
     watch: (chatId, cb) => reads.watchQueue(chatId, (q) => cb(adaptQueue(q))),
     beginEdit: notYet,
     finishEdit: notYet,
     cancelEdit: notYet,
-    move: notYet,
-    remove: notYet,
-    sendNow: notYet,
-    steer: notYet,
+    move: async (c, id, to) => void (await mutate(c, id, "move", to)),
+    remove: async (c, id) => {
+      const r = await mutate(c, id, "remove");
+      return { status: (r?.status ?? "done") as "done" | "confirmationRequired" };
+    },
+    sendNow: async (c, id) => {
+      const r = await mutate(c, id, "sendNow");
+      return { status: r?.status === "done" ? "sent" : "confirmationRequired" };
+    },
+    steer: async (c, id) => void (await mutate(c, id, "steerNow")),
   };
 }

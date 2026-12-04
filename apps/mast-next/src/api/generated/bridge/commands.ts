@@ -28,7 +28,13 @@ export type QueueMutationKind = "move" | "remove" | "sendNow" | "steerNow";
 
 export type QueueMutation = { chatId: string, id: string, action: QueueMutationKind, toIndex: number | null, operationId: string, };
 
-export type NextCommand = { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt } | { "type": "respondToInput", "input": RespondToInput } | { "type": "retryErroredTurn", "input": RetryErroredTurn } | { "type": "resumeInterruptedRun", "input": InterruptedRunAction } | { "type": "dismissInterruptedRun", "input": InterruptedRunAction } | { "type": "queueMutation", "input": QueueMutation };
+export type QueueEditKind = "begin" | "renew" | "commit" | "cancel" | "discard";
+
+export type QueueEdit = { chatId: string, id: string, action: QueueEditKind, editorInstanceId: string | null, leaseId: string | null, text: string | null, operationId: string, };
+
+export type QueueEditResult = { status: string, outcome: string | null, leaseId: string | null, text: string | null, expiresAtMs: number | null, };
+
+export type NextCommand = { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt } | { "type": "respondToInput", "input": RespondToInput } | { "type": "retryErroredTurn", "input": RetryErroredTurn } | { "type": "resumeInterruptedRun", "input": InterruptedRunAction } | { "type": "dismissInterruptedRun", "input": InterruptedRunAction } | { "type": "queueMutation", "input": QueueMutation } | { "type": "queueEdit", "input": QueueEdit };
 
 export type HarnessCatalogEntry = { id: string, name: string, supportsSteering: boolean, steeringMode: string, reasoningLevels: Array<string>, installed: boolean, canInstall: boolean, enabled: boolean | null, };
 
