@@ -113,6 +113,19 @@ async fn item_action(state:State<'_,BridgeState>,command:bridge::actions::ItemCo
     bridge.item_action(command).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
+async fn watch_workspace_search<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,request:bridge::search::SearchRequest)->Result<u64,String> {
+    let bridge=state.bridge().await?;
+    let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
+    let task=tauri::async_runtime::spawn(async move {
+        match bridge.workspace_search(request).await {
+            Ok(mut stream)=>{while let Some(event)=stream.next().await {if window.emit("mast-workspace-search",serde_json::json!({"watchId":id,"event":event})).is_err(){return}}},
+            Err(error)=>{let _=window.emit("mast-workspace-search",serde_json::json!({"watchId":id,"error":error.to_string()}));},
+        }
+        let _=window.emit("mast-workspace-search",serde_json::json!({"watchId":id,"done":true}));
+    });
+    state.transcripts.lock().await.insert(id,task);Ok(id)
+}
+#[tauri::command]
 async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
     let mut stream = state.bridge().await?.watch_transcript(chat_id).await.map_err(|e|e.to_string())?;
     let id = state.next_watch.fetch_add(1,Ordering::Relaxed);
@@ -157,7 +170,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,get_artifact_content,get_parsed_artifact_content,get_artifact_drift,watch_artifacts,artifact_action,get_review,get_review_file,add_review_draft,watch_workspace_search,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat,retry_errored_turn,list_interrupted_runs,resume_interrupted_run,dismiss_interrupted_run,respond_to_input,list_harnesses,list_models,start_chat,item_action])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

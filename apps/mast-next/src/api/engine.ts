@@ -1,3 +1,4 @@
+import type { WorkspaceSearchRequest, WorkspaceSearchEvent } from "./contract-search";
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
 import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
@@ -46,7 +47,53 @@ async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
   if (!response.ok) throw result as ActionFailure;
   return result as ItemActionResult;
 }
+/** Stop the previous search before replacing its query. */
+function watchWorkspaceSearch(request: WorkspaceSearchRequest, onEvent: (event: WorkspaceSearchEvent) => void, onError: (error: string) => void): () => void {
+  let stopped = false; let unlisten: (() => void) | undefined; let watchId: number | undefined;
+  const controller = new AbortController();
+  const delay = request.kind === "fileIndex" ? 0 : request.kind === "symbols" ? 120 : request.kind === "history" ? 70 : 150;
+  const timer = window.setTimeout(() => {
+    const native = tauri();
+    if (native) {
+      type Payload = { watchId: number; event?: WorkspaceSearchEvent; error?: string; done?: boolean };
+      const pending: Payload[] = [];
+      const receive = (payload: Payload) => {
+        if (watchId === undefined) { pending.push(payload); return; }
+        if (stopped || payload.watchId !== watchId) return;
+        if (payload.event) onEvent(payload.event);
+        if (payload.error) onError(payload.error);
+        if (payload.done) { unlisten?.(); void native.core.invoke("stop_transcript", { watchId }); }
+      };
+      void native.event.listen<Payload>("mast-workspace-search", event => receive(event.payload)).then(async stop => {
+        if (stopped) { stop(); return; }
+        unlisten = stop; watchId = await native.core.invoke<number>("watch_workspace_search", { request });
+        if (stopped) { stop(); await native.core.invoke("stop_transcript", { watchId }); return; }
+        for (const item of pending) receive(item);
+      }).catch((error: unknown) => { unlisten?.(); if (!stopped) onError(String(error)); });
+      return;
+    }
+    void (async () => {
+      const response = await fetch(`${base}/workspace/search`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
+      if (!response.ok || !response.body) throw new Error(`Search failed: ${response.status}`);
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
+      while (!stopped) {
+        const { value, done } = await reader.read(); if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let end: number;
+        while ((end = buffer.indexOf("\n\n")) >= 0) {
+          const message = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+          const lines = message.split("\n");
+          const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
+          if (!data) continue;
+          if (lines.includes("event: error")) onError(data); else onEvent(JSON.parse(data) as WorkspaceSearchEvent);
+        }
+      }
+    })().catch((error: unknown) => { if (!stopped) onError(String(error)); });
+  }, delay);
+  return () => { stopped = true; window.clearTimeout(timer); controller.abort(); unlisten?.(); if (watchId !== undefined) void tauri()?.core.invoke("stop_transcript", { watchId }); };
+}
 export const engineApi = {
+  watchWorkspaceSearch,
   interruptedRuns: (): Promise<InterruptedRun[]> => tauri()?.core.invoke("list_interrupted_runs") ?? get("/interrupted-runs"),
   resumeInterruptedRun: async (chatId: string): Promise<ResumeInterruptedRunResult> => {
     const input = { chatId }; const native = tauri();
