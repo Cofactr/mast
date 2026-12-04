@@ -281,13 +281,17 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
                     && matches!(&item.details, Some(mast_next_core::EvidenceDetails::Diff { files }) if files.iter().any(|file| file.path == EXAMPLE_FILE && !file.lines.is_empty()))
             })
             .count();
+        let findings = snapshot.evidence.iter().filter(|item| {
+            item.ticket_id.as_ref() == selected.get(1)
+                && matches!(&item.details, Some(mast_next_core::EvidenceDetails::Findings { findings }) if !findings.is_empty())
+        }).count();
         let dangerous = snapshot.asks.iter().any(|ask| {
             ask.resolution.is_none()
                 && ask.node_id.as_deref() == Some("ready")
                 && ask.ticket_id.as_ref() == selected.get(2)
                 && ask.options.iter().any(|option| option.danger)
         });
-        if approval > 0 && review > 0 && merge > 0 && evidence > 0 && dangerous {
+        if approval > 0 && review > 0 && merge > 0 && evidence > 0 && findings > 0 && dangerous {
             let global = store.global_snapshot().map_err(|e| e.to_string())?;
             let mut run_states = std::collections::BTreeMap::new();
             for run in &snapshot.runs {
@@ -335,7 +339,7 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
             return Ok(summary);
         }
         if Instant::now() >= deadline {
-            return Err(format!("Fixture scenario timed out: approval={approval}, review={review}, merge={merge}, evidence={evidence}, dangerous={dangerous}"));
+            return Err(format!("Fixture scenario timed out: approval={approval}, review={review}, merge={merge}, diff={evidence}, findings={findings}, dangerous={dangerous}"));
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
