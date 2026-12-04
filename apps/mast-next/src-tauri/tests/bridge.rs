@@ -32,7 +32,7 @@ fn maps_projects_items_and_open_requests() {
     for (collection, expected) in [
         ("projects", &["id","spaceId","name"][..]),
         ("items", &["id","spaceId","projectId","parentId","depth","isProject","completedAt","createdAt","title","status","statusLabel","externalReferences","chatIds","itemUrl","itemRef"][..]),
-        ("decisions", &["id","itemId","itemTitle","createdAt","chatId","kind","text","info","links","facts","deepLink"][..]),
+        ("decisions", &["id","itemId","itemTitle","createdAt","chatId","kind","text","info","links","facts","revision","options","deepLink"][..]),
     ] {
         let object = snapshot[collection][0].as_object().unwrap();
         assert_eq!(object.len(), expected.len());

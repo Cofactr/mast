@@ -1,4 +1,4 @@
-import type { Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
+import type { DecisionResult, Snapshot, SnapshotDelta, Transcript, Vitals } from "./contract";
 import type { MastApi } from "./types";
 
 interface TauriApi {
@@ -7,13 +7,18 @@ interface TauriApi {
 }
 const tauri = () => (window as Window & { __TAURI__?: TauriApi }).__TAURI__;
 const base = "http://127.0.0.1:5181";
+let latestSnapshot: Snapshot | undefined;
 async function get<T>(path: string): Promise<T> {
   const response = await fetch(base + path);
   if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
   return response.json() as Promise<T>;
 }
 export const engineApi = {
-  getSnapshot: (): Promise<Snapshot> => tauri()?.core.invoke("get_snapshot") ?? get("/snapshot"),
+  getSnapshot: async (): Promise<Snapshot> => {
+    const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
+    latestSnapshot = snapshot;
+    return snapshot;
+  },
   getTranscript: (chatId: string): Promise<Transcript> =>
     tauri()?.core.invoke("get_transcript", { chatId }) ?? get(`/transcript/${encodeURIComponent(chatId)}`),
   getVitals: (): Promise<Vitals> => tauri()?.core.invoke("get_vitals") ?? get("/vitals"),
@@ -22,6 +27,17 @@ export const engineApi = {
     if (native) return native.core.invoke('set_read_only', { readOnly });
     const response = await fetch(`${base}/read-only`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ readOnly }) });
     if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
+  },
+  resolveDecision: async (decisionId: string, optionId: string, note?: string): Promise<DecisionResult> => {
+    const decision = latestSnapshot?.decisions.find(item => item.id === decisionId);
+    if (!decision) throw new Error('The request is no longer available.');
+    const input = { decisionId, optionId, note: note ?? null, revision: decision.revision };
+    const native = tauri();
+    if (native) return native.core.invoke<DecisionResult>('resolve_decision', input);
+    const response = await fetch(`${base}/decisions/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+    const result = await response.json() as DecisionResult & { error?: string };
+    if (!response.ok) throw new Error(result.error ?? `Bridge request failed: ${response.status}`);
+    return result;
   },
   watchTranscript(chatId: string, callback: (transcript: Transcript) => void): () => void {
     const native = tauri();
@@ -51,7 +67,7 @@ export const engineApi = {
       let disposed = false;
       let unlisten: (() => void) | undefined;
       void native.event
-        .listen<SnapshotDelta>("mast-snapshot", (event) => callback(event.payload))
+        .listen<SnapshotDelta>("mast-snapshot", (event) => { latestSnapshot = event.payload.snapshot; callback(event.payload); })
         .then(async (stop) => {
           if (disposed) {
             stop();
@@ -66,7 +82,7 @@ export const engineApi = {
       };
     }
     const events = new EventSource(`${base}/events`);
-    events.onmessage = (event) => callback(JSON.parse(event.data) as SnapshotDelta);
+    events.onmessage = (event) => { const delta = JSON.parse(event.data) as SnapshotDelta; latestSnapshot = delta.snapshot; callback(delta); };
     return () => events.close();
   },
 };

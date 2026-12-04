@@ -56,7 +56,14 @@ export interface Decision {
   info: string | null;
   links: DecisionLink[];
   facts: DecisionFact[];
+  revision: string;
+  options: DecisionOption[];
   deepLink: DecisionDeepLink;
+}
+export interface DecisionOption {
+  id: string;
+  label: string;
+  detail: string | null;
 }
 export interface DecisionDeepLink {
   kind: "originChat" | "ancestorChat" | "projectCoordinator" | "unavailable";
@@ -99,6 +106,13 @@ export interface Snapshot {
   accounts: Account[];
 }
 export type ConnectionStatus = "connected" | "reconnecting" | "offline";
+export interface DecisionResult {
+  status: "resolved" | "confirmationRequired";
+}
+export interface DecisionActions {
+  setReadOnly(readOnly: boolean): Promise<void>;
+  resolveDecision(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;
+}
 /** A delta replaces the snapshot; this keeps reconnects and missed events unambiguous. */
 export interface SnapshotDelta {
   snapshot: Snapshot;

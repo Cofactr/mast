@@ -24,6 +24,10 @@ async fn get_vitals(state: State<'_, BridgeState>) -> Result<Value,String> { Ok(
 #[tauri::command]
 async fn set_read_only(state: State<'_, BridgeState>, read_only:bool) -> Result<(),String> {state.bridge().await?.set_read_only(read_only).await}
 #[tauri::command]
+async fn resolve_decision(state: State<'_, BridgeState>, decision_id:String, option_id:String, note:Option<String>, revision:String) -> Result<Value,String> {
+    state.bridge().await?.resolve_decision(&decision_id,&option_id,note.as_deref(),&revision).await
+}
+#[tauri::command]
 async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
     let mut stream = state.bridge().await?.watch_transcript(chat_id).await.map_err(|e|e.to_string())?;
     let id = state.next_watch.fetch_add(1,Ordering::Relaxed);
@@ -54,7 +58,7 @@ async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_,
 }
 fn main() {
     tauri::Builder::default().setup(|app| { app.manage(BridgeState {data_dir:Some(app.path().app_data_dir()?),..Default::default()}); Ok(()) })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 
@@ -85,11 +89,14 @@ mod tests {
         let bridge = tauri::async_runtime::block_on(async {Bridge::start(Arc::new(mast_rpc::memory_client(Arc::new(FakeEngine)))).await.unwrap()});
         let state = BridgeState {bridge:OnceCell::new_with(Some(bridge)),..Default::default()};
         let app = tauri::test::mock_builder().manage(state)
-            .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript])
+            .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision])
             .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app,"main",Default::default()).build().unwrap();
         let invoke = |command, body|tauri::test::get_ipc_response(&window,request(command,body)).unwrap().deserialize::<Value>().unwrap();
         assert_eq!(invoke("get_snapshot",serde_json::json!({}))["connection"],"connected");
+        assert_eq!(invoke("get_snapshot",serde_json::json!({}))["readOnly"],true);
+        let denied=tauri::test::get_ipc_response(&window,request("resolve_decision",serde_json::json!({"decisionId":"r","optionId":"approved","note":null,"revision":"rev"})));
+        assert!(denied.is_err());
         assert_eq!(invoke("get_transcript",serde_json::json!({"chatId":"chat-a"}))["chatId"],"chat-a");
         assert!(invoke("get_vitals",serde_json::json!({}))["cpuPercent"].is_number());
         invoke("subscribe",serde_json::json!({}));

@@ -84,7 +84,11 @@ impl Bridge {
 
     pub async fn start_persistent(client: Arc<RpcClient>, directory: std::path::PathBuf) -> Result<Arc<Self>, RpcError> {
         let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v|v.parse::<u16>().ok()).unwrap_or(27654);
-        Self::start_with_policy(client,format!("ws://127.0.0.1:{port}"),actions::WritePolicy::load(directory)).await
+        Self::start_with_directory(client,format!("ws://127.0.0.1:{port}"),directory).await
+    }
+
+    pub async fn start_with_directory(client: Arc<RpcClient>, engine_url:String, directory:std::path::PathBuf) -> Result<Arc<Self>, RpcError> {
+        Self::start_with_policy(client,engine_url,actions::WritePolicy::load(directory)).await
     }
 
     async fn start_with_policy(client: Arc<RpcClient>, engine_url: String, policy: actions::WritePolicy) -> Result<Arc<Self>, RpcError> {
@@ -138,6 +142,59 @@ impl Bridge {
         self.policy.lock().await.set_read_only(value).map_err(|e|e.to_string())?;
         self.publish().await;
         Ok(())
+    }
+
+    /// Two narrowly typed writes: deliver the user's decision, then resolve its request.
+    pub async fn resolve_decision(&self, decision_id:&str, option_id:&str, note:Option<&str>, revision:&str) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let operation=actions::decision_operation_id(decision_id,revision,option_id,note).map_err(|e|e.to_string())?;
+        if policy.has_event("decisionResolved",&operation).map_err(|e|e.to_string())? {return Ok(serde_json::json!({"status":"resolved"}))}
+        let (space_id,chat_status,chat_available) = {
+            let state=self.state.read().await;
+            let (space,request)=state.outlines.iter().find_map(|(space,outline)|outline.user_action_requests.iter().find(|r|r.id==decision_id).map(|r|(space,r))).ok_or("Request is unavailable.")?;
+            let live=state.chats.iter().any(|c|c.id==request.chat_id && !c.archived);
+            let status=state.sessions.iter().find(|s|s.chat_id==request.chat_id).map(|s|s.status);
+            (space.clone(),status,live)
+        };
+        let client=self.client.read().await.clone();
+        let request=self.fresh_request(&client,&space_id,decision_id).await?;
+        if !request.is_unresolved() || actions::request_revision(&request).map_err(|e|e.to_string())? != revision {return Err("The request changed. Refresh and review it again.".into())}
+        let intent=actions::prepare_decision(&request,option_id,note,revision)?;
+        actions::validate_resolve(&intent.mutation)?;
+        let system=request.origin_kind==mast_proto::UserActionOriginKind::System;
+        let direct=system || (!chat_available && option_id=="dismissed");
+        if !direct && (!chat_available || request.chat_id.is_empty()) {return Err("The requesting chat is unavailable.".into())}
+        if !policy.confirm(decision_id,&intent.operation_id,intent.destructive) {return Ok(serde_json::json!({"status":"confirmationRequired"}))}
+        policy.audit(&serde_json::json!({"event":"decisionAttempt","operationId":operation,"requestId":decision_id,"optionId":option_id,"revision":revision})).map_err(|e|e.to_string())?;
+        if !direct && !policy.has_event("replySent",&operation).map_err(|e|e.to_string())? {
+            let busy=matches!(chat_status,Some(mast_proto::SessionStatus::Working | mast_proto::SessionStatus::AwaitingInput));
+            let method=actions::write_method(actions::WriteOperation::DeliverReply,busy);
+            let params=if busy {serde_json::json!({"chatId":request.chat_id,"text":intent.message,"messageId":mast_proto::derive_id(&operation,"message"),"attachments":[],"holdForTurnEnd":true})} else {serde_json::json!({"chatId":request.chat_id,"prompt":{"text":intent.message},"operationId":operation})};
+            let mut result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;
+            if busy {
+                let expected=mast_proto::derive_id(&operation,"message");
+                if result.get("id").and_then(Value::as_str)!=Some(expected.as_str()) {return Err("Reply queue did not confirm the message ID.".into())}
+            } else {
+                for _ in 0..6 {if result["state"]!="queued" {break} tokio::time::sleep(std::time::Duration::from_millis(500)).await;result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;}
+                if result["state"]=="rejected" {return Err("The chat rejected the reply.".into())}
+                if !matches!(result["state"].as_str(),Some("queued"|"started")) {return Err("The chat did not confirm the reply.".into())}
+            }
+            policy.audit(&serde_json::json!({"event":"replySent","source":"mast-next","operationId":operation,"requestId":decision_id})).map_err(|e|format!("Reply was sent but audit failed: {e}"))?;
+            let latest=self.fresh_request(&client,&space_id,decision_id).await?;
+            if !latest.is_unresolved() || actions::request_revision(&latest).map_err(|e|e.to_string())? != revision {return Err("Reply was sent, but the request changed; it was not resolved.".into())}
+        }
+        let params=serde_json::to_value(&intent.mutation).map_err(|e|e.to_string())?;
+        client.call(actions::write_method(actions::WriteOperation::ResolveRequest,false),params).await.map_err(|e|format!("Reply may have been sent, but the request could not be resolved: {e}"))?;
+        policy.audit(&serde_json::json!({"event":"decisionResolved","source":"mast-next","operationId":operation,"requestId":decision_id})).map_err(|e|format!("Resolution succeeded but audit failed: {e}"))?;
+        Ok(serde_json::json!({"status":"resolved"}))
+    }
+
+    async fn fresh_request(&self,client:&RpcClient,space_id:&str,id:&str) -> Result<mast_proto::UserActionRequestView,String> {
+        let mut stream=tokio::time::timeout(std::time::Duration::from_secs(5),subscribe(client,methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":space_id}))).await.map_err(|_|"Timed out reading the request.")?.map_err(|e|e.to_string())?;
+        let value=tokio::time::timeout(std::time::Duration::from_secs(5),stream.recv()).await.map_err(|_|"Timed out reading the request.")?.ok_or("Request watch closed.")?;
+        let outline:mast_proto::WorkOutlineSnapshot=serde_json::from_value(value).map_err(|e|e.to_string())?;
+        outline.user_action_requests.into_iter().find(|r|r.id==id).ok_or_else(||"Request is unavailable.".into())
     }
 
     pub async fn transcript(&self, chat_id: &str) -> Result<Value, RpcError> {
