@@ -81,7 +81,7 @@ export function LaneGraph({
   useEffect(() => {
     const el = box.current?.parentElement;
     if (!el) return;
-    const f2 = () => setK(Math.max(0.7, Math.min(1, (el.clientWidth - 16) / W)));
+    const f2 = () => setK(Math.max(1, Math.min(1, (el.clientWidth - 16) / W)));
     f2();
     const ro = new ResizeObserver(f2);
     ro.observe(el);

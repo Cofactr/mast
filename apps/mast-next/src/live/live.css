@@ -657,3 +657,41 @@ button.mn-live-card:hover {
   padding: 10px 0;
   font: 13px var(--font);
 }
+/* the Graph keeps its labels readable and scrolls sideways instead of shrinking */
+.pj-graph,
+[data-testid="view-graph"] {
+  overflow: auto;
+}
+/* read-only views read as text: no field boxes, no resize handles, no select arrows */
+.mn .mn-ro input,
+.mn .mn-ro select,
+.mn .mn-ro textarea,
+.mn fieldset:disabled input,
+.mn fieldset:disabled select,
+.mn fieldset:disabled textarea {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  resize: none;
+  padding-left: 0;
+  color: var(--mn-ink);
+  opacity: 1;
+  field-sizing: content;
+}
+.mn .mn-ro textarea,
+.mn fieldset:disabled textarea {
+  min-height: 0;
+  overflow: visible;
+}
+.pv-group {
+  border-left: 0;
+}
+.su-prose-text {
+  margin: 6px 0 0;
+  font: 13px/1.55 var(--font);
+  white-space: pre-wrap;
+  max-width: 70ch;
+  color: var(--mn-ink);
+}

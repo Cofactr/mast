@@ -1115,7 +1115,7 @@ html[data-theme="dark"] .mn {
 }
 .mn .lcn.tp span {
   color: var(--mn-ink-3);
-  font: 500 10.5px var(--font);
+  font: 500 11px var(--font);
 }
 .mn .lcn.st-done {
   opacity: 0.75;
@@ -1161,7 +1161,7 @@ html[data-theme="dark"] .mn {
 }
 .mn .lc-design small {
   color: var(--mn-ink-3);
-  font: 500 10px var(--font);
+  font: 500 11px var(--font);
 }
 .mn .lc-doc {
   background: var(--mn-panel-2);

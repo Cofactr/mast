@@ -18,7 +18,7 @@
   flex-wrap: wrap;
 }
 .pj-title .k {
-  font: 700 10px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
@@ -31,7 +31,7 @@
   color: var(--ink-3);
 }
 .syn {
-  font: 700 9.5px var(--font);
+  font: 700 11px var(--font);
   letter-spacing: 0.08em;
   color: var(--bromine);
   border: 1px solid color-mix(in srgb, var(--bromine) 45%, transparent);
@@ -84,7 +84,7 @@
   gap: 3px;
 }
 .pj-switch .pjlab {
-  font: 700 10.5px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -213,7 +213,7 @@
 }
 .pj-table th {
   text-align: left;
-  font: 700 10.5px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -493,7 +493,7 @@
   gap: 4px;
 }
 .pj-chip {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 0 7px;
   border-radius: 20px;
   border: 1px solid var(--line-2);
@@ -537,7 +537,7 @@
 }
 .su-prev h5 {
   margin: 0 0 6px;
-  font: 700 10.5px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -651,7 +651,7 @@
   background: color-mix(in srgb, var(--fir) 6%, transparent);
 }
 .pv-group small {
-  font: 600 10.5px var(--mono);
+  font: 600 11px var(--mono);
   color: var(--fir);
 }
 .pv-group ol {
@@ -686,7 +686,7 @@
   font-size: 14px;
 }
 .su-card header em {
-  font: 600 10px var(--mono);
+  font: 600 11px var(--mono);
   color: var(--ink-3);
   border: 1px dashed var(--line-2);
   border-radius: 20px;
@@ -718,7 +718,7 @@
   gap: 3px;
 }
 .su-card legend {
-  font: 700 10px var(--mono);
+  font: 700 11px var(--mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--ink-3);

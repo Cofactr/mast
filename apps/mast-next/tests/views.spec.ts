@@ -23,8 +23,8 @@ test.describe("four views of one workflow, read-only", () => {
       await expect(page.getByTestId(`fname-${S.rename}`)).toHaveValue(title);
       await expect(page.getByTestId(`fname-${S.rename}`)).toBeDisabled();
       await page.getByTestId("setupsw-prose").click();
-      await expect(page.getByTestId("prose-text")).toHaveValue(new RegExp(`The step is ‘${title}’\\.`));
-      await expect(page.getByTestId("prose-text")).toBeDisabled();
+      await expect(page.getByTestId("prose-text")).toHaveText(new RegExp(`The step is ‘${title}’\\.`));
+      await expect(page.getByTestId("prose-text")).toHaveJSProperty("isContentEditable", false);
       await page.getByTestId("wf-graph").click();
       await expect(page.getByTestId("wf-editor")).toBeVisible();
       await expect(page.getByTestId(`wn-${S.graph}`).first()).toHaveAttribute("title", graphTitle);
@@ -44,7 +44,7 @@ test.describe("four views of one workflow, read-only", () => {
     await open(page);
     await palette(page, "Project: Depot dashboard");
     await page.getByTestId("setupsw-prose").click();
-    const text = await page.getByTestId("prose-text").inputValue();
+    const text = await page.getByTestId("prose-text").innerText();
     expect(text).toMatch(/^This workflow is called ‘/);
     expect(text).toContain("After ‘");
     await expect(page.getByTestId("managed-fold")).not.toHaveAttribute("open", "");
@@ -69,5 +69,37 @@ test.describe("four views of one workflow, read-only", () => {
     });
     expect(problems.before).toBe(0);
     expect(problems.after.some((m) => /has nowhere to go after ‘missing’\./.test(m))).toBe(true);
+  });
+
+  test("read-only views read as text, the orchestrator line appears once, no green label, Graph labels are at least 11 px", async ({
+    page,
+  }) => {
+    await open(page);
+    await palette(page, "Project: Depot dashboard");
+    for (const view of ["tree", "form"]) {
+      await page.getByTestId(`setupsw-${view}`).click();
+      const bordered = await page
+        .locator("[data-testid^=setup-] input, [data-testid^=setup-] select, [data-testid^=setup-] textarea")
+        .evaluateAll(
+          (els) =>
+            els.filter((e) => getComputedStyle(e).borderTopColor !== "rgba(0, 0, 0, 0)" && getComputedStyle(e).borderTopWidth !== "0px")
+              .length,
+        );
+      expect(bordered, view).toBe(0);
+      expect(await page.getByText("Orchestrator:", { exact: false }).count(), view).toBeLessThanOrEqual(1);
+    }
+    await expect(page.locator(".pv-group small")).toHaveCount(0);
+    await page.getByTestId("wf-graph").click();
+    expect(await page.getByText("Orchestrator:", { exact: false }).count()).toBeLessThanOrEqual(1);
+    const small = await page.locator("[data-testid=lane-canvas] *").evaluateAll((els) => {
+      const z = Number((document.querySelector("[data-testid=lane-canvas]") as HTMLElement).dataset.zoom);
+      return els.filter(
+        (e) =>
+          e.childNodes.length &&
+          [...e.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? "").trim()) &&
+          parseFloat(getComputedStyle(e).fontSize) * z < 10.9,
+      ).length;
+    });
+    expect(small).toBe(0);
   });
 });

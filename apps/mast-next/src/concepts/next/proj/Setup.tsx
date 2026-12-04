@@ -128,7 +128,6 @@ export function Preview({ name }: { name: string }) {
       while (i < rows.length && rows[i].group === "item") grp.push(rows[i++]);
       out.push(
         <li key={grp[0].id} className="pv-group" data-testid="pv-group">
-          <small>once per item</small>
           <ol>
             {grp.map((g) => (
               <Chip key={g.id} r={g} />
@@ -183,7 +182,6 @@ export function SetupTree({ name }: { name: string }) {
         <div className="su-item root">
           <b>{f.title}</b>
           <span>{src}</span>
-          {f.orchestrator && <span className="mut">{f.orchestrator}</span>}
         </div>
         <ul className="su-list">
           {rows.map((r, i) => (
@@ -325,7 +323,9 @@ export function SetupProse({ name }: { name: string }) {
       <div className="su-main" data-testid="setup-prose" data-wf={name}>
         <label className="su-prose">
           <b>{f.title}, in plain words</b>
-          <textarea rows={14} readOnly value={renderProse(definition)} data-testid="prose-text" />
+          <pre className="su-prose-text" data-testid="prose-text">
+            {renderProse(definition)}
+          </pre>
         </label>
         <details className="su-managed" data-testid="managed-fold">
           <summary>What Mast writes into item instructions</summary>

@@ -226,7 +226,7 @@
 }
 .we-e.loop text {
   fill: var(--run);
-  font: 700 10px var(--mono);
+  font: 700 11px var(--mono);
 }
 .we-e.oncap {
   color: var(--silicon);
@@ -237,7 +237,7 @@
 }
 .we-e.oncap text {
   fill: var(--ink-3);
-  font: 10px var(--mono);
+  font: 11px var(--mono);
 }
 .we-e.tr {
   color: var(--clover);
@@ -270,7 +270,7 @@
   outline-offset: 3px;
 }
 .we-trig .k {
-  font: 700 9px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -316,7 +316,7 @@
   flex: 1;
 }
 .wn > header em {
-  font: 700 10px var(--mono);
+  font: 700 11px var(--mono);
   font-style: normal;
   background: var(--clover);
   color: var(--steel);
@@ -556,7 +556,7 @@
 }
 .dpath code {
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .dpath small {
   color: var(--ink-3);
@@ -635,7 +635,7 @@
 }
 .insp h5 {
   margin: 8px 0 2px;
-  font: 700 10.5px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -738,7 +738,7 @@
   gap: 4px;
 }
 .in-chips .chip {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   padding: 0 6px;
   border: 1px solid var(--line-2);
   border-radius: 6px;
@@ -779,7 +779,7 @@
 }
 .tp-tabs small {
   color: var(--ink-3);
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
 }
 .tp-err {
   background: var(--err-soft);
@@ -1015,7 +1015,7 @@
 }
 .lc-e text {
   fill: var(--ink-3);
-  font: 9.5px var(--font);
+  font: 11px var(--font);
   paint-order: stroke;
   stroke: var(--bg);
   stroke-width: 3px;
@@ -1080,7 +1080,7 @@
   text-overflow: ellipsis;
 }
 .lcn span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -1098,7 +1098,7 @@
   border-radius: 12px;
 }
 .lcn.pill b {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .lcn.tp {
   border-color: var(--bromine);
@@ -1117,7 +1117,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  font-size: 9px;
+  font-size: 11px;
 }
 .lcn.tp.pill .lc-flag {
   position: static;
@@ -1190,7 +1190,7 @@
 }
 .lc-doc span {
   grid-column: 2;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   line-height: 1.25;
 }
@@ -1220,7 +1220,7 @@
   right: 8px;
   top: 4px;
   font-style: normal;
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--gate);
 }
 .lc-lane.needs {
@@ -1236,7 +1236,7 @@
   position: absolute;
   left: 8px;
   top: 2px;
-  font: 700 9px var(--mono);
+  font: 700 11px var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--run);
