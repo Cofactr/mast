@@ -5,11 +5,4 @@ import type { InboxView } from "./InboxView";
 import type { MapView } from "./MapView";
 import type { Space } from "./Space";
 
-export type GlobalSnapshot = {
-  revision: number;
-  spaces?: Array<Space>;
-  events?: Array<Event>;
-  map: MapView;
-  chats: Array<Chat>;
-  inbox: InboxView;
-};
+export type GlobalSnapshot = { revision: number, spaces?: Array<Space>, events?: Array<Event>, map: MapView, chats: Array<Chat>, inbox: InboxView, };

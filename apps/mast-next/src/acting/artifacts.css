@@ -1,0 +1,89 @@
+.mn .mn-artifact h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.mn .mn-artifact h4 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.mn-sheet-sec h5,
+.mn-plan h5 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+  text-transform: none;
+}
+.mn-row {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+}
+.mn-row.decided {
+  background: transparent;
+  opacity: 0.85;
+}
+.mn-row.picked {
+  border-color: var(--ink);
+}
+.mn-row header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.mn-row p {
+  margin: 0;
+}
+.mn-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mn-bulk {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  z-index: 2;
+}
+.mn-sheet-foot {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+.mn-comments {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.mn-comment {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+}
+.mn-comment.resolved span {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.mn-comment-form {
+  display: flex;
+  gap: 6px;
+}
+.mn-comment-form input {
+  flex: 1;
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+}

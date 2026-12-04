@@ -1,7 +1,7 @@
-import { DecisionActions } from "../../live/DecisionActions";
-import { clipWords } from "../../live/parseRequest";
-import { since } from "../../live/visit";
-import { RichText } from "../../live/RichText";
+import { DecisionActions } from "../../acting/DecisionActions";
+import { clipWords } from "../../acting/parseRequest";
+import { since } from "../../acting/visit";
+import { RichText } from "../../acting/RichText";
 import { memo, useEffect, useRef } from "react";
 import { Icon } from "../../ui";
 import { DecideLink, verbFor } from "../../decide";

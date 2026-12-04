@@ -2,4 +2,4 @@
 import type { MapLayout } from "./MapLayout";
 import type { MapProject } from "./MapProject";
 
-export type MapView = { projects: Array<MapProject>; layout: MapLayout };
+export type MapView = { projects: Array<MapProject>, layout: MapLayout, };

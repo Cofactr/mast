@@ -1,8 +1,8 @@
 import { resolvedLocal } from "./bridge";
 import { groupOf } from "../live/groups";
 import { toWfFile } from "../workflow/adapter.ts";
-import { ago } from "../live/time";
-import { cleanTitle, plainQuestion } from "../live/parseRequest";
+import { ago } from "../acting/time";
+import { cleanTitle, plainQuestion } from "../acting/parseRequest";
 import type { Agent, Ask, World } from "../world";
 import { initialWorld } from "../world";
 import type { Chat, Decision, Snapshot, Vitals } from "./contract";

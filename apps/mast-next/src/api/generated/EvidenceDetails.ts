@@ -3,11 +3,4 @@ import type { DiffFile } from "./DiffFile";
 import type { EvidenceRow } from "./EvidenceRow";
 import type { Finding } from "./Finding";
 
-export type EvidenceDetails =
-  | { kind: "diff"; files: Array<DiffFile> }
-  | { kind: "tests"; rows: Array<EvidenceRow> }
-  | { kind: "ci"; rows: Array<EvidenceRow> }
-  | { kind: "sheetRows"; rows: Array<EvidenceRow> }
-  | { kind: "releaseNotes"; notes: Array<string> }
-  | { kind: "findings"; findings: Array<Finding> }
-  | { kind: "planSteps"; steps: Array<string> };
+export type EvidenceDetails = { "kind": "diff", files: Array<DiffFile>, } | { "kind": "tests", rows: Array<EvidenceRow>, } | { "kind": "ci", rows: Array<EvidenceRow>, } | { "kind": "sheetRows", rows: Array<EvidenceRow>, } | { "kind": "releaseNotes", notes: Array<string>, } | { "kind": "findings", findings: Array<Finding>, } | { "kind": "planSteps", steps: Array<string>, };

@@ -6,12 +6,4 @@ import type { Ticket } from "./Ticket";
 import type { TicketDependency } from "./TicketDependency";
 import type { WorkflowVersion } from "./WorkflowVersion";
 
-export type RunnerSnapshot = {
-  run: Run;
-  definition: WorkflowVersion;
-  executions: Array<NodeExecution>;
-  asks: Array<Ask>;
-  tickets: Array<Ticket>;
-  dependencies: Array<TicketDependency>;
-  childRuns: Array<Run>;
-};
+export type RunnerSnapshot = { run: Run, definition: WorkflowVersion, executions: Array<NodeExecution>, asks: Array<Ask>, tickets: Array<Ticket>, dependencies: Array<TicketDependency>, childRuns: Array<Run>, };

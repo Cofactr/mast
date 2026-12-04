@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { transport, useBridge } from "../../../api/bridge";
 import { engineApi } from "../../../api/engine";
 import type { ArtifactContent } from "../../../api/contract";
-import { Markdown } from "../../../live/Markdown";
-import { ArtifactView } from "../../../live/Artifacts";
+import { Markdown } from "../../../acting/Markdown";
+import { ArtifactView } from "../../../acting/Artifacts";
 
 function Artifact({ id, label }: { id: string; label: string }) {
   const [content, setContent] = useState<ArtifactContent | null>(null);

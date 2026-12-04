@@ -1,11 +1,11 @@
 import { useBridge } from "../api/bridge";
-import { DecisionActions } from "./DecisionActions";
+import { DecisionActions } from "../acting/DecisionActions";
 import { tabs } from "../concepts/next/tabs";
-import { Inline, Markdown } from "./Markdown";
-import { firstSentences, parseRequest } from "./parseRequest";
-import { useTranscript } from "./transcript";
-import { hrefOf } from "./links";
-import "./live.css";
+import { Inline, Markdown } from "../acting/Markdown";
+import { firstSentences, parseRequest } from "../acting/parseRequest";
+import { useTranscript } from "../acting/transcript";
+import { hrefOf } from "../acting/links";
+import "../acting/live.css";
 
 /** The request as rendered text: lists and links in place, Author, Requested and CI as quiet metadata. */
 function EvidenceText({ text }: { text: string }) {

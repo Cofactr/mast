@@ -13,19 +13,4 @@ import type { TicketDependency } from "./TicketDependency";
 import type { Workflow } from "./Workflow";
 import type { WorkflowVersion } from "./WorkflowVersion";
 
-export type ProjectSnapshot = {
-  revision: number;
-  project: Project;
-  workflows: Array<Workflow>;
-  workflowVersions: Array<WorkflowVersion>;
-  tickets: Array<Ticket>;
-  dependencies: Array<TicketDependency>;
-  runs: Array<Run>;
-  nodeExecutions: Array<NodeExecution>;
-  chats: Array<Chat>;
-  asks: Array<Ask>;
-  evidence: Array<Evidence>;
-  reviews: Array<Review>;
-  events: Array<Event>;
-  board: BoardView;
-};
+export type ProjectSnapshot = { revision: number, project: Project, workflows: Array<Workflow>, workflowVersions: Array<WorkflowVersion>, tickets: Array<Ticket>, dependencies: Array<TicketDependency>, runs: Array<Run>, nodeExecutions: Array<NodeExecution>, chats: Array<Chat>, asks: Array<Ask>, evidence: Array<Evidence>, reviews: Array<Review>, events: Array<Event>, board: BoardView, };

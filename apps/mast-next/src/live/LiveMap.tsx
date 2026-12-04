@@ -1,9 +1,9 @@
 import { useBridge } from "../api/bridge";
 import type { Snapshot } from "../api/contract";
 import { summaryOf, type MapSummary } from "./mapSummary";
-import { ago } from "./time";
+import { ago } from "../acting/time";
 import { NO_PROJECT, projectsOf, type LiveProject } from "./derive";
-import "./live.css";
+import "../acting/live.css";
 
 /** A space slug as a name: "personal-workspace" becomes "Personal workspace". */
 export const humanSpace = (name: string) => {

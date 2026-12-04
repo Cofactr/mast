@@ -3,23 +3,4 @@ import type { AskKind } from "./AskKind";
 import type { AskOption } from "./AskOption";
 import type { AskResolution } from "./AskResolution";
 
-export type Ask = {
-  id: string;
-  projectId: string;
-  ticketId: string | null;
-  runId: string | null;
-  nodeId: string | null;
-  kind: AskKind;
-  title: string;
-  detail: string;
-  ownerChatId?: string | null;
-  ownerRole?: string | null;
-  raisedAt?: string | null;
-  category?: string | null;
-  destructive?: boolean;
-  round?: number | null;
-  inputs?: Array<string>;
-  batchLabel?: string | null;
-  options: Array<AskOption>;
-  resolution: AskResolution | null;
-};
+export type Ask = { id: string, projectId: string, ticketId: string | null, runId: string | null, nodeId: string | null, kind: AskKind, title: string, detail: string, ownerChatId?: string | null, ownerRole?: string | null, raisedAt?: string | null, category?: string | null, destructive?: boolean, round?: number | null, inputs?: Array<string>, batchLabel?: string | null, options: Array<AskOption>, resolution: AskResolution | null, };

@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import type { Decision } from "../api/contract";
-import { clipWords, plainQuestion } from "./parseRequest";
-import { DecisionActions } from "./DecisionActions";
+import { clipWords, plainQuestion } from "../acting/parseRequest";
+import { DecisionActions } from "../acting/DecisionActions";
 import { agentState } from "../api/fromContract";
 import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
-import { useTranscript } from "./transcript";
-import { InterruptedNote } from "./interrupted";
-import { QueuePanel } from "./QueuePanel";
-import { Composer } from "./Composer";
-import { AnswerInput } from "./AnswerInput";
-import { ItemActions } from "./ItemActions";
-import { ReadOnlyHint } from "./act";
+import { useTranscript } from "../acting/transcript";
+import { InterruptedNote } from "../acting/interrupted";
+import { QueuePanel } from "../acting/QueuePanel";
+import { Composer } from "../acting/Composer";
+import { AnswerInput } from "../acting/AnswerInput";
+import { ItemActions } from "../acting/ItemActions";
+import { ReadOnlyHint } from "../acting/act";
 import { useActions } from "../api/actions";
-import "./live.css";
+import "../acting/live.css";
 
 /** A chat when the bridge serves only the contract: what Mast says about it, and the way into the conversation. */
 /** What is asked, without the web addresses in it. */

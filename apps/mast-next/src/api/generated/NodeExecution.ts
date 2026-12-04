@@ -3,18 +3,4 @@ import type { ChatRef } from "./ChatRef";
 import type { NodeState } from "./NodeState";
 import type { RunPanel } from "./RunPanel";
 
-export type NodeExecution = {
-  id: string;
-  runId: string;
-  nodeId: string;
-  state: NodeState;
-  chat: ChatRef | null;
-  visit: number;
-  commandId: string | null;
-  outcome: string | null;
-  startedAt: string | null;
-  deadlineMs: number | null;
-  childRunIds: Array<string>;
-  elapsedMs?: number | null;
-  panels?: Array<RunPanel>;
-};
+export type NodeExecution = { id: string, runId: string, nodeId: string, state: NodeState, chat: ChatRef | null, visit: number, commandId: string | null, checkoutBase?: string | null, outcome: string | null, startedAt: string | null, deadlineMs: number | null, childRunIds: Array<string>, elapsedMs?: number | null, panels?: Array<RunPanel>, };

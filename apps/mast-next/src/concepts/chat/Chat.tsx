@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../../ui";
-import type { DisplayCardData } from "../../live/cardTypes";
-import type { ToolStep } from "../../live/ToolLog";
+import type { DisplayCardData } from "../../acting/cardTypes";
+import type { ToolStep } from "../../acting/ToolLog";
 import { type CardRef } from "./cards";
 import "./chat.css";
 

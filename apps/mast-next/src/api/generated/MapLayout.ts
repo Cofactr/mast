@@ -5,8 +5,4 @@ import type { MapRegion } from "./MapRegion";
 /**
  * Independent canvas geometry; workflow definitions do not contain map layout.
  */
-export type MapLayout = {
-  regions: Array<MapRegion>;
-  projectPositions: { [key in string]?: MapPosition };
-  workflowPositions: { [key in string]?: MapPosition };
-};
+export type MapLayout = { regions: Array<MapRegion>, projectPositions: { [key in string]?: MapPosition }, workflowPositions: { [key in string]?: MapPosition }, };

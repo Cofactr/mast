@@ -1,6 +1,7 @@
 import { bridge, transport } from "./bridge";
 import { setDomainStore } from "./domain";
 import { createNextDomain } from "./domain-next";
+import { nextActions } from "./next-actions";
 import { nextApi } from "./engine";
 import type { MastApi } from "./types";
 
@@ -21,6 +22,11 @@ export async function startNext(): Promise<void> {
     getSnapshot: async () => bridge.get().snapshot,
     getVitals: () => nextApi.vitals(),
     subscribe: () => () => {},
+    // what the store backs today; the rest of the acting UI says it is not available yet
+    actions: nextActions(
+      (c) => nextApi.command(c),
+      () => domain.get().core,
+    ),
     setReadOnly: async (next) => {
       await nextApi.setReadOnly(next);
       show({ readOnly: next }, bridge.get().vitals);

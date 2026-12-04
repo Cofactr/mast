@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
 import { useBridge } from "../api/bridge";
-import { DecisionActions } from "./DecisionActions";
+import { DecisionActions } from "../acting/DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { boardOf, STATES, type Card } from "./board";
 import { itemLink, projectById } from "./derive";
-import { clipWords } from "./parseRequest";
+import { clipWords } from "../acting/parseRequest";
 import { boardKeys, focusOnOpen } from "./boardKeys";
-import { chatLabels } from "./roles";
-import { Loading } from "./Loading";
+import { chatLabels } from "../acting/roles";
+import { Loading } from "../acting/Loading";
 import { WorkflowViews } from "../concepts/next/proj/Setup";
 import { useWf, wf } from "../concepts/next/wf/store";
 import { toWfFile } from "../workflow/adapter.ts";
 import { columnsOfDefinition, placeItem, problemsOf, workflowOf } from "./definition";
-import { ItemActions } from "./ItemActions";
-import { startChat } from "./StartChat";
-import "./live.css";
+import { ItemActions } from "../acting/ItemActions";
+import { startChat } from "../acting/StartChat";
+import "../acting/live.css";
 
 function CardView({ c, stepUnset }: { c: Card; stepUnset?: boolean }) {
   const { snapshot } = useBridge();

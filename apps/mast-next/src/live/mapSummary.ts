@@ -1,6 +1,6 @@
 import type { Snapshot } from "../api/contract";
 import { agentState } from "../api/fromContract";
-import { clipWords } from "./parseRequest";
+import { clipWords } from "../acting/parseRequest";
 import { boardOf } from "./board";
 import type { LiveProject } from "./derive";
 

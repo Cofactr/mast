@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
-import { TurnError } from "../../live/TurnError";
+import { TurnError } from "../../acting/TurnError";
 import { useDomain } from "../../api/domain";
-import { Inline } from "../../live/RichText";
-import { DisplayCard } from "../../live/DisplayCard";
-import { ToolLog } from "../../live/ToolLog";
+import { Inline } from "../../acting/RichText";
+import { DisplayCard } from "../../acting/DisplayCard";
+import { ToolLog } from "../../acting/ToolLog";
 import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
