@@ -205,7 +205,7 @@ test.describe("contract only", () => {
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill("Chat 12 ");
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("show-earlier")).toContainText("200 hidden");
+    await expect(page.getByTestId("show-earlier")).toHaveText("Show 100 of 200 earlier messages");
     expect(await page.locator("[data-testid=msg-you], [data-testid=msg-agent]").count()).toBe(100);
     await page.getByTestId("show-earlier").click();
     expect(await page.locator("[data-testid=msg-you], [data-testid=msg-agent]").count()).toBe(200);
@@ -302,5 +302,35 @@ test.describe("contract only", () => {
       expect(b - Math.max(r, g)).toBeLessThan(25);
       expect(deco).toContain("underline");
     }
+  });
+
+  test("the log groups repeated tools and caps its rows, and the pending decision is a card at the end of the chat", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
+    await page.keyboard.press("Enter");
+    // the last turns repeat five commands: they become rows like "npm test ×N"
+    const fold = page.getByTestId("log-fold").last();
+    await fold.getByRole("button").first().click();
+    expect(await fold.getByTestId("tool-group").count()).toBeGreaterThan(0);
+    await expect(fold.getByTestId("tool-group").first()).toContainText("×");
+    expect((await fold.getByTestId("tool-group").count()) + (await fold.getByTestId("tool-step").count())).toBeLessThanOrEqual(12);
+    // a chat that is waiting on a decision ends with that decision as a card
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("docs-sweep");
+    await page.keyboard.press("Enter");
+    const pending = page.getByTestId("pending-asks");
+    await expect(pending).toBeVisible();
+    const lastIsPending = await page
+      .locator(".cx-scroll")
+      .evaluate(
+        (e) =>
+          e.lastElementChild?.previousElementSibling?.getAttribute("data-testid") === "pending-asks" ||
+          e.lastElementChild?.getAttribute("data-testid") === "pending-asks",
+      );
+    expect(lastIsPending).toBe(true);
+    await expect(pending).not.toContainText("http");
   });
 });

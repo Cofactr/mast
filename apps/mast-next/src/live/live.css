@@ -618,3 +618,24 @@ button.mn-live-card:hover {
   display: block;
   -webkit-line-clamp: unset;
 }
+.mn-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 720px;
+  margin: 12px 0 4px;
+}
+.mn-pending-card {
+  background: var(--mn-card, #fff);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font: 13px var(--font);
+}
+.mn-pending-actions {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}

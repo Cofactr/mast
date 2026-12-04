@@ -61,7 +61,7 @@ function longConversation() {
         ...Array.from({ length: 2 + (i % 3) }, (_, k) => ({
           id: `lt${i}-${k}`,
           kind: "tool",
-          call: { kind: "command", command: steps[(i + k) % steps.length] },
+          call: { kind: "command", command: steps[(i + Math.floor(k / 2)) % steps.length] },
           output: Array.from({ length: 2 + ((i + k) % 6) }, (_, n) => `line ${n + 1} of the output for step ${i + 1}`).join("\n"),
           isError: false,
         })),

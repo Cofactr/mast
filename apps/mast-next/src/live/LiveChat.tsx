@@ -1,3 +1,6 @@
+import type { Decision } from "../api/contract";
+import { clipWords, plainQuestion } from "./parseRequest";
+import { DecisionActions } from "./DecisionActions";
 import { agentState } from "../api/fromContract";
 import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
@@ -6,6 +9,37 @@ import { useTranscript } from "./transcript";
 import "./live.css";
 
 /** A chat when the bridge serves only the contract: what Mast says about it, and the way into the conversation. */
+/** What is asked, without the web addresses in it. */
+const askTitle = (text: string) =>
+  plainQuestion(
+    clipWords(
+      text
+        .replace(/https?:\/\/\S+/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/[:\s]+$/, "")
+        .trim() || "A decision",
+      120,
+    ),
+  );
+/** The decisions this chat is waiting on, as cards at the end of the conversation, where the ask was made. */
+function PendingAsks({ decisions }: { decisions: Decision[] }) {
+  if (!decisions.length) return null;
+  return (
+    <div className="mn-pending" data-testid="pending-asks">
+      {decisions.map((d) => (
+        <section key={d.id} className="mn-pending-card" data-testid={`pending-${d.id}`}>
+          <b>{askTitle(d.text)}</b>
+          <div className="mn-pending-actions">
+            <DecisionActions askId={d.id} linkClass="btn sm primary" />
+            <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+              Evidence
+            </button>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
 export function LiveChat({ id }: { id: string }) {
   const { snapshot } = useBridge();
   const chat = snapshot.chats.find((c) => c.id === id);
@@ -56,7 +90,7 @@ export function LiveChat({ id }: { id: string }) {
       ) : (
         <div className="mn-live-transcript">
           {pending && <p className="mut">Earlier messages are still loading…</p>}
-          <Transcript msgs={msgs} empty="No messages yet." />
+          <Transcript msgs={msgs} empty="No messages yet." tail={<PendingAsks decisions={decisions} />} />
         </div>
       )}
       <footer className="mn-chatfoot">

@@ -9,7 +9,7 @@ import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
 /** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
-export function Transcript({ msgs: all, empty }: { msgs: Msg[]; empty: string }) {
+export function Transcript({ msgs: all, empty, tail }: { msgs: Msg[]; empty: string; tail?: React.ReactNode }) {
   const w = useWorld();
   // a long conversation shows its latest messages; earlier ones are one click away
   const [shown, setShown] = useState(100);
@@ -22,7 +22,7 @@ export function Transcript({ msgs: all, empty }: { msgs: Msg[]; empty: string })
     <div className="cx-scroll" data-testid="transcript">
       {all.length > msgs.length && (
         <button className="mn-link mn-earlier" data-testid="show-earlier" onClick={() => setShown((n) => n + 100)}>
-          Show {Math.min(100, all.length - msgs.length)} earlier messages ({all.length - msgs.length} hidden)
+          Show {Math.min(100, all.length - msgs.length)} of {all.length - msgs.length} earlier messages
         </button>
       )}
       {msgs.length === 0 && <div className="cx-empty">{empty}</div>}
@@ -50,6 +50,7 @@ export function Transcript({ msgs: all, empty }: { msgs: Msg[]; empty: string })
           </div>
         ),
       )}
+      {tail}
       <div ref={end} />
     </div>
   );
