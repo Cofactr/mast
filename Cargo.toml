@@ -8,6 +8,7 @@ members = [
     "crates/sync",
     "crates/harness",
     "crates/engine",
+    "crates/next-runtime",
     "crates/rpc",
     "crates/update",
     "crates/ui",
