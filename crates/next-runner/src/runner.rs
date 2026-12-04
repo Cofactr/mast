@@ -19,16 +19,6 @@ use std::{
 
 const COMMAND_ACCEPTANCE_WAIT_MS: i64 = 60_000;
 
-fn return_if_worktree_root_is_not_isolated(worktree: bool) -> Result<(), RunnerError> {
-    if worktree {
-        Err(RunnerError::Workflow(
-            "engine worktree root is not isolated from Mast.app".into(),
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum RunnerError {
     #[error("store: {0}")]
@@ -52,6 +42,34 @@ fn stable_id(parts: &[&str]) -> String {
         let _ = write!(result, "{byte:02x}");
     }
     result
+}
+
+fn checkout_branch(ticket_id: &str, run_id: &str, node_id: &str) -> String {
+    fn slug(value: &str, limit: usize) -> String {
+        let mut result = String::new();
+        for c in value
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        {
+            if result.len() == limit {
+                break;
+            }
+            result.push(c.to_ascii_lowercase());
+        }
+        let result = result.trim_matches('-');
+        if result.is_empty() {
+            "work".into()
+        } else {
+            result.into()
+        }
+    }
+    let hash = stable_id(&["checkout-branch", ticket_id, run_id]);
+    format!(
+        "mast-next/{}-{}-{}",
+        slug(ticket_id, 24),
+        slug(node_id, 16),
+        &hash[5..13]
+    )
 }
 
 fn duration_ms(value: &str) -> Option<i64> {
@@ -762,13 +780,23 @@ impl Runner {
             .as_ref()
             .ok_or_else(|| RunnerError::Workflow("run missing cwd".into()))?;
         let worktree_node = node.workspace.as_deref() == Some("worktree");
-        return_if_worktree_root_is_not_isolated(worktree_node)?;
         if worktree_node && snapshot.run.ticket_id.is_none() {
             return Err(RunnerError::Workflow(
                 "worktree execution requires a ticket run".into(),
             ));
         }
         let create_checkout = worktree_node && command.starts_with("checkout-");
+        let branch = create_checkout.then(|| {
+            checkout_branch(
+                snapshot
+                    .run
+                    .ticket_id
+                    .as_deref()
+                    .expect("ticket required for worktree"),
+                &snapshot.run.id,
+                &current.node_id,
+            )
+        });
         if let Some(checkout) = &snapshot.run.checkout {
             let path = std::path::Path::new(&checkout.path);
             if !path.is_absolute()
@@ -834,7 +862,7 @@ impl Runner {
             worktree: create_checkout.then(|| mast_proto::WorktreeSpec {
                 repo_path: cwd.clone(),
                 base: "HEAD".into(),
-                branch: None,
+                branch: branch.clone(),
                 space_id: None,
             }),
             resume: None,
@@ -879,7 +907,7 @@ impl Runner {
         if let Some(chats) = &mut chats {
             let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
             while let Ok(Some(rows)) = tokio::time::timeout_at(deadline, chats.recv()).await {
-                if let Some((path, branch)) = rows
+                if let Some((path, reported_branch)) = rows
                     .into_iter()
                     .find(|chat| chat.id == chat_id.0)
                     .and_then(|chat| Some((chat.cwd?, chat.branch?)))
@@ -889,8 +917,15 @@ impl Runner {
                             && !branch.trim().is_empty()
                     })
                 {
+                    let expected_branch = branch.as_ref().expect("checkout branch");
+                    if &reported_branch != expected_branch {
+                        eprintln!("Mast Next: engine reported a different checkout branch; continuing with the stored path");
+                    }
                     let mut transition = empty_transition(snapshot);
-                    transition.run.checkout = Some(RunCheckout { path, branch });
+                    transition.run.checkout = Some(RunCheckout {
+                        path,
+                        branch: expected_branch.clone(),
+                    });
                     return self.commit(snapshot, transition).await;
                 }
             }
@@ -1380,7 +1415,7 @@ mod tests {
                             if chat.cwd.as_deref() == Some(spec.repo_path.as_str()) {
                                 chat.cwd =
                                     Some(format!("{}/.fake-worktrees/{}", spec.repo_path, id.0));
-                                chat.branch = Some(format!("test/{}", id.0));
+                                chat.branch = spec.branch.clone();
                             }
                         }
                         let effective = if request.worktree.is_some() {
@@ -1565,17 +1600,15 @@ mod tests {
         run.current_node = Some("agent".into());
         run.cwd = Some("relative".into());
         assert!(runner.start_run("bad-cwd", run).await.is_err());
-        assert!(
-            store
-                .0
-                .lock()
-                .unwrap()
-                .project_snapshot("project")
-                .unwrap()
-                .runs
-                .iter()
-                .all(|run| run.id != "invalid")
-        );
+        assert!(store
+            .0
+            .lock()
+            .unwrap()
+            .project_snapshot("project")
+            .unwrap()
+            .runs
+            .iter()
+            .all(|run| run.id != "invalid"));
     }
 
     #[tokio::test]
@@ -2148,13 +2181,11 @@ mod tests {
                 .iter()
                 .any(|run| run.ticket_id.as_deref() == Some("ticket-1"))
             {
-                assert!(
-                    parent
-                        .child_runs
-                        .iter()
-                        .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
-                            && run.state == RunState::Completed)
-                );
+                assert!(parent
+                    .child_runs
+                    .iter()
+                    .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
+                        && run.state == RunState::Completed));
             }
             if parent.run.state == RunState::Completed {
                 break;
@@ -2163,12 +2194,10 @@ mod tests {
         let snapshot = store.snapshot("run").await.unwrap();
         assert_eq!(snapshot.run.state, RunState::Completed);
         assert_eq!(snapshot.child_runs.len(), 6);
-        assert!(
-            snapshot
-                .child_runs
-                .iter()
-                .all(|run| run.state == RunState::Completed)
-        );
+        assert!(snapshot
+            .child_runs
+            .iter()
+            .all(|run| run.state == RunState::Completed));
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
@@ -2182,6 +2211,24 @@ mod tests {
             let checkout = child.checkout.as_ref().expect("ticket has a checkout");
             assert_ne!(checkout.path, directory.path().to_string_lossy());
             let child_snapshot = store.snapshot(&child.id).await.unwrap();
+            let creator = child_snapshot
+                .executions
+                .iter()
+                .find(|execution| {
+                    execution
+                        .command_id
+                        .as_deref()
+                        .is_some_and(|id| id.starts_with("checkout-"))
+                })
+                .expect("ticket has a checkout creator");
+            assert_eq!(
+                checkout.branch,
+                checkout_branch(
+                    child.ticket_id.as_deref().unwrap(),
+                    &child.id,
+                    &creator.node_id
+                )
+            );
             for execution in child_snapshot
                 .executions
                 .iter()
