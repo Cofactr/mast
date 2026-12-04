@@ -242,6 +242,33 @@ test.describe("start a chat", () => {
     w.clean();
   });
 
+  test("the next chat starts the way the last one on that item did, then its project", async ({ page }) => {
+    await start(page, true);
+    await page.getByTestId("open-project-depot").click();
+    await page.getByTestId("actions-btn-DEP-4105").click();
+    await page.getByTestId("act-start-chat").click();
+    await page.getByTestId("start-prompt").fill("First one");
+    await page.getByTestId("start-harness").selectOption("codex");
+    await page.getByTestId("start-reasoning").selectOption("medium");
+    await page.getByTestId("start-worktree").selectOption("shared");
+    await page.getByTestId("start-submit").click();
+    await expect(page.getByTestId("transcript")).toContainText("First one");
+    // the same item remembers it
+    await page.getByTestId("tab-project:depot").click();
+    await page.getByTestId("actions-btn-DEP-4105").click();
+    await page.getByTestId("act-start-chat").click();
+    await expect(page.getByTestId("start-harness")).toHaveValue("codex");
+    await expect(page.getByTestId("start-model")).toHaveValue("terra");
+    await expect(page.getByTestId("start-reasoning")).toHaveValue("medium");
+    await expect(page.getByTestId("start-worktree")).toHaveValue("shared");
+    await page.keyboard.press("Escape");
+    // another item in the project starts from the project's last setup
+    await page.getByTestId("actions-btn-DEP-4104").click();
+    await page.getByTestId("act-start-chat").click();
+    await expect(page.getByTestId("start-harness")).toHaveValue("codex");
+    await page.keyboard.press("Escape");
+  });
+
   test("read-only shows the hint instead of a Start button", async ({ page }) => {
     await start(page, false);
     await page.getByTestId("open-project-depot").click();

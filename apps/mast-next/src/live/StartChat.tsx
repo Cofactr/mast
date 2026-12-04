@@ -13,6 +13,7 @@ import { transport, useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { useEscapeLayer } from "../escape";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { loadConfig, saveConfig } from "./lastConfig";
 import "./act.css";
 
 /** Who asked for a new chat: a project or an item. Null target means "pick a project in the dialog". */
@@ -52,7 +53,9 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const [model, setModel] = useState("");
   const [reasoning, setReasoning] = useState<string | null>(null);
   const [modelOptions, setModelOptions] = useState<Record<string, string>>({});
-  const [worktree, setWorktree] = useState<"new" | "shared">("new");
+  // what this item, its project or the last chat anywhere used; Mast's own defaults when there is none
+  const saved = useRef(loadConfig(target, snapshot.items));
+  const [worktree, setWorktree] = useState<"new" | "shared">(saved.current?.worktree ?? "new");
   const run = useRun(1000);
   const area = useRef<HTMLTextAreaElement>(null);
   useEscapeLayer(() => startChat.close());
@@ -62,7 +65,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
     actions?.harnesses().then(
       (h) => {
         setHarnesses(h);
-        setHarness((cur) => cur || defaultHarness(h));
+        setHarness((cur) => cur || (h.some((x) => x.id === saved.current?.harness) ? saved.current!.harness : defaultHarness(h)));
       },
       () => setHarnesses([]),
     );
@@ -73,11 +76,20 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
     setModels(null);
     actions?.models(harness).then(
       (m) => {
-        const d = defaultModel(m);
+        const last = saved.current?.harness === harness ? saved.current : null;
+        const d = m.find((x) => x.id === last?.model) ?? defaultModel(m);
         setModels(m);
         setModel(d?.id ?? "");
-        setReasoning(defaultReasoning(d?.reasoningLevels ?? []));
-        setModelOptions(defaultOptions(d));
+        setReasoning(
+          last?.reasoning && d?.reasoningLevels.includes(last.reasoning) ? last.reasoning : defaultReasoning(d?.reasoningLevels ?? []),
+        );
+        // saved choices only where the model still offers them
+        const own = defaultOptions(d);
+        for (const o of d?.options ?? []) {
+          const v = last?.modelOptions[o.id];
+          if (v && o.choices.some((c) => c.id === v)) own[o.id] = v;
+        }
+        setModelOptions(own);
       },
       () => setModels([]),
     );
@@ -102,6 +114,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
       "Started.",
     );
     if (r.ok) {
+      saveConfig(target, snapshot.items, { harness, model: model || null, reasoning, modelOptions, worktree });
       startChat.close();
       tabs.open(`chat:${r.value.chatId}`);
     }
