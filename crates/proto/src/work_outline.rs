@@ -2876,6 +2876,7 @@ mod tests {
             (WorkOutlineErrorCode::Archived, "archived"),
             (WorkOutlineErrorCode::LimitExceeded, "limitExceeded"),
             (WorkOutlineErrorCode::OperationConflict, "operationConflict"),
+            (WorkOutlineErrorCode::RevisionConflict, "revisionConflict"),
             (WorkOutlineErrorCode::Invalid, "invalid"),
             (WorkOutlineErrorCode::WritesDisabled, "writesDisabled"),
             (WorkOutlineErrorCode::RevisionIntegrity, "revisionIntegrity"),

@@ -1114,6 +1114,16 @@ mod tests {
     }
 
     #[test]
+    fn mast_next_resolution_shows_its_source() {
+        let mut snap = snapshot("s1");
+        let request = snap.user_action_requests.iter_mut().find(|r| r.id == R_AUTH).unwrap();
+        resolve(request, NOW + 10, Some("Done"));
+        request.resolution.as_mut().unwrap().via = Some("mast-next".into());
+        let rows = collect_rows(&spaces(snap), &[chat(CHAT_UI, false), chat(CHAT_AUTH, false)], &RequestScope::Global);
+        assert_eq!(rows.resolved[0].resolution.as_ref().unwrap().by, "Mast Next");
+    }
+
+    #[test]
     fn an_answer_carried_from_a_user_message_reads_as_the_users() {
         let mut snap = snapshot("s1");
         let auth = snap
