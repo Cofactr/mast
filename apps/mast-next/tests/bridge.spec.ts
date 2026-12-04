@@ -152,6 +152,13 @@ test.describe("contract only", () => {
     await page.getByTestId("pane-inbox").getByTestId("evidence-rev-d1").click();
     await expect(page.getByTestId("evidence-body").locator("ol li")).toHaveCount(3);
     await expect(page.getByTestId("evidence-body")).not.toContainText("1. The empty state. 2.");
+    // a readable measure, one revision marked latest, supporting data after the question
+    expect((await page.locator(".mn-md").first().boundingBox())!.width).toBeLessThanOrEqual(70 * 9);
+    await expect(page.getByTestId("evidence-pane")).toContainText(/revision \d+ · latest/);
+    const order = await page
+      .getByTestId("evidence-body")
+      .evaluate((e) => [e.querySelector(".mn-md")?.compareDocumentPosition(e.querySelector(".mn-live-facts")!) ?? 0]);
+    expect(order[0] & 4).toBeTruthy(); // DOCUMENT_POSITION_FOLLOWING
   });
 
   test("the Board leaves out empty columns and keeps Done folded until asked", async ({ page }) => {

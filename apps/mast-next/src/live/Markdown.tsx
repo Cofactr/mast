@@ -21,7 +21,13 @@ export function inline(text: string): ReactNode[] {
   });
 }
 /** "1. a 2. b 3. c" written on one line becomes a list. */
-const split = (t: string) => (/(^|\s)1\.\s.*\s2\.\s/.test(t) ? t.replace(/\s(\d+)\.\s+(?=\S)/g, "\n$1. ") : t);
+const split = (t: string) => {
+  let out = t;
+  if (/(^|\s)1\.\s.*\s2\.\s/.test(out)) out = out.replace(/\s(\d+)\.\s+(?=\S)/g, "\n$1. ");
+  // "Open questions: - a - b" written on one line becomes bullets
+  if ((out.match(/\s-\s(?=[A-Z`*[])/g) ?? []).length >= 2) out = out.replace(/\s-\s(?=[A-Z`*[])/g, "\n- ");
+  return out;
+};
 /** Paragraphs, bullet lists and numbered lists, with light inline marks. Not a full Markdown renderer. */
 export function Markdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];

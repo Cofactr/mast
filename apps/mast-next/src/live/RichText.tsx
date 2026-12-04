@@ -8,7 +8,7 @@ export function RichText({ text, clamp = true, expanded }: { text: string; clamp
   const [own, setOwn] = useState(false);
   const open = expanded ?? own;
   const p = parseRequest(text);
-  const long = p.text.length > CLIP;
+  const long = p.text.length > CLIP + 60;
   return (
     <div className="mn-rich" data-testid="rich-text">
       {p.text && (

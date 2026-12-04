@@ -2,7 +2,7 @@ import { useBridge } from "../api/bridge";
 import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
 import { Inline, Markdown } from "./Markdown";
-import { parseRequest } from "./parseRequest";
+import { firstSentences, parseRequest } from "./parseRequest";
 import { useTranscript } from "./transcript";
 import { hrefOf } from "./links";
 import "./live.css";
@@ -41,7 +41,7 @@ function Latest({ chatId }: { chatId: string }) {
       <b>Latest from the chat</b>
       {said.map((m) => (
         <p key={m.id}>
-          <Inline text={m.text ?? ""} />
+          <Inline text={firstSentences(m.text ?? "", 320)} />
         </p>
       ))}
       {snapshot.chats.some((c) => c.id === chatId) && (
@@ -68,7 +68,9 @@ export function LiveEvidence({ id }: { id: string }) {
     <div className="mn-ev" data-testid="evidence-pane" data-kind="live" data-ask={id}>
       <header className="mn-evh">
         <div>
-          <small>{item?.title ?? d.kind}</small>
+          <small>
+            {item?.title ?? d.kind} · revision {d.revision} · latest
+          </small>
           <h2>{d.text}</h2>
         </div>
         <span className="grow" />
@@ -78,7 +80,6 @@ export function LiveEvidence({ id }: { id: string }) {
       </header>
       <div className="mn-evb mn-live-ev" data-testid="evidence-body">
         {d.info && <EvidenceText text={d.info} />}
-        {d.chatId && <Latest chatId={d.chatId} />}
         {d.facts.length > 0 && (
           <dl className="mn-live-facts">
             {d.facts.map((f, i) => (
@@ -110,6 +111,7 @@ export function LiveEvidence({ id }: { id: string }) {
             ))}
           </ul>
         )}
+        {d.chatId && <Latest chatId={d.chatId} />}
         <p>
           <DecisionActions askId={id} linkClass="btn primary" linkTestId="ev-decide" />
           {d.deepLink?.url === null && (

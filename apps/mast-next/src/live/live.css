@@ -609,3 +609,12 @@ button.mn-live-card:hover {
   min-width: 520px;
   max-width: min(720px, calc(100vw - 48px));
 }
+.mn-md,
+.mn-latest,
+.mn-live-ev > p {
+  max-width: 70ch;
+}
+.mn-latest p {
+  display: block;
+  -webkit-line-clamp: unset;
+}

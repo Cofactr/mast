@@ -90,5 +90,16 @@ export function clipWords(text: string, max: number): string {
   const cut = text.lastIndexOf(" ", max);
   return `${text.slice(0, cut > max / 2 ? cut : max).trimEnd()}…`;
 }
-export const isLong = (raw: string) => parseRequest(raw).text.length > CLIP;
+/** A text is clipped at CLIP characters, and only when that hides at least 60 more, so More always reveals something. */
 export const CLIP = 190;
+export const isLong = (raw: string) => parseRequest(raw).text.length > CLIP + 60;
+/** The first sentences that fit, so a text never ends mid-sentence. */
+export function firstSentences(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let out = "";
+  for (const s of text.match(/[^.!?]+[.!?]+(\s+|$)/g) ?? []) {
+    if ((out + s).length > max && out) break;
+    out += s;
+  }
+  return out && out.length <= max * 1.4 ? out.trim() : clipWords(text, max);
+}
