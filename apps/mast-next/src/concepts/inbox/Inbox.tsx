@@ -236,7 +236,7 @@ function CardImpl({
         </div>
         {!it.res && (
           <div className="ix-acts">
-            {it.ask?.bare ? (
+            {it.ask?.bare || w.source === "next" ? (
               <DecisionActions askId={it.id} focused={sel} linkClass={sel ? "ix-b p" : "mn-link mn-quiet"} linkTestId={`decide-${it.id}`} />
             ) : (
               <DecideLink askId={it.id} className={sel ? "ix-b p" : "mn-link mn-quiet"} testid={`decide-${it.id}`} />

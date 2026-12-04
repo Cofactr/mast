@@ -44,8 +44,8 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
     items[p.project.id] = p.tickets.map((t) => ({
       id: t.id,
       title: t.title,
-      // a ticket with no node is either finished or not started
-      at: t.nodeId ?? (t.status === "done" ? "merged" : "queued"),
+      // a finished ticket is merged; one with no node yet is not started
+      at: t.status === "done" ? "merged" : (t.nodeId ?? "queued"),
       ...(t.flags?.length ? { flags: Object.fromEntries(t.flags.map((f) => [f, true])) } : {}),
       ...(dep.has(t.id) ? { dep: dep.get(t.id) } : {}),
       ...(t.pullRequest ? { pr: t.pullRequest.number } : {}),
@@ -92,8 +92,9 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
       workflowDoc: p.project.workflowId,
       preset: p.project.preset ?? p.project.workflowId,
       idPrefix: p.project.ticketPrefix ?? p.project.id,
-      started: p.project.state === "started",
-      planned: p.project.state === "started" || p.project.state === "planned",
+      // a project that has tickets has been planned and started, whatever its stored state says
+      started: p.project.state === "started" || p.tickets.length > 0,
+      planned: p.project.state === "started" || p.project.state === "planned" || p.tickets.length > 0,
     })),
     items,
     workflows,
@@ -215,9 +216,11 @@ function canvasRegions(core: Core): { list: StandIn["canvas"]["regions"]; size: 
     y: r.y,
     w: r.width,
     h: r.height,
-    wfs: Object.entries(layout.workflowPositions)
-      .filter(([, pos]) => pos?.regionId === r.id)
-      .map(([id, pos]) => ({ id, x: pos!.x, y: pos!.y })),
+    // a project's workflow is drawn as flow-<project>; the layout keys positions by workflow id
+    wfs: core.global.map.projects.flatMap((m) => {
+      const pos = layout.workflowPositions[m.project.workflowId];
+      return pos?.regionId === r.id ? [{ id: `flow-${m.project.id}`, x: pos.x, y: pos.y }] : [];
+    }),
   }));
   const placed = new Set(stored.map((r) => r.id));
   const W = 1100;
@@ -234,7 +237,7 @@ function canvasRegions(core: Core): { list: StandIn["canvas"]["regions"]; size: 
       y: pos ? pos.y : Math.floor(i / 2) * (H + gap),
       w: W,
       h: H,
-      wfs: [{ id: m.project.workflowId, x: 40, y: 40 }],
+      wfs: [{ id: `flow-${m.project.id}`, x: 40, y: 40 }],
     };
   });
   const list = [...stored, ...auto];
@@ -271,16 +274,17 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     domain = domainFromCore(core);
     listeners.forEach((f) => f());
   };
-  const watchProject = (id: string) => {
-    if (watches.has(id)) return;
-    watches.set(
-      id,
-      api.watchProject(id, (p) => publish({ ...core, projects: { ...core.projects, [id]: p } })),
-    );
+  // One event stream for the whole store. A browser keeps only six connections to a host, so a stream per project would leave no room
+  // for the writes. A project is read again when the global snapshot says its counts moved.
+  const refresh = async (id: string) => {
+    const p = await api.getProject(id);
+    publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
   const onGlobal = (g: GlobalSnapshot) => {
+    const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`]));
     publish({ ...core, global: g });
-    for (const m of g.map.projects) watchProject(m.project.id);
+    for (const m of g.map.projects)
+      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,
@@ -300,7 +304,10 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
         const operationId = ops.get(key) ?? newId();
         ops.set(key, operationId);
         const r = await api.command({ type: "answerAsk", input: { askId: id, resolution: { key: optionKey, label, by }, operationId } });
-        if (r.status === "done") ops.delete(key);
+        if (r.status === "done") {
+          ops.delete(key);
+          await refresh(ask.projectId).catch(() => {});
+        }
         return { status: r.status };
       },
       startProject: () => {},
@@ -313,7 +320,6 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       );
       publish({ global: g, projects });
       stopGlobal = api.watchGlobal(onGlobal);
-      for (const id of Object.keys(projects)) watchProject(id);
     },
     stop() {
       stopGlobal?.();

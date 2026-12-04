@@ -21,11 +21,10 @@ import { LAYER_INFO, layers, settings } from "./state";
 import { WfEditor } from "./wf/Editor";
 import { ProjectHub, projectParams } from "./proj/Hub";
 import { RegionProject } from "./proj/RegionProject";
-import { HAS_PROJECT, ORCHESTRATORS, PROJECT_TABS } from "./proj/mock";
+import { hasProject, orchestratorsOf, projectTabsOf } from "./proj/mock";
 import { AgentChat, chatForOwner, chatInfo } from "./agentchat";
 import { NextTabs, type NTab } from "./NextTabs";
 import { isFixed, orderOf, tabs, useTabs } from "./tabs";
-import { REGIONS } from "../canvas/layout";
 import { inboxFocus, inboxNav, returnTo } from "./focus";
 import { EvidencePane, evTitle } from "./evidence/Evidence";
 import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
@@ -286,7 +285,7 @@ export default function NextApp() {
     let recentLeft = 15;
     let waitingLeft = 8;
     return [
-      ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
+      ...(live ? [] : orchestratorsOf(w).map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
       ...rows.map(({ c, waiting, project }) => {
         const recent = !waiting && recentLeft > 0 && (c.isActive || Date.now() - (c.lastActivityAt ?? 0) <= WEEK);
         if (recent) recentLeft--;
@@ -319,12 +318,14 @@ export default function NextApp() {
         run: () => tabs.open(`project:${p.id}`),
       }))
     : [
-        ...PROJECT_TABS.map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, run: () => tabs.open(pt.id) })),
-        ...REGIONS.filter((r) => !HAS_PROJECT.has(r.id)).map((r) => ({
-          id: `project:${r.id}`,
-          label: `Project: ${r.name}`,
-          run: () => tabs.open(`project:${r.id}`),
-        })),
+        ...projectTabsOf(w).map((pt) => ({ id: pt.id, label: `Project: ${pt.name}`, run: () => tabs.open(pt.id) })),
+        ...w.standIn.canvas.regions
+          .filter((r) => !hasProject(w, r.id))
+          .map((r) => ({
+            id: `project:${r.id}`,
+            label: `Project: ${r.name}`,
+            run: () => tabs.open(`project:${r.id}`),
+          })),
       ];
   const libraryCmds = live
     ? []
@@ -379,7 +380,7 @@ export default function NextApp() {
         if (live && !projectsOf(snapshot).some((p) => p.id === pid)) return [];
         const name = live
           ? projectsOf(snapshot).find((p) => p.id === pid)!.name
-          : (PROJECT_TABS.find((x) => x.id === e.id)?.name ?? REGIONS.find((r) => r.id === pid)?.name ?? pid);
+          : (projectTabsOf(w).find((x) => x.id === e.id)?.name ?? w.standIn.canvas.regions.find((r) => r.id === pid)?.name ?? pid);
         return [{ id: e.id, title: name, icon: "flag", pinned: e.pinned }];
       }
       if (e.id.startsWith("library:"))
@@ -519,12 +520,12 @@ export default function NextApp() {
                 <LiveProject pid={tab.slice(8)} />
               </div>
             )}
-            {tab.startsWith("project:") && !live && HAS_PROJECT.has(tab.slice(8)) && (
+            {tab.startsWith("project:") && !live && hasProject(w, tab.slice(8)) && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project">
                 <ProjectHub key={tab} pid={tab.slice(8)} onOpenAsk={openAsk} />
               </div>
             )}
-            {tab.startsWith("project:") && !live && !HAS_PROJECT.has(tab.slice(8)) && (
+            {tab.startsWith("project:") && !live && !hasProject(w, tab.slice(8)) && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-project-region">
                 <RegionProject id={tab.slice(8)} onOpenAsk={openAsk} />
               </div>

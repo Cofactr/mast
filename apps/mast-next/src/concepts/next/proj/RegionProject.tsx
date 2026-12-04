@@ -1,11 +1,10 @@
 import { useDomain } from "../../../api/domain";
-import { askHome, REGIONS, regionStatus, wfView } from "../../canvas/layout";
-import { DEFS } from "../../canvas/layout";
+import { askHome, defsOf, regionsOf, regionStatus, wfView } from "../../canvas/layout";
 
 /** A short project page for the map's projects that have no project view of their own yet: workflows, who is working, what needs you. */
 export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: string) => void }) {
   const w = useDomain();
-  const r = REGIONS.find((x) => x.id === id);
+  const r = regionsOf(w).find((x) => x.id === id);
   if (!r) return <div className="mn-empty">This project is no longer on the map.</div>;
   const st = regionStatus(r, w);
   const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id);
@@ -28,7 +27,7 @@ export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: s
           const v = wfView(x.id, w);
           return (
             <li key={x.id}>
-              <b>{DEFS[x.id].title}</b>
+              <b>{defsOf(w)[x.id]?.title ?? x.id}</b>
               <span>{v.runTitle}</span>
               {v.live && <em>running</em>}
             </li>

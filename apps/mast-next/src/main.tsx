@@ -10,6 +10,7 @@ import { selectMastApi } from "./api/engine";
 import { connect } from "./api/hydrate";
 import { bridge } from "./api/bridge";
 import { startNext } from "./api/start-next";
+import { seedWalkthrough } from "./concepts/next/tabs";
 import { createMockApi } from "./api/mock";
 import { withActions } from "./api/bridge-actions";
 
@@ -32,6 +33,7 @@ if (walkthrough) {
     ),
     () => bridge.get().snapshot.items,
   );
+  seedWalkthrough();
   setDomainStore(createSyntheticDomain());
   connect(api).then(render);
 } else {

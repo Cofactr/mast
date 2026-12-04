@@ -72,8 +72,9 @@ export function buildDomain(w: World): Domain {
     workflowDoc: p.doc,
     preset: p.preset,
     idPrefix: p.idp,
-    started: w.proj?.[p.id]?.started,
-    planned: w.proj?.[p.id]?.planned,
+    // the walkthrough starts with some projects already planned and running
+    started: p.id !== "quotes" || !!w.proj?.quotes?.started,
+    planned: p.id === "depot" || p.id === "mast" || !!w.proj?.[p.id]?.planned,
   }));
   // a project that has not been planned has no items yet
   const items = Object.fromEntries(

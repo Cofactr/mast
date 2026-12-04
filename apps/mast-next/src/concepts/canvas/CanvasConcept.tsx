@@ -7,7 +7,7 @@ import type { WEdge, WNode } from "../../workflows";
 import type { Ask } from "../../world";
 import { domainNow, openDecisions, type Domain, useDomain } from "../../api/domain";
 import type { WfView as WfViewT } from "./layout";
-import { askHome, CLASSIC, KIND_WORD, regionStatus, SPACIOUS, wfView, type Geo, type RegionDef, type WfView } from "./layout";
+import { askHome, CLASSIC, geoOf, KIND_WORD, regionStatus, wfView, type Geo, type RegionDef, type WfView } from "./layout";
 const GeoCtx = createContext<Geo>(CLASSIC);
 import "../common/common.css";
 import "./canvas.css";
@@ -118,7 +118,8 @@ export interface MapProps {
 /** Concept D standalone: header + scenario bar around the map. */
 
 export function CanvasMap(props: MapProps) {
-  const G = props.spacious ? SPACIOUS : CLASSIC;
+  const wd = useDomain();
+  const G = useMemo(() => geoOf(wd, !!props.spacious), [wd.source, wd.standIn.canvas, wd.standIn.workflows, props.spacious]); // eslint-disable-line react-hooks/exhaustive-deps
   const { defs: DEFS, regions: REGIONS, WORLD } = G;
   return (
     <GeoCtx.Provider value={G}>
@@ -168,7 +169,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     } else if (pl.chapter === "morning") go({ level: 1, wf: null, node: null });
   }, [pl.chapter]); // eslint-disable-line
   // follow the run: the camera tracks the node the run is on.
-  const cur = views.pipeline.cur;
+  const cur = views.pipeline?.cur ?? null;
   const followRef = useRef(true);
   followRef.current = follow;
   useEffect(() => {

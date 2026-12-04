@@ -1,3 +1,4 @@
+import { projectOf } from "../../api/domain";
 import { DecideLink } from "../../decide";
 import { useBridge } from "../../api/bridge";
 import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
@@ -262,7 +263,7 @@ export function InboxView({
                 onClick={() => toggleGroup(g.project)}
               >
                 <Icon n="chevron" className={isOpen ? "open" : ""} />
-                <b>{PROJECT_NAME[g.project] ?? meta.get(g.project)?.label ?? "Other"}</b>
+                <b>{PROJECT_NAME[g.project] ?? projectOf(w, g.project)?.name ?? meta.get(g.project)?.label ?? "Other"}</b>
                 {spaces > 1 && meta.get(g.project)?.space && meta.get(g.project)?.space !== meta.get(g.project)?.label && (
                   <small className="mn-pgs">{meta.get(g.project)!.space}</small>
                 )}

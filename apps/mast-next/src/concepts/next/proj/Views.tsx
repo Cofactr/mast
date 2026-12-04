@@ -42,7 +42,7 @@ const chatOf = (ticket: string) =>
   [...bridge.get().snapshot.chats]
     .filter((c) => c.title.startsWith(ticket))
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0]?.id;
-export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: string }) {
+export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const { p } = useProject(pid);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
   const empty = p.tickets.length === 0;

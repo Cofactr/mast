@@ -5,7 +5,7 @@ import { DecideLink } from "../../decide";
 import { ShellProvider, type ShellCtx } from "../mission/shellctx";
 import type { CardRef } from "../chat/cards";
 import type { Msg } from "../chat/Chat";
-import { DEFS, KIND_WORD } from "../canvas/layout";
+import { defsOf, KIND_WORD } from "../canvas/layout";
 import type { SheetArgs } from "../canvas/CanvasConcept";
 import { NodeChat } from "./chatpane";
 import { tabs } from "./tabs";
@@ -14,7 +14,7 @@ import { tabs } from "./tabs";
 const SHELL = { toast: () => {} } as unknown as ShellCtx;
 export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArgs) {
   const nv = view.nodes[node.id];
-  const def = DEFS[wf];
+  const def = defsOf(w)[wf];
   const outs = def.edges.filter((e) => e.from === node.id);
   const agent = nv.agent;
   const seed = useMemo<Msg[]>(() => {

@@ -23,7 +23,8 @@ const fileFor = (w: Domain, pid: string): WfFile =>
   w.standIn.workflows[metaOf(w, pid).workflowDoc] ?? fileOf(metaOf(w, pid).workflowDoc, metaOf(w, pid).preset);
 export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pid));
 export const sourceFor = (w: Domain, pid: string): Source => sourceOf(fileFor(w, pid));
-const presetModel = (w: Domain, pid: string) => modelOf(PRESETS.find((p) => p.id === metaOf(w, pid).preset)!.file);
+// the model the item's position is measured against: the preset the project started from, or its own file when that preset is not one of ours
+const presetModel = (w: Domain, pid: string) => modelOf(PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid));
 
 /* ---------- ids and asks ---------- */
 const n3 = (id: string) => {
@@ -173,7 +174,8 @@ export function stateOf(w: Domain, pid: string, M: Model, seed: ItemSeed, memo: 
     }
   }
   out.cur = steps.find((s) => !done.has(s.id)) ?? null;
-  out.merged = !out.cur;
+  // a workflow with no steps cannot finish an item by itself: only the store's own finished state does
+  out.merged = steps.length === 0 ? seed.at === "merged" : !out.cur;
   return out;
 }
 /** The first gate after the item's current step, as an ask (the work in between is finished). */
@@ -332,7 +334,7 @@ export interface Project {
   planned: boolean;
   started: boolean;
 }
-export function project(w: Domain, pid = "depot"): Project {
+export function project(w: Domain, pid: string): Project {
   const info = metaOf(w, pid);
   const M = modelFor(w, pid);
   const { cols, tickets } = ticketsOf(w, pid);
@@ -343,9 +345,9 @@ export function project(w: Domain, pid = "depot"): Project {
   const withFlag = tickets.filter((t) => flag && t.flags[flag]);
   const designDone = gateCol ? withFlag.filter((t) => t.cells[gateCol.id]?.state === "done").length : 0;
   const need = w.standIn.decisions.filter((a) => !a.res && a.project === pid).length;
-  const hasPre = M.pre.length > 0 && pid !== "mast";
-  const planned = !hasPre || pid === "depot" || !!projectOf(w, pid)?.planned;
-  const started = pid !== "quotes" || !!projectOf(w, "quotes")?.started;
+  const hasPre = M.pre.length > 0;
+  const planned = !hasPre || !!info.planned;
+  const started = !!info.started;
   const fanName = M.fan?.node.title ?? "Items";
   const stages: Stage[] = [
     ...(hasPre

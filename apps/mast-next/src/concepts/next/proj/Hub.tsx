@@ -25,7 +25,7 @@ export const projectParams = (search: string) => {
 };
 
 /** The Northwind project, shown several ways so the choice can be made by clicking. */
-export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: string) => void; pid?: string }) {
+export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void; pid: string }) {
   const meta = projectOf(useDomain(), pid);
   const PROJECT = meta?.name ?? pid;
   const doc = meta?.workflowDoc ?? pid;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixture, open, openByProject, ticketsOf } from "./next-helpers";
+import { fixture, open, openByProject, openProject, ticketsOf } from "./next-helpers";
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
@@ -19,7 +19,6 @@ test.describe("map", () => {
   test("a region title opens its project", async ({ page }) => {
     await open(page);
     const p = fixture.projects.find((x) => ticketsOf(x.id).length > 0)!;
-    await page.getByTestId(`region-title-${p.id}`).click();
-    await expect(page.getByTestId("project-hub")).toBeVisible();
+    await openProject(page, p.id);
   });
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { busiest, fixture, open, openAsks, openByProject, writable } from "./next-helpers";
+import { busiest, fixture, open, openAsks, openByProject, setReadOnly, writable } from "./next-helpers";
 
 /** The Inbox on the real-shaped fixture: counts, grouping and answering an ask on the bridge's own store. */
 const card = (page: Page, id: string) => page.getByTestId("pane-inbox").locator(`[data-id="${id}"]`);
@@ -10,6 +10,11 @@ async function expandAll(page: Page) {
 }
 
 test.describe("inbox", () => {
+  // the bridge keeps Read-only across page loads, so each test starts from the default and leaves it there
+  test.beforeEach(async ({ page }) => {
+    await open(page);
+    await setReadOnly(page, true);
+  });
   test("the badge counts every open ask in the store", async ({ page }) => {
     const w = await open(page);
     await expect(page.getByTestId("panel-badge")).toHaveText(String(openAsks.length));
@@ -31,7 +36,10 @@ test.describe("inbox", () => {
     await open(page);
     await writable(page);
     await expandAll(page);
-    const ask = openAsks.find((a) => !a.destructive && a.options.length > 0 && !a.options.some((o) => o.danger))!;
+    // from a project other than the busiest, so the counts the other specs check stay as they are
+    const ask = openAsks.find(
+      (a) => a.projectId !== busiest.id && !a.destructive && a.options.length > 0 && !a.options.some((o) => o.danger),
+    )!;
     const c = card(page, ask.id);
     await c.scrollIntoViewIfNeeded();
     await c.click();

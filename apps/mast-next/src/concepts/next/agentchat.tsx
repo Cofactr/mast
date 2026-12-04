@@ -5,12 +5,12 @@ import { type Domain, projectOf, useDomain } from "../../api/domain";
 import type { CardRef } from "../chat/cards";
 import type { Msg } from "../chat/Chat";
 import { NodeChat } from "./chatpane";
-import { ORCHESTRATORS, project } from "./proj/mock";
+import { orchestratorsOf, project } from "./proj/mock";
 
 /** A chat tab for any agent or orchestrator: cards first, built from what the world knows about it. */
 export type Dot = "working" | "waiting" | "idle";
 export function chatInfo(id: string, w: Domain): { name: string; dot: Dot } | null {
-  const o = bridge.get().hasWorkflows ? ORCHESTRATORS.find((x) => x.id === id) : undefined;
+  const o = bridge.get().hasWorkflows ? orchestratorsOf(w).find((x) => x.id === id) : undefined;
   if (o)
     return {
       name: o.name,
@@ -32,8 +32,8 @@ export function chatForOwner(owner: string, w: Domain): string {
 function OrchStatus({ w, pid, onOpenAsk }: { w: Domain; pid: string; onOpenAsk: (id: string) => void }) {
   const p = project(w, pid);
   const needs = w.standIn.decisions.filter((a) => !a.res && a.project === pid);
-  const planned = pid === "depot" || !!projectOf(w, pid)?.planned;
-  const started = pid === "depot" || !!projectOf(w, pid)?.started;
+  const planned = !!projectOf(w, pid)?.planned;
+  const started = !!projectOf(w, pid)?.started;
   return (
     <section className="mn-orch1" data-testid="orch-status">
       <span>{started ? "watching" : "not started"}</span>
@@ -56,7 +56,7 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
   const w = useDomain();
   const info = chatInfo(id, w);
   const a = w.standIn.chats.find((x) => x.id === id);
-  const orch = ORCHESTRATORS.find((x) => x.id === id);
+  const orch = orchestratorsOf(w).find((x) => x.id === id);
   const seed = useMemo<Msg[]>(() => {
     if (orch) {
       const ids = w.standIn.decisions.filter((q) => !q.res && q.project === orch.project).map((q) => q.id);

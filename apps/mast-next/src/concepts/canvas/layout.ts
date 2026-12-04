@@ -3,6 +3,7 @@ import { NODE_H, NODE_W, WORKFLOWS, type WorkflowDef } from "../../workflows";
 import type { Agent, Ask, NS, Panel } from "../../world";
 import { type Domain } from "../../api/domain";
 import { project } from "../next/proj/sim";
+import { modelFor } from "../next/proj/sim";
 import { PROJECTS } from "../../api/synthetic-projects";
 import { modelOf } from "../next/proj/model";
 import { PRESETS } from "../next/wf/schema";
@@ -96,6 +97,40 @@ export const REGIONS: RegionDef[] = [
 export const WORLD = { w: 2300, h: 1300 };
 export const regionOf = (wf: string) => REGIONS.find((r) => r.wfs.some((x) => x.id === wf))!;
 
+const kindOf = (n: { kind: string }) =>
+  (n.kind === "gate" || n.kind === "review" ? "gate" : n.kind === "fanout" ? "fanout" : "agent") as WorkflowDef["nodes"][0]["kind"];
+const flows = new WeakMap<object, Record<string, WorkflowDef>>();
+/** The drawn workflows. The walkthrough has its hand-made set; on the real store each project's workflow file is drawn as `flow-<project>`. */
+export function defsOf(w: Domain): Record<string, WorkflowDef> {
+  if (w.source === "stand-in") return DEFS;
+  const cached = flows.get(w.standIn);
+  if (cached) return cached;
+  const out: Record<string, WorkflowDef> = {};
+  for (const m of w.standIn.projectMeta) {
+    const M = modelFor(w, m.id);
+    out[`flow-${m.id}`] = lin(`flow-${m.id}`, M.f.title ?? m.name, "drawn from the project's workflow", [
+      ...M.pre.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
+      ...(M.fan ? [[M.fan.id, "fanout", M.fan.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]] : []),
+      ...M.post.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
+      ["end", "end", "Done"],
+    ]);
+  }
+  flows.set(w.standIn, out);
+  return out;
+}
+/** The map's regions: the walkthrough's, or the store's layout (with an automatic place for projects it has no position for). */
+export const regionsOf = (w: Domain): RegionDef[] => (w.source === "stand-in" ? REGIONS : w.standIn.canvas.regions);
+/** The map's geometry for a domain. The walkthrough keeps its hand-placed layout; the store's is drawn from its own regions. */
+export function geoOf(w: Domain, spacious: boolean): Geo {
+  if (w.source === "stand-in") return spacious ? SPACIOUS : CLASSIC;
+  const defs = defsOf(w);
+  const regions = w.standIn.canvas.regions;
+  const world = w.standIn.canvas.size.w ? w.standIn.canvas.size : { w: RW, h: RH };
+  if (!spacious) return { spacious: false, defs, regions, RW, RH, WORLD: world, NW: NODE_W, NH: NODE_H };
+  const sp = Object.fromEntries(Object.entries(defs).map(([k, v]) => [k, relayout(v)]));
+  return { spacious: true, defs: sp, regions, RW, RH, WORLD: world, NW: SPACE.NW, NH: SPACE.NH };
+}
+
 export interface NodeView {
   state: NS;
   ask?: string;
@@ -125,7 +160,7 @@ const base = (def: WorkflowDef, ns: Record<string, NS>, extra: Partial<WfView> =
   nodes: Object.fromEntries(def.nodes.map((n) => [n.id, { state: ns[n.id] ?? "pending", panels: [] }])),
 });
 export function wfView(id: string, w: Domain): WfView {
-  const def = DEFS[id];
+  const def = defsOf(w)[id];
   const ag = (i: string) => w.standIn.chats.find((a) => a.id === i);
   const ask = (i: string) => w.standIn.decisions.find((a) => a.id === i);
   if (id === "pipeline") {
@@ -253,10 +288,18 @@ export function wfView(id: string, w: Domain): WfView {
 /** Where an open ask lives on the map (node if the workflow has one, otherwise the project). */
 export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node?: string } {
   if (a.project) {
-    const wfid = ["depot", "quotes", "portal"].includes(a.project) ? `flow-${a.project}` : undefined;
-    return { project: a.project, ...(wfid ? { wf: wfid, node: DEFS[wfid].nodes.find((n) => n.kind === "fanout")?.id } : {}) };
+    const defs = defsOf(w);
+    const wfid =
+      w.source === "stand-in"
+        ? ["depot", "quotes", "portal"].includes(a.project)
+          ? `flow-${a.project}`
+          : undefined
+        : defs[`flow-${a.project}`]
+          ? `flow-${a.project}`
+          : undefined;
+    return { project: a.project, ...(wfid ? { wf: wfid, node: defs[wfid].nodes.find((n) => n.kind === "fanout")?.id } : {}) };
   }
-  for (const r of REGIONS)
+  for (const r of regionsOf(w))
     for (const x of r.wfs) {
       const v = wfView(x.id, w);
       for (const [n, nv] of Object.entries(v.nodes)) if (nv.ask === a.id) return { project: r.id, wf: x.id, node: n };

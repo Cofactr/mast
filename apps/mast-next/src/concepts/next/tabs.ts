@@ -7,8 +7,8 @@ export interface TabEntry {
   pinned: boolean;
 }
 export const FIXED = ["map", "inbox"] as const;
-/** First load: Mast Dev, the Depot dashboard coordinator and the Depot dashboard project, all pinned. */
-export const SEED: TabEntry[] = [
+/** The walkthrough's first load: Mast Dev, the Depot dashboard coordinator and the Depot dashboard project, all pinned. The real store starts with none. */
+export const WALKTHROUGH_SEED: TabEntry[] = [
   { id: "chat:a-coord", pinned: true },
   { id: "chat:orch-depot", pinned: true },
   { id: "project:depot", pinned: true },
@@ -21,9 +21,10 @@ const read = (): TabEntry[] => {
   } catch {
     /* ignore */
   }
-  return structuredClone(SEED);
+  return [];
 };
-let st = { list: typeof localStorage === "undefined" ? structuredClone(SEED) : read(), active: "map" };
+let st = { list: typeof localStorage === "undefined" ? [] : read(), active: "map" };
+let seed: TabEntry[] = [];
 const subs = new Set<() => void>();
 const set = (p: Partial<typeof st>) => {
   st = { ...st, ...p };
@@ -92,6 +93,11 @@ export const tabs = {
     else tabs.pin(id);
   },
   reset() {
-    set({ list: structuredClone(SEED), active: "map" });
+    set({ list: structuredClone(seed), active: "map" });
   },
 };
+/** Start the walkthrough with its pinned tabs, unless tabs were saved before. */
+export function seedWalkthrough() {
+  seed = WALKTHROUGH_SEED;
+  if (typeof localStorage !== "undefined" && localStorage.getItem(KEY) === null) st = { ...st, list: structuredClone(seed) };
+}
