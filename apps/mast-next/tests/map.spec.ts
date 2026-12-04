@@ -69,7 +69,8 @@ test.describe("map layout", () => {
     for (const r of ["mast", "nextgen", "depot", "bench", "ops", "quotes"]) {
       if (await page.getByTestId("zoom-out").isEnabled()) await page.getByTestId("zoom-out").click();
       await page.waitForTimeout(600);
-      await page.getByTestId(`region-${r}`).click({ position: { x: 24, y: 14 } });
+      const box = (await page.getByTestId(`region-${r}`).boundingBox())!;
+      await page.getByTestId(`region-${r}`).click({ position: { x: box.width * 0.5, y: box.height * 0.6 } });
       await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "2");
       await page.waitForTimeout(900);
       const o = await page.evaluate((id) => {

@@ -140,4 +140,27 @@ test.describe("flows", () => {
       .evaluate((e) => getComputedStyle(e).backgroundColor);
     expect(need).not.toBe("rgba(0, 0, 0, 0)");
   });
+
+  test("the release evidence lists its steps as a plain list: same width, no overlap", async ({ page }) => {
+    await open(page);
+    await page.locator("[data-testid=evidence-rel]").first().click();
+    await page.waitForTimeout(500); // the steps settle after a short transition
+    const rows = await page.locator("[data-testid^=deck-step-]").evaluateAll((els) =>
+      els.map((e) => {
+        const b = e.getBoundingClientRect();
+        return { x: Math.round(b.x), w: Math.round(b.width), y: b.y, h: b.height };
+      }),
+    );
+    expect(rows.length).toBeGreaterThan(2);
+    for (const r of rows) expect(r.x).toBe(rows[0].x);
+    for (const r of rows) expect(r.w).toBe(rows[0].w);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].y).toBeGreaterThanOrEqual(rows[i - 1].y + rows[i - 1].h - 1);
+  });
+
+  test("a Map tile title opens its project, and each tile says in one line what is in it", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("region-sum-depot")).toHaveText(/^\d+ workflows? · \d+ decisions? · \d+ agents?$/);
+    await page.getByTestId("region-title-depot").click();
+    await expect(page.getByTestId("project-hub")).toBeVisible();
+  });
 });

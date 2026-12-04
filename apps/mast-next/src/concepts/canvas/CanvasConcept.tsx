@@ -547,7 +547,21 @@ function Region({
       }}
     >
       <header className="rg-head">
-        <b>{r.name}</b>
+        {onOpenProject ? (
+          <button
+            className="mn-region-title"
+            data-testid={`region-title-${r.id}`}
+            title="Open the project"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenProject(r.id);
+            }}
+          >
+            {r.name}
+          </button>
+        ) : (
+          <b>{r.name}</b>
+        )}
         <small>{r.sub}</small>
         <span className={`cst s-${st.status}`}>{label}</span>
         {onOpenProject && (
@@ -567,6 +581,10 @@ function Region({
         <span className="rg-n">{r.name}</span>
         <span className="rg-s">{r.sub}</span>
         <span className={`rg-b st-${st.status}`}>{label}</span>
+        <span className="rg-sum" data-testid={`region-sum-${r.id}`}>
+          {r.wfs.length} {r.wfs.length === 1 ? "workflow" : "workflows"} · {st.needs} {st.needs === 1 ? "decision" : "decisions"} ·{" "}
+          {agents.length} {agents.length === 1 ? "agent" : "agents"}
+        </span>
         {st.needs > 0 && <span className="rg-badge">{st.needs}</span>}
       </div>
       {r.wfs.map((x) => (

@@ -731,3 +731,34 @@ button.mn-live-card:hover {
 .mn-oldest {
   color: var(--mn-ink-2);
 }
+/* the release steps are a plain list, not a stack of cards */
+.mn .deck .dstep,
+.mn .deck .dstep.line,
+.mn .deck.alldone .dstep.line,
+.mn .deck .dstep.line + .dstep.line {
+  margin: 0;
+  background: none;
+  box-shadow: none;
+}
+.mn .deck .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mn-region-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+.mn-region-title:hover {
+  text-decoration: underline;
+}
+.rg-sum {
+  font: 15px var(--font);
+  color: var(--mn-ink-2);
+  white-space: nowrap;
+}
