@@ -10,6 +10,28 @@ pub struct Project {
     pub workflow_id: String,
     #[serde(default)]
     pub execution_root: Option<String>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub source_workflow: Option<String>,
+    #[serde(default)]
+    pub ticket_prefix: Option<String>,
+    #[serde(default)]
+    pub state: Option<ProjectState>,
+    #[serde(default)]
+    pub space_id: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectState {
+    Planned,
+    Started,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Space {
+    pub id: String,
+    pub name: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +58,25 @@ pub struct Ticket {
     pub status: TicketStatus,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub flags: Vec<String>,
+    #[serde(default)]
+    pub pull_request: Option<PullRequestRef>,
+    #[serde(default)]
+    pub side_gate: Option<SideGate>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestRef {
+    #[ts(type = "number")]
+    pub number: u64,
+    pub url: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SideGate {
+    pub question: String,
+    pub options: Vec<AskOption>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -103,6 +144,39 @@ pub struct Run {
     #[serde(default)]
     #[ts(type = "number | null")]
     pub elapsed_ms: Option<u64>,
+    #[serde(default)]
+    pub panels: Vec<RunPanel>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RunPanel {
+    Agent {
+        id: String,
+        node_id: String,
+        title: String,
+        summary: Option<String>,
+    },
+    Gate {
+        id: String,
+        node_id: String,
+        ask_id: String,
+        title: String,
+        detail: String,
+    },
+    Review {
+        id: String,
+        node_id: String,
+        round: u32,
+        state: String,
+        title: String,
+        comment: Option<String>,
+    },
+    Note {
+        id: String,
+        node_id: String,
+        title: String,
+        text: String,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +199,11 @@ pub struct NodeExecution {
     pub deadline_ms: Option<i64>,
     #[serde(default)]
     pub child_run_ids: Vec<String>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub elapsed_ms: Option<u64>,
+    #[serde(default)]
+    pub panels: Vec<RunPanel>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +220,18 @@ pub struct AskResolution {
     pub label: String,
     pub by: String,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AskKind {
+    #[serde(alias = "Question", alias = "ask", alias = "choose")]
+    Question,
+    #[serde(alias = "Approval", alias = "approve", alias = "review")]
+    Approval,
+    #[serde(alias = "Ready to merge", alias = "handoff")]
+    ReadyToMerge,
+    #[serde(alias = "notice")]
+    Unknown,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ask {
@@ -149,9 +240,25 @@ pub struct Ask {
     pub ticket_id: Option<String>,
     pub run_id: Option<String>,
     pub node_id: Option<String>,
-    pub kind: String,
+    pub kind: AskKind,
     pub title: String,
     pub detail: String,
+    #[serde(default)]
+    pub owner_chat_id: Option<String>,
+    #[serde(default)]
+    pub owner_role: Option<String>,
+    #[serde(default)]
+    pub raised_at: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub destructive: bool,
+    #[serde(default)]
+    pub round: Option<u32>,
+    #[serde(default)]
+    pub inputs: Vec<String>,
+    #[serde(default)]
+    pub batch_label: Option<String>,
     pub options: Vec<AskOption>,
     pub resolution: Option<AskResolution>,
 }
@@ -164,7 +271,57 @@ pub struct Evidence {
     pub kind: String,
     pub title: String,
     pub content: String,
+    #[serde(default)]
+    pub details: Option<EvidenceDetails>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum EvidenceDetails {
+    Diff { files: Vec<DiffFile> },
+    Tests { rows: Vec<EvidenceRow> },
+    Ci { rows: Vec<EvidenceRow> },
+    SheetRows { rows: Vec<EvidenceRow> },
+    ReleaseNotes { notes: Vec<String> },
+    Findings { findings: Vec<Finding> },
+    PlanSteps { steps: Vec<String> },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffFile {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub lines: Vec<DiffLine>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub text: String,
+    pub note: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffLineKind {
+    Context,
+    Addition,
+    Deletion,
+    Hunk,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceRow {
+    pub cells: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub id: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
@@ -181,15 +338,30 @@ pub struct ReviewComment {
     pub id: String,
     pub author: String,
     pub text: String,
+    #[serde(default)]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    pub side: Option<ReviewSide>,
+    #[serde(default)]
+    pub round: Option<u32>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewSide {
+    Left,
+    Right,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub id: String,
-    pub project_id: String,
+    pub project_id: Option<String>,
     pub kind: String,
     pub text: String,
-    pub timestamp: String,
+    #[ts(type = "string")]
+    pub timestamp: chrono::DateTime<chrono::FixedOffset>,
 }
 /// A persisted runtime chat. Transient activity remains on the runtime stream.
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -311,6 +483,8 @@ pub struct ProjectSnapshot {
 pub struct GlobalSnapshot {
     #[ts(type = "number")]
     pub revision: u64,
+    pub spaces: Vec<Space>,
+    pub events: Vec<Event>,
     pub map: MapView,
     pub chats: Vec<Chat>,
     pub inbox: InboxView,

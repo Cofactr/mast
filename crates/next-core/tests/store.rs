@@ -14,6 +14,11 @@ fn setup(dir: &std::path::Path) -> Store {
                 name: "Warehouse".into(),
                 workflow_id: "w".into(),
                 execution_root: None,
+                preset: None,
+                source_workflow: None,
+                ticket_prefix: None,
+                state: None,
+                space_id: None,
             },
             Workflow {
                 id: "w".into(),
@@ -39,6 +44,9 @@ fn ticket() -> Ticket {
         status: TicketStatus::Running,
         created_at: "2026-12-04T10:00:00Z".into(),
         updated_at: "2026-12-04T11:00:00Z".into(),
+        flags: Default::default(),
+        pull_request: None,
+        side_gate: None,
     }
 }
 fn ask() -> Ask {
@@ -48,7 +56,15 @@ fn ask() -> Ask {
         ticket_id: Some("ENG-1".into()),
         run_id: None,
         node_id: Some("ask-pr".into()),
-        kind: "Approval".into(),
+        kind: AskKind::Approval,
+        owner_chat_id: None,
+        owner_role: None,
+        raised_at: None,
+        category: None,
+        destructive: false,
+        round: None,
+        inputs: vec![],
+        batch_label: None,
         title: "Open PR?".into(),
         detail: "Review changes".into(),
         options: vec![AskOption {
@@ -137,6 +153,11 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
                 name: format!("Project {p}"),
                 workflow_id: wid.clone(),
                 execution_root: None,
+                preset: None,
+                source_workflow: None,
+                ticket_prefix: None,
+                state: None,
+                space_id: None,
             },
             Workflow {
                 id: wid.clone(),
@@ -190,10 +211,10 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
         "measure-update",
         Event {
             id: "event".into(),
-            project_id: "p0".into(),
+            project_id: Some("p0".into()),
             kind: "run".into(),
             text: "Run completed".into(),
-            timestamp: "now".into(),
+            timestamp: "2026-12-04T00:00:00Z".parse().unwrap(),
         },
     )
     .unwrap();
@@ -248,6 +269,7 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         loop_counts: Default::default(),
         started_at: None,
         elapsed_ms: None,
+        panels: vec![],
     };
     s.start_run("run-op", run.clone()).unwrap();
     s.start_run("run-op", run).unwrap();
@@ -265,6 +287,8 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         started_at: None,
         deadline_ms: None,
         child_run_ids: vec![],
+        elapsed_ms: None,
+        panels: vec![],
     };
     s.advance_node("node-op", execution.clone()).unwrap();
     s.advance_node("node-op", execution).unwrap();
@@ -421,6 +445,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         loop_counts: Default::default(),
         started_at: None,
         elapsed_ms: None,
+        panels: vec![],
     };
     store.start_run("start", run.clone()).unwrap();
     let mut raised = ask();
@@ -437,6 +462,8 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         started_at: None,
         deadline_ms: Some(1000),
         child_run_ids: vec![],
+        elapsed_ms: None,
+        panels: vec![],
     };
     let mut waiting = run.clone();
     waiting.generation = 1;
@@ -557,6 +584,7 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
         loop_counts: Default::default(),
         started_at: None,
         elapsed_ms: None,
+        panels: vec![],
     };
     store.start_run("run", run.clone()).unwrap();
     let mut question = ask();
@@ -593,4 +621,79 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
     );
     assert_eq!(snapshot.run.state, RunState::Completed);
     assert!(store.resumable_runs().unwrap().is_empty());
+}
+
+#[test]
+fn structured_evidence_and_global_events_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let evidence = Evidence {
+        id: "evidence".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        kind: "tests".into(),
+        title: "Tests".into(),
+        content: String::new(),
+        details: Some(EvidenceDetails::Tests {
+            rows: vec![EvidenceRow {
+                cells: vec!["suite".into(), "passed".into()],
+            }],
+        }),
+    };
+    let json = serde_json::to_value(&evidence).unwrap();
+    assert_eq!(json["details"]["kind"], "tests");
+    store.put_evidence("evidence", evidence.clone()).unwrap();
+    let event = Event {
+        id: "global".into(),
+        project_id: None,
+        kind: "release".into(),
+        text: "Release".into(),
+        timestamp: "2026-12-04T12:00:00Z".parse().unwrap(),
+    };
+    let global = store.subscribe_global().unwrap();
+    global.recv().unwrap();
+    store.append_event("event", event.clone()).unwrap();
+    assert!(
+        matches!(global.recv().unwrap(), Change::Global(snapshot) if snapshot.events == vec![event])
+    );
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        store.project_snapshot("p").unwrap().evidence,
+        vec![evidence]
+    );
+    assert_eq!(store.global_snapshot().unwrap().events.len(), 1);
+}
+
+#[test]
+fn ticket_flags_and_gate_details_persist_on_add_and_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let mut item = ticket();
+    item.flags = vec!["ui".into()];
+    item.pull_request = Some(PullRequestRef {
+        number: 123,
+        url: None,
+    });
+    item.side_gate = Some(SideGate {
+        question: "Choose a layout".into(),
+        options: vec![AskOption {
+            key: "one".into(),
+            label: "One".into(),
+            danger: false,
+            primary: false,
+        }],
+    });
+    store.add_ticket("add", item.clone(), vec![]).unwrap();
+    item.flags.push("security".into());
+    store.update_ticket("update", item.clone()).unwrap();
+    drop(store);
+    assert_eq!(
+        Store::open(dir.path())
+            .unwrap()
+            .project_snapshot("p")
+            .unwrap()
+            .tickets,
+        vec![item]
+    );
 }

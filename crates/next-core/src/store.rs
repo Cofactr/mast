@@ -48,6 +48,8 @@ struct State {
     chats: BTreeMap<String, Chat>,
     #[serde(default)]
     map_layout: MapLayout,
+    #[serde(default)]
+    spaces: BTreeMap<String, Space>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
@@ -177,6 +179,16 @@ impl Store {
             value.is_none_or(|v| s.sender.send(v).is_ok())
         });
         Ok(TransitionResult::Applied)
+    }
+    pub fn put_space(&mut self, op: &str, space: Space) -> Result<()> {
+        let payload = ("put_space", &space);
+        self.change(op, &payload, |state| {
+            if space.id.is_empty() {
+                return Err(Error::Invalid("space id must not be empty".into()));
+            }
+            state.spaces.insert(space.id.clone(), space.clone());
+            Ok(String::new())
+        })
     }
     /// Insert or update a runtime chat without changing its project or ticket association.
     pub fn put_chat(&mut self, op: &str, chat: Chat) -> Result<()> {
@@ -520,11 +532,16 @@ impl Store {
     pub fn append_event(&mut self, op: &str, event: Event) -> Result<()> {
         let payload = ("append_event", &event);
         self.change(op, &payload, |s| {
-            if !s.projects.contains_key(&event.project_id) || s.events.contains_key(&event.id) {
+            if event
+                .project_id
+                .as_ref()
+                .is_some_and(|id| !s.projects.contains_key(id))
+                || s.events.contains_key(&event.id)
+            {
                 return Err(Error::Invalid("invalid or duplicate event".into()));
             }
             s.events.insert(event.id.clone(), event.clone());
-            Ok(event.project_id.clone())
+            Ok(event.project_id.clone().unwrap_or_default())
         })
     }
     pub fn add_dependency(&mut self, op: &str, dependency: TicketDependency) -> Result<()> {
@@ -816,7 +833,7 @@ impl State {
         let events = self
             .events
             .values()
-            .filter(|e| e.project_id == id)
+            .filter(|e| e.project_id.as_deref() == Some(id))
             .cloned()
             .collect();
         let mut columns: Vec<BoardColumn> = Vec::new();
@@ -970,6 +987,8 @@ impl State {
         }
         GlobalSnapshot {
             revision: self.revision,
+            spaces: self.spaces.values().cloned().collect(),
+            events: self.events.values().cloned().collect(),
             map: MapView {
                 projects,
                 layout: self.map_layout.clone(),

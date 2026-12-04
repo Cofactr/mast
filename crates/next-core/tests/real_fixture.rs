@@ -15,6 +15,21 @@ fn fixture_loads_into_store() {
     let fixture: Fixture =
         serde_json::from_str(include_str!("fixtures/real/fixture.json")).unwrap();
     assert_eq!(fixture.version, 1);
+    assert!(
+        fixture
+            .projects
+            .iter()
+            .all(|project| project.space_id.is_none() && project.preset.is_none())
+    );
+    assert!(fixture.tickets.iter().all(|ticket| ticket.flags.is_empty()
+        && ticket.pull_request.is_none()
+        && ticket.side_gate.is_none()));
+    assert!(
+        fixture
+            .asks
+            .iter()
+            .all(|ask| ask.owner_chat_id.is_none() && ask.raised_at.is_none())
+    );
     let directory = tempfile::tempdir().unwrap();
     let mut store = Store::open(directory.path()).unwrap();
     let definition = mast_workflow::parse_definition(include_str!(

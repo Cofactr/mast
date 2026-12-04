@@ -5256,6 +5256,7 @@ dependencies = [
 name = "mast-next-core"
 version = "0.2.82"
 dependencies = [
+ "chrono",
  "mast-workflow",
  "rusqlite",
  "serde",
@@ -5263,6 +5264,25 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "ts-rs",
+]
+
+[[package]]
+name = "mast-next-runner"
+version = "0.2.82"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "mast-doc",
+ "mast-next-core",
+ "mast-next-runtime",
+ "mast-proto",
+ "mast-workflow",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
