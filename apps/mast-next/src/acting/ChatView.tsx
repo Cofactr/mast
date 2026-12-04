@@ -3,6 +3,7 @@ import { tabs } from "../concepts/next/tabs";
 import { Composer } from "./Composer";
 import { DecisionActions } from "./DecisionActions";
 import { InterruptedNote } from "./interrupted";
+import { ItemActions } from "./ItemActions";
 import { QueuePanel } from "./QueuePanel";
 import "./live.css";
 
@@ -41,6 +42,8 @@ export function ChatView({ id }: { id: string }) {
         <span className="mut" data-testid="chat-line">
           {line}
         </span>
+        <span className="grow" />
+        <ItemActions chatId={id} itemId={chat.ticketId ?? undefined} projectId={chat.projectId ?? undefined} />
       </header>
       <InterruptedNote chatId={id} />
       <div className="mn-live-links-row">
