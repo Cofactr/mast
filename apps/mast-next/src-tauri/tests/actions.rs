@@ -17,10 +17,10 @@ impl FakeEngine {
 impl RpcService for FakeEngine {
     async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
         let frame=match method {
-            methods::ENGINE_INFO=>return Ok(RpcReply::Value(if self.capabilities.is_empty() {json!({"deviceId":"device","workspaceScope":"local"})} else {json!({"deviceId":"device","workspaceScope":"local","capabilities":self.capabilities})})),
+            methods::ENGINE_INFO=>{let mut capabilities=self.capabilities.clone();capabilities.push("message-queue-v1".into());return Ok(RpcReply::Value(json!({"deviceId":"device","workspaceScope":"local","capabilities":capabilities})))},
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
-            methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
+            methods::WATCH_CHATS=>json!([{"id":"c","deviceId":"device","spaceId":"s","title":"Chat","archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":null,"sandbox":"workspace-write","modelOptions":{},"autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"}]),
             methods::WATCH_SESSIONS=>if self.busy {json!([{"chatId":"c","deviceId":"device","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:00:00Z"}])} else {json!([])},
             methods::WATCH_WORK_OUTLINE=>self.outline.lock().unwrap().clone(),
             methods::CONTINUE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.pause_reply.load(Ordering::SeqCst){self.reply_started.notify_one();self.reply_release.notified().await;}return Ok(RpcReply::Value(json!({"state":"started"})))},
@@ -58,6 +58,18 @@ async fn composer_dispatch_refuses_read_only_and_matches_gpui() {
     let writes=engine.writes.lock().unwrap();
     assert_eq!(writes[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})));
     assert_eq!(writes[1],(methods::QUEUE_MESSAGE.into(),json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})));
+}
+#[tokio::test]
+async fn send_message_uses_composer_envelopes() {
+    for busy in [false,true] {
+        let (_dir,engine,bridge)=setup(busy).await;
+        assert!(bridge.send_message("c","Hello","message-a").await.unwrap_err().contains("read-only"));
+        assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+        assert_eq!(bridge.send_message("c","Hello","message-a").await.unwrap()["status"],if busy {"queued"} else {"sent"});
+        let writes=engine.writes.lock().unwrap();
+        let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})};
+        assert_eq!(writes[0],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
+    }
 }
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await

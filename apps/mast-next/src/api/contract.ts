@@ -148,6 +148,9 @@ export type ConnectionStatus = "connected" | "reconnecting" | "offline";
 export interface DecisionResult {
   status: "resolved" | "confirmationRequired";
 }
+export interface SendMessageInput { chatId: string; text: string; messageId: string }
+export interface SendMessageResult { status: "sent" | "queued" }
+export interface ActionFailure { code: "readOnly" | "failed"; message: string }
 export interface DecisionActions {
   setReadOnly(readOnly: boolean): Promise<void>;
   resolveDecision(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;

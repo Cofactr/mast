@@ -120,6 +120,34 @@ pub struct ComposerSend {
     pub transfers:Vec<AttachmentTransfer>, pub busy:bool, pub clean_queue_attachment_text:bool,
 }
 
+/// Resolve an existing chat's picker settings (crates/ui/src/pickers.rs
+/// `resolved`, `selected_catalog_model`, `trait_ladder`, `offered_options`).
+pub fn composer_run_request(text:&str,chat:&mast_proto::Chat,models:Option<&[mast_proto::Model]>,harness_ladder:Option<&[mast_proto::ReasoningLevel]>) -> Result<mast_proto::RunRequest,String> {
+    let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
+    if models.is_some_and(|rows|config.model.as_deref().is_some_and(|id|rows.iter().any(|m| {
+        let base=m.id.strip_suffix("[1m]").or_else(||m.id.strip_suffix("-1m"));
+        base.is_some_and(|base|m.id==id || (base==id && !rows.iter().any(|row|row.id==base)))
+    }))) {return Err("This model needs picker normalization before sending.".into())}
+    let selected=models.and_then(|models| match config.model.as_deref() {
+        Some(id)=>models.iter().find(|m|m.id==id && !(m.id.eq_ignore_ascii_case("default") && models.iter().any(|row|!row.id.eq_ignore_ascii_case("default")))),
+        None=>models.iter().find(|m|Some(m.id.as_str())==mast_proto::HarnessId::ClaudeCode.default_model()).or_else(||models.iter().find(|m|!m.id.eq_ignore_ascii_case("default"))).or_else(||models.first()),
+    });
+    // GPUI folds these aliases and may inject a context-window option. Refuse
+    // until that picker normalization is available here rather than guess.
+    if selected.is_some_and(|m|m.id.ends_with("[1m]") || m.id.ends_with("-1m")) {return Err("This model needs picker normalization before sending.".into())}
+    let model=selected.map(|m|m.id.clone()).or_else(||mast_proto::resolve_model(config.harness,config.model.as_deref()));
+    let mut options=config.model_options.clone();
+    if let Some(selected)=selected {
+        options.retain(|id,value|selected.options.iter().any(|option|option.id==*id && value.as_str().is_some_and(|value|option.choices.iter().any(|choice|choice.id==value))));
+        if config.harness==mast_proto::HarnessId::ClaudeCode && options.contains_key("contextWindow") {return Err("This Claude option needs picker normalization before sending.".into())}
+    }
+    let reasoning=if let Some(selected)=selected {
+        let ladder=if selected.reasoning_levels.is_empty() {harness_ladder.unwrap_or(&[])} else {&selected.reasoning_levels};
+        config.reasoning.filter(|level|ladder.contains(level)).or_else(||[mast_proto::ReasoningLevel::High,mast_proto::ReasoningLevel::Medium].into_iter().find(|level|ladder.contains(level))).or_else(||ladder.first().copied())
+    } else {config.reasoning};
+    Ok(mast_proto::RunRequest {prompt:text.to_owned(),harness:Some(config.harness),model,reasoning,model_options:options,cwd:chat.cwd.clone().unwrap_or_else(||".".into()),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:config.auto_approve,resume:None,attachments:vec![],worktree:None,instructions:None})
+}
+
 pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut WritePolicy,send:ComposerSend) -> Result<&'static str,String> {
     policy.require_writable().map_err(str::to_owned)?;
     if send.chat_id.is_empty() || send.message_id.is_empty() {return Err("Invalid chat or message ID.".into())}
@@ -361,6 +389,14 @@ mod tests {
         let idle=composer_transport(&info,&devices,&chat,false,true).unwrap();assert!(idle.queued_attachments);assert_eq!(idle.target_device_id.as_deref(),Some("remote"));
         assert!(composer_transport(&info,&devices[..1],&chat,true,true).is_err());
         assert!(!composer_transport(&info,&devices[..1],&chat,false,true).unwrap().queued_attachments);
+    }
+    #[test]
+    fn composer_run_request_resolves_picker_reasoning_and_options() {
+        let chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":null,"archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"codex","model":"model-a","reasoning":"ultra","modelOptions":{"speed":"fast","removed":"choice"},"sandbox":"workspace-write","autoApprove":true},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
+        let models:Vec<mast_proto::Model>=serde_json::from_value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["medium","high"],"options":[{"id":"speed","label":"Speed","choices":[{"id":"fast","label":"Fast"}],"defaultChoice":"fast"}]}])).unwrap();
+        let request=composer_run_request("Hello",&chat,Some(&models),None).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(),json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{"speed":"fast"},"cwd":"/example","sandbox":"workspace-write","autoApprove":true,"resume":null}));
+        let offline=composer_run_request("Hello",&chat,None,None).unwrap();assert_eq!(offline.reasoning,Some(mast_proto::ReasoningLevel::Ultra));assert!(offline.model_options.contains_key("removed"));
     }
     #[test]
     fn defaults_to_read_only_and_persists_changes() {

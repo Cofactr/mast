@@ -1,4 +1,4 @@
-import type { Decision, DecisionResult, Snapshot, Transcript, Vitals } from "./contract";
+import type { ActionFailure, Decision, DecisionResult, SendMessageInput, SendMessageResult, Snapshot, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -17,6 +17,14 @@ async function get<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 export const engineApi = {
+  sendMessage: async (input: SendMessageInput): Promise<SendMessageResult> => {
+    const native = tauri();
+    if (native) return native.core.invoke<SendMessageResult>("send_message", { ...input });
+    const response = await fetch(`${base}/messages/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const result = await response.json() as SendMessageResult | ActionFailure;
+    if (!response.ok) throw result as ActionFailure;
+    return result as SendMessageResult;
+  },
   getSnapshot: async (): Promise<Snapshot> => {
     const snapshot = await (tauri()?.core.invoke<Snapshot>("get_snapshot") ?? get<Snapshot>("/snapshot"));
     latestDecisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]));

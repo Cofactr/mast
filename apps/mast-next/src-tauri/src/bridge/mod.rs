@@ -23,6 +23,7 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::WATCH_CHATS, methods::WATCH_DEVICES, methods::WATCH_DOC_MESSAGES, methods::WATCH_WORK_OUTLINE,
     methods::PR_STATUS, methods::WATCH_TRACKER_PR_CACHE, methods::LIST_AGENT_ACCOUNTS,
     methods::LIST_MANAGED_ACCOUNTS,
+    methods::LIST_MODELS, methods::LIST_HARNESSES,
     // Session state is the authoritative live source for agent status.
     methods::WATCH_SESSIONS,
     // AuthStatus is a read-only stream used to compute the workspace locator.
@@ -187,6 +188,38 @@ impl Bridge {
         drop(_lock);
         self.publish().await;
         Ok(())
+    }
+
+    /// Text composer path. GPUI constructs the Run command in
+    /// `crates/ui/src/composer/send.rs::queue_send`.
+    pub async fn send_message(&self,chat_id:&str,text:&str,message_id:&str) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        if text.trim().is_empty() {return Err("Enter a message.".into())}
+        let (chat,devices,busy)={let state=self.state.read().await;
+            if !state.chats_loaded || !state.sessions_loaded {return Err("Chat state is still loading.".into())}
+            let chat=state.chats.iter().find(|c|c.id==chat_id && !c.archived).cloned().ok_or("Chat is unavailable.")?;
+            let busy=state.sessions.iter().find(|s|s.chat_id==chat_id).is_some_and(|s|matches!(s.status,mast_proto::SessionStatus::Working|mast_proto::SessionStatus::AwaitingInput));
+            (chat,state.devices.clone(),busy)
+        };
+        let client=self.client.read().await.clone();
+        let info:mast_proto::EngineInfo=serde_json::from_value(call(&client,methods::ENGINE_INFO,serde_json::json!({})).await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        let transport=actions::composer_transport(&info,&devices,&chat,busy,false)?;
+        let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
+        let mut model_params=serde_json::json!({"harness":config.harness,"force":false});
+        let mut harness_params=serde_json::json!({});
+        if info.device_id!=chat.device_id {model_params["targetDeviceId"]=serde_json::json!(chat.device_id);harness_params["targetDeviceId"]=serde_json::json!(chat.device_id);}
+        let (models,harnesses)=tokio::join!(tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_MODELS,model_params)),tokio::time::timeout(std::time::Duration::from_secs(2),call(&client,methods::LIST_HARNESSES,harness_params)));
+        let models:Option<Vec<mast_proto::Model>>=models.ok().and_then(Result::ok).and_then(|v|serde_json::from_value(v).ok());
+        let harness_name=serde_json::to_value(config.harness).map_err(|e|e.to_string())?;
+        let ladder:Option<Vec<mast_proto::ReasoningLevel>>=harnesses.ok().and_then(Result::ok).and_then(|value|value.as_array()?.iter().find(|row|row.get("id")==Some(&harness_name)).and_then(|row|row.get("reasoningLevels")).cloned()).and_then(|value|serde_json::from_value(value).ok());
+        let request=actions::composer_run_request(text,&chat,models.as_deref(),ladder.as_deref())?;
+        let send=actions::ComposerSend {chat_id:chat_id.to_owned(),message_id:message_id.to_owned(),text:text.to_owned(),attachments:vec![],request,transfers:vec![],busy:transport.queue,clean_queue_attachment_text:true};
+        let status=actions::dispatch_composer_send(&client,&mut policy,send).await?;
+        Ok(serde_json::json!({"status":status}))
     }
 
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.
