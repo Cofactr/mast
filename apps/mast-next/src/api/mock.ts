@@ -178,7 +178,8 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
       })),
     chats: w.agents.map((a, i) => ({
       id: a.id,
-      title: a.name,
+      title: `[Mast system message] ${a.name}`,
+      displayTitle: a.name,
       status: a.state,
       model: a.model,
       harness: harnessOf(a.model),

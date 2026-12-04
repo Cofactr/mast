@@ -68,7 +68,8 @@ const emptyWorld = (): World => {
 };
 
 /** Adapt the bridge data to what the screens read. Contract data decides which chats and decisions exist; extras add the detail the contract lacks. */
-const displayOf = (c: Chat & { displayTitle?: string | null }) => c.displayTitle?.trim() || cleanTitle(c.title);
+/** The engine's display title; the cleaned raw title only for an older snapshot that lacks it. */
+const displayOf = (c: Chat) => c.displayTitle?.trim() || cleanTitle(c.title);
 export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
   const snapshot: Snapshot = { ...raw, chats: raw.chats.map((c) => ({ ...c, title: displayOf(c) })) };
   const base = extras?.world ?? emptyWorld();
