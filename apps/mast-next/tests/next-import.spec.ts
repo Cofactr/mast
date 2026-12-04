@@ -41,5 +41,6 @@ test("previews a project before importing and can undo it", async ({ page }) => 
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(dialog.getByText("Project imported.")).toBeVisible();
   await dialog.getByRole("button", { name: "Undo import" }).click();
+  await dialog.getByRole("button", { name: "Confirm undo" }).click();
   await expect(dialog.getByText("Import undone.")).toBeVisible();
 });

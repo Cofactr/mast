@@ -17,8 +17,25 @@ export interface ImportProjectApi {
   list(backup: string): Promise<ImportCandidate[]>;
   preview(backup: string, project: ImportCandidate): Promise<ImportPreview>;
   apply(plan: ImportPlan, operationId: string): Promise<void>;
-  undo(projectId: string, operationId: string): Promise<void>;
+  undo(projectId: string, operationId: string): Promise<{ status: string }>;
 }
+
+async function call<T>(command: string, path: string, input: Record<string, unknown>): Promise<T> {
+  const native = (window as Window & { __TAURI__?: { core: { invoke<T>(command: string, input: Record<string, unknown>): Promise<T> } } }).__TAURI__;
+  if (native) return native.core.invoke<T>(command, input);
+  const response = await fetch(`${import.meta.env?.VITE_MAST_NEXT_BRIDGE || "http://127.0.0.1:5181"}${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.message ?? value.error ?? "Import request failed.");
+  return value as T;
+}
+export const importProjectApi: ImportProjectApi = {
+  list: (backup) => call("next_import_list", "/next/import/list", { backup }),
+  preview: (backup, project) => call("next_import_preview", "/next/import/preview", { backup, kind: project.kind, id: project.id }),
+  apply: (plan, operationId) => call("next_import_apply", "/next/import/apply", { plan, operationId }),
+  undo: (projectId, operationId) => call("next_import_undo", "/next/import/undo", { projectId, operationId }),
+};
 
 export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectApi; readOnly: boolean; onClose(): void }) {
   const [backup, setBackup] = useState("");
@@ -30,6 +47,7 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
   const [busy, setBusy] = useState(false);
   const [operationId, setOperationId] = useState(() => crypto.randomUUID());
   const [undoOperationId, setUndoOperationId] = useState(() => crypto.randomUUID());
+  const [confirmUndo, setConfirmUndo] = useState(false);
   useEscapeLayer(onClose);
   async function run(action: () => Promise<void>) {
     setBusy(true); setError("");
@@ -51,7 +69,7 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
       </tbody></table><h4>Dropped or ambiguous</h4><ul>{preview.dropped.map((item, index) => <li key={index}>{item}</li>)}</ul>
       {readOnly && <p>Turn off read-only to import.</p>}
       {!result && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.apply(preview.plan, operationId); setResult("Project imported."); })}>Import</button>}
-      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.undo(preview.plan.project.id, undoOperationId); setResult("Import undone."); })}>Undo import</button>}</>}
+      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy || readOnly} onClick={() => void run(async () => { const response = await api.undo(preview.plan.project.id, undoOperationId); if (response.status === "confirmationRequired") { setConfirmUndo(true); return; } setResult("Import undone."); })}>{confirmUndo ? "Confirm undo" : "Undo import"}</button>}</>}
       </>}
       {error && <p role="alert">{error}</p>}
       <button onClick={onClose}>Close</button>
