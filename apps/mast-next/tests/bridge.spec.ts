@@ -203,4 +203,14 @@ test.describe("contract only", () => {
     await page.getByTestId("show-earlier").click();
     expect(await page.locator("[data-testid=msg-you], [data-testid=msg-agent]").count()).toBe(200);
   });
+
+  test("real mode shows no invented Done or Rules rows, and the counts exclude them", async ({ page }) => {
+    await page.goto("/?bare=1");
+    await page.getByTestId("tab-inbox").click();
+    await expect(page.getByTestId("view-rules")).toHaveCount(0);
+    await expect(page.getByTestId("view-done").locator("em")).toHaveText("0");
+    await page.getByTestId("view-done").click();
+    await expect(page.getByTestId("done-empty")).toHaveText("Nothing resolved since you opened this window.");
+    await expect(page.getByTestId("done-list").locator("li:not(.none)")).toHaveCount(0);
+  });
 });

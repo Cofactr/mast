@@ -109,7 +109,10 @@ export function InboxView({
   onHide?: () => void;
 }) {
   const { open, done, w } = useItems({ noStale: true });
-  const { snapshot } = useBridge();
+  const { snapshot, hasWorkflows } = useBridge();
+  // real data: Done is what was resolved here, and Rules wait until Mast serves them
+  const real = !hasWorkflows;
+  const history = real ? [] : HISTORY;
   const meta = useMemo(() => groupsOf(snapshot), [snapshot]);
   const spaces = new Set([...meta.values()].map((g) => g.space).filter(Boolean)).size;
   const [sel, setSel] = useState(0);
@@ -353,8 +356,8 @@ export function InboxView({
             {(
               [
                 ["inbox", "Inbox", live.length],
-                ["done", "Done", done.length + HISTORY.length],
-                ["rules", "Rules", RULES.length],
+                ["done", "Done", done.length + history.length],
+                ...(real ? [] : [["rules", "Rules", RULES.length] as const]),
               ] as const
             ).map(([k, l, n]) => (
               <button key={k} data-testid={`view-${k}`} className={view === k ? "on" : ""} onClick={() => setView(k)}>
@@ -388,7 +391,7 @@ export function InboxView({
                 when: "now",
                 bare: !!d.ask?.bare && !d.res!.rule,
               })),
-              ...HISTORY.map((h) => ({
+              ...history.map((h) => ({
                 id: h.id,
                 title: h.title,
                 who: h.by.startsWith("rule:") ? `auto-approved by rule ${h.by.slice(5)}` : `${h.label} · you`,
@@ -403,9 +406,14 @@ export function InboxView({
                 <em>{d.when}</em>
               </li>
             ))}
+            {real && done.length === 0 && (
+              <li className="none" data-testid="done-empty">
+                Nothing resolved since you opened this window.
+              </li>
+            )}
           </ul>
         )}
-        {variant === "tab" && view === "rules" && (
+        {variant === "tab" && view === "rules" && !real && (
           <ul className="ix-rules" data-testid="rules-list">
             {[...RULES, ...(w.rules ?? []).map((r) => ({ id: r.id, text: r.text, ask: false, used: 0, last: "now" }))].map((r) => (
               <li key={r.id} data-testid={`rule-row-${r.id}`}>

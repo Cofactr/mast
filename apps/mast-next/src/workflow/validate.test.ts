@@ -40,30 +40,47 @@ test("problems are in plain words", async () => {
 
 // The cases below are the same as in crates/workflow/tests/drift.rs; both compare with tests/fixtures/problems.json, so the Rust and TypeScript validators cannot drift apart silently.
 const sortLikeRust = <T extends { code: string; node: string | null; message: string }>(list: T[]) =>
-  [...list].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : (a.node ?? '') < (b.node ?? '') ? -1 : (a.node ?? '') > (b.node ?? '') ? 1 : a.message < b.message ? -1 : a.message > b.message ? 1 : 0));
-test('problems match the fixture written by the Rust validator', async () => {
-  const expected = JSON.parse(await readFile(new URL('problems.json', root), 'utf8')) as Record<string, { code: string; node: string | null; message: string }[]>;
+  [...list].sort((a, b) =>
+    a.code < b.code
+      ? -1
+      : a.code > b.code
+        ? 1
+        : (a.node ?? "") < (b.node ?? "")
+          ? -1
+          : (a.node ?? "") > (b.node ?? "")
+            ? 1
+            : a.message < b.message
+              ? -1
+              : a.message > b.message
+                ? 1
+                : 0,
+  );
+test("problems match the fixture written by the Rust validator", async () => {
+  const expected = JSON.parse(await readFile(new URL("problems.json", root), "utf8")) as Record<
+    string,
+    { code: string; node: string | null; message: string }[]
+  >;
   const cases: Record<string, Definition> = {};
-  for (const name of ['project', 'issues', 'coordinator', 'review']) cases[name] = await load(name);
-  const broken = await load('project');
-  broken.nodes.design.kind = 'unknown' as never;
-  broken.nodes.build.outcomes = ['missing'];
-  broken.edges.push({ from: 'pr', on: 'again', to: 'build' });
-  cases['project-broken'] = broken;
-  const bad = await load('issues');
-  bad.nodes.merge.tp = 'guess' as never;
-  bad.nodes.merge.inputs = ['mystery' as never];
+  for (const name of ["project", "issues", "coordinator", "review"]) cases[name] = await load(name);
+  const broken = await load("project");
+  broken.nodes.design.kind = "unknown" as never;
+  broken.nodes.build.outcomes = ["missing"];
+  broken.edges.push({ from: "pr", on: "again", to: "build" });
+  cases["project-broken"] = broken;
+  const bad = await load("issues");
+  bad.nodes.merge.tp = "guess" as never;
+  bad.nodes.merge.inputs = ["mystery" as never];
   bad.edges.push({ ...bad.edges[0] });
-  cases['issues-bad-values'] = bad;
-  const cyclic = await load('issues');
-  cyclic.edges.find((e) => e.from === 'ci' && e.on === 'failed')!.loop!.onCap = 'build';
-  cases['issues-cyclic-exit'] = cyclic;
-  const uncapped = await load('issues');
-  delete uncapped.edges.find((e) => e.from === 'ci' && e.on === 'failed')!.loop;
-  cases['issues-uncapped-loop'] = uncapped;
-  const noStart = await load('issues');
-  noStart.start = 'nowhere';
-  cases['issues-missing-start'] = noStart;
+  cases["issues-bad-values"] = bad;
+  const cyclic = await load("issues");
+  cyclic.edges.find((e) => e.from === "ci" && e.on === "failed")!.loop!.onCap = "build";
+  cases["issues-cyclic-exit"] = cyclic;
+  const uncapped = await load("issues");
+  delete uncapped.edges.find((e) => e.from === "ci" && e.on === "failed")!.loop;
+  cases["issues-uncapped-loop"] = uncapped;
+  const noStart = await load("issues");
+  noStart.start = "nowhere";
+  cases["issues-missing-start"] = noStart;
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(expected).sort());
   for (const [name, d] of Object.entries(cases)) assert.deepEqual(sortLikeRust(validate(d)), expected[name], name);
 });
