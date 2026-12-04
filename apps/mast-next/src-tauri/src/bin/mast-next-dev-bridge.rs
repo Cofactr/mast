@@ -29,6 +29,16 @@ struct ResolveDecision { decision_id:String, option_id:String, note:Option<Strin
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct SendMessage { chat_id:String, text:String, message_id:String }
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct InterruptChat { chat_id:String }
+async fn interrupt_chat(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<InterruptChat>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.interrupt_chat(&input.chat_id).await {
+        Ok(value)=>response(&headers,value),
+        Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}
+    }
+}
 async fn send_message(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<SendMessage>) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.send_message(&input.chat_id,&input.text,&input.message_id).await {
@@ -86,7 +96,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

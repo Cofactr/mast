@@ -47,6 +47,11 @@ async fn send_message(state:State<'_,BridgeState>,chat_id:String,text:String,mes
     bridge.send_message(&chat_id,&text,&message_id).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
 }
 #[tauri::command]
+async fn interrupt_chat(state:State<'_,BridgeState>,chat_id:String) -> Result<Value,Value> {
+    let bridge=state.bridge().await.map_err(|message|serde_json::json!({"code":"failed","message":message}))?;
+    bridge.interrupt_chat(&chat_id).await.map_err(|message|serde_json::json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message}))
+}
+#[tauri::command]
 async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
     let mut stream = state.bridge().await?.watch_transcript(chat_id).await.map_err(|e|e.to_string())?;
     let id = state.next_watch.fetch_add(1,Ordering::Relaxed);
@@ -91,7 +96,7 @@ fn main() {
                 _=>{},
             }
         })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message])
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision,send_message,interrupt_chat])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 

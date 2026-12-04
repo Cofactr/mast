@@ -71,6 +71,18 @@ async fn send_message_uses_composer_envelopes() {
         assert_eq!(writes[0],(if busy {methods::QUEUE_MESSAGE} else {methods::QUEUE_COMMAND}.into(),expected));
     }
 }
+#[tokio::test]
+async fn interrupt_requires_confirmation_and_sends_gpui_payload_once() {
+    let (dir,engine,bridge)=setup(true).await;
+    assert!(bridge.interrupt_chat("c").await.unwrap_err().contains("read-only"));
+    bridge.set_read_only(false).await.unwrap();
+    assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"confirmationRequired");
+    assert!(engine.writes.lock().unwrap().is_empty());
+    assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"stopped");
+    assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"stopped");
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","command":{"kind":"interrupt"}}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("interruptSent"));
+}
 async fn setup(busy:bool)->(tempfile::TempDir,Arc<FakeEngine>,Arc<Bridge>) {
     setup_engine(FakeEngine::new(busy)).await
 }

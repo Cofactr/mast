@@ -150,6 +150,7 @@ export interface DecisionResult {
 }
 export interface SendMessageInput { chatId: string; text: string; messageId: string }
 export interface SendMessageResult { status: "sent" | "queued" }
+export interface InterruptChatResult { status: "confirmationRequired" | "stopped" }
 export interface ActionFailure { code: "readOnly" | "failed"; message: string }
 export interface DecisionActions {
   setReadOnly(readOnly: boolean): Promise<void>;

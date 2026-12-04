@@ -70,6 +70,7 @@ struct State {
     locator: Option<String>,
     spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
+    interrupting:HashSet<String>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
     recent:Vec<Value>,
     workflow_frames:HashMap<String,Value>,
@@ -220,6 +221,28 @@ impl Bridge {
         let send=actions::ComposerSend {chat_id:chat_id.to_owned(),message_id:message_id.to_owned(),text:text.to_owned(),attachments:vec![],request,transfers:vec![],busy:transport.queue,clean_queue_attachment_text:true};
         let status=actions::dispatch_composer_send(&client,&mut policy,send).await?;
         Ok(serde_json::json!({"status":status}))
+    }
+
+    /// GPUI's `interrupt_params` and `interrupt_chat` in
+    /// crates/ui/src/composer.rs send a QueueCommand without a command ID.
+    pub async fn interrupt_chat(&self,chat_id:&str) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;
+        policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let intent={let state=self.state.read().await;
+            if state.interrupting.contains(chat_id) {return Ok(serde_json::json!({"status":"stopped"}))}
+            let session=state.sessions.iter().find(|s|s.chat_id==chat_id && matches!(s.status,mast_proto::SessionStatus::Working|mast_proto::SessionStatus::AwaitingInput)).ok_or("The chat is not running.")?;
+            format!("interrupt:{}:{}",chat_id,session.started_at.unwrap_or(session.updated_at))
+        };
+        if !policy.confirm(chat_id,&intent,true) {return Ok(serde_json::json!({"status":"confirmationRequired"}))}
+        policy.audit(&serde_json::json!({"event":"interruptAttempt","chatId":chat_id})).map_err(|e|e.to_string())?;
+        let client=self.client.read().await.clone();
+        client.call(actions::write_method(actions::WriteOperation::Interrupt,false),serde_json::json!({"chatId":chat_id,"command":{"kind":"interrupt"}})).await.map_err(|e|format!("Stop failed: {e}"))?;
+        self.state.write().await.interrupting.insert(chat_id.into());
+        policy.audit(&serde_json::json!({"event":"interruptSent","chatId":chat_id})).map_err(|e|format!("Stop was sent but audit failed: {e}"))?;
+        Ok(serde_json::json!({"status":"stopped"}))
     }
 
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.
@@ -438,6 +461,7 @@ impl Bridge {
                 methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value::<Vec<Session>>(value) {let mut state=self.state.write().await;
                     let events=recent::chat_transitions(&state.sessions,&sessions,&state.chats,&state.outlines.values().cloned().collect::<Vec<_>>(),state.locator.as_deref());
                     state.recent.extend(events);if state.recent.len()>400 {let remove=state.recent.len()-200;state.recent.drain(..remove);}
+                    state.interrupting.retain(|id|sessions.iter().any(|s|s.chat_id==*id && matches!(s.status,mast_proto::SessionStatus::Working|mast_proto::SessionStatus::AwaitingInput)));
                     state.sessions = sessions; state.sessions_loaded=true;},
                 _ => {},
             }
