@@ -1,0 +1,110 @@
+.mn-dc {
+  background: var(--mn-card, #fff);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: 13px var(--font);
+  max-width: 720px;
+}
+.mn-dc header b {
+  font-weight: 600;
+}
+.mn-dc footer {
+  font-size: 12px;
+}
+.mn-dc-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.mn-dc-kv span:first-child {
+  min-width: 110px;
+}
+.mn-dc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mn-ink-3);
+  flex: none;
+  align-self: center;
+}
+.mn-dc-dot.run {
+  background: #2f9e44;
+}
+.mn-dc-dot.wait {
+  background: #e8590c;
+}
+.mn-dc-dot.bad {
+  background: #c92a2a;
+}
+.mn-dc-dot.ok {
+  background: #2f9e44;
+}
+.mn-dc-bar {
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: #0000001a;
+  overflow: hidden;
+  align-self: center;
+}
+.mn-dc-bar span {
+  display: block;
+  height: 100%;
+  background: var(--mn-ink-2);
+}
+.mn-dc-table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.mn-dc-table th {
+  text-align: left;
+  color: var(--mn-ink-3);
+  font-weight: 500;
+  padding: 2px 16px 2px 0;
+}
+.mn-dc-table td {
+  padding: 2px 16px 2px 0;
+}
+.mn-dc-check {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mn-dc-check li {
+  display: flex;
+  gap: 8px;
+}
+.mn-dc-check li.done i {
+  color: #2f9e44;
+}
+.mn-dc-good {
+  color: #2f9e44;
+}
+.mn-dc-worse {
+  color: #c92a2a;
+}
+.mn-dc-options ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.mn-tool-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mn-tool-step pre {
+  margin: 0;
+  font: 12px var(--mono, monospace);
+  white-space: pre-wrap;
+  color: var(--mn-ink-2);
+}
+.mn-dc-status {
+  align-items: center;
+}

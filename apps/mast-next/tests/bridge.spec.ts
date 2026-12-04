@@ -65,9 +65,9 @@ test.describe("contract only", () => {
     await page.getByTestId("palette-input").fill("Chat: DEP-4101");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("msg-you")).toContainText("alert tile");
-    await expect(page.getByTestId("msg-agent")).toContainText("tile is built");
-    await page.getByTestId("log-fold").getByRole("button").click();
-    await expect(page.getByTestId("log-fold")).toContainText("git status --short");
+    await expect(page.getByTestId("msg-agent").first()).toContainText("tile is built");
+    await page.getByTestId("log-fold").first().getByRole("button").click();
+    await expect(page.getByTestId("log-fold").first()).toContainText("git status --short");
     await expect(page.getByTestId("continue-in-mast")).toHaveAttribute("href", /^mast:\/\//);
     w.clean();
   });
@@ -78,5 +78,40 @@ test.describe("contract only", () => {
     await expect(page.getByTestId("live-map-empty")).toHaveCount(0);
     await page.getByTestId("tab-inbox").click();
     await expect(page.getByTestId("pane-inbox").getByTestId("loading")).toBeVisible();
+  });
+
+  test("display cards render as cards, with links into tabs and tool output in the log", async ({ page }) => {
+    const w = watch(page);
+    await page.goto("/?bare=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.keyboard.press("Enter");
+    const kinds = ["status", "workers", "system", "release", "job", "tests", "worker_report", "compare", "questions"];
+    for (const k of kinds) await expect(page.getByTestId(`display-card-display_${k}`)).toBeVisible();
+    // none of them is shown as prose
+    await expect(page.getByTestId("transcript")).not.toContainText("mast-item:");
+    // each row type is drawn
+    for (const r of ["status", "keyValue", "progress", "table", "checklist", "compare", "options"])
+      await expect(page.locator(`[data-testid^=display-card-] [data-row=${r}]`).first()).toBeVisible();
+    // state line on top
+    await expect(page.getByTestId("display-card-display_status").locator("header")).toContainText("Release 123 is ready to restart");
+    // a link whose chat is in the snapshot opens its tab; one that is not falls back to Open in Mast
+    await page.getByTestId("display-card-display_workers").getByRole("button", { name: "Open" }).first().click();
+    await expect(page.locator("[data-testid^=tab-chat-], [data-testid^='tab-chat:']").first()).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("Chat: DEP-4101");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("display-card-display_workers").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
+      "href",
+      /^mast:\/\//,
+    );
+    // tool output: three lines, then More
+    await page.getByTestId("log-fold").first().getByRole("button").click();
+    const step = page.getByTestId("tool-step").first();
+    expect((await step.getByTestId("tool-output").innerText()).split("\n")).toHaveLength(3);
+    await step.getByTestId("tool-more").click();
+    expect((await step.getByTestId("tool-output").innerText()).split("\n")).toHaveLength(5);
+    w.clean();
   });
 });

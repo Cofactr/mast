@@ -2,6 +2,9 @@ import { useEffect, useRef } from "react";
 import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
 import { useWorld } from "../../world";
+import { Inline } from "../../live/RichText";
+import { DisplayCard } from "../../live/DisplayCard";
+import { ToolLog } from "../../live/ToolLog";
 import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
@@ -18,15 +21,24 @@ export function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
       {msgs.map((m) =>
         m.who === "you" ? (
           <div key={m.id} className="cx-you" data-testid="msg-you">
-            <span>{m.text}</span>
+            <span>
+              <Inline text={m.text ?? ""} />
+            </span>
           </div>
         ) : (
           <div key={m.id} className="cx-ag" data-testid="msg-agent">
-            {m.text && <p>{m.text}</p>}
+            {m.text && (
+              <p>
+                <Inline text={m.text} />
+              </p>
+            )}
             {m.cards?.map((c, i) => (
               <Card key={i} c={c} w={w} onWalk={() => {}} />
             ))}
-            {m.log && <Fold log={m.log} />}
+            {m.display?.map((d, i) => (
+              <DisplayCard key={`d${i}`} card={d} />
+            ))}
+            {m.steps && m.steps.length > 0 ? <ToolLog steps={m.steps} /> : m.log && <Fold log={m.log} />}
           </div>
         ),
       )}

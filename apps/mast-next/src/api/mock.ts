@@ -3,6 +3,7 @@ import { PROJECTS, setProjectItems } from "../concepts/next/proj/sim";
 import { initialWorld } from "../world";
 import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-items";
 import { seedScale } from "./mock-world";
+import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
 import type { MastApi, ViewModel } from "./types";
@@ -82,6 +83,8 @@ function shapedItems(items: Snapshot["items"]): { items: Snapshot["items"]; deci
     info,
     links: [],
     facts: [],
+    revision: "1",
+    options: [],
     deepLink: { kind: "projectCoordinator", chatId: null, url: `mast://open/item/${itemId}`, note: null },
   });
   return {
@@ -139,6 +142,8 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
         info: a.detail || null,
         links: [],
         facts: [],
+        revision: "1",
+        options: [],
         deepLink: originOf(a)
           ? { kind: "originChat", chatId: originOf(a), url: `mast://open/chat/${originOf(a)}`, note: null }
           : { kind: "projectCoordinator", chatId: null, url: `mast://open/chat/coordinator-${a.project ?? "mast"}`, note: null },
@@ -230,11 +235,27 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean } = {}):
             createdAt: NOW,
             status: "done",
             parts: [
-              part("p2", "tool", { call: { kind: "command", command: "git status --short" }, output: "", isError: false }),
-              part("p3", "tool", { call: { kind: "command", command: "npm test -- alert-tile" }, output: "", isError: false }),
+              part("p2", "tool", {
+                call: { kind: "command", command: "npm test -- alert-tile" },
+                output:
+                  "PASS alert-tile.render\nPASS alert-tile.empty\nPASS alert-tile.loading\nPASS alert-tile.keyboard\nTests: 4 passed, 4 total",
+                isError: false,
+              }),
+              part("p3", "tool", {
+                call: { kind: "command", command: "git status --short" },
+                output: " M src/alert-tile.tsx",
+                isError: false,
+              }),
               part("p4", "text", { text: "The tile is built and its tests pass. One question is open about the empty state." }),
             ],
           },
+          ...MOCK_CARDS.map((c, i) => ({
+            id: `c${i}`,
+            role: "assistant",
+            createdAt: NOW,
+            status: "done",
+            parts: [part(`pc${i}`, "card", { card: c, text: c.stateLine })],
+          })),
         ],
       });
       return () => {};

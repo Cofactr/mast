@@ -2,11 +2,16 @@ import { useEffect, useState } from "react";
 import { transport } from "../api/bridge";
 import type { Transcript } from "../api/contract";
 import type { Msg } from "../concepts/chat/Chat";
+import { readCard, type DisplayCardData } from "./cardTypes";
+import type { ToolStep } from "./ToolLog";
 
 interface Part {
   kind?: string;
   text?: string;
   call?: { kind?: string; command?: unknown; name?: unknown; tool?: unknown };
+  output?: unknown;
+  isError?: boolean;
+  card?: unknown;
   questions?: { question?: string }[];
   resolved?: unknown;
 }
@@ -24,12 +29,19 @@ export function toMsgs(messages: unknown[]): Msg[] {
   const out: Msg[] = [];
   (messages as Message[]).forEach((m, i) => {
     const parts = m.parts ?? [];
+    const display = parts.filter((p) => p.kind === "card").map((p) => readCard(p.card));
     const text = parts
-      .filter((p) => p.kind === "text" || p.kind === "card")
+      .filter((p) => p.kind === "text" || (p.kind === "card" && !readCard(p.card)))
       .map((p) => p.text ?? "")
       .filter(Boolean)
       .join("\n\n");
-    const log = parts.filter((p) => p.kind === "tool").map((p) => callName(p.call));
+    const steps: ToolStep[] = parts
+      .filter((p) => p.kind === "tool")
+      .map((p) => ({
+        label: callName(p.call),
+        output: typeof p.output === "string" ? p.output.replace(/\n+$/, "") : p.output == null ? "" : JSON.stringify(p.output),
+        failed: !!p.isError,
+      }));
     const asks = parts
       .filter((p) => p.kind === "input" && !p.resolved)
       .map((p) => `Waiting on you: ${p.questions?.[0]?.question ?? "a question"}`);
@@ -38,7 +50,15 @@ export function toMsgs(messages: unknown[]): Msg[] {
       return;
     }
     const full = [text, ...asks].filter(Boolean).join("\n\n");
-    if (full || log.length) out.push({ id: i, who: "agent", text: full || undefined, log: log.length ? log : undefined });
+    const cards = display.filter((c): c is DisplayCardData => !!c);
+    if (full || steps.length || cards.length)
+      out.push({
+        id: i,
+        who: "agent",
+        text: full || undefined,
+        display: cards.length ? cards : undefined,
+        steps: steps.length ? steps : undefined,
+      });
   });
   return out;
 }

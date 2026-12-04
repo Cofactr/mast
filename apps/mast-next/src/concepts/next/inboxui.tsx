@@ -219,7 +219,9 @@ export function InboxView({
               >
                 <Icon n="chevron" className={isOpen ? "open" : ""} />
                 <b>{PROJECT_NAME[g.project] ?? meta.get(g.project)?.label ?? "Other"}</b>
-                {spaces > 1 && meta.get(g.project)?.space && <small className="mn-pgs">{meta.get(g.project)!.space}</small>}
+                {spaces > 1 && meta.get(g.project)?.space && meta.get(g.project)?.space !== meta.get(g.project)?.label && (
+                  <small className="mn-pgs">{meta.get(g.project)!.space}</small>
+                )}
                 <span>{g.need}</span>
               </button>
               {batches.map((b) => (

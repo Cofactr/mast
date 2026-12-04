@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../../ui";
+import type { DisplayCardData } from "../../live/cardTypes";
+import type { ToolStep } from "../../live/ToolLog";
 import { type CardRef } from "./cards";
 import "./chat.css";
 
@@ -9,6 +11,9 @@ export interface Msg {
   text?: string;
   cards?: CardRef[];
   log?: string[];
+  /** Live chats: engine display cards and tool steps with their output. */
+  display?: DisplayCardData[];
+  steps?: ToolStep[];
 }
 const C = (k: CardRef["k"], ref?: string): CardRef => ({ k, ref });
 /** What the coordinator answers at each scripted step. Cards read live data from the world; prose is at most one line. */
