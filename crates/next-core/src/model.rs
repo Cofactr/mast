@@ -1,5 +1,5 @@
-use ts_rs::TS;
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -145,6 +145,9 @@ pub struct ChatRef {
 #[serde(rename_all = "camelCase")]
 pub struct BoardColumn {
     pub label: String,
+    pub node_id: Option<String>,
+    pub folded: bool,
+    pub open_ask_count: usize,
     pub tickets: Vec<Ticket>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]

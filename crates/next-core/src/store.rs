@@ -490,6 +490,9 @@ impl State {
                         if !columns.iter().any(|c| c.label == label) {
                             columns.push(BoardColumn {
                                 label,
+                                node_id: None,
+                                folded: false,
+                                open_ask_count: 0,
                                 tickets: Vec::new(),
                             });
                         }
@@ -501,10 +504,16 @@ impl State {
                     if !columns.iter().any(|c| c.label == board.col) {
                         columns.push(BoardColumn {
                             label: board.col.clone(),
+                            node_id: None,
+                            folded: false,
+                            open_ask_count: 0,
                             tickets: Vec::new(),
                         });
                     }
                     let column = columns.iter_mut().find(|c| c.label == board.col).unwrap();
+                    if column.node_id.is_none() {
+                        column.node_id = Some(id.clone());
+                    }
                     column.tickets.extend(
                         tickets
                             .iter()
@@ -513,6 +522,48 @@ impl State {
                     );
                 }
             }
+        }
+        let mut other = Vec::new();
+        let mut done = Vec::new();
+        for ticket in &tickets {
+            if ticket.status == TicketStatus::Done {
+                for column in &mut columns {
+                    column.tickets.retain(|t| t.id != ticket.id);
+                }
+                done.push(ticket.clone());
+            } else if !columns
+                .iter()
+                .any(|column| column.tickets.iter().any(|t| t.id == ticket.id))
+            {
+                other.push(ticket.clone());
+            }
+        }
+        columns.push(BoardColumn {
+            label: "Other".into(),
+            node_id: None,
+            folded: false,
+            open_ask_count: 0,
+            tickets: other,
+        });
+        columns.push(BoardColumn {
+            label: "Done".into(),
+            node_id: None,
+            folded: true,
+            open_ask_count: 0,
+            tickets: done,
+        });
+        for column in &mut columns {
+            column.open_ask_count = self
+                .asks
+                .values()
+                .filter(|ask| {
+                    ask.project_id == id
+                        && ask.resolution.is_none()
+                        && ask.ticket_id.as_ref().is_some_and(|ticket_id| {
+                            column.tickets.iter().any(|ticket| &ticket.id == ticket_id)
+                        })
+                })
+                .count();
         }
         Ok(ProjectSnapshot {
             revision: self.revision,

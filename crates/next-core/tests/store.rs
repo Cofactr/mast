@@ -276,3 +276,41 @@ fn subscriptions_observe_other_handles_in_revision_order() {
     assert_eq!(snapshot.revision, 2);
     assert_eq!(snapshot.map.projects[0].ticket_count, 1);
 }
+
+#[test]
+fn board_includes_unmapped_and_done_tickets_and_counts_open_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let mut unmapped = ticket();
+    unmapped.id = "ENG-2".into();
+    unmapped.node_id = None;
+    store.add_ticket("unmapped", unmapped, vec![]).unwrap();
+    let mut done = ticket();
+    done.id = "ENG-3".into();
+    done.status = TicketStatus::Done;
+    store.add_ticket("done", done, vec![]).unwrap();
+    store.raise_ask("ask", ask()).unwrap();
+    let board = store.project_snapshot("p").unwrap().board;
+    let build = board
+        .columns
+        .iter()
+        .find(|column| column.label == "Build")
+        .unwrap();
+    assert_eq!(build.node_id.as_deref(), Some("implement"));
+    assert_eq!(build.open_ask_count, 1);
+    assert_eq!(build.tickets.len(), 1);
+    let other = board
+        .columns
+        .iter()
+        .find(|column| column.label == "Other")
+        .unwrap();
+    assert_eq!(other.tickets[0].id, "ENG-2");
+    let done = board
+        .columns
+        .iter()
+        .find(|column| column.label == "Done")
+        .unwrap();
+    assert!(done.folded);
+    assert_eq!(done.tickets[0].id, "ENG-3");
+}
