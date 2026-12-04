@@ -32,5 +32,8 @@ export function bridgeActions(writes: BridgeWrites): ActionsApi {
     archiveChat: notYet,
   };
 }
-/** The API with its writes adapted. The mock brings its own actions and is left as it is. */
-export const withActions = (api: MastApi): MastApi => (api.actions ? api : { ...api, actions: bridgeActions(api as BridgeWrites) });
+/** The API with its writes adapted. It is the same object, not a copy: views compare transport.api with engineApi to know they run on the real bridge. The mock brings its own actions. */
+export function withActions(api: MastApi): MastApi {
+  if (!api.actions) api.actions = bridgeActions(api as BridgeWrites);
+  return api;
+}
