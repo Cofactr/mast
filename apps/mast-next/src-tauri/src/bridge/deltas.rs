@@ -5,7 +5,7 @@ use super::Bridge;
 use std::sync::Arc;
 
 pub const CONTRACT_VERSION:u32=1;
-const ENTITIES:[&str;5]=["projects","items","decisions","chats","accounts"];
+const ENTITIES:[&str;6]=["projects","items","decisions","chats","accounts","recent"];
 
 #[derive(Default)]
 pub struct Published { pub seq:u64, pub snapshot:Option<Value> }

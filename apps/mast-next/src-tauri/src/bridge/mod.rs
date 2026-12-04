@@ -13,6 +13,7 @@ pub mod links;
 pub mod actions;
 pub mod chat_titles;
 pub mod deltas;
+pub mod recent;
 
 // EngineReady is the startup barrier. The remaining methods supply read-only
 // snapshot, transcript, PR and account data to the bridge.
@@ -68,6 +69,14 @@ struct State {
     spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
     request_revisions:HashMap<String,HashMap<String,u64>>,
+    recent:Vec<Value>,
+}
+impl State {
+    fn set_outline(&mut self,id:String,outline:WorkOutlineSnapshot,revisions:HashMap<String,u64>) {
+        if let Some(previous)=self.outlines.get(&id) {self.recent.extend(recent::item_transitions(previous,&outline,recent::now()));}
+        self.outlines.insert(id.clone(),outline);self.request_revisions.insert(id,revisions);
+        if self.recent.len()>400 {self.recent.drain(..self.recent.len()-200);}
+    }
 }
 
 const EXPECTED_REVISION_CAPABILITY:&str = "work-outline-resolve-expected-revision-v1";
@@ -157,6 +166,7 @@ impl Bridge {
         snapshot["ready"] = serde_json::json!(loading.is_empty());
         snapshot["loading"] = serde_json::json!(loading);
         snapshot["readOnly"] = serde_json::json!(read_only);
+        snapshot["recent"] = serde_json::json!(recent::snapshot(&state.outlines.values().cloned().collect::<Vec<_>>(),&state.recent,recent::now(),state.locator.as_deref()));
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
         serde_json::to_value(typed).expect("bridge snapshot is serializable")
@@ -361,10 +371,10 @@ impl Bridge {
                         let client = self.client.read().await.clone();
                         if let Ok(mut outline_stream) = subscribe(&client, methods::WATCH_WORK_OUTLINE, serde_json::json!({"spaceId":id})).await {
                             if let Some((first,revisions)) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v.clone()).ok().map(|outline|(outline,request_revisions(&v)))) {
-                                {let mut state=self.state.write().await;state.outlines.insert(id.clone(),first);state.request_revisions.insert(id.clone(),revisions);}
+                                self.state.write().await.set_outline(id.clone(),first,revisions);
                                 let bridge = self.clone();
                                 tokio::spawn(async move { loop {
-                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value.clone()) {{let mut state=bridge.state.write().await;state.outlines.insert(id.clone(),outline);state.request_revisions.insert(id.clone(),request_revisions(&value));}bridge.publish().await;} }
+                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value.clone()) {bridge.state.write().await.set_outline(id.clone(),outline,request_revisions(&value));bridge.publish().await;} }
                                     if !bridge.state.read().await.spaces.iter().any(|s|s.id==id) { break; }
                                     let Some(next) = bridge.resubscribe(methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":id})).await else {break};
                                     outline_stream = next;
@@ -387,7 +397,10 @@ impl Bridge {
                     };
                     for (id,last) in requests {let bridge=self.clone();tokio::spawn(async move {bridge.load_prompt_title(id,last).await;});}
                 },
-                methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value(value) {let mut state=self.state.write().await; state.sessions = sessions; state.sessions_loaded=true;},
+                methods::WATCH_SESSIONS => if let Ok(sessions) = serde_json::from_value::<Vec<Session>>(value) {let mut state=self.state.write().await;
+                    let events=recent::chat_transitions(&state.sessions,&sessions,&state.chats,&state.outlines.values().cloned().collect::<Vec<_>>(),state.locator.as_deref());
+                    state.recent.extend(events);if state.recent.len()>400 {let remove=state.recent.len()-200;state.recent.drain(..remove);}
+                    state.sessions = sessions; state.sessions_loaded=true;},
                 _ => {},
             }
             self.publish().await;

@@ -129,6 +129,40 @@ fn chooses_decision_chat_in_fallback_order() {
 
 struct FakeEngine;
 
+struct RecentEngine {change:Arc<tokio::sync::Notify>}
+#[async_trait]
+impl RpcService for RecentEngine {
+    async fn handle(&self,method:&str,params:Value)->Result<RpcReply,RpcError> {
+        if method==methods::WATCH_WORK_OUTLINE {
+            let initial=serde_json::to_value(outline()).unwrap();let mut changed=initial.clone();
+            changed["items"][1]["effectiveStatus"]=json!("completed");
+            changed["userActionRequests"][0]["state"]=json!("resolved");
+            changed["userActionRequests"][0]["resolution"]=json!({"at":mast_next_shell::bridge::recent::now(),"outcome":"approved","via":"card"});
+            let change=self.change.clone();let next=futures::stream::once(async move {change.notified().await;changed});
+            return Ok(RpcReply::Stream(futures::stream::iter(vec![initial]).chain(next).chain(futures::stream::pending()).boxed()));
+        }
+        FakeEngine.handle(method,params).await
+    }
+}
+#[tokio::test]
+async fn recent_feed_updates_in_snapshot_and_patches() {
+    let change=Arc::new(tokio::sync::Notify::new());
+    let bridge=Bridge::start(Arc::new(mast_rpc::memory_client(Arc::new(RecentEngine {change:change.clone()})))).await.unwrap();
+    let mut updates=bridge.updates();
+    tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {if bridge.snapshot().await["ready"]==true {break}updates.recv().await.unwrap();}}).await.unwrap();
+    let mut patches=mast_next_shell::bridge::deltas::UpdateStream::new(bridge.clone(),true).await;
+    assert_eq!(patches.next().await.unwrap()["type"],"snapshot");
+    change.notify_one();
+    let event=tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {
+        let event=patches.next().await.unwrap();
+        if event["upserts"]["recent"].as_array().is_some_and(|entries|entries.len()==2) {break event}
+    }}).await.unwrap();
+    let recent=event["upserts"]["recent"].as_array().unwrap();
+    assert!(recent.iter().any(|entry|entry["kind"]=="decisionResolved" && entry["outcome"]=="approved" && entry["via"]=="card"));
+    assert!(recent.iter().any(|entry|entry["kind"]=="itemStatusChanged" && entry["projectId"]=="project-a"));
+    assert_eq!(bridge.snapshot().await["recent"],event["upserts"]["recent"]);
+}
+
 struct ScaleEngine { outline:Value, chats:Value, change:Arc<tokio::sync::Notify> }
 #[async_trait]
 impl RpcService for ScaleEngine {

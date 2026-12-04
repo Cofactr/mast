@@ -25,11 +25,12 @@ fn serialized_records_match_typescript_fields() {
     check::<contract::Decision>("Decision",json!({"id":"d","itemId":"i","itemTitle":null,"createdAt":1,"chatId":null,"kind":"ask","text":"Review","info":null,"links":[],"facts":[],"revision":"revision","options":[],"deepLink":{"kind":"unavailable","chatId":null,"url":null,"note":"No chat"}}));
     check::<contract::Chat>("Chat",json!({"id":"c","title":"Chat","displayTitle":"Chat","status":"idle","model":null,"harness":null,"parentId":null,"lastActivityAt":null,"isActive":false,"deepLink":null}));
     check::<contract::Account>("Account",json!({"id":"a","name":"Account","harness":"example","usagePercent":null,"usage":null,"usageUnavailableReason":"Unavailable","usageHistory":null}));
-    let snapshot=json!({"connection":"connected","ready":false,"readOnly":true,"loading":["spaces"],"spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
+    check::<contract::RecentEntry>("RecentEntry",json!({"id":"event","at":1,"kind":"decisionResolved","title":"Review","projectId":null,"itemId":null,"chatId":null,"deepLink":null,"outcome":"approved","via":"card"}));
+    let snapshot=json!({"connection":"connected","ready":false,"readOnly":true,"loading":["spaces"],"spaces":[],"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[],"recent":[]});
     check::<contract::Snapshot>("Snapshot",snapshot.clone());
     check::<contract::SnapshotDelta>("SnapshotDelta",json!({"snapshot":snapshot}));
     check::<contract::SnapshotMessage>("SnapshotMessage",json!({"contractVersion":1,"type":"snapshot","seq":1,"snapshot":snapshot}));
-    let empty=json!({"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[]});
+    let empty=json!({"projects":[],"items":[],"decisions":[],"chats":[],"accounts":[],"recent":[]});
     let metadata=json!({"connection":"connected","ready":false,"readOnly":true,"loading":[],"spaces":[]});
     check::<contract::EntityUpserts>("EntityUpserts",empty.clone());
     check::<contract::EntityRemoves>("EntityRemoves",empty.clone());

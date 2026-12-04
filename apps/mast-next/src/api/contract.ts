@@ -93,6 +93,19 @@ export interface Account {
   /** The engine does not retain usage history; the bridge returns null. */
   usageHistory: number[] | null;
 }
+/** Resolutions use the outline's bounded history. Item completion uses the observation time. Chat finishes require a new successful-turn marker in the same working-to-idle frame. Transitions are observed only while the bridge runs; PR merge events are unavailable. */
+export interface RecentEntry {
+  id: string;
+  at: number;
+  kind: "decisionResolved" | "itemStatusChanged" | "chatFinished";
+  title: string;
+  projectId: string | null;
+  itemId: string | null;
+  chatId: string | null;
+  deepLink: string | null;
+  outcome: string | null;
+  via: string | null;
+}
 export interface Snapshot {
   connection: ConnectionStatus;
   ready: boolean;
@@ -105,6 +118,7 @@ export interface Snapshot {
   decisions: Decision[];
   chats: Chat[];
   accounts: Account[];
+  recent: RecentEntry[];
 }
 export type ConnectionStatus = "connected" | "reconnecting" | "offline";
 export interface DecisionResult {
@@ -131,6 +145,7 @@ export interface EntityUpserts {
   decisions: Decision[];
   chats: Chat[];
   accounts: Account[];
+  recent: RecentEntry[];
 }
 export interface EntityRemoves {
   projects: string[];
@@ -138,6 +153,7 @@ export interface EntityRemoves {
   decisions: string[];
   chats: string[];
   accounts: string[];
+  recent: string[];
 }
 export interface SnapshotMetadata {
   connection: ConnectionStatus;

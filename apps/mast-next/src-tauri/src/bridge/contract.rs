@@ -19,14 +19,15 @@ record!(DecisionOption { id:String, label:String, detail:Option<String> });
 record!(Decision { id:String, item_id:String, item_title:Option<String>, created_at:i64, chat_id:Option<String>, kind:String, text:String, info:Option<String>, links:Vec<DecisionLink>, facts:Vec<DecisionFact>, revision:String, options:Vec<DecisionOption>, deep_link:DecisionDeepLink });
 record!(Chat { id:String, title:String, display_title:String, status:String, model:Option<String>, harness:Option<String>, parent_id:Option<String>, last_activity_at:Option<i64>, is_active:bool, deep_link:Option<String> });
 record!(Account { id:String, name:String, harness:String, usage_percent:Option<f32>, usage:Option<f32>, usage_unavailable_reason:Option<String>, usage_history:Option<Vec<f32>> });
+record!(RecentEntry { id:String, at:i64, kind:String, title:String, project_id:Option<String>, item_id:Option<String>, chat_id:Option<String>, deep_link:Option<String>, outcome:Option<String>, via:Option<String> });
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionStatus { Connected, Reconnecting, Offline }
-record!(Snapshot { connection:ConnectionStatus, ready:bool, loading:Vec<String>, read_only:bool, spaces:Vec<Space>, projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account> });
+record!(Snapshot { connection:ConnectionStatus, ready:bool, loading:Vec<String>, read_only:bool, spaces:Vec<Space>, projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account>, recent:Vec<RecentEntry> });
 record!(SnapshotDelta { snapshot:Snapshot });
 record!(SnapshotMessage { contract_version:u32, r#type:String, seq:u64, snapshot:Snapshot });
-record!(EntityUpserts { projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account> });
-record!(EntityRemoves { projects:Vec<String>, items:Vec<String>, decisions:Vec<String>, chats:Vec<String>, accounts:Vec<String> });
+record!(EntityUpserts { projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account>, recent:Vec<RecentEntry> });
+record!(EntityRemoves { projects:Vec<String>, items:Vec<String>, decisions:Vec<String>, chats:Vec<String>, accounts:Vec<String>, recent:Vec<String> });
 record!(SnapshotMetadata { connection:ConnectionStatus, ready:bool, read_only:bool, loading:Vec<String>, spaces:Vec<Space> });
 record!(PatchMessage { contract_version:u32, r#type:String, seq:u64, upserts:EntityUpserts, removes:EntityRemoves, metadata:SnapshotMetadata });
 record!(Transcript { chat_id:String, messages:Vec<Value>, history_pending:bool });
