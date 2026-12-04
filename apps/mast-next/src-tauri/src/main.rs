@@ -45,12 +45,12 @@ async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_,
     let bridge = state.bridge().await?;
     if !state.forwarding.swap(true, Ordering::SeqCst) {
         tauri::async_runtime::spawn(async move {
-            let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+            let patches=bridge::deltas::patch_mode();
             let mut updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
             while let Some(value)=updates.next().await {let _=app.emit("mast-snapshot",value);}
         });
     } else {
-        let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+        let patches=bridge::deltas::patch_mode();
         let mut updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
         if let Some(value)=updates.next().await {let _=app.emit("mast-snapshot",value);}
     }

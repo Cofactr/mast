@@ -132,7 +132,7 @@ export interface DecisionActions {
 export interface SnapshotDelta {
   snapshot: Snapshot;
 }
-/** Opt in with MAST_NEXT_DELTA_MODE=patch. A new stream starts with a full snapshot. */
+/** A new stream starts with a full snapshot. Set MAST_NEXT_DELTA_MODE=legacy for unsequenced full snapshots. */
 export interface SnapshotMessage {
   contractVersion: 1;
   type: "snapshot";

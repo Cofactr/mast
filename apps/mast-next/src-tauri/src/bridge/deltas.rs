@@ -7,6 +7,9 @@ use std::sync::Arc;
 pub const CONTRACT_VERSION:u32=1;
 const ENTITIES:[&str;6]=["projects","items","decisions","chats","accounts","recent"];
 
+fn patch_mode_for(value:Option<&str>) -> bool { value!=Some("legacy") }
+pub fn patch_mode() -> bool { patch_mode_for(std::env::var("MAST_NEXT_DELTA_MODE").ok().as_deref()) }
+
 #[derive(Default)]
 pub struct Published { pub seq:u64, pub snapshot:Option<Value> }
 
@@ -70,6 +73,11 @@ mod tests {
     use futures::StreamExt;
     use mast_rpc::{RpcError,RpcReply,RpcService,methods};
     struct FakeEngine;
+    #[test]
+    fn patch_mode_is_default_with_legacy_escape_hatch() {
+        assert!(patch_mode_for(None));assert!(patch_mode_for(Some("patch")));
+        assert!(!patch_mode_for(Some("legacy")));
+    }
     #[async_trait]
     impl RpcService for FakeEngine {
         async fn handle(&self,method:&str,_:Value)->Result<RpcReply,RpcError> {

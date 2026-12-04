@@ -61,7 +61,7 @@ async fn transcript_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String
 }
 async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
-    let patches=std::env::var("MAST_NEXT_DELTA_MODE").as_deref()==Ok("patch");
+    let patches=bridge::deltas::patch_mode();
     let updates=bridge::deltas::UpdateStream::new(bridge,patches).await;
     let stream = stream::unfold(updates, |mut updates| async move {
         let value=updates.next().await?;
