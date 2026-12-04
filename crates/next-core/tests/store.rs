@@ -284,6 +284,7 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         }),
         visit: 0,
         command_id: None,
+        checkout_base: None,
         outcome: None,
         started_at: None,
         deadline_ms: None,
@@ -462,6 +463,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         chat: None,
         visit: 1,
         command_id: None,
+        checkout_base: None,
         outcome: None,
         started_at: None,
         deadline_ms: Some(1000),
@@ -496,6 +498,8 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         child_runs: vec![],
         chats: vec![runner_chat.clone()],
         tickets: vec![board_ticket],
+        reviews: vec![],
+        evidence: vec![],
     };
     assert_eq!(
         store
@@ -546,6 +550,8 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         child_runs: vec![],
         chats: vec![],
         tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
     };
     assert_eq!(
         store
@@ -626,6 +632,8 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
         child_runs: vec![],
         chats: vec![],
         tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
     };
     assert_eq!(
         store
@@ -750,6 +758,7 @@ fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
     let checkout = RunCheckout {
         path: "/worktrees/feature".into(),
         branch: "feature".into(),
+        base_commit: Some("abc123".into()),
     };
     let mut updated = run;
     updated.generation = 1;
@@ -761,6 +770,8 @@ fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
         child_runs: vec![],
         chats: vec![],
         tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
     };
     assert_eq!(
         store
@@ -784,10 +795,20 @@ fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
         child_runs: vec![],
         chats: vec![],
         tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
     };
     assert_eq!(
         store
             .apply_runner_transition("checkout-change", 1, next.clone())
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    next.run.checkout = Some(checkout.clone());
+    next.run.checkout.as_mut().unwrap().base_commit = Some("different".into());
+    assert_eq!(
+        store
+            .apply_runner_transition("checkout-base-change", 1, next.clone())
             .unwrap(),
         TransitionResult::Conflict
     );
@@ -812,4 +833,214 @@ fn runner_checkout_is_set_once_and_survives_replay_and_restart() {
         .unwrap();
     assert_eq!(restored.run.checkout, Some(checkout));
     assert_eq!(restored.run.generation, 2);
+}
+
+#[test]
+fn runner_transition_upserts_review_and_evidence_atomically() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let run = Run {
+        id: "review-run".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        workflow_version_id: "v1".into(),
+        title: "Review".into(),
+        state: RunState::Running,
+        current_node: None,
+        checkout: None,
+        cwd: None,
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    store.start_run("review-start", run.clone()).unwrap();
+    let review = Review {
+        id: "review".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        state: "open".into(),
+        title: "Review".into(),
+        comments: vec![],
+        round: 2,
+        reviewer: Some(ReviewerRef {
+            kind: ReviewerKind::Agent,
+            chat_id: Some("reviewer".into()),
+            role: None,
+        }),
+    };
+    let evidence = Evidence {
+        id: "evidence".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        kind: "tests".into(),
+        title: "Tests".into(),
+        content: String::new(),
+        details: Some(EvidenceDetails::Tests { rows: vec![] }),
+    };
+    let mut updated = run;
+    updated.generation = 1;
+    let mut transition = RunnerTransition {
+        run: updated,
+        executions: vec![],
+        asks: vec![],
+        child_runs: vec![],
+        chats: vec![],
+        tickets: vec![],
+        reviews: vec![review.clone()],
+        evidence: vec![evidence.clone()],
+    };
+    transition.evidence[0].project_id = "other".into();
+    assert!(
+        store
+            .apply_runner_transition("invalid-review", 0, transition.clone())
+            .is_err()
+    );
+    assert_eq!(
+        store.runner_snapshot("review-run").unwrap().run.generation,
+        0
+    );
+    assert!(store.project_snapshot("p").unwrap().reviews.is_empty());
+    transition.evidence[0] = evidence.clone();
+    assert_eq!(
+        store
+            .apply_runner_transition("review-update", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("review-update", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    let mut next = transition;
+    next.run.generation = 2;
+    next.reviews[0].state = "approved".into();
+    next.evidence[0].title = "Updated tests".into();
+    assert_eq!(
+        store
+            .apply_runner_transition("review-revise", 1, next.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    let snapshot = store.project_snapshot("p").unwrap();
+    assert_eq!(snapshot.reviews, next.reviews);
+    assert_eq!(snapshot.evidence, next.evidence);
+}
+
+#[test]
+fn legacy_reviews_and_findings_have_unspecified_metadata() {
+    let review: Review = serde_json::from_value(serde_json::json!({
+        "id": "r", "projectId": "p", "ticketId": null, "state": "open", "title": "Review", "comments": []
+    })).unwrap();
+    assert_eq!(review.round, 0);
+    assert!(review.reviewer.is_none());
+    let finding: Finding = serde_json::from_value(serde_json::json!({
+        "id": "f", "file": null, "line": null, "text": "Finding"
+    }))
+    .unwrap();
+    assert!(finding.severity.is_none());
+    let severity: FindingSeverity = serde_json::from_str("\"major\"").unwrap();
+    assert_eq!(severity, FindingSeverity::Major);
+    assert!(serde_json::from_str::<FindingSeverity>("\"critical\"").is_err());
+    let checkout: RunCheckout =
+        serde_json::from_value(serde_json::json!({"path": "/repo", "branch": "branch"})).unwrap();
+    assert!(checkout.base_commit.is_none());
+}
+
+#[test]
+fn execution_checkout_base_is_set_once_across_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let run = Run {
+        id: "base-run".into(),
+        project_id: "p".into(),
+        ticket_id: None,
+        workflow_version_id: "v1".into(),
+        title: "Build".into(),
+        state: RunState::Running,
+        current_node: None,
+        checkout: None,
+        cwd: None,
+        parent_run_id: None,
+        parent_execution_id: None,
+        generation: 0,
+        loop_counts: Default::default(),
+        started_at: None,
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    store.start_run("base-start", run.clone()).unwrap();
+    let execution = NodeExecution {
+        id: "base-node".into(),
+        run_id: run.id.clone(),
+        node_id: "implement".into(),
+        state: NodeState::Planned,
+        chat: None,
+        visit: 1,
+        command_id: None,
+        checkout_base: Some("abc".into()),
+        outcome: None,
+        started_at: None,
+        deadline_ms: None,
+        child_run_ids: vec![],
+        elapsed_ms: None,
+        panels: vec![],
+    };
+    let mut updated = run;
+    updated.generation = 1;
+    let mut transition = RunnerTransition {
+        run: updated,
+        executions: vec![execution],
+        asks: vec![],
+        child_runs: vec![],
+        chats: vec![],
+        tickets: vec![],
+        reviews: vec![],
+        evidence: vec![],
+    };
+    assert_eq!(
+        store
+            .apply_runner_transition("base-set", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Applied
+    );
+    assert_eq!(
+        store
+            .apply_runner_transition("base-set", 0, transition.clone())
+            .unwrap(),
+        TransitionResult::Replayed
+    );
+    transition.run.generation = 2;
+    transition.executions[0].checkout_base = Some("def".into());
+    assert_eq!(
+        store
+            .apply_runner_transition("base-change", 1, transition.clone())
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    transition.executions[0].checkout_base = None;
+    assert_eq!(
+        store
+            .apply_runner_transition("base-clear", 1, transition.clone())
+            .unwrap(),
+        TransitionResult::Conflict
+    );
+    assert!(matches!(
+        store.advance_node("base-advance", transition.executions[0].clone()),
+        Err(Error::RunnerConflict)
+    ));
+    drop(store);
+    let snapshot = Store::open(dir.path())
+        .unwrap()
+        .runner_snapshot("base-run")
+        .unwrap();
+    assert_eq!(snapshot.executions[0].checkout_base.as_deref(), Some("abc"));
+    assert_eq!(snapshot.run.generation, 1);
 }

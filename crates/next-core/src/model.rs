@@ -164,6 +164,9 @@ pub struct Run {
 pub struct RunCheckout {
     pub path: String,
     pub branch: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub base_commit: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -232,6 +235,9 @@ pub struct NodeExecution {
     pub visit: u32,
     #[serde(default)]
     pub command_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub checkout_base: Option<String>,
     #[serde(default)]
     pub outcome: Option<String>,
     #[serde(default)]
@@ -372,6 +378,17 @@ pub struct Finding {
     pub file: Option<String>,
     pub line: Option<u32>,
     pub text: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub severity: Option<FindingSeverity>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FindingSeverity {
+    Info,
+    Minor,
+    Major,
+    Blocker,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
@@ -383,6 +400,29 @@ pub struct Review {
     pub state: String,
     pub title: String,
     pub comments: Vec<ReviewComment>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub round: u32,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub reviewer: Option<ReviewerRef>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewerRef {
+    pub kind: ReviewerKind,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub chat_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub role: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewerKind {
+    Agent,
+    Human,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -579,6 +619,12 @@ pub struct RunnerTransition {
     pub chats: Vec<Chat>,
     #[serde(default)]
     pub tickets: Vec<Ticket>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub reviews: Vec<Review>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub evidence: Vec<Evidence>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

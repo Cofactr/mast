@@ -476,6 +476,13 @@ impl Store {
             {
                 return Err(Error::Invalid("execution identity changed".into()));
             }
+            if s.executions
+                .get(&execution.id)
+                .and_then(|old| old.checkout_base.as_ref())
+                .is_some_and(|base| execution.checkout_base.as_ref() != Some(base))
+            {
+                return Err(Error::RunnerConflict);
+            }
             run.current_node = Some(execution.node_id.clone());
             run.generation = run
                 .generation
@@ -660,6 +667,14 @@ impl State {
         let project_id = previous.project_id.clone();
         let mut execution_ids = std::collections::HashSet::new();
         for execution in &transition.executions {
+            if self
+                .executions
+                .get(&execution.id)
+                .and_then(|old| old.checkout_base.as_ref())
+                .is_some_and(|base| execution.checkout_base.as_ref() != Some(base))
+            {
+                return Err(Error::RunnerConflict);
+            }
             if execution.run_id != updated.id
                 || execution.id.is_empty()
                 || !execution_ids.insert(&execution.id)
@@ -751,6 +766,42 @@ impl State {
                 return Err(Error::Invalid("invalid transition ticket".into()));
             }
         }
+        let mut review_ids = std::collections::HashSet::new();
+        for review in &transition.reviews {
+            if review.id.is_empty()
+                || !review_ids.insert(&review.id)
+                || review.project_id != project_id
+                || review.ticket_id.as_ref().is_some_and(|id| {
+                    self.tickets
+                        .get(id)
+                        .is_none_or(|ticket| ticket.project_id != project_id)
+                })
+                || self.reviews.get(&review.id).is_some_and(|old| {
+                    old.project_id != review.project_id || old.ticket_id != review.ticket_id
+                })
+            {
+                return Err(Error::Invalid("invalid or duplicate runner review".into()));
+            }
+        }
+        let mut evidence_ids = std::collections::HashSet::new();
+        for evidence in &transition.evidence {
+            if evidence.id.is_empty()
+                || !evidence_ids.insert(&evidence.id)
+                || evidence.project_id != project_id
+                || evidence.ticket_id.as_ref().is_some_and(|id| {
+                    self.tickets
+                        .get(id)
+                        .is_none_or(|ticket| ticket.project_id != project_id)
+                })
+                || self.evidence.get(&evidence.id).is_some_and(|old| {
+                    old.project_id != evidence.project_id || old.ticket_id != evidence.ticket_id
+                })
+            {
+                return Err(Error::Invalid(
+                    "invalid or duplicate runner evidence".into(),
+                ));
+            }
+        }
         if let Some(ask_id) = expire_ask {
             let ask = self
                 .asks
@@ -799,6 +850,12 @@ impl State {
         }
         for chat in &transition.chats {
             self.chats.insert(chat.id.clone(), chat.clone());
+        }
+        for review in &transition.reviews {
+            self.reviews.insert(review.id.clone(), review.clone());
+        }
+        for evidence in &transition.evidence {
+            self.evidence.insert(evidence.id.clone(), evidence.clone());
         }
         Ok(project_id)
     }
