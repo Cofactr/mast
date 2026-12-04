@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "name": "coordinator",
+  "title": "Coordinator",
+  "trigger": {
+    "kind": "none"
+  },
+  "start": "split",
+  "nodes": {
+    "split": {
+      "kind": "agent",
+      "title": "Split the request",
+      "outcomes": [
+        "done"
+      ]
+    },
+    "items": {
+      "kind": "fanout",
+      "title": "Work on each item",
+      "body": {
+        "entry": "work"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "work": {
+      "kind": "agent",
+      "title": "Complete the item",
+      "board": {
+        "col": "Work"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "item-end": {
+      "kind": "end",
+      "title": "Item complete"
+    },
+    "release": {
+      "kind": "agent",
+      "title": "Release the work",
+      "outcomes": [
+        "done"
+      ]
+    },
+    "end": {
+      "kind": "end",
+      "title": "Release complete"
+    }
+  },
+  "edges": [
+    {
+      "on": "done",
+      "to": "items",
+      "from": "split"
+    },
+    {
+      "on": "done",
+      "to": "release",
+      "from": "items"
+    },
+    {
+      "on": "done",
+      "to": "item-end",
+      "from": "work"
+    },
+    {
+      "on": "done",
+      "to": "end",
+      "from": "release"
+    }
+  ]
+}

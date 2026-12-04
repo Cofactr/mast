@@ -5516,6 +5516,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mast-workflow"
+version = "0.2.82"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

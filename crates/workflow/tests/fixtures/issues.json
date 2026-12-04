@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "name": "issues",
+  "title": "Issues",
+  "trigger": {
+    "kind": "github"
+  },
+  "start": "items",
+  "nodes": {
+    "items": {
+      "kind": "fanout",
+      "title": "Work on each issue",
+      "body": {
+        "entry": "build"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "build": {
+      "kind": "agent",
+      "title": "Build the issue",
+      "board": {
+        "col": "Build"
+      },
+      "outcomes": [
+        "done"
+      ]
+    },
+    "review": {
+      "kind": "review",
+      "title": "Review the branch",
+      "reviewer": {
+        "type": "human"
+      },
+      "board": {
+        "col": "Review"
+      },
+      "outcomes": [
+        "approved"
+      ]
+    },
+    "pr": {
+      "kind": "agent",
+      "title": "Open a pull request",
+      "makes": "pr",
+      "outcomes": [
+        "done"
+      ]
+    },
+    "ci": {
+      "kind": "wait",
+      "title": "Wait for checks",
+      "board": {
+        "col": "Checks"
+      },
+      "outcomes": [
+        "passed",
+        "failed"
+      ]
+    },
+    "merge": {
+      "kind": "gate",
+      "title": "Merge the pull request",
+      "tp": "handoff",
+      "inputs": [
+        "ci"
+      ],
+      "outcomes": [
+        "done"
+      ]
+    },
+    "item-end": {
+      "kind": "end",
+      "title": "Issue complete"
+    },
+    "end": {
+      "kind": "end",
+      "title": "All issues complete"
+    },
+    "escalate": {
+      "kind": "gate",
+      "title": "Decide how to proceed",
+      "tp": "ask",
+      "outcomes": [
+        "answered"
+      ]
+    }
+  },
+  "edges": [
+    {
+      "on": "done",
+      "to": "end",
+      "from": "items"
+    },
+    {
+      "on": "done",
+      "to": "review",
+      "from": "build"
+    },
+    {
+      "on": "approved",
+      "to": "pr",
+      "from": "review"
+    },
+    {
+      "on": "done",
+      "to": "ci",
+      "from": "pr"
+    },
+    {
+      "on": "passed",
+      "to": "merge",
+      "from": "ci"
+    },
+    {
+      "on": "done",
+      "to": "item-end",
+      "from": "merge"
+    },
+    {
+      "from": "ci",
+      "on": "failed",
+      "to": "build",
+      "loop": {
+        "cap": 3,
+        "onCap": "escalate"
+      }
+    },
+    {
+      "from": "escalate",
+      "on": "answered",
+      "to": "item-end"
+    }
+  ]
+}
