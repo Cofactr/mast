@@ -1,3 +1,4 @@
+import { buildDomain } from "./domain-synthetic";
 import type { Agent, Ask, World } from "../world";
 import { missingAsks } from "../concepts/next/proj/sim";
 import { DEPOT_ITEMS } from "./mock-items";
@@ -156,7 +157,7 @@ export function seedScale(w: World) {
   ];
   const have0 = new Set(w.asks.map((a) => a.id));
   for (const a of add.reverse()) if (!have0.has(a.id)) w.asks.push(a);
-  for (const a of missingAsks(w)) w.asks.push(a);
+  for (const a of missingAsks(buildDomain(w))) w.asks.push(a);
   w.asks.forEach((a, i) => {
     a.age = AGE[i % AGE.length];
   });

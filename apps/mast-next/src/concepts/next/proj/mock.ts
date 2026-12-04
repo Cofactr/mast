@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { store, useWorld, type World } from "../../../world";
+import { store } from "../../../world";
+import { type Domain, useDomain } from "../../../api/domain";
 import { useWf } from "../wf/store";
 import { project, PROJECTS, type Project } from "./sim";
 
@@ -20,8 +21,8 @@ export const PROJECT_TABS = [
 export const HAS_PROJECT = new Set(PROJECT_TABS.map((p) => p.id.slice(8)));
 export type { Cell, Stage, Ticket, Project, Col } from "./sim";
 export { project };
-export const useProject = (pid = "depot"): { p: Project; w: World } => {
-  const w = useWorld();
+export const useProject = (pid = "depot"): { p: Project; w: Domain } => {
+  const w = useDomain();
   useWf();
   return { p: project(w, pid), w };
 };

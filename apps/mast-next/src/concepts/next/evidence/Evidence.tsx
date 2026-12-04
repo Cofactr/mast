@@ -2,7 +2,8 @@ import { LiveEvidence } from "../../../live/LiveEvidence";
 import { useState, type ReactNode } from "react";
 import { MetricCard, Deck } from "../../../cards2";
 import { DecideLink } from "../../../decide";
-import { useWorld, type Ask, type World } from "../../../world";
+import { type Ask } from "../../../world";
+import { type Domain, useDomain } from "../../../api/domain";
 import { Diff } from "../../inbox/Inbox";
 import { itemOf } from "../proj/sim";
 import { tabs } from "../tabs";
@@ -13,8 +14,8 @@ import { LinkedArtifacts } from "./LinkedArtifacts";
 import { LinkedReview } from "../review/LinkedReview";
 
 export const evTabId = (id: string) => `evidence:${id}`;
-export function evTitle(w: World, id: string): string | null {
-  const a = w.asks.find((x) => x.id === id);
+export function evTitle(w: Domain, id: string): string | null {
+  const a = w.decisions.find((x) => x.id === id);
   if (!a && id !== "rel") return null;
   return `${EV_TAB[evKind(a, id)]} · ${a?.ticket ?? a?.owner ?? "Mast"}`;
 }
@@ -62,8 +63,8 @@ function Decide({ a }: { a: Ask }) {
 
 export function EvidencePane({ id }: { id: string }) {
   const [picked, setPicked] = useState<string[]>(FINDINGS.filter((x) => x.real).map((x) => x.id));
-  const w = useWorld();
-  const a = w.asks.find((x) => x.id === id);
+  const w = useDomain();
+  const a = w.decisions.find((x) => x.id === id);
   const kind: EvKind = evKind(a, id);
   const close = () => tabs.close(evTabId(id));
   const inp = a?.inputs ?? (id === "rel" ? ["notes"] : []);
@@ -339,9 +340,9 @@ export function EvidencePane({ id }: { id: string }) {
                 </ul>
               </Sec>
             )}
-            {(w.agents.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).length > 0 && (
+            {(w.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).length > 0 && (
               <Sec title="Latest from the chat" id="ev-chat">
-                {(w.agents.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).slice(-2).map((line, i) => (
+                {(w.chats.find((x) => x.name === a.owner || x.id === a.owner)?.conv ?? []).slice(-2).map((line, i) => (
                   <p key={i}>{line}</p>
                 ))}
               </Sec>

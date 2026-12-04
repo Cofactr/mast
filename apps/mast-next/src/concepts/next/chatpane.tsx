@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
 import { TurnError } from "../../live/TurnError";
-import { useWorld } from "../../world";
+import { useDomain } from "../../api/domain";
 import { Inline } from "../../live/RichText";
 import { DisplayCard } from "../../live/DisplayCard";
 import { ToolLog } from "../../live/ToolLog";
@@ -11,7 +11,7 @@ import { Fold, SLASH, type Msg } from "../chat/Chat";
 
 /** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
 export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; empty: string; tail?: React.ReactNode; chatId?: string }) {
-  const w = useWorld();
+  const w = useDomain();
   // a long conversation shows its latest messages; earlier ones are one click away
   const [shown, setShown] = useState(100);
   const msgs = all.length > shown ? all.slice(-shown) : all;

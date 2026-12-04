@@ -5,7 +5,7 @@ import { type Ask } from "../../../world";
 import { useWf } from "../wf/store";
 import { reviewWorkflow } from "./workflow";
 import { PROJECTS, itemOf } from "../proj/sim";
-import { useWorld } from "../../../world";
+import { useDomain } from "../../../api/domain";
 import type { EvKind } from "../evidence/data";
 import "./review.css";
 
@@ -113,7 +113,7 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
   const [focused, setFocused] = useState(1);
   const [github, setGithub] = useState(false);
   const workflows = useWf();
-  const world = useWorld();
+  const world = useDomain();
   const project = ask.project ? PROJECTS[ask.project] : undefined;
   const workflow = project ? workflows.docs[project.doc]?.good : undefined;
   const item = ask.project && ask.ticket ? itemOf(world, ask.project, ask.ticket) : undefined;

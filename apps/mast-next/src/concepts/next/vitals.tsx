@@ -8,7 +8,8 @@ import { useItems } from "../inbox/store";
 import { agentState } from "../../api/fromContract";
 import { tabs } from "./tabs";
 import type { Account } from "../../api/contract";
-import { summary, useWorld, type Metric, type World } from "../../world";
+import { type Metric } from "../../world";
+import { summary, type Domain, useDomain } from "../../api/domain";
 
 /** One-line system vitals. Each item opens the relevant card in a popover. */
 const useTick = () => {
@@ -234,7 +235,7 @@ function Item({
   );
 }
 /** Disk card: the live figure, with the history the mock world has when it has one. */
-const diskMetric = (w: World, gb: number): Metric => ({
+const diskMetric = (w: Domain, gb: number): Metric => ({
   ...(w.metrics.disk ?? {
     id: "disk",
     title: "Disk free",
@@ -247,14 +248,14 @@ const diskMetric = (w: World, gb: number): Metric => ({
   }),
   value: String(gb),
 });
-const cpuMetric = (w: World, cpu: number): Metric => ({
+const cpuMetric = (w: Domain, cpu: number): Metric => ({
   id: "cpu",
   title: "CPU: Mast and agents",
   icon: "chart",
   hue: "cobalt",
   value: String(cpu),
   unit: "%",
-  delta: { text: `${w.agents.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
+  delta: { text: `${w.chats.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
   context: "Mast and the agent processes, on 8 cores",
   range: "20 min",
   band: [10, 45],
@@ -310,7 +311,7 @@ function WorkersPopover({ onInbox, onClose }: { onInbox: () => void; onClose: ()
 }
 
 export function Vitals() {
-  const w = useWorld();
+  const w = useDomain();
   const { vitals, snapshot } = useBridge();
   const accounts = accountsOf(vitals.accounts);
   const s = summary(w);

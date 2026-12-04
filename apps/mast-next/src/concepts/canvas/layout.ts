@@ -1,11 +1,12 @@
 import type { Hue } from "../../dots";
 import { NODE_H, NODE_W, WORKFLOWS, type WorkflowDef } from "../../workflows";
-import type { Agent, Ask, NS, Panel, World } from "../../world";
+import type { Agent, Ask, NS, Panel } from "../../world";
+import { type Domain } from "../../api/domain";
 import { project, PROJECTS } from "../next/proj/sim";
 import { modelOf } from "../next/proj/model";
 import { PRESETS } from "../next/wf/schema";
 
-/** World-space layout of the map and adapters that turn the shared world store into per-workflow node states. */
+/** Domain-space layout of the map and adapters that turn the shared world store into per-workflow node states. */
 export const RW = 1100,
   RH = 600;
 const lin = (id: string, title: string, note: string, nodes: [string, WorkflowDef["nodes"][0]["kind"], string][]): WorkflowDef => ({
@@ -122,10 +123,10 @@ const base = (def: WorkflowDef, ns: Record<string, NS>, extra: Partial<WfView> =
   ...extra,
   nodes: Object.fromEntries(def.nodes.map((n) => [n.id, { state: ns[n.id] ?? "pending", panels: [] }])),
 });
-export function wfView(id: string, w: World): WfView {
+export function wfView(id: string, w: Domain): WfView {
   const def = DEFS[id];
-  const ag = (i: string) => w.agents.find((a) => a.id === i);
-  const ask = (i: string) => w.asks.find((a) => a.id === i);
+  const ag = (i: string) => w.chats.find((a) => a.id === i);
+  const ask = (i: string) => w.decisions.find((a) => a.id === i);
   if (id === "pipeline") {
     const run = w.runs["r-pipe"] ??
       w.runs["r-13"] ?? { ns: {}, cur: null, loops: {}, title: "no run today", state: "done" as const, panels: [] };
@@ -137,7 +138,7 @@ export function wfView(id: string, w: World): WfView {
     for (const n of def.nodes) {
       const nv = v.nodes[n.id];
       nv.panels = run.panels.filter((p) => p.node === n.id);
-      nv.agent = w.agents.find((a) => a.node === n.id);
+      nv.agent = w.chats.find((a) => a.node === n.id);
       const g = nv.panels.find((p) => p.k === "gate");
       if (g?.k === "gate" && ask(g.ask)) nv.ask = g.ask;
       if (n.id === "review" && run.ns.review === "waiting") {
@@ -249,7 +250,7 @@ export function wfView(id: string, w: World): WfView {
 }
 
 /** Where an open ask lives on the map (node if the workflow has one, otherwise the project). */
-export function askHome(a: Ask, w: World): { project: string; wf?: string; node?: string } {
+export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node?: string } {
   if (a.project) {
     const wfid = ["depot", "quotes", "portal"].includes(a.project) ? `flow-${a.project}` : undefined;
     return { project: a.project, ...(wfid ? { wf: wfid, node: DEFS[wfid].nodes.find((n) => n.kind === "fanout")?.id } : {}) };
@@ -261,8 +262,8 @@ export function askHome(a: Ask, w: World): { project: string; wf?: string; node?
     }
   return { project: /bench/.test(a.owner) ? "bench" : /docs|d6|fix/.test(a.owner) ? "mast" : "nextgen" };
 }
-export function regionStatus(r: RegionDef, w: World) {
-  const asks = w.asks.filter((a) => !a.res && askHome(a, w).project === r.id).length;
+export function regionStatus(r: RegionDef, w: Domain) {
+  const asks = w.decisions.filter((a) => !a.res && askHome(a, w).project === r.id).length;
   const live = r.wfs.filter((x) => wfView(x.id, w).live).length;
   return { needs: asks, live, status: (asks ? "needs" : live ? "working" : "idle") as "needs" | "working" | "idle" };
 }

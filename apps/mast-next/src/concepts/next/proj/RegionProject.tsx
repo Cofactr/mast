@@ -1,14 +1,14 @@
-import { useWorld } from "../../../world";
+import { useDomain } from "../../../api/domain";
 import { askHome, REGIONS, regionStatus, wfView } from "../../canvas/layout";
 import { DEFS } from "../../canvas/layout";
 
 /** A short project page for the map's projects that have no project view of their own yet: workflows, who is working, what needs you. */
 export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: string) => void }) {
-  const w = useWorld();
+  const w = useDomain();
   const r = REGIONS.find((x) => x.id === id);
   if (!r) return <div className="mn-empty">This project is no longer on the map.</div>;
   const st = regionStatus(r, w);
-  const asks = w.asks.filter((a) => !a.res && askHome(a, w).project === r.id);
+  const asks = w.decisions.filter((a) => !a.res && askHome(a, w).project === r.id);
   return (
     <div className="mn-regionproj" data-testid={`project-page-${id}`}>
       <header>

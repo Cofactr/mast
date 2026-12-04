@@ -9,7 +9,7 @@ import { ConnectionNote } from "./connection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../ui";
 import { design } from "../../design";
-import { useWorld, summary, type World } from "../../world";
+import { summary, type Domain, useDomain } from "../../api/domain";
 import { CanvasMap } from "../canvas/CanvasConcept";
 import { askHome } from "../canvas/layout";
 import { useItems, type Item } from "../inbox/store";
@@ -40,7 +40,7 @@ import "./next.css";
 
 const PITCH = "One map of all your projects, with your decisions, system status and chats beside it.";
 
-function EventTail({ w }: { w: World }) {
+function EventTail({ w }: { w: Domain }) {
   return (
     <div className="mn-tail" data-testid="event-tail" aria-label="Recent events">
       <b>Events</b>
@@ -146,7 +146,7 @@ export default function NextApp() {
       document.documentElement.dataset.theme = prev;
     };
   }, []);
-  const w = useWorld();
+  const w = useDomain();
   const { snapshot, hasWorkflows } = useBridge();
   const live = !hasWorkflows;
   const loading = snapshot.ready === false;
@@ -240,7 +240,7 @@ export default function NextApp() {
       e.preventDefault();
       return;
     }
-    if (e.defaultPrevented || (tab.startsWith("evidence:") && w.asks.find((a) => a.id === tab.slice(9))?.cat === "review")) return;
+    if (e.defaultPrevented || (tab.startsWith("evidence:") && w.decisions.find((a) => a.id === tab.slice(9))?.cat === "review")) return;
     const t = e.target as HTMLElement;
     if (t.matches?.("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
@@ -561,7 +561,7 @@ export default function NextApp() {
       </div>
       {L.eventTail && <EventTail w={w} />}
       <footer className="mn-foot" data-testid="shortcuts">
-        {tab.startsWith("evidence:") && w.asks.find((a) => a.id === tab.slice(9))?.cat === "review" ? (
+        {tab.startsWith("evidence:") && w.decisions.find((a) => a.id === tab.slice(9))?.cat === "review" ? (
           <>
             <span>J / K Next / previous file</span>
             <span>N / P Next / previous comment</span>

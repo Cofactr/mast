@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { resolveAsk, usePlayer } from "../../player";
-import { store, useWorld, type Ask, type World } from "../../world";
+import type { Ask } from "../../world";
+import { domainActions, type Domain, useDomain } from "../../api/domain";
 
 export type Kind = "failure" | "approval" | "review" | "question" | "merge" | "release" | "stale";
 export interface Act {
@@ -93,8 +94,8 @@ function actsFor(a: Ask, kind: Kind): Act[] {
 }
 
 /** `noStale` drops the long-job nudge (Mast Next has no long-job slot). */
-export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done: Item[]; chapter: string | null; w: World } {
-  const w = useWorld();
+export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done: Item[]; chapter: string | null; w: Domain } {
+  const w = useDomain();
   const p = usePlayer();
   const L = useLocal();
   const chapter = p.chapter;
@@ -103,7 +104,7 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
   }, [p.chapter, p.i]);
   const all = useMemo(() => {
     const out: Item[] = [];
-    for (const a of w.asks) {
+    for (const a of w.decisions) {
       const kind = kindOf(a);
       out.push({
         id: a.id,
@@ -139,16 +140,13 @@ export function useItems(opts: { noStale?: boolean } = {}): { open: Item[]; done
             label: "Restart Mast",
             hot: "a",
             primary: true,
-            run: () =>
-              store.mutate((x) => {
-                x.release.restart = "pending";
-              }),
+            run: () => domainActions().queueRestart(),
           },
         ],
         res: pending ? { label: "Restart queued (simulated)", by: "you" } : undefined,
       });
     }
-    const bench = w.agents.find((a) => a.id === "a-bench");
+    const bench = w.chats.find((a) => a.id === "a-bench");
     if (!opts.noStale && chapter !== "pipeline" && bench && bench.state === "working")
       out.push({
         id: "stale-bench",

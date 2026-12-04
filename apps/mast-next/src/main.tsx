@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import NextApp from "./concepts/next";
 import "./styles.css";
 
+import { setDomainStore } from "./api/domain";
+import { createSyntheticDomain } from "./api/domain-synthetic";
 import { selectMastApi } from "./api/engine";
 import { connect } from "./api/hydrate";
 import { bridge } from "./api/bridge";
@@ -23,4 +25,6 @@ const api = withActions(
   ),
   () => bridge.get().snapshot.items,
 );
+// stand-in data only: the screens read the domain, and for now the synthetic world serves it
+setDomainStore(createSyntheticDomain());
 connect(api).then(() => createRoot(document.getElementById("root")!).render(<NextApp />));

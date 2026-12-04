@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { VerbPill } from "../../../dots";
 import { resolveAsk } from "../../../player";
 import { Icon } from "../../../ui";
-import { useWorld } from "../../../world";
+import { useDomain } from "../../../api/domain";
 import { layers } from "../state";
 import { Inspector } from "./Inspector";
 import { LaneGraph } from "./LaneGraph";
@@ -26,7 +26,7 @@ const TRIG_X = 20,
 export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; onOpenAsk?: (id: string) => void; viewOnly?: boolean }) {
   const S = useWf();
   const doc = S.docs[name] as Doc | undefined;
-  const w = useWorld();
+  const w = useDomain();
   const root = useRef<HTMLDivElement>(null);
   const surf = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string; on: string; x: number; y: number } | null>(null);
@@ -198,7 +198,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     }
   };
   const runState = (id: string) => run?.nodes[id];
-  const ask = (id: string) => w.asks.find((a) => a.id === `q-wf-${name}-${id}-${run?.visits[id]}`);
+  const ask = (id: string) => w.decisions.find((a) => a.id === `q-wf-${name}-${id}-${run?.visits[id]}`);
   const fakeAgent = (id: string, nd: NodeF) => ({
     id,
     name: nd.title,

@@ -1,4 +1,5 @@
-import type { Ask, World } from "../../../world";
+import type { Ask } from "../../../world";
+import { projectOf, type Domain } from "../../../api/domain";
 import { applicable, columnsOf, fileOf, isGate, modelOf, sourceOf, type Flags, type Model, type Source, type Step } from "./model";
 import { PRESETS } from "../wf/schema";
 
@@ -20,7 +21,7 @@ export interface ProjDef {
   /** The workflow document and the preset it is copied from. */ doc: string;
   preset: string;
   idp: string;
-  /** A name for the lane when a project has no Linear ID. */ items: (w: World) => ItemSeed[];
+  /** A name for the lane when a project has no Linear ID. */ items: () => ItemSeed[];
 }
 /** The items of each project, supplied by the API through `setProjectItems`. */
 const itemSets: Record<string, ItemSeed[]> = {};
@@ -43,7 +44,7 @@ export const PROJECTS: Record<string, ProjDef> = {
     doc: "northwind-quotes",
     preset: "northwind-project",
     idp: "quotes",
-    items: (w) => (w.proj?.quotes?.planned ? (itemSets.quotes ?? []) : []),
+    items: () => itemSets.quotes ?? [],
   },
   portal: {
     id: "portal",
@@ -56,6 +57,8 @@ export const PROJECTS: Record<string, ProjDef> = {
   mast: { id: "mast", name: "Mast Dev", doc: "mast-dev", preset: "mast-dev", idp: "mast", items: () => itemSets.mast ?? [] },
 };
 export const PROJECT_INFO = PROJECTS;
+/** The raw item lists the API supplied, before a project's started or planned state decides what shows. */
+export const itemSetsOf = (): Record<string, ItemSeed[]> => itemSets;
 export const modelFor = (pid: string): Model => modelOf(fileOf(PROJECTS[pid].doc, PROJECTS[pid].preset));
 export const sourceFor = (pid: string): Source => sourceOf(fileOf(PROJECTS[pid].doc, PROJECTS[pid].preset));
 const presetModel = (pid: string) => modelOf(PRESETS.find((p) => p.id === PROJECTS[pid].preset)!.file);
@@ -67,11 +70,11 @@ const n3 = (id: string) => {
 };
 export const askId = (pid: string, item: string, step: string, round = 1) =>
   `q-${PROJECTS[pid].idp}-${step}-${n3(item)}${round > 1 ? `-${round}` : ""}`;
-const get = (w: World, id: string) => w.asks.find((a) => a.id === id);
+const get = (w: Domain, id: string) => w.decisions.find((a) => a.id === id);
 const idOf = (pid: string, seed: ItemSeed, step: string, round = 1) =>
   (round === 1 && seed.ask?.[step]) || askId(pid, seed.id, step, round);
-export const seedsOf = (w: World, pid: string) => PROJECTS[pid].items(w);
-export const itemOf = (w: World, pid: string, id: string) => (PROJECTS[pid] ? seedsOf(w, pid).find((s) => s.id === id) : undefined);
+export const seedsOf = (w: Domain, pid: string) => w.items[pid] ?? [];
+export const itemOf = (w: Domain, pid: string, id: string) => (PROJECTS[pid] ? seedsOf(w, pid).find((s) => s.id === id) : undefined);
 const resolveInputs = (M: Model, step: Step) =>
   (step.node.inputs ?? []).map((i) => (i === "work" ? (M.body.slice(0, step.idx).some((s) => s.node.makes) ? "pr" : "branch") : i));
 const opt = (key: string, label: string, primary?: boolean) => ({ key, label, ...(primary ? { primary: true } : {}) });
@@ -148,7 +151,7 @@ function seedDone(pid: string, seed: ItemSeed): Set<string> {
   const i = steps.findIndex((s) => s.id === host);
   return new Set(i < 0 ? [] : steps.slice(0, i).map((s) => s.id));
 }
-const rounds = (w: World, pid: string, seed: ItemSeed, step: string) => {
+const rounds = (w: Domain, pid: string, seed: ItemSeed, step: string) => {
   let r = 1;
   let last: Ask | undefined;
   while (get(w, idOf(pid, seed, step, r))) {
@@ -157,7 +160,7 @@ const rounds = (w: World, pid: string, seed: ItemSeed, step: string) => {
   }
   return { r: r - 1, last };
 };
-export function stateOf(w: World, pid: string, M: Model, seed: ItemSeed, memo: Record<string, ItemState> = {}): ItemState {
+export function stateOf(w: Domain, pid: string, M: Model, seed: ItemSeed, memo: Record<string, ItemState> = {}): ItemState {
   if (memo[seed.id]) return memo[seed.id];
   const steps = applicable(M.body, seed.flags);
   const done = seedDone(pid, seed);
@@ -212,7 +215,7 @@ export function stateOf(w: World, pid: string, M: Model, seed: ItemSeed, memo: R
   return out;
 }
 /** The first gate after the item's current step, as an ask (the work in between is finished). */
-export function nextGateAsk(w: World, pid: string, seed: ItemSeed): Ask | null {
+export function nextGateAsk(w: Domain, pid: string, seed: ItemSeed): Ask | null {
   const M = modelFor(pid);
   const st = stateOf(w, pid, M, seed);
   if (st.blocked || st.merged || !st.cur) return null;
@@ -222,7 +225,7 @@ export function nextGateAsk(w: World, pid: string, seed: ItemSeed): Ask | null {
   return mkAsk(pid, M, seed, g);
 }
 /** Asks that should exist but do not yet: an item waiting at a gate, or a side gate it was seeded at. Pure; the caller adds them. */
-export function missingAsks(w: World): Ask[] {
+export function missingAsks(w: Domain): Ask[] {
   const out: Ask[] = [];
   for (const pid of Object.keys(PROJECTS)) {
     const M = modelFor(pid);
@@ -244,11 +247,11 @@ export function missingAsks(w: World): Ask[] {
   }
   return out.filter((a, i) => !get(w, a.id) && out.findIndex((b) => b.id === a.id) === i);
 }
-export function dependentsOf(w: World, a: Ask): ItemSeed[] {
+export function dependentsOf(w: Domain, a: Ask): ItemSeed[] {
   if (!a.project || !PROJECTS[a.project]) return [];
   return seedsOf(w, a.project).filter((t) => t.dep === a.ticket);
 }
-export const askForRound = (w: World, a: Ask, round: number): Ask | null => {
+export const askForRound = (w: Domain, a: Ask, round: number): Ask | null => {
   if (!a.project || !a.step || !a.ticket) return null;
   const pid = a.project;
   const seed = itemOf(w, pid, a.ticket);
@@ -284,7 +287,7 @@ export interface Stage {
   count: string;
 }
 const fill = (t: string | undefined, seed: ItemSeed, fb: string) => (t ?? fb).replace("{pr}", String(seed.pr ?? 480));
-export function ticketsOf(w: World, pid: string): { cols: Col[]; tickets: Ticket[] } {
+export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticket[] } {
   const M = modelFor(pid);
   const cols = columnsOf(M);
   const memo: Record<string, ItemState> = {};
@@ -329,7 +332,7 @@ export function ticketsOf(w: World, pid: string): { cols: Col[]; tickets: Ticket
         cells[c.id] = {
           state: "working",
           text: st.fixing
-            ? `Fixing ${w.asks.find((a) => a.project === pid && a.ticket === seed.id && a.res?.key === "changes" && a.reviewComments)?.reviewComments?.length ?? ""} comments (round ${st.fixing} of 3)`.replace(
+            ? `Fixing ${w.decisions.find((a) => a.project === pid && a.ticket === seed.id && a.res?.key === "changes" && a.reviewComments)?.reviewComments?.length ?? ""} comments (round ${st.fixing} of 3)`.replace(
                 "Fixing  comments",
                 "Fixing comments",
               )
@@ -367,7 +370,7 @@ export interface Project {
   planned: boolean;
   started: boolean;
 }
-export function project(w: World, pid = "depot"): Project {
+export function project(w: Domain, pid = "depot"): Project {
   const info = PROJECTS[pid];
   const M = modelFor(pid);
   const { cols, tickets } = ticketsOf(w, pid);
@@ -377,10 +380,10 @@ export function project(w: World, pid = "depot"): Project {
   const gateCol = M.body.find((s) => s.node.when && s.node.board);
   const withFlag = tickets.filter((t) => flag && t.flags[flag]);
   const designDone = gateCol ? withFlag.filter((t) => t.cells[gateCol.id]?.state === "done").length : 0;
-  const need = w.asks.filter((a) => !a.res && a.project === pid).length;
+  const need = w.decisions.filter((a) => !a.res && a.project === pid).length;
   const hasPre = M.pre.length > 0 && pid !== "mast";
-  const planned = !hasPre || pid === "depot" || !!w.proj?.[pid]?.planned;
-  const started = pid !== "quotes" || !!w.proj?.quotes?.started;
+  const planned = !hasPre || pid === "depot" || !!projectOf(w, pid)?.planned;
+  const started = pid !== "quotes" || !!projectOf(w, "quotes")?.started;
   const fanName = M.fan?.node.title ?? "Items";
   const stages: Stage[] = [
     ...(hasPre
@@ -438,9 +441,9 @@ export function project(w: World, pid = "depot"): Project {
 export const groupLabel = (p: Project, id: string) => p.groups.find((g) => g.id === id)?.label ?? id;
 
 /** After the workflow is edited, the open asks of generated items follow the new file: their title and what their evidence shows. */
-export function refreshedAsks(w: World): { id: string; title: string; inputs: string[] }[] {
+export function refreshedAsks(w: Domain): { id: string; title: string; inputs: string[] }[] {
   const out: { id: string; title: string; inputs: string[] }[] = [];
-  for (const a of w.asks) {
+  for (const a of w.decisions) {
     if (a.res || !a.project || !a.step || !a.ticket || !PROJECTS[a.project]) continue;
     const seed = itemOf(w, a.project, a.ticket);
     if (!seed || a.id !== askId(a.project, a.ticket, a.step, a.round ?? 1)) continue;

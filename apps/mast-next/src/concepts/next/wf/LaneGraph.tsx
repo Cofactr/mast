@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../../ui";
-import { useWorld } from "../../../world";
+import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "../proj/model";
 import { PROJECTS, seedsOf, stateOf, type ItemSeed } from "../proj/sim";
 import type { NodeF, Problem, WfFile } from "./schema";
@@ -26,7 +26,7 @@ export function LaneGraph({
 }) {
   const S = useWf();
   const sel = S.sel;
-  const w = useWorld();
+  const w = useDomain();
   const box = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
   const M = modelOf(f);

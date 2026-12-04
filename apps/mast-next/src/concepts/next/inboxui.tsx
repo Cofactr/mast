@@ -446,7 +446,7 @@ export function InboxView({
         )}
         {variant === "tab" && view === "rules" && !real && (
           <ul className="ix-rules" data-testid="rules-list">
-            {[...RULES, ...(w.rules ?? []).map((r) => ({ id: r.id, text: r.text, ask: false, used: 0, last: "now" }))].map((r) => (
+            {[...RULES, ...(w.approvalRules ?? []).map((r) => ({ id: r.id, text: r.text, ask: false, used: 0, last: "now" }))].map((r) => (
               <li key={r.id} data-testid={`rule-row-${r.id}`}>
                 <code>{r.id}</code>
                 <span>{r.text}</span>

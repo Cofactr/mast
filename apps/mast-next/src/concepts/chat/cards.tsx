@@ -3,7 +3,7 @@ import { Icon } from "../../ui";
 import { tabs } from "../next/tabs";
 import { DecideLink } from "../../decide";
 import { MetricCard, Deck } from "../../cards2";
-import { summary, type World } from "../../world";
+import { summary, type Domain } from "../../api/domain";
 import { BEFORE_AFTER, PLAN_STEPS } from "../common/data";
 
 export interface CardRef {
@@ -12,7 +12,7 @@ export interface CardRef {
 }
 const chip = (t: string, tone = "idle") => <span className={`cx-chip ${tone}`}>{t}</span>;
 
-export function Card({ c, w, onWalk }: { c: CardRef; w: World; onWalk: () => void }) {
+export function Card({ c, w, onWalk }: { c: CardRef; w: Domain; onWalk: () => void }) {
   switch (c.k) {
     case "status":
       return <StatusCard w={w} />;
@@ -47,10 +47,10 @@ export function Card({ c, w, onWalk }: { c: CardRef; w: World; onWalk: () => voi
       return <Plan />;
   }
 }
-function StatusCard({ w }: { w: World }) {
+function StatusCard({ w }: { w: Domain }) {
   const s = summary(w);
-  const idle = w.agents.filter((a) => a.state === "idle").length;
-  const waiting = w.agents.filter((a) => a.state === "waiting").length;
+  const idle = w.chats.filter((a) => a.state === "idle").length;
+  const waiting = w.chats.filter((a) => a.state === "waiting").length;
   return (
     <section className="cx-card cx-status" data-testid="card-status">
       <header>
@@ -93,14 +93,14 @@ function StatusCard({ w }: { w: World }) {
     </section>
   );
 }
-function WorkersCard({ w }: { w: World }) {
+function WorkersCard({ w }: { w: Domain }) {
   return (
     <section className="cx-card" data-testid="card-workers">
       <header>
         <b>Workers</b>
-        {chip(`${w.agents.filter((a) => a.state === "working").length} working`, "run")}
+        {chip(`${w.chats.filter((a) => a.state === "working").length} working`, "run")}
       </header>
-      {w.agents.map((a) => (
+      {w.chats.map((a) => (
         <div key={a.id} className="cx-wr">
           <span className="cx-wn">{a.name}</span>
           {a.state === "working" ? <VerbPill verbs={a.verb} hue={a.hue} still /> : <span className={`cx-st ${a.state}`}>{a.verb}</span>}
@@ -116,15 +116,15 @@ function WorkersCard({ w }: { w: World }) {
     </section>
   );
 }
-function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => void }) {
+function Questions({ ids, w, walk }: { ids: string[]; w: Domain; walk?: () => void }) {
   return (
     <section className="cx-card" data-testid="card-questions">
       <header>
         <b>{walk ? "Review" : "Needs you"}</b>
-        <small>{ids.filter((i) => w.asks.find((a) => a.id === i && !a.res)).length} open</small>
+        <small>{ids.filter((i) => w.decisions.find((a) => a.id === i && !a.res)).length} open</small>
       </header>
       {ids.slice(0, 3).map((id) => {
-        const a = w.asks.find((x) => x.id === id);
+        const a = w.decisions.find((x) => x.id === id);
         if (!a) return null;
         return (
           <div key={id} className="cx-q" data-ask={id} data-testid={`ask-${id}`}>
@@ -156,8 +156,8 @@ function Questions({ ids, w, walk }: { ids: string[]; w: World; walk?: () => voi
     </section>
   );
 }
-function Report({ w, id }: { w: World; id: string }) {
-  const a = w.agents.find((x) => x.id === id);
+function Report({ w, id }: { w: Domain; id: string }) {
+  const a = w.chats.find((x) => x.id === id);
   if (!a) return null;
   return (
     <section className="cx-card" data-testid="card-report">

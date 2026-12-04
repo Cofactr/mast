@@ -4,7 +4,8 @@ import { DecideLink } from "../../decide";
 import { VerbPill } from "../../dots";
 import { resolveAsk, usePlayer } from "../../player";
 import type { WEdge, WNode } from "../../workflows";
-import { openAsks, store, useWorld, type Ask, type World } from "../../world";
+import type { Ask } from "../../world";
+import { domainNow, openDecisions, type Domain, useDomain } from "../../api/domain";
 import type { WfView as WfViewT } from "./layout";
 import { askHome, CLASSIC, KIND_WORD, regionStatus, SPACIOUS, wfView, type Geo, type RegionDef, type WfView } from "./layout";
 const GeoCtx = createContext<Geo>(CLASSIC);
@@ -97,7 +98,7 @@ export interface SheetArgs {
   wf: string;
   node: WNode;
   view: WfViewT;
-  w: World;
+  w: Domain;
   ask?: Ask;
   onPress: (askId: string, key: string) => void;
   armed: string | null;
@@ -127,7 +128,7 @@ export function CanvasMap(props: MapProps) {
 }
 function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: Geo["regions"]; WORLD: Geo["WORLD"] }) {
   const { G, DEFS, REGIONS } = props;
-  const w = useWorld();
+  const w = useDomain();
   const pl = usePlayer();
   const stage = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1200, h: 700 });
@@ -163,7 +164,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   useEffect(() => {
     if (pl.chapter === "pipeline") {
       setFollow(true);
-      go({ level: 3, project: "nextgen", wf: "pipeline", node: wfView("pipeline", store.get()).cur ?? "plan" });
+      go({ level: 3, project: "nextgen", wf: "pipeline", node: wfView("pipeline", domainNow()).cur ?? "plan" });
     } else if (pl.chapter === "morning") go({ level: 1, wf: null, node: null });
   }, [pl.chapter]); // eslint-disable-line
   // follow the run: the camera tracks the node the run is on.
@@ -193,7 +194,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     if (props.jumpRef) props.jumpRef.current = jump;
   });
   const press = (id: string, key: string) => {
-    const a = w.asks.find((x) => x.id === id);
+    const a = w.decisions.find((x) => x.id === id);
     const o = a?.options.find((x) => x.key === key);
     if (!a || !o) return;
     const k = `${id}:${key}`;
@@ -204,7 +205,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     setArmed(null);
     resolveAsk(id, key, "you");
   };
-  const needs = openAsks(w);
+  const needs = openDecisions(w);
 
   // wheel zooms one level at a time; drag pans.
   const last = useRef(0);
@@ -276,7 +277,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
       const h = askHome(a, w);
       jump(h.project, h.wf, h.node);
     } else if (nav.level >= 3 && nav.wf && nav.node) {
-      const a = views[nav.wf].nodes[nav.node]?.ask ? w.asks.find((x) => x.id === views[nav.wf!].nodes[nav.node!].ask) : undefined;
+      const a = views[nav.wf].nodes[nav.node]?.ask ? w.decisions.find((x) => x.id === views[nav.wf!].nodes[nav.node!].ask) : undefined;
       if (a && !a.res && (k === "a" || /^[1-9]$/.test(k)))
         press(a.id, k === "a" ? (a.options.find((o) => o.primary)?.key ?? a.options[0].key) : a.options[Number(k) - 1]?.key);
       else used = false;
@@ -289,7 +290,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     cy = cam.y + pan.y;
   const selWf = nav.wf;
   const selNode = selWf && nav.node ? DEFS[selWf].nodes.find((n) => n.id === nav.node) : undefined;
-  const sheetAsk = selWf && selNode ? w.asks.find((a) => a.id === views[selWf].nodes[selNode.id].ask) : undefined;
+  const sheetAsk = selWf && selNode ? w.decisions.find((a) => a.id === views[selWf].nodes[selNode.id].ask) : undefined;
   const crumbs = [
     { t: "All projects", f: () => go({ level: 1 }) },
     ...(nav.level >= 2 ? [{ t: REGIONS.find((r) => r.id === nav.project)!.name, f: () => go({ level: 2 }) }] : []),
@@ -466,7 +467,7 @@ function Minimap({
 }: {
   cam: { x: number; y: number; k: number };
   size: { w: number; h: number };
-  w: World;
+  w: Domain;
   nav: Nav;
   onPick: (p: string) => void;
 }) {
@@ -516,7 +517,7 @@ function Region({
   onNode,
 }: {
   r: RegionDef;
-  w: World;
+  w: Domain;
   onOpenProject?: (id: string) => void;
   agentCards: boolean;
   views: Record<string, WfView>;
@@ -530,8 +531,8 @@ function Region({
   const { RW, RH } = useContext(GeoCtx);
   const st = regionStatus(r, w);
   const sel = nav.project === r.id;
-  const agents = w.agents.filter((a) => regionOf2(a.name) === r.id);
-  const loose = w.asks.filter((a) => !a.res && !a.project && askHome(a, w).project === r.id && !askHome(a, w).node);
+  const agents = w.chats.filter((a) => regionOf2(a.name) === r.id);
+  const loose = w.decisions.filter((a) => !a.res && !a.project && askHome(a, w).project === r.id && !askHome(a, w).node);
   const label =
     st.status === "needs" ? `${st.needs} need${st.needs === 1 ? "s" : ""} you` : st.status === "working" ? `${st.live} running` : "idle";
   return (
@@ -809,7 +810,7 @@ function AgentChip({ a, verbs }: { a: import("../../world").Agent; verbs?: strin
   );
 }
 function GateBtns({ askId }: { askId: string; armed?: string | null; onPress?: (id: string, key: string) => void }) {
-  const a = useWorld().asks.find((x) => x.id === askId) as Ask | undefined;
+  const a = useDomain().decisions.find((x) => x.id === askId) as Ask | undefined;
   if (!a || a.res) return null;
   return (
     <span className="gb">
