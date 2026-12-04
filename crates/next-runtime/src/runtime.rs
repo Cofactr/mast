@@ -1,0 +1,108 @@
+//! The interface between Mast Next's identifiers and its agent runtime.
+
+use async_trait::async_trait;
+use mast_doc::SessionCommandPayload;
+use mast_proto::AgentEvent;
+use mast_proto::{Chat, ChatConfig, RunRequest, Session, UserInputAnswer};
+use serde_json::Value;
+use std::path::PathBuf;
+use tokio::sync::mpsc;
+
+/// An identifier owned by Mast Next, rather than the engine's chat registry.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChatId(pub String);
+
+#[derive(Clone, Debug)]
+pub struct RuntimeEvent {
+    pub sequence: u64,
+    pub event: AgentEvent,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("{0}")]
+    Engine(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// The contract is independent of whether the engine is embedded or remote.
+#[async_trait]
+pub trait Runtime: Send + Sync {
+    async fn shutdown(&self);
+    async fn create_chat(
+        &self,
+        id: &ChatId,
+        cwd: PathBuf,
+        config: Option<ChatConfig>,
+    ) -> Result<(), RuntimeError>;
+    /// An operation id identifies one immutable command within a chat. Reusing
+    /// it retries that command; callers must not reuse it for different input.
+    async fn command(
+        &self,
+        id: &ChatId,
+        operation_id: &str,
+        command: SessionCommandPayload,
+    ) -> Result<String, RuntimeError>;
+    async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError>;
+    async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError>;
+    async fn watch_transcript(&self, id: &ChatId) -> Result<mpsc::Receiver<Value>, RuntimeError>;
+    async fn watch_events(
+        &self,
+        id: &ChatId,
+        after_sequence: u64,
+    ) -> Result<mpsc::Receiver<Result<RuntimeEvent, RuntimeError>>, RuntimeError>;
+
+    async fn run(
+        &self,
+        id: &ChatId,
+        operation_id: &str,
+        request: RunRequest,
+        message_id: String,
+    ) -> Result<String, RuntimeError> {
+        self.command(
+            id,
+            operation_id,
+            SessionCommandPayload::Run {
+                request,
+                message_id,
+            },
+        )
+        .await
+    }
+    async fn steer(
+        &self,
+        id: &ChatId,
+        operation_id: &str,
+        prompt: String,
+        message_id: Option<String>,
+    ) -> Result<String, RuntimeError> {
+        self.command(
+            id,
+            operation_id,
+            SessionCommandPayload::Steer { prompt, message_id },
+        )
+        .await
+    }
+    async fn interrupt(&self, id: &ChatId, operation_id: &str) -> Result<String, RuntimeError> {
+        self.command(id, operation_id, SessionCommandPayload::Interrupt {})
+            .await
+    }
+    async fn respond_to_input(
+        &self,
+        id: &ChatId,
+        operation_id: &str,
+        request_id: String,
+        answers: Vec<UserInputAnswer>,
+    ) -> Result<String, RuntimeError> {
+        self.command(
+            id,
+            operation_id,
+            SessionCommandPayload::RespondInput {
+                request_id,
+                answers,
+            },
+        )
+        .await
+    }
+}
