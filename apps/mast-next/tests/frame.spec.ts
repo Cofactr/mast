@@ -36,8 +36,8 @@ test.describe("frame, tabs and vitals", () => {
 
   test("many tabs: titles shrink, the active tab stays visible and All tabs lists every tab", async ({ page }) => {
     await open(page);
-    for (const n of ["ENG-4102 build", "ENG-4113 build", "ENG-4114 build", "ENG-4101 worker", "ENG-4103 worker"])
-      await palette(page, `Chat: ${n.replace("ENG", "DEP")}`);
+    for (const n of ["DEP-4102 build", "DEP-4113 build", "DEP-4114 build", "DEP-4101 worker", "DEP-4103 worker"])
+      await palette(page, `Chat: ${n}`);
     await expect(page.getByTestId("tabs-all")).toBeVisible();
     const strip = (await page.getByTestId("tabs").boundingBox())!;
     const active = (await page.locator("[role=tab][aria-selected=true]").boundingBox())!;

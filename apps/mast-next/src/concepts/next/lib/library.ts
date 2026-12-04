@@ -190,7 +190,7 @@ const initial = (): LibState => ({
       wf: "review-pr",
       text: "When I’m asked to review on GitHub, start Review someone’s PR",
       on: true,
-      title: "PR #318 Rate limit login (priya)",
+      title: "PR #318 Rate limit login (dana)",
     },
     { id: "weekly", wf: "weekly-update", text: "Every Friday at 15:00, start Weekly update", on: false, title: "Weekly update, week 49" },
     { id: "bug", wf: "bug", text: "When a Linear bug gets the label “agent”, start Bug", on: false, title: "DEP-4162 Scanner beeps twice" },

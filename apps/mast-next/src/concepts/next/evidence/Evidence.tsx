@@ -135,7 +135,7 @@ export function EvidencePane({ id }: { id: string }) {
                   </tr>
                   <tr>
                     <th>Author</th>
-                    <td>priya</td>
+                    <td>dana</td>
                   </tr>
                   <tr>
                     <th>Changed</th>
