@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useBridge } from "../api/bridge";
 import { DecisionActions } from "./DecisionActions";
 import { tabs } from "../concepts/next/tabs";
@@ -8,6 +8,10 @@ import { clipWords } from "./parseRequest";
 import { boardKeys, focusOnOpen } from "./boardKeys";
 import { chatLabels } from "./roles";
 import { Loading } from "./Loading";
+import { WorkflowViews } from "../concepts/next/proj/Setup";
+import { useWf, wf } from "../concepts/next/wf/store";
+import { toWfFile } from "../workflow/adapter.ts";
+import { columnsOfDefinition, placeItem, problemsOf, workflowOf } from "./definition";
 import "./live.css";
 
 function CardView({ c }: { c: Card }) {
@@ -80,7 +84,15 @@ const decisionLabel = (text: string) => {
 export function LiveProject({ pid }: { pid: string }) {
   const { snapshot } = useBridge();
   const [showDone, setShowDone] = useState(false);
+  const [view, setView] = useState<"board" | "graph" | "tree" | "form" | "prose">("board");
   const p = projectById(snapshot, pid);
+  const workflow = workflowOf(snapshot, pid);
+  const docName = `project:${pid}`;
+  const W = useWf();
+  // the project's own definition drives the Board columns and the Graph, Tree, Form and Prose views
+  useEffect(() => {
+    if (workflow) wf.put(docName, toWfFile(workflow.definition));
+  }, [workflow, docName]);
   if (snapshot.ready === false) return <Loading />;
   if (!p)
     return (
@@ -89,17 +101,30 @@ export function LiveProject({ pid }: { pid: string }) {
       </div>
     );
   const sections = boardOf(snapshot, pid);
-  const count = (state: string) => sections.reduce((n, sec) => n + sec.cards.filter((c) => c.state === state).length, 0);
-  // empty columns are left out, and Done stays folded until you ask for it
+  const defCols = workflow ? columnsOfDefinition(workflow.definition) : [];
+  const useDef = defCols.length > 0;
+  /** The column of a card: from the definition when there is one, otherwise from its state. */
+  const colOf = (c: Card): string =>
+    !useDef ? c.state : c.state === "done" ? "done" : (placeItem(workflow!.definition, c.item, defCols) ?? "other");
+  const count = (col: string) => sections.reduce((n, sec) => n + sec.cards.filter((c) => colOf(c) === col).length, 0);
+  // without a definition empty columns are left out; with one every defined column shows. Done stays folded until you ask for it
+  const decs = (col: string) =>
+    sections.reduce((n, sec) => n + sec.cards.filter((c) => colOf(c) === col).reduce((m, c) => m + c.decisions.length, 0), 0);
   const doneCount = count("done");
-  const shown = STATES.filter((s) => (s.id === "done" ? showDone && doneCount > 0 : count(s.id) > 0));
+  const columns: { id: string; label: string }[] = useDef
+    ? [...defCols.map((c) => ({ id: c, label: c })), { id: "other", label: "Other" }, { id: "done", label: "Done" }]
+    : STATES;
+  const shown = columns.filter((c) =>
+    c.id === "done" ? showDone && doneCount > 0 : c.id === "other" ? count("other") > 0 : useDef || count(c.id) > 0,
+  );
+  const problems = workflow ? problemsOf(workflow) : [];
   const cols = { gridTemplateColumns: `160px repeat(${Math.max(1, shown.length)}, minmax(200px, 1fr))` };
   return (
     <div
       className="pj mn-live-project"
       data-testid="project-hub"
       data-mode="watch"
-      data-view="board"
+      data-view={view}
       tabIndex={-1}
       ref={focusOnOpen}
       onKeyDown={boardKeys}
@@ -115,43 +140,87 @@ export function LiveProject({ pid }: { pid: string }) {
           </span>
         )}
       </header>
-      <div className="mn-live-grid" data-testid="live-board">
-        <div className="mn-live-head" style={cols}>
-          <span />
-          {shown.map((s) => (
-            <b key={s.id} data-testid={`live-col-${s.id}`}>
-              {s.label}{" "}
-              <small>
-                {count(s.id)} {count(s.id) === 1 ? "ticket" : "tickets"}
-                {s.id === "needs" ? ` · ${p.decisions.length} ${p.decisions.length === 1 ? "decision" : "decisions"}` : ""}
-              </small>
-            </b>
+      {workflow && (
+        <div className="pjseg mn-live-views" role="tablist" aria-label="View" data-testid="live-views">
+          {(
+            [
+              ["board", "Board"],
+              ["graph", "Graph"],
+              ["tree", "Tree"],
+              ["form", "Form"],
+              ["prose", "Prose"],
+            ] as const
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={view === k}
+              className={view === k ? "on" : ""}
+              data-testid={`live-view-${k}`}
+              onClick={() => setView(k)}
+            >
+              {l}
+            </button>
           ))}
         </div>
-        {sections.map((sec) => (
-          <section key={sec.key} className="mn-live-row" style={cols} data-testid={`live-section-${sec.key}`}>
-            <h3>
-              {sec.title} <small>{sec.cards.length}</small>
-            </h3>
-            {shown.map((s) => (
-              <div key={s.id} className="mn-live-cell" data-testid={`live-cell-${sec.key}-${s.id}`}>
-                {sec.cards
-                  .filter((c) => c.state === s.id)
-                  .map((c) => (
-                    <CardView key={c.item.id} c={c} />
-                  ))}
-              </div>
+      )}
+      {problems.length > 0 && (
+        <details className="mn-problems" data-testid="workflow-problems">
+          <summary>
+            {problems.length} {problems.length === 1 ? "problem" : "problems"} in this workflow
+          </summary>
+          <ul>
+            {problems.map((q, i) => (
+              <li key={i}>{q.message}</li>
             ))}
-          </section>
-        ))}
-        {doneCount > 0 && (
-          <div className="mn-live-donerow">
-            <button className="mn-link" data-testid="live-show-done" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-              {showDone ? "Hide done" : `Done · ${doneCount} ${doneCount === 1 ? "ticket" : "tickets"}`}
-            </button>
+          </ul>
+        </details>
+      )}
+      {view !== "board" && workflow ? (
+        W.docs[docName] ? (
+          <WorkflowViews name={docName} view={view} />
+        ) : (
+          <Loading />
+        )
+      ) : (
+        <div className="mn-live-grid" data-testid="live-board">
+          <div className="mn-live-head" style={cols}>
+            <span />
+            {shown.map((s) => (
+              <b key={s.id} data-testid={`live-col-${s.id}`}>
+                {s.label}{" "}
+                <small>
+                  {count(s.id)} {count(s.id) === 1 ? "ticket" : "tickets"}
+                  {decs(s.id) > 0 ? ` · ${decs(s.id)} ${decs(s.id) === 1 ? "decision" : "decisions"}` : ""}
+                </small>
+              </b>
+            ))}
           </div>
-        )}
-      </div>
+          {sections.map((sec) => (
+            <section key={sec.key} className="mn-live-row" style={cols} data-testid={`live-section-${sec.key}`}>
+              <h3>
+                {sec.title} <small>{sec.cards.length}</small>
+              </h3>
+              {shown.map((s) => (
+                <div key={s.id} className="mn-live-cell" data-testid={`live-cell-${sec.key}-${s.id}`}>
+                  {sec.cards
+                    .filter((c) => colOf(c) === s.id)
+                    .map((c) => (
+                      <CardView key={c.item.id} c={c} />
+                    ))}
+                </div>
+              ))}
+            </section>
+          ))}
+          {doneCount > 0 && (
+            <div className="mn-live-donerow">
+              <button className="mn-link" data-testid="live-show-done" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+                {showDone ? "Hide done" : `Done · ${doneCount} ${doneCount === 1 ? "ticket" : "tickets"}`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

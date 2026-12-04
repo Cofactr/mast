@@ -172,6 +172,13 @@ export const wf = {
     return nm;
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
+  /** Register or refresh a workflow file served by the bridge, without touching the others. */
+  put(name: string, file: WfFile) {
+    const text = serialize(file);
+    if (s.docs[name]?.text === text) return;
+    s.docs[name] = { name, text, layout: autoLayout(file), good: file, err: undefined, history: [] };
+    set({ docs: { ...s.docs } });
+  },
   createQuiet(presetId: string, name?: string): string {
     const p = PRESETS.find((x) => x.id === presetId) ?? PRESETS[PRESETS.length - 1];
     const nm = name ?? p.file.name;

@@ -271,7 +271,23 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
   };
   if (!shaped) return snap;
   const extra = shapedItems(snap.items);
-  return { ...snap, items: extra.items, decisions: [...snap.decisions, ...extra.decisions] };
+  // one project carries its definition, the way the bridge will serve it; the others keep derived columns
+  const withDefinition = (p: Snapshot["projects"][number]) =>
+    p.id === "quotes"
+      ? {
+          ...p,
+          workflow: { definition: toDefinition(structuredClone(PRESETS.find((x) => x.id === "northwind-project")!.file)), problems: [] },
+        }
+      : p.id === "portal"
+        ? {
+            ...p,
+            workflow: {
+              definition: toDefinition(structuredClone(PRESETS.find((x) => x.id === "github-issues")!.file)),
+              problems: [{ code: "stale_template", node: null, message: "This workflow is a copy of an older version of its template." }],
+            },
+          }
+        : p;
+  return { ...snap, projects: snap.projects.map(withDefinition), items: extra.items, decisions: [...snap.decisions, ...extra.decisions] };
 }
 export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   const ag = model.world.agents;
