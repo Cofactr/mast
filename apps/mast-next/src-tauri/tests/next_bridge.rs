@@ -6,9 +6,21 @@ use serde_json::json;
 #[derive(Default)]
 struct FakeRuntime {calls:Mutex<Vec<String>>}
 impl Runtime for FakeRuntime {
+    fn retry_errored_turn<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RetryErroredTurn)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("retry:{}:{}",v.chat_id,v.error_entry_id));Ok(())})}
+    fn interrupted_run_action<'a>(&'a self,v:&'a mast_next_shell::next_bridge::InterruptedRunAction,resume:bool)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("recovery:{}:{resume}",v.chat_id));Ok(())})}
     fn respond_to_input<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RespondToInput)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(serde_json::to_string(v).unwrap());Ok(())})}
     fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
     fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+}
+#[tokio::test]
+async fn recovery_commands_are_read_only_by_default() {
+    let dir=tempfile::tempdir().unwrap();let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    let inputs=[json!({"type":"retryErroredTurn","input":{"chatId":"chat-a","errorEntryId":"error-a","operationId":"retry-a"}}),json!({"type":"resumeInterruptedRun","input":{"chatId":"chat-a","operationId":"resume-a"}}),json!({"type":"dismissInterruptedRun","input":{"chatId":"chat-a","operationId":"dismiss-a"}})];
+    let commands:Vec<Command>=inputs.into_iter().map(|value|serde_json::from_value(value).unwrap()).collect();
+    for command in &commands {assert_eq!(bridge.execute(command.clone()).await.unwrap_err().code,"readOnly");}
+    assert!(runtime.calls.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    for command in commands {bridge.execute(command).await.unwrap();}
+    assert_eq!(*runtime.calls.lock().unwrap(),vec!["retry:chat-a:error-a","recovery:chat-a:true","recovery:chat-a:false"]);
 }
 #[tokio::test]
 async fn agent_input_uses_the_guard_and_forwards_answers() {

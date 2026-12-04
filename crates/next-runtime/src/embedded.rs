@@ -40,6 +40,16 @@ async fn catalog(client:&RpcClient, harness:Option<&str>)->Result<Value,RuntimeE
     let (method,params)=match harness {Some(harness)=>(methods::LIST_MODELS,json!({"harness":harness})),None=>(methods::LIST_HARNESSES,json!({}))};
     client.call(method,params).await.map_err(failure)
 }
+async fn recovery_rpc(client:&RpcClient,method:&str,params:Value)->Result<Value,RuntimeError> {client.call(method,params).await.map_err(failure)}
+fn recovery_envelope(action:&str,chat_id:&str,error_entry_id:&str,device_id:&str)->(&'static str,Value) {
+    match action {
+        "list"=>(methods::LIST_INTERRUPTED_RUNS,json!({})),
+        "resume"=>(methods::RESUME_INTERRUPTED_RUN,json!({"chatId":chat_id})),
+        "dismiss"=>(methods::DISMISS_INTERRUPTED_RUN,json!({"chatId":chat_id})),
+        "retry"=>(methods::RETRY_ERRORED_TURN,json!({"chatId":chat_id,"errorEntryId":error_entry_id,"targetDeviceId":device_id})),
+        _=>unreachable!(),
+    }
+}
 async fn dispatch_command(client:&RpcClient,engine_id:&str,operation_id:&str,command:SessionCommandPayload)->Result<String,RuntimeError> {
     let command_id=derive_id(operation_id);
     let reply=client.call(methods::QUEUE_COMMAND,json!({"chatId":engine_id,"commandId":command_id,"command":command})).await.map_err(failure)?;
@@ -267,6 +277,25 @@ impl Drop for EmbeddedRuntime {
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    // GPUI uses these RPCs in crates/ui/src/shell/running_ui.rs::handle_interrupted.
+    async fn interrupted_runs(&self)->Result<Vec<mast_proto::InterruptedRun>,RuntimeError> {
+        let (method,params)=recovery_envelope("list","","","");let value=recovery_rpc(&self.client,method,params).await?;
+        let runs:Vec<mast_proto::InterruptedRun>=serde_json::from_value(value).map_err(failure)?;
+        let mapping=self.mapping.lock().unwrap_or_else(|e|e.into_inner());
+        Ok(runs.into_iter().filter_map(|mut run| {run.chat_id=mapping.get(&run.chat_id)?.clone();Some(run)}).collect())
+    }
+    async fn resume_interrupted_run(&self,id:&ChatId)->Result<bool,RuntimeError> {
+        let (method,params)=recovery_envelope("resume",&self.lookup(id)?,"","");let value=recovery_rpc(&self.client,method,params).await?;
+        value["resumed"].as_bool().ok_or_else(||failure("Invalid resume result"))
+    }
+    async fn dismiss_interrupted_run(&self,id:&ChatId)->Result<(),RuntimeError> {
+        let (method,params)=recovery_envelope("dismiss",&self.lookup(id)?,"","");recovery_rpc(&self.client,method,params).await?;Ok(())
+    }
+    // GPUI sends RetryErroredTurn in crates/ui/src/shell/right_surfaces.rs::on_transcript_event.
+    async fn retry_errored_turn(&self,id:&ChatId,error_entry_id:&str)->Result<bool,RuntimeError> {
+        let (method,params)=recovery_envelope("retry",&self.lookup(id)?,error_entry_id,&self.core.device_id);let value=recovery_rpc(&self.client,method,params).await?;
+        value["retried"].as_bool().ok_or_else(||failure("Invalid retry result"))
+    }
     async fn list_harnesses(&self) -> Result<Value, RuntimeError> {
         catalog(&self.client,None).await
     }
@@ -672,6 +701,12 @@ mod send_tests {
         dispatch_command(&client,"chat-a","operation-a",command).await.unwrap();
         let calls=engine.0.lock().unwrap();
         assert_eq!(calls[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"respondInput","requestId":"request-a","answers":[{"questionId":"question-a","labels":["Yes"]}]}})));
+    }
+    #[tokio::test]
+    async fn recovery_operations_match_gpui_rpc_parameters() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));let client=mast_rpc::memory_client(engine.clone());
+        for action in ["list","resume","dismiss","retry"] {let (method,params)=recovery_envelope(action,"chat-a","error-a","device-a");recovery_rpc(&client,method,params).await.unwrap();}
+        assert_eq!(engine.0.lock().unwrap().as_slice(),&[(methods::LIST_INTERRUPTED_RUNS.into(),json!({})),(methods::RESUME_INTERRUPTED_RUN.into(),json!({"chatId":"chat-a"})),(methods::DISMISS_INTERRUPTED_RUN.into(),json!({"chatId":"chat-a"})),(methods::RETRY_ERRORED_TURN.into(),json!({"chatId":"chat-a","errorEntryId":"error-a","targetDeviceId":"device-a"}))]);
     }
     #[test]
     fn idle_run_forwards_explicit_worktree_branch() {

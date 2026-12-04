@@ -436,6 +436,10 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  interruptedRuns: (): Promise<import("./generated/bridge/commands").InterruptedRun[]> => tauri()?.core.invoke("next_interrupted_runs") ?? nextGet("/next/interrupted-runs"),
+  retryErroredTurn: (input: import("./generated/bridge/commands").RetryErroredTurn): Promise<NextCommandResult> => nextApi.command({type:"retryErroredTurn",input}),
+  resumeInterruptedRun: (input: import("./generated/bridge/commands").InterruptedRunAction): Promise<NextCommandResult> => nextApi.command({type:"resumeInterruptedRun",input}),
+  dismissInterruptedRun: (input: import("./generated/bridge/commands").InterruptedRunAction): Promise<NextCommandResult> => nextApi.command({type:"dismissInterruptedRun",input}),
   respondToInput: (input: import("./generated/bridge/commands").RespondToInput): Promise<NextCommandResult> => nextApi.command({ type: "respondToInput", input }),
   listHarnesses: (): Promise<import("./generated/bridge/commands").HarnessCatalogEntry[]> => tauri()?.core.invoke("next_list_harnesses") ?? nextGet("/next/harnesses"),
   listModels: (harness: string): Promise<import("./generated/bridge/commands").ModelCatalogEntry[]> => tauri()?.core.invoke("next_list_models", { harness }) ?? nextGet(`/next/harnesses/${encodeURIComponent(harness)}/models`),

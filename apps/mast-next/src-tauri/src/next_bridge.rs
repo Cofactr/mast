@@ -15,12 +15,18 @@ pub trait Runtime:Send+Sync {
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
     fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
     fn respond_to_input<'a>(&'a self,_command:&'a RespondToInput)->RuntimeFuture<'a> {Box::pin(async {Err("Agent input is unavailable.".into())})}
+    fn interrupted_runs(&self)->CatalogFuture<'_> {Box::pin(async {Err("Interrupted runs are unavailable.".into())})}
+    fn retry_errored_turn<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Err("Retry is unavailable.".into())})}
+    fn interrupted_run_action<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Err("Interrupted runs are unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 impl Runtime for EmbeddedAdapter {
+    fn interrupted_runs(&self)->CatalogFuture<'_> {Box::pin(async {serde_json::to_value(self.0.interrupted_runs().await.map_err(|e|e.to_string())?).map_err(|e|e.to_string())})}
+    fn retry_errored_turn<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {if self.0.retry_errored_turn(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.error_entry_id).await.map_err(|e|e.to_string())? {Ok(())} else {Err("The turn could not be retried.".into())}})}
+    fn interrupted_run_action<'a>(&'a self,command:&'a InterruptedRunAction,resume:bool)->RuntimeFuture<'a> {Box::pin(async move {let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());if resume {if !self.0.resume_interrupted_run(&id).await.map_err(|e|e.to_string())? {return Err("The run could not be resumed.".into())}} else {self.0.dismiss_interrupted_run(&id).await.map_err(|e|e.to_string())?;}Ok(())})}
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {self.0.list_harnesses().await.map_err(|e|e.to_string())})}
     fn list_models<'a>(&'a self,harness:&'a str)->CatalogFuture<'a> {Box::pin(async move {self.0.list_models(harness).await.map_err(|e|e.to_string())})}
     // GPUI queues RespondInput in crates/ui/src/composer/question_wizard.rs::wizard_finish.
@@ -89,6 +95,15 @@ pub struct InputAnswer {pub question_id:String,pub labels:Vec<String>}
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct RespondToInput {pub chat_id:String,pub request_id:String,pub answers:Vec<InputAnswer>,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct RetryErroredTurn {pub chat_id:String,pub error_entry_id:String,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct InterruptedRunAction {pub chat_id:String,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase")]
+pub struct InterruptedRun {pub chat_id:String,#[ts(type="number")] pub interrupted_at_ms:i64,pub outcome:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct HarnessCatalogEntry {pub id:String,pub name:String,pub supports_steering:bool,pub steering_mode:String,pub reasoning_levels:Vec<String>,pub installed:bool,pub can_install:bool,pub enabled:Option<bool>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
@@ -103,7 +118,7 @@ pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Opt
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput)}
+pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -112,6 +127,7 @@ fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:mes
 
 pub struct NextBridge {store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
+    pub async fn interrupted_runs(&self)->Result<Vec<InterruptedRun>,String> {serde_json::from_value(self.runtime.interrupted_runs().await?).map_err(|e|e.to_string())}
     pub async fn list_harnesses(&self)->Result<Vec<HarnessCatalogEntry>,String> {serde_json::from_value(self.runtime.list_harnesses().await?).map_err(|e|e.to_string())}
     pub async fn list_models(&self,harness:&str)->Result<Vec<ModelCatalogEntry>,String> {serde_json::from_value(self.runtime.list_models(harness).await?).map_err(|e|e.to_string())}
     pub fn open(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>)->Result<Self,String>{
@@ -159,7 +175,7 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         policy.require_writable().map_err(refused)?;
-        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id)};
+        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         if let Command::Interrupt(v)=&command {if !policy.confirm(&v.chat_id,op,true) {return Ok(json!({"status":"confirmationRequired"}))}}
         if let Command::AnswerAsk(v)=&command {
@@ -177,6 +193,9 @@ impl NextBridge {
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
             Command::RespondToInput(v)=>self.runtime.respond_to_input(v).await.map_err(failed)?,
+            Command::RetryErroredTurn(v)=>self.runtime.retry_errored_turn(v).await.map_err(failed)?,
+            Command::ResumeInterruptedRun(v)=>self.runtime.interrupted_run_action(v,true).await.map_err(failed)?,
+            Command::DismissInterruptedRun(v)=>self.runtime.interrupted_run_action(v,false).await.map_err(failed)?,
         }
         policy.audit(&json!({"event":"commandCompleted","command":name,"operationId":op})).map_err(failed)?;
         Ok(json!({"status":"done"}))
