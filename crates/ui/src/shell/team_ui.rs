@@ -781,6 +781,7 @@ impl Shell {
 
     fn resolve_tracker_stale_request(&mut self, request_id: String, cx: &mut Context<Self>) {
         let task = self.state.read(cx).work_outline_actions().resolve_user_action_request(mast_proto::ResolveUserActionRequestParams {
+            expected_revision: None,
             user_action_request_id: request_id, outcome: Some("done".into()),
             note: Some("PR merged".into()), answer: None, values: None, via: Some("tracker".into()),
             operation_id: crate::work_outline::actions::new_operation_id(),

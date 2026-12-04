@@ -147,6 +147,7 @@ fn request(doc: &mut RegistryDoc, op: &str, work_item: &str, dedupe: Option<&str
 
 fn resolve_params(op: &str, id: &str, note: Option<&str>) -> WorkOutlineMutation {
     WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+        expected_revision: None,
         outcome: None,
         values: None,
         via: None,
@@ -1214,7 +1215,9 @@ fn agents_can_update_only_their_own_open_requests() {
     let WorkOutlineMutation::CreateUserActionRequest(mut params) = request_params("edit", &own, "c1", Some("topic")) else { unreachable!() };
     params.text = "Updated question".into();
     let update = |id: String, params: CreateUserActionRequestParams| WorkOutlineMutation::UpdateUserActionRequest(mast_proto::UpdateUserActionRequestParams { user_action_request_id: id, request: params });
+    let original_revision = f.doc.user_action_request(&id).unwrap().revision;
     as_agent(&mut f, update(id.clone(), params.clone())).unwrap();
+    assert_ne!(f.doc.user_action_request(&id).unwrap().revision, original_revision);
     assert_eq!(f.doc.user_action_request(&id).unwrap().text, "Updated question");
     let foreign = f.foreign_request.clone();
     denied(&mut f, update(foreign, params.clone()));
@@ -1350,6 +1353,7 @@ fn an_answer_is_agent_only_and_recorded_with_its_source() {
         .unwrap();
     let with_answer = |op: &str, request: &str| {
         WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+            expected_revision: None,
             outcome: None,
             values: None,
             via: None,
@@ -2059,4 +2063,29 @@ fn agent_cannot_forge_user_decision_provenance() {
         assert!(apply_as(&mut doc, &agent("c1"), mutation).is_err());
         assert!(snap(&doc).user_action_request(&id).unwrap().is_open());
     }
+}
+
+#[test]
+fn resolve_requires_the_expected_open_revision_when_supplied() {
+    let mut doc = doc_with_spaces("dev-a");
+    let work_item = item(&mut doc, "revision-item", None);
+    let id = request(&mut doc, "revision-request", &work_item, None);
+    let revision = doc.user_action_request(&id).unwrap().revision;
+    let mut stale = resolve_params("revision-stale", &id, None);
+    if let WorkOutlineMutation::ResolveUserActionRequest(p) = &mut stale {
+        p.expected_revision = Some(revision ^ 1);
+    }
+    assert_eq!(apply(&mut doc, stale).unwrap_err().code, WorkOutlineErrorCode::RevisionConflict);
+    assert!(doc.user_action_request(&id).unwrap().is_open());
+    let mut matching = resolve_params("revision-match", &id, None);
+    if let WorkOutlineMutation::ResolveUserActionRequest(p) = &mut matching {
+        p.expected_revision = Some(revision);
+    }
+    apply(&mut doc, matching).unwrap();
+    let mut closed = resolve_params("revision-closed", &id, None);
+    if let WorkOutlineMutation::ResolveUserActionRequest(p) = &mut closed {
+        p.expected_revision = Some(revision);
+    }
+    assert_eq!(apply(&mut doc, closed).unwrap_err().code, WorkOutlineErrorCode::RevisionConflict);
+    apply(&mut doc, resolve_params("revision-absent", &id, None)).unwrap();
 }

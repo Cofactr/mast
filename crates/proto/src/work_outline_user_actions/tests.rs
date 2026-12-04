@@ -44,6 +44,7 @@ fn proposal_role_is_pinned() {
 #[test]
 fn user_action_request_view_field_names_are_pinned() {
     let view = UserActionRequestView {
+        revision: 0,
         options: Vec::new(),
         links: Vec::new(),
         facts: Vec::new(),
@@ -77,7 +78,7 @@ fn user_action_request_view_field_names_are_pinned() {
     round_trip(
         &view,
         json!({
-            "id": "r-1",
+            "revision": 0, "id": "r-1",
             "links": [],
             "facts": [],
             "spaceId": "sp",
@@ -200,6 +201,7 @@ fn mutation_field_names_are_pinned() {
     );
     round_trip(
         &WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+            expected_revision: None,
             outcome: None,
             values: None,
             via: None,

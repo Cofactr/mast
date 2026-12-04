@@ -200,6 +200,7 @@ impl PrMergedWakes {
                 };
                 let mutation = mast_proto::WorkOutlineMutation::ResolveUserActionRequest(
                     mast_proto::ResolveUserActionRequestParams {
+                        expected_revision: None,
                         outcome: Some("done".into()), values: None, via: Some("prMerged".into()),
                         user_action_request_id: request.id.clone(),
                         note: Some(format!("Landed: {repo}#{} merged {merged_at}", status.number)),

@@ -1936,6 +1936,8 @@ pub enum WorkOutlineErrorCode {
     LimitExceeded,
     /// The `operationId` was already used with different inputs.
     OperationConflict,
+    /// The request changed or was resolved since it was read.
+    RevisionConflict,
     /// Malformed or out-of-range input.
     Invalid,
     /// The [`DISABLE_WRITES_ENV`] kill switch is on.
@@ -1968,6 +1970,7 @@ impl WorkOutlineErrorCode {
             Self::Archived => "archived",
             Self::LimitExceeded => "limitExceeded",
             Self::OperationConflict => "operationConflict",
+            Self::RevisionConflict => "revisionConflict",
             Self::Invalid => "invalid",
             Self::WritesDisabled => "writesDisabled",
             Self::RevisionIntegrity => "revisionIntegrity",
@@ -1987,6 +1990,7 @@ impl WorkOutlineErrorCode {
             "archived" => Self::Archived,
             "limitExceeded" => Self::LimitExceeded,
             "operationConflict" => Self::OperationConflict,
+            "revisionConflict" => Self::RevisionConflict,
             "invalid" => Self::Invalid,
             "writesDisabled" => Self::WritesDisabled,
             "revisionIntegrity" => Self::RevisionIntegrity,

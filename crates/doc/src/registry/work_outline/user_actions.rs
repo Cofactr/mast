@@ -40,6 +40,7 @@ use mast_proto::work_outline_user_actions::{
     user_action_limits,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::instructions::{NewInstruction, check_instruction_text, checked_source};
 use super::materialize::{actor_field, decode_instruction, i64_field, space_of, str_field};
@@ -145,6 +146,15 @@ pub(crate) struct DecodedRequest {
 /// Decode one `userActionRequests` row leniently (R7): only an undecidable
 /// `spaceId` drops it. `deduped` and `originChatAvailable` are filled by
 /// [`finish_requests`].
+// A token derived from all field clocks changes even when concurrent updates
+// start from the same revision. Six bytes remain exact in JavaScript numbers.
+fn request_revision(row: &RegistryRow) -> u64 {
+    let digest = Sha256::digest(serde_json::to_vec(&row.clocks).expect("clock map serializes"));
+    let mut bytes = [0u8; 8];
+    bytes[2..].copy_from_slice(&digest[..6]);
+    u64::from_be_bytes(bytes)
+}
+
 pub(crate) fn decode_request(row: &RegistryRow) -> Result<DecodedRequest, WorkOutlineRepair> {
     let space_id = space_of(row, KIND_USER_ACTION_REQUESTS)?;
     let resolution = row
@@ -156,6 +166,7 @@ pub(crate) fn decode_request(row: &RegistryRow) -> Result<DecodedRequest, WorkOu
         resolution.is_some() || row.fields.get("state").and_then(Value::as_str) == Some("resolved");
     Ok(DecodedRequest {
         view: UserActionRequestView {
+            revision: request_revision(row),
             options: row
                 .fields
                 .get("options")
@@ -875,6 +886,11 @@ impl RegistryDoc {
             .user_action_request(&p.user_action_request_id)
             .ok_or_else(|| not_found("Request not found"))?;
         self.require_space(&request.space_id)?;
+        if let Some(expected) = p.expected_revision
+            && (!request.is_open() || request.revision != expected)
+        {
+            return Err(err(WorkOutlineErrorCode::RevisionConflict, format!("Request is no longer open at revision {expected}; current revision is {}", request.revision)));
+        }
         if !request.is_open() {
             return Ok(());
         }

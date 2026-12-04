@@ -812,6 +812,7 @@ pub(crate) mod fixture {
         text: &str,
     ) -> UserActionRequestView {
         UserActionRequestView {
+            revision: 0,
             options: Vec::new(),
             kind: None,
             priority: None,
