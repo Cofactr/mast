@@ -124,9 +124,17 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
         ticketId: a.ticket ?? null,
         runId: null,
         nodeId: a.step ?? null,
-        kind: a.kind,
+        kind: a.kind === "Ready to merge" ? "readyToMerge" : a.kind === "Approval" ? "approval" : "question",
         title: a.title,
         detail: a.detail,
+        ownerChatId: null,
+        ownerRole: a.owner,
+        raisedAt: null,
+        category: a.cat ?? null,
+        destructive: !!a.destructive,
+        round: a.round ?? null,
+        inputs: a.inputs ?? [],
+        batchLabel: a.batch ?? null,
         options: a.options.map((o) => ({ key: o.key, label: o.label, danger: !!o.danger, primary: !!o.primary })),
         resolution: a.res ? { key: a.res.key, label: a.res.label, by: a.res.by } : null,
       }));
@@ -147,12 +155,29 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
       status: statusOf(i.at, i.id),
       createdAt: stamp,
       updatedAt: stamp,
+      flags: Object.entries(i.flags ?? {})
+        .filter(([, on]) => on)
+        .map(([f]) => f),
+      pullRequest: i.pr ? { number: i.pr, url: null } : null,
+      sideGate: i.q
+        ? { question: i.q, options: (i.opts ?? []).map((o) => ({ key: o.key, label: o.label, danger: false, primary: false })) }
+        : null,
     }));
     const byNode = new Map<string, Ticket[]>();
     for (const t of tickets) byNode.set(t.nodeId ?? "", [...(byNode.get(t.nodeId ?? "") ?? []), t]);
     projects[m.id] = {
       revision: 1,
-      project: { id: m.id, name: m.name, workflowId: m.workflowDoc, executionRoot: null },
+      project: {
+        id: m.id,
+        name: m.name,
+        workflowId: m.workflowDoc,
+        executionRoot: null,
+        preset: m.preset,
+        sourceWorkflow: m.workflowDoc,
+        ticketPrefix: m.idPrefix,
+        state: m.started ? "started" : m.planned ? "planned" : null,
+        spaceId: null,
+      },
       workflows: [{ id: m.workflowDoc, name: m.workflowDoc }],
       workflowVersions: file
         ? [
@@ -181,6 +206,7 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
         loopCounts: r.loops,
         startedAt: null,
         elapsedMs: null,
+        panels: [],
       })),
       nodeExecutions: Object.values(w.runs).flatMap((r) =>
         Object.entries(r.ns).map(([nodeId, state]) => ({
@@ -195,6 +221,8 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
           startedAt: null,
           deadlineMs: null,
           childRunIds: [],
+          elapsedMs: null,
+          panels: [],
         })),
       ),
       asks,
@@ -208,6 +236,7 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
         ),
         title: a.title,
         content: JSON.stringify(evidenceOf(w, a.id) ?? {}),
+        details: null,
       })),
       reviews: w.asks
         .filter((a) => (a.project ?? "mast") === m.id && a.cat === "review")
@@ -217,7 +246,15 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
           ticketId: a.ticket ?? null,
           state: a.res ? "closed" : "open",
           title: a.title,
-          comments: (a.reviewComments ?? []).map((text, i) => ({ id: `${a.id}-c${i}`, author: "reviewer", text })),
+          comments: (a.reviewComments ?? []).map((text, i) => ({
+            id: `${a.id}-c${i}`,
+            author: "reviewer",
+            text,
+            file: null,
+            line: null,
+            side: null,
+            round: null,
+          })),
         })),
       chats: chatsOf(w),
       events: w.events.map((e) => ({ id: e.id, projectId: m.id, kind: e.kind, text: e.text, timestamp: e.t })),
@@ -237,6 +274,8 @@ function coreOf(w: World, s: StandIn): Domain["core"] {
   return {
     global: {
       revision: 1,
+      spaces: s.spaces.map((x) => ({ id: x.id, name: x.name })),
+      events: w.events.map((e) => ({ id: e.id, projectId: null, kind: e.kind, text: e.text, timestamp: e.t })),
       map: {
         projects: all.map((p) => ({
           project: p.project,

@@ -85,6 +85,8 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   let core: Core = {
     global: {
       revision: 0,
+      spaces: [],
+      events: [],
       map: { projects: [], layout: { regions: [], projectPositions: {}, workflowPositions: {} } },
       chats: [],
       inbox: { groups: [] },
