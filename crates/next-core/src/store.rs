@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        mpsc::{self, Receiver, Sender},
+    },
 };
 
 const SCHEMA_VERSION: i64 = 1;
@@ -51,8 +54,10 @@ struct Subscriber {
 }
 pub struct Store {
     db: Connection,
-    subscribers: Vec<Subscriber>,
+    subscribers: Arc<Mutex<Vec<Subscriber>>>,
 }
+type Hubs = Mutex<BTreeMap<PathBuf, Weak<Mutex<Vec<Subscriber>>>>>;
+static HUBS: OnceLock<Hubs> = OnceLock::new();
 
 pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("MAST_NEXT_DATA_DIR") {
@@ -80,10 +85,14 @@ impl Store {
         if found < 1 {
             db.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, command TEXT NOT NULL); PRAGMA user_version=1; COMMIT;")?;
         }
-        Ok(Self {
-            db,
-            subscribers: Vec::new(),
-        })
+        let path = std::fs::canonicalize(dir.as_ref())?;
+        let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
+        let subscribers = hubs.get(&path).and_then(Weak::upgrade).unwrap_or_else(|| {
+            let hub = Arc::new(Mutex::new(Vec::new()));
+            hubs.insert(path, Arc::downgrade(&hub));
+            hub
+        });
+        Ok(Self { db, subscribers })
     }
     fn load(db: &Connection) -> Result<State> {
         let json: Option<String> = db
@@ -104,6 +113,7 @@ impl Store {
             return Err(Error::Invalid("operation id must not be empty".into()));
         }
         let command = serde_json::to_string(command)?;
+        let mut subscribers = self.subscribers.lock().unwrap();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -132,7 +142,7 @@ impl Store {
         tx.commit()?;
         let global = state.global();
         let project = state.project(&project_id)?;
-        self.subscribers.retain(|s| {
+        subscribers.retain(|s| {
             let value = match &s.project {
                 None => Some(Change::Global(global.clone())),
                 Some(id) if id == &project_id => Some(Change::Project(project.clone())),
@@ -149,20 +159,22 @@ impl Store {
         Ok(Self::load(&self.db)?.global())
     }
     pub fn subscribe_project(&mut self, id: &str) -> Result<Receiver<Change>> {
+        let mut subscribers = self.subscribers.lock().unwrap();
         let snapshot = self.project_snapshot(id)?;
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(Change::Project(snapshot));
-        self.subscribers.push(Subscriber {
+        subscribers.push(Subscriber {
             project: Some(id.into()),
             sender: tx,
         });
         Ok(rx)
     }
     pub fn subscribe_global(&mut self) -> Result<Receiver<Change>> {
+        let mut subscribers = self.subscribers.lock().unwrap();
         let snapshot = self.global_snapshot()?;
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(Change::Global(snapshot));
-        self.subscribers.push(Subscriber {
+        subscribers.push(Subscriber {
             project: None,
             sender: tx,
         });
@@ -179,6 +191,7 @@ impl Store {
         self.change(op, &payload, |s| {
             if project.workflow_id != workflow.id
                 || version.workflow_id != workflow.id
+                || !mast_workflow::validate(&version.definition).is_empty()
                 || s.projects.contains_key(&project.id)
                 || s.workflows.contains_key(&workflow.id)
                 || s.versions.contains_key(&version.id)
@@ -217,6 +230,23 @@ impl Store {
                 return Err(Error::Invalid("invalid ticket dependency".into()));
             }
             s.dependencies.extend(dependencies.clone());
+            s.tickets.insert(ticket.id.clone(), ticket.clone());
+            Ok(ticket.project_id.clone())
+        })
+    }
+    pub fn update_ticket(&mut self, op: &str, ticket: Ticket) -> Result<()> {
+        let payload = ("update_ticket", &ticket);
+        self.change(op, &payload, |s| {
+            let previous = s
+                .tickets
+                .get(&ticket.id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if previous.project_id != ticket.project_id || previous.created_at != ticket.created_at
+            {
+                return Err(Error::Invalid(
+                    "ticket project and creation time cannot change".into(),
+                ));
+            }
             s.tickets.insert(ticket.id.clone(), ticket.clone());
             Ok(ticket.project_id.clone())
         })

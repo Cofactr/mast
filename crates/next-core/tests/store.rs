@@ -216,6 +216,11 @@ fn run_execution_and_dependency_commands_are_idempotent() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     s.add_ticket("one", ticket(), vec![]).unwrap();
+    let mut updated = ticket();
+    updated.status = TicketStatus::Waiting;
+    updated.updated_at = "2026-12-04T12:00:00Z".into();
+    s.update_ticket("update", updated.clone()).unwrap();
+    s.update_ticket("update", updated).unwrap();
     let second = Ticket {
         id: "ENG-2".into(),
         ..ticket()
@@ -256,4 +261,18 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         s.global_snapshot().unwrap().map.projects[0].running_count,
         1
     );
+}
+#[test]
+fn subscriptions_observe_other_handles_in_revision_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = setup(dir.path());
+    let mut writer = Store::open(dir.path()).unwrap();
+    let changes = reader.subscribe_global().unwrap();
+    changes.recv().unwrap();
+    writer.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let Change::Global(snapshot) = changes.recv().unwrap() else {
+        panic!("expected global snapshot")
+    };
+    assert_eq!(snapshot.revision, 2);
+    assert_eq!(snapshot.map.projects[0].ticket_count, 1);
 }
