@@ -66,6 +66,20 @@ struct State {
     locator: Option<String>,
     spaces_loaded: bool, chats_loaded: bool, sessions_loaded: bool,
     prompt_titles:HashMap<String,(Option<String>,Option<i64>)>, prompt_requests:HashSet<String>,
+    request_revisions:HashMap<String,HashMap<String,u64>>,
+}
+
+const EXPECTED_REVISION_CAPABILITY:&str = "work-outline-resolve-expected-revision-v1";
+const MAST_NEXT_VIA_CAPABILITY:&str = "work-outline-via-mast-next-v1";
+const STALE_REQUEST:&str = "This request changed. Look again in Mast.";
+
+fn request_revisions(frame:&Value) -> HashMap<String,u64> {
+    frame.get("userActionRequests").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|request|Some((request.get("id")?.as_str()?.to_owned(),request.get("revision")?.as_u64()?))).collect()
+}
+fn decision_revision(request:&mast_proto::UserActionRequestView, engine_revision:Option<u64>) -> Result<String,serde_json::Error> {
+    let fingerprint=actions::request_revision(request)?;
+    Ok(match engine_revision {Some(value)=>format!("{fingerprint}:{value}"),None=>fingerprint})
 }
 
 pub struct Bridge {
@@ -124,6 +138,11 @@ impl Bridge {
         let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
+        if let Some(decisions)=snapshot["decisions"].as_array_mut() {for decision in decisions {
+            if let Some(id)=decision["id"].as_str() && let Some(revision)=state.request_revisions.values().find_map(|r|r.get(id)) {
+                decision["revision"]=serde_json::json!(format!("{}:{revision}",decision["revision"].as_str().unwrap_or_default()));
+            }
+        }}
         let untitled:HashSet<_> = state.chats.iter().filter(|c|c.title.as_deref().is_none_or(|t|t.trim().is_empty())).map(|c|c.id.as_str()).collect();
         if let Some(chats)=snapshot["chats"].as_array_mut() {for chat in chats {if let Some(id)=chat["id"].as_str().map(str::to_owned) && untitled.contains(id.as_str()) && let Some((Some(title),_))=state.prompt_titles.get(&id) {chat["displayTitle"]=serde_json::json!(title);}}}
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
@@ -172,8 +191,12 @@ impl Bridge {
             (space.clone(),status,live)
         };
         let client=self.client.read().await.clone();
-        let request=self.fresh_request(&client,&space_id,decision_id).await?;
-        if !request.is_unresolved() || actions::request_revision(&request).map_err(|e|e.to_string())? != revision {return Err("The request changed. Refresh and review it again.".into())}
+        let info:Option<mast_proto::EngineInfo>=call(&client,methods::ENGINE_INFO,serde_json::json!({})).await.ok().and_then(|v|serde_json::from_value(v).ok());
+        let supports_revision=info.as_ref().is_some_and(|i|i.supports(EXPECTED_REVISION_CAPABILITY));
+        let supports_via=info.as_ref().is_some_and(|i|i.supports(MAST_NEXT_VIA_CAPABILITY));
+        let (request,engine_revision)=self.fresh_request(&client,&space_id,decision_id).await?;
+        if !request.is_unresolved() || decision_revision(&request,engine_revision).map_err(|e|e.to_string())? != revision {return Err(STALE_REQUEST.into())}
+        if supports_revision && engine_revision.is_none() {return Err("The engine did not provide a request revision.".into())}
         let intent=actions::prepare_decision(&request,option_id,note,revision)?;
         actions::validate_resolve(&intent.mutation)?;
         let system=request.origin_kind==mast_proto::UserActionOriginKind::System;
@@ -202,21 +225,27 @@ impl Bridge {
                 if !matches!(result["state"].as_str(),Some("queued"|"started")) {return Err("The chat did not confirm the reply.".into())}
             }
             policy.audit(&serde_json::json!({"event":"replySent","source":"mast-next","operationId":operation,"requestId":decision_id})).map_err(|e|format!("Reply was sent but audit failed: {e}"))?;
-            let latest=self.fresh_request(&client,&space_id,decision_id).await?;
-            if !latest.is_unresolved() || actions::request_revision(&latest).map_err(|e|e.to_string())? != revision {return Err("Reply was sent, but the request changed; it was not resolved.".into())}
+            let (latest,latest_revision)=self.fresh_request(&client,&space_id,decision_id).await?;
+            if !latest.is_unresolved() || decision_revision(&latest,latest_revision).map_err(|e|e.to_string())? != revision {return Err(STALE_REQUEST.into())}
         }
-        let params=serde_json::to_value(&intent.mutation).map_err(|e|e.to_string())?;
+        let mut params=serde_json::to_value(&intent.mutation).map_err(|e|e.to_string())?;
+        if supports_via {params["via"]=serde_json::json!("mast-next");}
+        if supports_revision {params["expectedRevision"]=serde_json::json!(engine_revision.expect("revision checked before reply"));}
         policy.require_writable().map_err(str::to_owned)?;
-        client.call(actions::write_method(actions::WriteOperation::ResolveRequest,false),params).await.map_err(|e|format!("Reply may have been sent, but the request could not be resolved: {e}"))?;
+        client.call(actions::write_method(actions::WriteOperation::ResolveRequest,false),params).await.map_err(|e|match &e {
+            RpcError::Failed(message) if message.starts_with("work-outline/revisionConflict:")=>STALE_REQUEST.to_owned(),
+            _=>format!("Reply may have been sent, but the request could not be resolved: {e}"),
+        })?;
         policy.audit(&serde_json::json!({"event":"decisionResolved","source":"mast-next","operationId":operation,"requestId":decision_id})).map_err(|e|format!("Resolution succeeded but audit failed: {e}"))?;
         Ok(serde_json::json!({"status":"resolved"}))
     }
 
-    async fn fresh_request(&self,client:&RpcClient,space_id:&str,id:&str) -> Result<mast_proto::UserActionRequestView,String> {
+    async fn fresh_request(&self,client:&RpcClient,space_id:&str,id:&str) -> Result<(mast_proto::UserActionRequestView,Option<u64>),String> {
         let mut stream=tokio::time::timeout(std::time::Duration::from_secs(5),subscribe(client,methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":space_id}))).await.map_err(|_|"Timed out reading the request.")?.map_err(|e|e.to_string())?;
         let value=tokio::time::timeout(std::time::Duration::from_secs(5),stream.recv()).await.map_err(|_|"Timed out reading the request.")?.ok_or("Request watch closed.")?;
+        let revision=request_revisions(&value).get(id).copied();
         let outline:mast_proto::WorkOutlineSnapshot=serde_json::from_value(value).map_err(|e|e.to_string())?;
-        outline.user_action_requests.into_iter().find(|r|r.id==id).ok_or_else(||"Request is unavailable.".into())
+        outline.user_action_requests.into_iter().find(|r|r.id==id).map(|r|(r,revision)).ok_or_else(||"Request is unavailable.".into())
     }
 
     pub async fn transcript(&self, chat_id: &str) -> Result<Value, RpcError> {
@@ -316,18 +345,18 @@ impl Bridge {
             match method {
                 methods::WATCH_SPACES => if let Ok(spaces) = serde_json::from_value::<Vec<Space>>(value) {
                     let ids: Vec<_> = spaces.iter().map(|s|s.id.clone()).collect();
-                    { let mut state = self.state.write().await; state.spaces = spaces; state.spaces_loaded = true; state.outlines.retain(|id,_|ids.contains(id)); }
+                    { let mut state = self.state.write().await; state.spaces = spaces; state.spaces_loaded = true; state.outlines.retain(|id,_|ids.contains(id)); state.request_revisions.retain(|id,_|ids.contains(id)); }
                     self.publish().await;
                     for id in ids {
                         let known = self.state.read().await.outlines.contains_key(&id);
                         if known { continue; }
                         let client = self.client.read().await.clone();
                         if let Ok(mut outline_stream) = subscribe(&client, methods::WATCH_WORK_OUTLINE, serde_json::json!({"spaceId":id})).await {
-                            if let Some(first) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v).ok()) {
-                                self.state.write().await.outlines.insert(id.clone(),first);
+                            if let Some((first,revisions)) = outline_stream.recv().await.and_then(|v|serde_json::from_value::<WorkOutlineSnapshot>(v.clone()).ok().map(|outline|(outline,request_revisions(&v)))) {
+                                {let mut state=self.state.write().await;state.outlines.insert(id.clone(),first);state.request_revisions.insert(id.clone(),revisions);}
                                 let bridge = self.clone();
                                 tokio::spawn(async move { loop {
-                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value) {bridge.state.write().await.outlines.insert(id.clone(),outline);bridge.publish().await;} }
+                                    while let Some(value) = outline_stream.recv().await { if let Ok(outline) = serde_json::from_value(value.clone()) {{let mut state=bridge.state.write().await;state.outlines.insert(id.clone(),outline);state.request_revisions.insert(id.clone(),request_revisions(&value));}bridge.publish().await;} }
                                     if !bridge.state.read().await.spaces.iter().any(|s|s.id==id) { break; }
                                     let Some(next) = bridge.resubscribe(methods::WATCH_WORK_OUTLINE,serde_json::json!({"spaceId":id})).await else {break};
                                     outline_stream = next;
