@@ -1894,6 +1894,7 @@ impl RegistryDoc {
             }
         };
         match mutation {
+            WorkOutlineMutation::SetItemWorkflowStep(p) => in_project_scope(&p.work_item_id),
             WorkOutlineMutation::SaveWorkflowDefinition(p) => {
                 require_assigned()?;
                 if p.space_id != space { return Err(unauthorized("Agents may only save workflow definitions in their own Space")); }

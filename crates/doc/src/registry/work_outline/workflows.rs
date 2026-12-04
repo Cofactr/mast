@@ -128,9 +128,63 @@ impl RegistryDoc {
         }
         self.commit(vec![Planned::update(KIND_WORK_ITEMS,project_id,BTreeMap::from([("workflow".into(),json!(workflow)),("updatedAt".into(),json!(now))]))], &[])
     }
+    pub fn set_item_workflow_step(&mut self, p: &SetItemWorkflowStepParams, actor: &WorkOutlineActor, now: i64) -> Outcome<()> {
+        check_operation_id(&p.operation_id)?;
+        let item = self.live_item(&p.work_item_id)?;
+        let inputs = self.work_outline_inputs(&item.space_id, true);
+        let snapshot = super::materialize_work_outline(&item.space_id, &inputs);
+        let project = snapshot.project_root(&p.work_item_id).ok_or_else(|| invalid("Work item is not in a project"))?;
+        let effective = project.effective_workflow_definition.as_ref().ok_or_else(|| err(WorkOutlineErrorCode::WorkflowConflict, "Project has no valid effective workflow"))?;
+        let definition = definition(effective)?;
+        if !definition.nodes.contains_key(&p.node_id) {
+            return Err(err(WorkOutlineErrorCode::WorkflowUnknownNode, format!("Workflow node not found: {}", p.node_id)));
+        }
+        let step = ItemWorkflowStep { node_id: p.node_id.clone(), updated_at: now, set_by: actor.clone() };
+        self.commit(vec![Planned::update(KIND_WORK_ITEMS, &p.work_item_id, BTreeMap::from([("workflowStep".into(), json!(step)), ("updatedAt".into(), json!(now))]))], &[])
+    }
     pub fn project_workflow(&self, project_id: &str) -> Outcome<ProjectWorkflow> {
         let item = self.live_item(project_id)?;
         if !item.is_project { return Err(invalid("Workflow attachment requires a project")); }
         item.workflow.ok_or_else(|| not_found("Project has no workflow"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::tests::space;
+    use mast_proto::work_outline::{CreateWorkItemParams, UpdateWorkItemParams, WorkItemChanges, WorkOutlineActorKind, WorkOutlineMutation, WorkOutlinePlacement};
+
+    #[test]
+    fn versions_overrides_and_item_steps_are_materialized() {
+        let mut doc = RegistryDoc::new("device");
+        doc.upsert_space(&space("space", "device", "/tmp/workflow-test")).unwrap();
+        let actor = WorkOutlineActor { kind: WorkOutlineActorKind::User, device_id: "device".into(), chat_id: None, message_id: None };
+        let mut apply = |doc: &mut RegistryDoc, op: WorkOutlineMutation| doc.apply_work_outline_mutation(&op, &actor, 10);
+        let project = apply(&mut doc, WorkOutlineMutation::CreateWorkItem(CreateWorkItemParams { space_id: "space".into(), parent_work_item_id: None, placement: WorkOutlinePlacement::Last, title: "Project".into(), description: None, status: None, operation_id: "project".into() })).unwrap().work_item_id.unwrap();
+        apply(&mut doc, WorkOutlineMutation::UpdateWorkItem(UpdateWorkItemParams { work_item_id: project.clone(), changes: WorkItemChanges { is_project: Some(true), ..Default::default() }, operation_id: "mark-project".into() })).unwrap();
+        let item = apply(&mut doc, WorkOutlineMutation::CreateWorkItem(CreateWorkItemParams { space_id: "space".into(), parent_work_item_id: Some(project.clone()), placement: WorkOutlinePlacement::Last, title: "Task".into(), description: None, status: None, operation_id: "item".into() })).unwrap().work_item_id.unwrap();
+        let body: Value = serde_json::from_str(include_str!("../../../../workflow/tests/fixtures/project.json")).unwrap();
+        let save = SaveWorkflowDefinitionParams { space_id: "space".into(), name: "Project flow".into(), definition: body.clone(), layout: None, definition_id: None, operation_id: "save-one".into() };
+        let (id, version) = doc.save_workflow_definition(&save, &actor, 10).unwrap();
+        assert_eq!(version, 1);
+        assert_eq!(doc.save_workflow_definition(&save, &actor, 10).unwrap(), (id.clone(), 1));
+        doc.set_project_workflow(&project, Some(ProjectWorkflow { definition_id: id.clone(), version: 1, overrides: Some(json!([{"op":"replace","path":"/title","value":"Changed"}])) }), "attach", 11).unwrap();
+        let second = SaveWorkflowDefinitionParams { definition_id: Some(id.clone()), operation_id: "save-two".into(), ..save.clone() };
+        assert_eq!(doc.save_workflow_definition(&second, &actor, 12).unwrap().1, 2);
+        let snapshot = super::super::materialize_work_outline("space", &doc.work_outline_inputs("space", true));
+        assert_eq!(snapshot.workflow_definitions.len(), 2);
+        assert_eq!(snapshot.item(&project).unwrap().effective_workflow_definition.as_ref().unwrap()["title"], "Changed");
+        let node = body["nodes"].as_object().unwrap().keys().next().unwrap().clone();
+        let step = SetItemWorkflowStepParams { work_item_id: item.clone(), node_id: node.clone(), operation_id: "set-step".into() };
+        doc.set_item_workflow_step(&step, &actor, 13).unwrap();
+        let bad = SetItemWorkflowStepParams { node_id: "not-a-node".into(), operation_id: "bad-step".into(), ..step };
+        assert_eq!(doc.set_item_workflow_step(&bad, &actor, 14).unwrap_err().code, WorkOutlineErrorCode::WorkflowUnknownNode);
+        let snapshot = super::super::materialize_work_outline("space", &doc.work_outline_inputs("space", true));
+        assert_eq!(snapshot.item(&item).unwrap().workflow_step.as_ref().unwrap().node_id, node);
+        let invalid = SaveWorkflowDefinitionParams { definition: json!({}), operation_id: "invalid".into(), ..save };
+        let error = doc.save_workflow_definition(&invalid, &actor, 15).unwrap_err();
+        assert_eq!(error.code, WorkOutlineErrorCode::WorkflowValidation);
+        assert!(!error.problems.is_empty());
     }
 }

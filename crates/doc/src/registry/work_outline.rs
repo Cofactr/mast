@@ -963,6 +963,7 @@ impl RegistryDoc {
             WorkOutlineMutation::DeleteWorkItemTemplate(p) => {
                 self.delete_work_item_template(p).map(|_| empty)
             }
+            WorkOutlineMutation::SetItemWorkflowStep(p) => self.set_item_workflow_step(p, actor, now_ms).map(|_| empty),
             WorkOutlineMutation::SaveWorkflowDefinition(p) => {
                 let (id, version) = self.save_workflow_definition(p, actor, now_ms)?;
                 Ok(WorkOutlineMutateReply { workflow_definition_id: Some(id), workflow_version: Some(version), ..Default::default() })

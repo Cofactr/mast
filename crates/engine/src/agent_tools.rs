@@ -1147,7 +1147,7 @@ impl AgentToolsService {
         arguments: &Value,
     ) -> Result<Value, AgentToolError> {
         match tool {
-            tools::WORKFLOW_DEFINITION_SAVE | tools::WORKFLOW_DEFINITION_GET | tools::WORKFLOW_ATTACH_TO_PROJECT | tools::WORKFLOW_PROJECT_EFFECTIVE => self.workflow_tool(context, tool, arguments),
+            tools::WORKFLOW_SET_ITEM_STEP | tools::WORKFLOW_DEFINITION_SAVE | tools::WORKFLOW_DEFINITION_GET | tools::WORKFLOW_ATTACH_TO_PROJECT | tools::WORKFLOW_PROJECT_EFFECTIVE => self.workflow_tool(context, tool, arguments),
             tools::READ_CURRENT => Ok(self.read_current(context)),
             tools::GET_USER_ACTION_REQUEST => self.get_user_action_request(context, arguments),
             tools::READ_SUBTREE => self.read_subtree(context, arguments),
@@ -1290,6 +1290,13 @@ impl AgentToolsService {
         let snapshot = self.work_outline.snapshot(&context.grant.space_id);
         let string = |key: &str| arguments.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or_else(|| AgentToolError::invalid(format!("{key} is required")));
         match tool {
+            tools::WORKFLOW_SET_ITEM_STEP => {
+                let item = self.resolve_work_item_id(context, string("itemId")?)?;
+                if !in_agent_scope(&snapshot, &own, &item) { return Err(WorkOutlineError::unauthorized("Work item is outside your scope").into()); }
+                let mutation = WorkOutlineMutation::SetItemWorkflowStep(mast_proto::work_outline_workflows::SetItemWorkflowStepParams { work_item_id: item.clone(), node_id: string("nodeId")?.into(), operation_id: context.operation_id(arguments)? });
+                self.apply(context, &mutation)?;
+                Ok(json!({"itemId": item, "nodeId": string("nodeId")?}))
+            }
             tools::WORKFLOW_DEFINITION_SAVE => {
                 let mutation = WorkOutlineMutation::SaveWorkflowDefinition(SaveWorkflowDefinitionParams {
                     space_id: context.grant.space_id.clone(), name: string("name")?.into(),

@@ -432,6 +432,8 @@ pub struct WorkItemView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<crate::work_outline_workflows::ProjectWorkflow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_step: Option<crate::work_outline_workflows::ItemWorkflowStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_workflow_definition: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_validation_problems: Vec<crate::work_outline_workflows::WorkflowProblem>,
@@ -1659,6 +1661,7 @@ pub enum WorkOutlineMutation {
     SaveWorkItemTemplate(crate::work_outline_templates::SaveWorkItemTemplateParams),
     ImportWorkItemTemplate(crate::work_outline_templates::ImportWorkItemTemplateParams),
     DeleteWorkItemTemplate(crate::work_outline_templates::DeleteWorkItemTemplateParams),
+    SetItemWorkflowStep(crate::work_outline_workflows::SetItemWorkflowStepParams),
     SaveWorkflowDefinition(crate::work_outline_workflows::SaveWorkflowDefinitionParams),
     AttachWorkflowToProject(crate::work_outline_workflows::AttachWorkflowToProjectParams),
     SetProjectWorkflowOverrides(crate::work_outline_workflows::SetProjectWorkflowOverridesParams),
@@ -1711,6 +1714,7 @@ impl WorkOutlineMutation {
             Self::SaveWorkItemTemplate(p) => &p.operation_id,
             Self::ImportWorkItemTemplate(p) => &p.operation_id,
             Self::DeleteWorkItemTemplate(p) => &p.operation_id,
+            Self::SetItemWorkflowStep(p) => &p.operation_id,
             Self::SaveWorkflowDefinition(p) => &p.operation_id,
             Self::AttachWorkflowToProject(p) => &p.operation_id,
             Self::SetProjectWorkflowOverrides(p) => &p.operation_id,
@@ -1762,6 +1766,7 @@ impl WorkOutlineMutation {
             Self::SaveWorkItemTemplate(_) => "saveWorkItemTemplate",
             Self::ImportWorkItemTemplate(_) => "importWorkItemTemplate",
             Self::DeleteWorkItemTemplate(_) => "deleteWorkItemTemplate",
+            Self::SetItemWorkflowStep(_) => "setItemWorkflowStep",
             Self::SaveWorkflowDefinition(_) => "saveWorkflowDefinition",
             Self::AttachWorkflowToProject(_) => "attachWorkflowToProject",
             Self::SetProjectWorkflowOverrides(_) => "setProjectWorkflowOverrides",
@@ -1966,6 +1971,7 @@ pub enum WorkOutlineErrorCode {
     OperationConflict,
     /// The request changed or was resolved since it was read.
     RevisionConflict,
+    WorkflowUnknownNode,
     WorkflowConflict,
     WorkflowValidation,
     /// Malformed or out-of-range input.
@@ -2001,6 +2007,7 @@ impl WorkOutlineErrorCode {
             Self::LimitExceeded => "limitExceeded",
             Self::OperationConflict => "operationConflict",
             Self::RevisionConflict => "revisionConflict",
+            Self::WorkflowUnknownNode => "workflowUnknownNode",
             Self::WorkflowConflict => "workflowConflict",
             Self::WorkflowValidation => "workflowValidation",
             Self::Invalid => "invalid",
@@ -2023,6 +2030,7 @@ impl WorkOutlineErrorCode {
             "limitExceeded" => Self::LimitExceeded,
             "operationConflict" => Self::OperationConflict,
             "revisionConflict" => Self::RevisionConflict,
+            "workflowUnknownNode" => Self::WorkflowUnknownNode,
             "workflowConflict" => Self::WorkflowConflict,
             "workflowValidation" => Self::WorkflowValidation,
             "invalid" => Self::Invalid,
@@ -2404,6 +2412,7 @@ mod tests {
                 container_template: None,
                 template_node_id: None,
         workflow: None,
+        workflow_step: None,
         effective_workflow_definition: None,
         workflow_validation_problems: Vec::new(),
             }],

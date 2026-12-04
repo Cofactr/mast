@@ -78,3 +78,20 @@ pub struct UpgradeProjectWorkflowParams {
     pub version: u32,
     pub operation_id: String,
 }
+
+/// A work item's last explicitly selected workflow node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemWorkflowStep {
+    pub node_id: String,
+    pub updated_at: i64,
+    pub set_by: WorkOutlineActor,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetItemWorkflowStepParams {
+    pub work_item_id: String,
+    pub node_id: String,
+    pub operation_id: String,
+}
