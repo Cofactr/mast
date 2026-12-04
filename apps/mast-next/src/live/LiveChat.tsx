@@ -18,50 +18,34 @@ export function LiveChat({ id }: { id: string }) {
   const items = snapshot.items.filter((i) => i.chatIds.includes(id));
   const decisions = snapshot.decisions.filter((d) => d.chatId === id);
   const parent = snapshot.chats.find((c) => c.id === chat.parentId);
-  const facts = [
-    ["Status", chat.status],
-    ["Model", chat.model],
-    ["Harness", chat.harness],
-  ].filter((f): f is [string, string] => !!f[1]);
+  const line = [chat.status, chat.model, chat.harness].filter(Boolean).join(" · ");
   return (
     <section className="mn-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
       <header className="mn-chath">
         <b>{chat.title}</b>
+        <span className="mut">{line}</span>
       </header>
-      <dl className="mn-live-facts">
-        {facts.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
+      <div className="mn-live-links-row">
         {parent && (
-          <div>
-            <dt>Started by</dt>
-            <dd>
-              <button className="mn-link" onClick={() => tabs.open(`chat:${parent.id}`)}>
-                {parent.title}
-              </button>
-            </dd>
-          </div>
+          <span>
+            Started by{" "}
+            <button className="mn-link" onClick={() => tabs.open(`chat:${parent.id}`)}>
+              {parent.title}
+            </button>
+          </span>
         )}
         {items.map((i) => (
-          <div key={i.id}>
-            <dt>Item</dt>
-            <dd>{i.title}</dd>
-          </div>
+          <span key={i.id}>Item {i.title}</span>
         ))}
         {decisions.map((d) => (
-          <div key={d.id}>
-            <dt>Waiting on you</dt>
-            <dd>
-              <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
-                {d.text}
-              </button>
-            </dd>
-          </div>
+          <span key={d.id}>
+            Waiting on you:{" "}
+            <button className="mn-link" onClick={() => tabs.open(`evidence:${d.id}`)}>
+              {d.text}
+            </button>
+          </span>
         ))}
-      </dl>
+      </div>
       {!ready ? (
         <p className="mut">Loading the conversation…</p>
       ) : (
