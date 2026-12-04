@@ -1,22 +1,40 @@
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { parseRequest } from "./parseRequest";
 import "./live.css";
 
-/** A request's description, kept short: two lines with More, web addresses as links, and Author, Requested and CI as quiet metadata. */
-export function RichText({ text, clamp = true }: { text: string; clamp?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** Bold and code in plain text, lightly; anything else stays as written. */
+export function Inline({ text }: { text: string }): ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((p, i) =>
+    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
+      <b key={i}>{p.slice(2, -2)}</b>
+    ) : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? (
+      <code key={i}>{p.slice(1, -1)}</code>
+    ) : (
+      <Fragment key={i}>{p}</Fragment>
+    ),
+  );
+}
+/** A request's description, kept short: two lines until expanded, web addresses as links, and Author, Requested and CI as quiet metadata. With `expanded` the caller owns the More control. */
+export function RichText({ text, clamp = true, expanded }: { text: string; clamp?: boolean; expanded?: boolean }) {
+  const [own, setOwn] = useState(false);
+  const open = expanded ?? own;
   const p = parseRequest(text);
   const long = p.text.length > 140;
   return (
     <div className="mn-rich" data-testid="rich-text">
-      {p.text && <p className={clamp && long && !open ? "mn-rich-text clamp" : "mn-rich-text"}>{p.text}</p>}
-      {clamp && long && (
+      {p.text && (
+        <p className={clamp && long && !open ? "mn-rich-text clamp" : "mn-rich-text"}>
+          <Inline text={p.text} />
+        </p>
+      )}
+      {expanded === undefined && clamp && long && (
         <button
           className="mn-rich-more"
           data-testid="rich-more"
           onClick={(e) => {
             e.stopPropagation();
-            setOpen(!open);
+            setOwn(!own);
           }}
         >
           {open ? "Less" : "More"}

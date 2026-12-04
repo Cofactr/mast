@@ -41,8 +41,11 @@ test.describe("contract only", () => {
     await expect(card.getByRole("link", { name: "PR #5812" })).toHaveAttribute("href", /pull\/5812/);
     await expect(card.getByTestId("rich-text")).not.toContainText("https://");
     expect((await card.boundingBox())!.height).toBeLessThan(260);
-    await card.getByTestId("rich-more").click();
-    await expect(card.getByTestId("rich-more")).toHaveText("Less");
+    await expect(card.getByRole("button", { name: "Details" })).toHaveCount(1);
+    await expect(card.getByRole("button", { name: "View details" })).toHaveCount(0);
+    await card.getByTestId("more-rev-d1").click();
+    await expect(card.getByTestId("more-rev-d1")).toHaveText("Less");
+    await expect(card.locator(".mn-rich-text.clamp")).toHaveCount(0);
   });
 
   test("⌘K lists the 15 most recent chats and Show all lists the rest", async ({ page }) => {

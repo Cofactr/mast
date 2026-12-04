@@ -39,3 +39,14 @@ export function parseRequest(raw: string): Parsed {
   });
   return { text: text.replace(/\s+/g, " ").trim(), meta, links };
 }
+
+/** A title as plain text: markdown marks and stray brackets removed. */
+export function cleanTitle(raw: string): string {
+  return raw
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1")
+    .replace(/[*`]/g, "")
+    .replace(/[[\]]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+export const isLong = (raw: string) => parseRequest(raw).text.length > 140;

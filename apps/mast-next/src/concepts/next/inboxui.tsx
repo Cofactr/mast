@@ -2,6 +2,7 @@ import { useBridge } from "../../api/bridge";
 import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../live/groups";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { mastLink } from "../../decide";
+import { isLong } from "../../live/parseRequest";
 import { evKind, EV_LABEL } from "./evidence/data";
 import { evTabId } from "./evidence/Evidence";
 import { tabs } from "./tabs";
@@ -272,8 +273,20 @@ export function InboxView({
                                     tabs.open(evTabId(it.id));
                                   }}
                                 >
-                                  {EV_LABEL[k]}
+                                  {it.ask?.bare ? "Details" : EV_LABEL[k]}
                                 </button>
+                                {it.ask?.bare && isLong(it.sub) && (
+                                  <button
+                                    className="mn-ev-link"
+                                    data-testid={`more-${it.id}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExp(exp === it.id ? null : it.id);
+                                    }}
+                                  >
+                                    {exp === it.id ? "Less" : "More"}
+                                  </button>
+                                )}
                                 {it.ask?.cat === "docs" && (
                                   <a
                                     className="mn-rule"

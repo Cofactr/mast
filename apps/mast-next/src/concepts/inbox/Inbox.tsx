@@ -203,7 +203,7 @@ export function Card({
             {it.res ? (
               <b data-testid="item-res">{it.res.rule ? `auto-approved by rule ${it.res.rule}` : `${it.res.label} · by ${it.res.by}`}</b>
             ) : it.ask?.bare ? (
-              <RichText text={it.sub} />
+              <RichText text={it.sub} expanded={open} />
             ) : (
               it.sub
             )}
@@ -243,7 +243,7 @@ export function Card({
           </div>
         )}
       </div>
-      {open && !it.res && <Context it={it} w={w} />}
+      {open && !it.res && !it.ask?.bare && <Context it={it} w={w} />}
     </article>
   );
 }

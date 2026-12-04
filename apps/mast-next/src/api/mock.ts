@@ -100,6 +100,7 @@ export function mockSnapshot(model: Pick<ViewModel, "world" | "items">, shaped =
   const snap: Snapshot = {
     connection: "connected",
     ready: true,
+    readOnly: true,
     loading: [],
     spaces: [
       { id: "northwind", name: "Northwind" },

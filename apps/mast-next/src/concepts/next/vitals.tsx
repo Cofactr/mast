@@ -37,7 +37,7 @@ function accountsOf(accounts: Account[]): Acct[] {
       key: a.id,
       provider: providerName(a.harness),
       label: a.name.startsWith(prefix) ? a.name.slice(prefix.length) : a.name,
-      pct: a.usagePercent,
+      pct: a.usage === null && !a.usagePercent ? null : a.usagePercent,
       dash: n > 1,
       series: a.usageHistory ?? [],
       reason: a.usageUnavailableReason,

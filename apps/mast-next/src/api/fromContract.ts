@@ -1,4 +1,5 @@
 import { groupOf } from "../live/groups";
+import { cleanTitle } from "../live/parseRequest";
 import type { Agent, Ask, World } from "../world";
 import { initialWorld } from "../world";
 import type { Chat, Decision, Snapshot, Vitals } from "./contract";
@@ -35,7 +36,7 @@ const bareAsk = (d: Decision, snapshot: Snapshot): Ask => {
   return {
     id: d.id,
     kind: "Question",
-    title: d.text,
+    title: cleanTitle(d.text),
     detail: d.info ?? "",
     owner: chat?.title ?? item?.title ?? "",
     age: "",
@@ -66,7 +67,9 @@ const emptyWorld = (): World => {
 };
 
 /** Adapt the bridge data to what the screens read. Contract data decides which chats and decisions exist; extras add the detail the contract lacks. */
-export function toViewModel(snapshot: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
+const displayOf = (c: Chat & { displayTitle?: string | null }) => c.displayTitle?.trim() || cleanTitle(c.title);
+export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
+  const snapshot: Snapshot = { ...raw, chats: raw.chats.map((c) => ({ ...c, title: displayOf(c) })) };
   const base = extras?.world ?? emptyWorld();
   const richAgent = new Map(base.agents.map((a) => [a.id, a]));
   const richAsk = new Map(base.asks.map((a) => [a.id, a]));
