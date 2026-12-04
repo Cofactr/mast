@@ -41,9 +41,13 @@ pub fn read_registry(backup: impl AsRef<Path>) -> Result<Registry> {
     }
     if !backup.is_file()
         || !(backup.starts_with(&temporary)
-            || private_tmp.as_ref().is_some_and(|root| backup.starts_with(root)))
+            || private_tmp
+                .as_ref()
+                .is_some_and(|root| backup.starts_with(root)))
     {
-        return Err(Error::Invalid("backup must be a file in the system temporary directory".into()));
+        return Err(Error::Invalid(
+            "backup must be a file in the system temporary directory".into(),
+        ));
     }
     let db = Connection::open_with_flags(&backup, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let bytes: Vec<u8> = db.query_row(
@@ -73,10 +77,19 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("backup.sqlite");
         let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)").unwrap();
-        db.execute("INSERT INTO snapshots VALUES ('registry1', ?1)", [br#"{"v":1,"rows":[],"pending":[]}"#.as_slice()]).unwrap();
+        db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)")
+            .unwrap();
+        db.execute(
+            "INSERT INTO snapshots VALUES ('registry1', ?1)",
+            [br#"{"v":1,"rows":[],"pending":[]}"#.as_slice()],
+        )
+        .unwrap();
         assert!(read_registry(&path).unwrap().rows.is_empty());
-        db.execute("UPDATE snapshots SET bytes=?1", [br#"{"v":1,"rows":[],"pending":[{}]}"#.as_slice()]).unwrap();
+        db.execute(
+            "UPDATE snapshots SET bytes=?1",
+            [br#"{"v":1,"rows":[],"pending":[{}]}"#.as_slice()],
+        )
+        .unwrap();
         assert!(read_registry(&path).is_err());
     }
 
