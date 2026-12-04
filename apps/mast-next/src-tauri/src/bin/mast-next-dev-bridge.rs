@@ -76,6 +76,16 @@ struct SendMessage { chat_id:String, text:String, message_id:String, #[serde(def
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct InterruptChat { chat_id:String }
+async fn list_interrupted_runs(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.interrupted_runs().await {Ok(value)=>response(&headers,serde_json::json!(value)),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
+}
+async fn interrupted_action(bridge:Arc<Bridge>,headers:HeaderMap,input:InterruptChat,resume:bool) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.interrupted_run_action(&input.chat_id,resume).await {Ok(value)=>response(&headers,value),Err(message)=>{let code=if message=="Mast Next is read-only." {"readOnly"} else {"failed"};let mut reply=response(&headers,serde_json::json!({"code":code,"message":message}));*reply.status_mut()=StatusCode::CONFLICT;reply}}
+}
+async fn resume_interrupted_run(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<InterruptChat>) -> axum::response::Response {interrupted_action(bridge,headers,input,true).await}
+async fn dismiss_interrupted_run(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(input):Json<InterruptChat>) -> axum::response::Response {interrupted_action(bridge,headers,input,false).await}
 #[derive(serde::Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct RetryErroredTurn { chat_id:String, error_entry_id:String }
@@ -179,7 +189,7 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
     let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
     let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/action",post(artifact_action).options(preflight)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/retry-errored-turn",post(retry_errored_turn).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).with_state(bridge);
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/artifacts/action",post(artifact_action).options(preflight)).route("/artifacts/{id}",get(artifact_content)).route("/artifacts/{id}/parsed",get(parsed_artifact_content)).route("/artifacts/{id}/drift",get(artifact_drift)).route("/spaces/{id}/artifacts/events",get(artifact_events)).route("/review",post(review).options(preflight)).route("/review/file",post(review_file).options(preflight)).route("/review/drafts",post(add_review_draft).options(preflight)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).route("/decisions/resolve",post(resolve_decision).options(preflight)).route("/messages/send",post(send_message).options(preflight)).route("/chats/interrupt",post(interrupt_chat).options(preflight)).route("/chats/retry-errored-turn",post(retry_errored_turn).options(preflight)).route("/interrupted-runs",get(list_interrupted_runs)).route("/interrupted-runs/resume",post(resume_interrupted_run).options(preflight)).route("/interrupted-runs/dismiss",post(dismiss_interrupted_run).options(preflight)).route("/chats/respond-input",post(respond_to_input).options(preflight)).route("/harnesses",post(list_harnesses).options(preflight)).route("/models",post(list_models).options(preflight)).route("/chats/start",post(start_chat).options(preflight)).route("/items/action",post(item_action).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

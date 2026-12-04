@@ -21,6 +21,7 @@ impl RpcService for FakeEngine {
             methods::LIST_AGENT_ACCOUNTS=>return Ok(RpcReply::Value(json!({"accounts":[],"warnings":[]}))),
             methods::LIST_HARNESSES=>return Ok(RpcReply::Value(json!([{"id":"codex","name":"Codex","supportsSteering":true,"steeringMode":"step-boundary","reasoningLevels":["high"]}]))),
             methods::LIST_MODELS=>return Ok(RpcReply::Value(json!([{"id":"model-a","label":"Model A","reasoningLevels":["high"],"options":[]}]))),
+            methods::LIST_INTERRUPTED_RUNS=>return Ok(RpcReply::Value(json!([{"chatId":"c","interruptedAtMs":123,"outcome":"exhausted"},{"chatId":"resumed-chat","interruptedAtMs":124,"outcome":"resumed"}]))),
             methods::VALIDATE_EXECUTION_CONFIGURATION=>return Ok(RpcReply::Value(json!({"ok":true,"errors":[]}))),
             methods::CREATE_CHAT_FOR_WORK_ITEM=>{self.writes.lock().unwrap().push((method.into(),params));if self.fail_start.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("validation failed".into()))}return Ok(RpcReply::Value(json!({"chatId":"chat-new","messageId":"msg-new","commandId":"cmd-new","executionRoot":"/example","state":"queued"})))},
             methods::WATCH_SPACES=>json!([{"id":"s","deviceId":"device","path":"/example","createdAt":"2026-01-01T00:00:00Z"}]),
@@ -34,6 +35,8 @@ impl RpcService for FakeEngine {
             methods::UPLOAD_CHUNK=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             methods::UPLOAD_COMMIT=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"path":"/example/image.png"})))},
             methods::RETRY_ERRORED_TURN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"retried":true})))},
+            methods::RESUME_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({"resumed":true})))},
+            methods::DISMISS_INTERRUPTED_RUN=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             methods::WORK_OUTLINE_MUTATE=>{let create=params["op"]=="createWorkItem";let completing=params["changes"]["status"]=="completed";self.writes.lock().unwrap().push((method.into(),params));if completing && self.open_on_complete.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/openUserActionRequests: 1 open user action request".into()))}if self.conflict.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("work-outline/revisionConflict: request changed".into()))}if self.fail_resolve.swap(false,Ordering::SeqCst){return Err(RpcError::Failed("simulated failure".into()))} return Ok(RpcReply::Value(if create {json!({"workItemId":"child-a"})} else {json!({})}))},
             methods::MUTATE=>{self.writes.lock().unwrap().push((method.into(),params));return Ok(RpcReply::Value(json!({})))},
             _=>return Err(RpcError::UnknownMethod(method.into())),
@@ -137,6 +140,18 @@ async fn retry_errored_turn_matches_gpui_payload() {
     assert_eq!(bridge.retry_errored_turn("c","failure-a").await.unwrap(),json!({"retried":true}));
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::RETRY_ERRORED_TURN.into(),json!({"chatId":"c","errorEntryId":"failure-a","targetDeviceId":"device"}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("retryErroredTurnResult"));
+}
+#[tokio::test]
+async fn interrupted_run_actions_match_gpui() {
+    let (dir,engine,bridge)=setup(false).await;
+    let list=bridge.interrupted_runs().await.unwrap();assert_eq!(list.len(),2);assert_eq!(list[0].chat_id,"c");
+    for resume in [true,false] {assert!(bridge.interrupted_run_action("c",resume).await.unwrap_err().contains("read-only"));}
+    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(bridge.interrupted_run_action("resumed-chat",true).await.unwrap_err().contains("already resumed"));
+    assert_eq!(bridge.interrupted_run_action("c",true).await.unwrap(),json!({"resumed":true}));
+    assert_eq!(bridge.interrupted_run_action("c",false).await.unwrap(),json!({}));
+    assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::RESUME_INTERRUPTED_RUN.into(),json!({"chatId":"c"})),(methods::DISMISS_INTERRUPTED_RUN.into(),json!({"chatId":"c"}))]);
+    assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("interruptedRunResult"));
 }
 #[tokio::test]
 async fn start_chat_matches_gpui_and_keeps_operation_id() {

@@ -227,7 +227,7 @@ pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut Writ
 
 /// The only permitted write intents. No variant accepts an RPC name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn }
+pub enum WriteOperation { DeliverReply, ResolveRequest, SendMessage, UploadChunk, UploadCommit, Interrupt, RespondInput, StartChat, WorkItem, ArchiveChat, RetryErroredTurn, ResumeInterruptedRun, DismissInterruptedRun }
 
 pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
     match operation {
@@ -244,6 +244,8 @@ pub fn write_method(operation:WriteOperation, busy:bool) -> &'static str {
         WriteOperation::WorkItem => mast_rpc::methods::WORK_OUTLINE_MUTATE,
         WriteOperation::ArchiveChat => mast_rpc::methods::MUTATE,
         WriteOperation::RetryErroredTurn => mast_rpc::methods::RETRY_ERRORED_TURN,
+        WriteOperation::ResumeInterruptedRun => mast_rpc::methods::RESUME_INTERRUPTED_RUN,
+        WriteOperation::DismissInterruptedRun => mast_rpc::methods::DISMISS_INTERRUPTED_RUN,
     }
 }
 

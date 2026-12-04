@@ -161,6 +161,8 @@ export interface SendMessageInput { chatId: string; text: string; messageId: str
 export interface SendMessageResult { status: "sent" | "queued" }
 export interface InterruptChatResult { status: "confirmationRequired" | "stopped" }
 export interface RetryErroredTurnResult { retried: boolean }
+export interface InterruptedRun { chatId: string; interruptedAtMs: number; outcome: "resumed" | "exhausted" | "stale" }
+export interface ResumeInterruptedRunResult { resumed: boolean }
 export interface UserInputAnswer { questionId: string; labels: string[] }
 export interface RespondToInput { chatId: string; requestId: string; answers: UserInputAnswer[] }
 export interface RespondToInputResult { status: "sent" }

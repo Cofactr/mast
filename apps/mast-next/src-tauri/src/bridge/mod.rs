@@ -27,6 +27,7 @@ const ALLOWED_METHODS: &[&str] = &[
     methods::LIST_MANAGED_ACCOUNTS,
     methods::LIST_MODELS, methods::LIST_HARNESSES,
     methods::VALIDATE_EXECUTION_CONFIGURATION,
+    methods::LIST_INTERRUPTED_RUNS,
     // Session state is the authoritative live source for agent status.
     methods::WATCH_SESSIONS,
     // AuthStatus is a read-only stream used to compute the workspace locator.
@@ -346,6 +347,32 @@ impl Bridge {
         let retried=value.get("retried").and_then(Value::as_bool).ok_or("Retry returned an invalid result.")?;
         policy.audit(&serde_json::json!({"event":"retryErroredTurnResult","chatId":chat_id,"errorEntryId":error_entry_id,"retried":retried})).map_err(|e|format!("Retry completed but audit failed: {e}"))?;
         Ok(serde_json::json!({"retried":retried}))
+    }
+
+    /// Mirrors crates/ui/src/shell/running_ui.rs `refresh_interrupted`.
+    pub async fn interrupted_runs(&self) -> Result<Vec<mast_proto::InterruptedRun>,String> {
+        let client=self.client.read().await.clone();
+        let value=call(&client,methods::LIST_INTERRUPTED_RUNS,serde_json::json!({})).await.map_err(|e|e.to_string())?;
+        serde_json::from_value(value).map_err(|e|e.to_string())
+    }
+
+    /// The running-chats controls call these one chat at a time, as in
+    /// crates/ui/src/shell/running_ui.rs `handle_interrupted`.
+    pub async fn interrupted_run_action(&self,chat_id:&str,resume:bool) -> Result<Value,String> {
+        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
+        let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
+        policy.require_writable().map_err(str::to_owned)?;
+        let runs=self.interrupted_runs().await?;
+        let run=runs.iter().find(|run|run.chat_id==chat_id).ok_or("The interrupted run is unavailable.")?;
+        if resume && run.outcome==mast_proto::InterruptedOutcome::Resumed {return Err("This run has already resumed.".into())}
+        let operation=if resume {actions::WriteOperation::ResumeInterruptedRun} else {actions::WriteOperation::DismissInterruptedRun};
+        policy.audit(&serde_json::json!({"event":"interruptedRunAttempt","chatId":chat_id,"action":if resume {"resume"} else {"dismiss"}})).map_err(|e|e.to_string())?;
+        let client=self.client.read().await.clone();
+        let value=client.call(actions::write_method(operation,false),serde_json::json!({"chatId":chat_id})).await.map_err(|e|e.to_string())?;
+        if resume && value.get("resumed").and_then(Value::as_bool).is_none() {return Err("Resume returned an invalid result.".into())}
+        policy.audit(&serde_json::json!({"event":"interruptedRunResult","chatId":chat_id,"action":if resume {"resume"} else {"dismiss"}})).map_err(|e|format!("Action completed but audit failed: {e}"))?;
+        Ok(if resume {value} else {serde_json::json!({})})
     }
 
     /// Mirrors the last-assistant-entry selection and RespondInput command in

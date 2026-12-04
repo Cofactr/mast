@@ -1,5 +1,5 @@
 import type { ArtifactAction, ArtifactActionResult, ArtifactActionFailure, ParsedArtifactContent, ArtifactDrift, ArtifactsSnapshot } from "./contract-artifacts";
-import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
+import type { ActionFailure, ArtifactContent, Decision, DecisionResult, HarnessDescriptor, HarnessId, InterruptChatResult, InterruptedRun, ItemActionResult, ModelDescriptor, RespondToInput, RespondToInputResult, ResumeInterruptedRunResult, RetryErroredTurnResult, ReviewEvidence, ReviewFile, SendMessageInput, SendMessageResult, Snapshot, StartChatInput, StartChatResult, Transcript, Vitals } from "./contract";
 import type { StreamMessage } from "./stream";
 import type { MastApi } from "./types";
 
@@ -37,6 +37,21 @@ async function itemAction(command: ItemCommand): Promise<ItemActionResult> {
   return result as ItemActionResult;
 }
 export const engineApi = {
+  interruptedRuns: (): Promise<InterruptedRun[]> => tauri()?.core.invoke("list_interrupted_runs") ?? get("/interrupted-runs"),
+  resumeInterruptedRun: async (chatId: string): Promise<ResumeInterruptedRunResult> => {
+    const input = { chatId }; const native = tauri();
+    if (native) return native.core.invoke<ResumeInterruptedRunResult>("resume_interrupted_run", input);
+    const response = await fetch(`${base}/interrupted-runs/resume`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    const result = await response.json() as ResumeInterruptedRunResult | ActionFailure;
+    if (!response.ok) throw result as ActionFailure;
+    return result as ResumeInterruptedRunResult;
+  },
+  dismissInterruptedRun: async (chatId: string): Promise<void> => {
+    const input = { chatId }; const native = tauri();
+    if (native) { await native.core.invoke("dismiss_interrupted_run", input); return; }
+    const response = await fetch(`${base}/interrupted-runs/dismiss`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    if (!response.ok) throw await response.json() as ActionFailure;
+  },
   retryErroredTurn: async (chatId: string, errorEntryId: string): Promise<RetryErroredTurnResult> => {
     const input = { chatId, errorEntryId };
     const native = tauri();
