@@ -12,7 +12,7 @@ const byId = <T extends { id: string }>(list: T[], upserts: T[], removes: string
   return [...next.values()];
 };
 /** Counters for tests and diagnostics. */
-export const streamStats = { snapshots: 0, patches: 0, gaps: 0 };
+export const streamStats = { snapshots: 0, patches: 0, gaps: 0, hydrateMs: [] as number[] };
 if (typeof window !== "undefined") (window as unknown as { __mnStream: typeof streamStats }).__mnStream = streamStats;
 
 /** Folds the update stream into one snapshot. A patch applies only when its seq is the previous one plus one; otherwise the caller re-subscribes for a full snapshot. */

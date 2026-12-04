@@ -1,7 +1,7 @@
 import { DecisionActions } from "../../live/DecisionActions";
 import { since } from "../../live/visit";
 import { RichText } from "../../live/RichText";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Icon } from "../../ui";
 import { DecideLink } from "../../decide";
 import { MetricCard, Deck } from "../../cards2";
@@ -153,7 +153,7 @@ const Excerpt = ({ lines }: { lines: { who: string; text: string }[] }) => (
   </div>
 );
 
-export function Card({
+function CardImpl({
   it,
   sel,
   open,
@@ -268,3 +268,6 @@ export function Card({
     </article>
   );
 }
+
+/** Re-render a card only when its own data or state changed; the handlers are rebuilt on every render and do not count. */
+export const Card = memo(CardImpl, (a, b) => a.it === b.it && a.sel === b.sel && a.open === b.open && a.armed === b.armed && a.w === b.w);

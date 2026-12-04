@@ -3,7 +3,7 @@ import { wf } from "../concepts/next/wf/store";
 import { store } from "../world";
 import { bridge, transport } from "./bridge";
 import type { Snapshot } from "./contract";
-import { SnapshotStream } from "./stream";
+import { SnapshotStream, streamStats } from "./stream";
 import { toViewModel } from "./fromContract";
 import type { Extras, MastApi, ViewModel } from "./types";
 
@@ -21,7 +21,12 @@ export async function connect(api: MastApi): Promise<() => void> {
   const extras: Extras | null = (await api.getExtras?.()) ?? null;
   const load = async (snapshot?: Snapshot) => {
     try {
-      hydrate(toViewModel(snapshot ?? (await api.getSnapshot()), await api.getVitals(), extras));
+      const next = snapshot ?? (await api.getSnapshot());
+      const vitals = await api.getVitals();
+      const t0 = performance.now();
+      hydrate(toViewModel(next, vitals, extras));
+      streamStats.hydrateMs.push(performance.now() - t0);
+      if (streamStats.hydrateMs.length > 50) streamStats.hydrateMs.shift();
     } catch {
       const { snapshot: last, ...rest } = bridge.get();
       bridge.set({ ...rest, snapshot: { ...last, connection: "offline" } });

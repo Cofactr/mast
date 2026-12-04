@@ -191,4 +191,16 @@ test.describe("contract only", () => {
     await page.getByTestId("workers-show-all").click();
     await expect(page.getByTestId("pane-map")).toBeVisible();
   });
+
+  test("a 300-message transcript shows the latest 100, with earlier ones one click away", async ({ page }) => {
+    await page.goto("/?bare=1&scale=1");
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("Chat 12 ");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("show-earlier")).toContainText("200 hidden");
+    expect(await page.locator("[data-testid=msg-you], [data-testid=msg-agent]").count()).toBe(100);
+    await page.getByTestId("show-earlier").click();
+    expect(await page.locator("[data-testid=msg-you], [data-testid=msg-agent]").count()).toBe(200);
+  });
 });

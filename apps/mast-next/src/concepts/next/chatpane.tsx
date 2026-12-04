@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
 import { useWorld } from "../../world";
@@ -9,14 +9,22 @@ import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
 /** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
-export function Transcript({ msgs, empty }: { msgs: Msg[]; empty: string }) {
+export function Transcript({ msgs: all, empty }: { msgs: Msg[]; empty: string }) {
   const w = useWorld();
+  // a long conversation shows its latest messages; earlier ones are one click away
+  const [shown, setShown] = useState(100);
+  const msgs = all.length > shown ? all.slice(-shown) : all;
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs.length]);
   return (
     <div className="cx-scroll" data-testid="transcript">
+      {all.length > msgs.length && (
+        <button className="mn-link mn-earlier" data-testid="show-earlier" onClick={() => setShown((n) => n + 100)}>
+          Show {Math.min(100, all.length - msgs.length)} earlier messages ({all.length - msgs.length} hidden)
+        </button>
+      )}
       {msgs.length === 0 && <div className="cx-empty">{empty}</div>}
       {msgs.map((m) =>
         m.who === "you" ? (

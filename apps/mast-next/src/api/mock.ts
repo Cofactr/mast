@@ -4,6 +4,7 @@ import { initialWorld } from "../world";
 import { DEPOT_ITEMS, MAST_ITEMS, PORTAL_ITEMS, QUOTES_ITEMS } from "./mock-items";
 import { seedScale } from "./mock-world";
 import type { Ask } from "../world";
+import { longTranscript, scaleSnapshot } from "./mock-scale";
 import { MOCK_CARDS } from "./mock-cards";
 import { plain } from "../live/board";
 import type { Snapshot, Vitals } from "./contract";
@@ -301,9 +302,9 @@ export function mockVitals(model: Pick<ViewModel, "world">): Vitals {
   };
 }
 /** The mock bridge. With `bare`, it serves only what the contract has, like the real bridge in slice 1. */
-export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean; long?: boolean } = {}): MastApi {
+export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?: boolean; long?: boolean; scale?: boolean } = {}): MastApi {
   const model = buildMockModel();
-  const full = mockSnapshot(model, !!opts.bare);
+  const full = opts.scale ? scaleSnapshot() : mockSnapshot(model, !!opts.bare);
   const many = (x: Snapshot): Snapshot =>
     opts.long ? { ...x, chats: x.chats.map((c, i) => (i < 30 ? { ...c, status: "waiting", isActive: true } : c)) } : x;
   const snapshot: Snapshot = opts.loading
@@ -341,7 +342,10 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
       });
     }
   };
-  if (typeof window !== "undefined") (window as unknown as { __mockInjectGap: () => void }).__mockInjectGap = () => emit([], 1);
+  if (typeof window !== "undefined") {
+    (window as unknown as { __mockInjectGap: () => void }).__mockInjectGap = () => emit([], 1);
+    (window as unknown as { __mockTouch: () => void }).__mockTouch = () => emit([]);
+  }
   return {
     getSnapshot: async () => ({ ...snapshot, readOnly, decisions }),
     resolveDecision: async (decisionId: string, optionId: string) => {
@@ -387,8 +391,12 @@ export function createMockApi(opts: { bare?: boolean; loading?: boolean; patch?:
           }
         : v;
     },
-    getExtras: async () => (opts.bare ? null : { world: model.world, items: model.items, workflows: model.workflows }),
+    getExtras: async () => (opts.bare || opts.scale ? null : { world: model.world, items: model.items, workflows: model.workflows }),
     watchTranscript: (chatId, callback) => {
+      if (opts.scale) {
+        callback({ chatId, historyPending: false, messages: longTranscript(300) });
+        return () => {};
+      }
       const part = (id: string, kind: string, extra: object) => ({ id, kind, ...extra });
       callback({
         chatId,

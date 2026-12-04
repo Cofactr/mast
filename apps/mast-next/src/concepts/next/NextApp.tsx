@@ -5,7 +5,7 @@ import { LiveMap } from "../../live/LiveMap";
 import { LiveProject } from "../../live/LiveProject";
 import { projectsOf } from "../../live/derive";
 import { ConnectionNote } from "./connection";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../ui";
 import { design } from "../../design";
 import { useWorld, summary, type World } from "../../world";
@@ -261,32 +261,34 @@ export default function NextApp() {
     const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
     return m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
   };
-  const chatRows = [...snapshot.chats]
-    .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
-    .map((c) => {
-      const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
-      const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
-      return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
-    });
-  let recentLeft = 15;
-  let waitingLeft = 8;
-  const chatCmds: Cmd[] = [
-    ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
-    ...chatRows.map(({ c, waiting, project }) => {
-      const recent = !waiting && recentLeft > 0 && (c.isActive || Date.now() - (c.lastActivityAt ?? 0) <= WEEK);
-      if (recent) recentLeft--;
-      return {
-        id: `chat-${c.id}`,
-        label: c.title,
-        meta: project,
-        age: ago(c.lastActivityAt),
-        dot: waiting ? ("waiting" as const) : c.isActive ? ("working" as const) : ("idle" as const),
-        group: waiting ? "Waiting" : recent ? "Recent" : "Everything else",
-        hidden: waiting ? waitingLeft-- <= 0 && !allWaiting : !recent && !allChats,
-        run: () => tabs.open(`chat:${c.id}`),
-      };
-    }),
-  ];
+  const chatCmds: Cmd[] = useMemo(() => {
+    const rows = [...snapshot.chats]
+      .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0))
+      .map((c) => {
+        const waiting = snapshot.decisions.some((d) => d.chatId === c.id) || /wait|need|input/i.test(c.status);
+        const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
+        return { c, waiting, project: snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "" };
+      });
+    let recentLeft = 15;
+    let waitingLeft = 8;
+    return [
+      ...(live ? [] : ORCHESTRATORS.map((o) => ({ id: `chat-${o.id}`, label: o.name, run: () => tabs.open(`chat:${o.id}`) }))),
+      ...rows.map(({ c, waiting, project }) => {
+        const recent = !waiting && recentLeft > 0 && (c.isActive || Date.now() - (c.lastActivityAt ?? 0) <= WEEK);
+        if (recent) recentLeft--;
+        return {
+          id: `chat-${c.id}`,
+          label: c.title,
+          meta: project,
+          age: ago(c.lastActivityAt),
+          dot: waiting ? ("waiting" as const) : c.isActive ? ("working" as const) : ("idle" as const),
+          group: waiting ? "Waiting" : recent ? "Recent" : "Everything else",
+          hidden: waiting ? waitingLeft-- <= 0 && !allWaiting : !recent && !allChats,
+          run: () => tabs.open(`chat:${c.id}`),
+        };
+      }),
+    ];
+  }, [snapshot, live, allChats, allWaiting]); // eslint-disable-line
   const moreWaiting = chatCmds.filter((c) => c.group === "Waiting" && c.hidden).length;
   const showMoreWaiting: Cmd[] =
     !allWaiting && moreWaiting > 0

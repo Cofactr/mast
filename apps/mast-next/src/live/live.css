@@ -488,3 +488,12 @@ button.mn-live-card:hover {
   padding: 6px 8px 2px;
   font: 12.5px var(--font);
 }
+.mn-earlier {
+  display: block;
+  margin: 8px auto;
+  font: 12.5px var(--font);
+}
+.ix-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
