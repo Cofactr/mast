@@ -134,7 +134,7 @@ test.describe("frame, tabs and vitals", () => {
     await open(page);
     await palette(page, "Depot dashboard coordinator");
     const status = page.getByTestId("orch-status");
-    await expect(status).toContainText("need you");
+    await expect(status).toContainText("decisions");
     expect((await status.boundingBox())!.height).toBeLessThan(60);
     await expect(page.locator(".mn-chip")).toHaveCount(0);
     expect(await page.locator("[data-testid^=ask-]").count()).toBeLessThanOrEqual(3);

@@ -88,7 +88,7 @@ export function BoardView({ onOpen, pid = "depot" }: { onOpen: Open; pid?: strin
                       {need > 0 && g.id !== "merged" && (
                         <span className="pj-gneed">
                           <i className="mn-wdot" />
-                          {need} need{need === 1 ? "s" : ""} you
+                          {need} {need === 1 ? "decision" : "decisions"}
                         </span>
                       )}
                     </button>

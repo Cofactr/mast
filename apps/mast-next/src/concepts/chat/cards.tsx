@@ -56,9 +56,9 @@ function StatusCard({ w }: { w: World }) {
       <header>
         <span className={`cx-lamp ${s.lamp}`} />
         {chip(s.release === "ready" ? "Release ready" : "Working", "ok")}
-        <b>{s.asks} asks for you</b>
+        <b>{s.asks} decisions</b>
         <span className="grow" />
-        <small>as of 14:12 · synthetic</small>
+        <small>as of 14:12</small>
       </header>
       <div className="cx-tiles">
         <div>
@@ -67,12 +67,12 @@ function StatusCard({ w }: { w: World }) {
           <span>ready to restart</span>
         </div>
         <div>
-          <label>Asks</label>
+          <label>Decisions</label>
           <b>{s.asks}</b>
-          <span>waiting on you</span>
+          <span>open</span>
         </div>
         <div>
-          <label>Workers</label>
+          <label>Agents working</label>
           <b>
             {s.working - waiting}
             <small> / {s.total}</small>

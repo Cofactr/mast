@@ -42,7 +42,7 @@ function OrchStatus({ w, pid, onOpenAsk }: { w: World; pid: string; onOpenAsk: (
           {p.merged} of {p.total} merged
         </span>
       )}
-      <span>{needs.length > 0 ? `${needs.length} need you` : "nothing needs you"}</span>
+      <span>{needs.length > 0 ? `${needs.length} ${needs.length === 1 ? "decision" : "decisions"}` : "no decisions"}</span>
       {needs.length > 0 && (
         <button className="mn-link" data-testid="orch-inbox" onClick={() => onOpenAsk(needs[0].id)}>
           View in the Inbox
@@ -65,7 +65,7 @@ export function AgentChat({ id, onOpenAsk }: { id: string; onOpenAsk: (id: strin
         {
           id: -1,
           who: "agent",
-          text: ids.length ? `${ids.length} need${ids.length === 1 ? "s" : ""} you.` : "Nothing needs you right now.",
+          text: ids.length ? `${ids.length} ${ids.length === 1 ? "decision" : "decisions"}.` : "No decisions right now.",
           cards,
           log: ["read the project item tree", "collected the workers’ end-of-turn reports"],
         },

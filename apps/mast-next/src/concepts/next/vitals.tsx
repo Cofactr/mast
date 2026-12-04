@@ -299,7 +299,7 @@ function WorkersPopover({ idle }: { idle: number }) {
 
 export function Vitals() {
   const w = useWorld();
-  const { vitals } = useBridge();
+  const { vitals, snapshot } = useBridge();
   const accounts = accountsOf(vitals.accounts);
   const s = summary(w);
   const tick = useTick();
@@ -315,7 +315,11 @@ export function Vitals() {
     return () => document.removeEventListener("mousedown", d);
   }, [open]);
   useEscapeLayer(() => setOpen(null), open !== null);
-  const { working, idle } = vitals;
+  const { idle } = vitals;
+  // one definition of working everywhere: a running chat with no open decision
+  const working = snapshot.chats.filter(
+    (c) => agentState(c.status) === "working" && !snapshot.decisions.some((d) => d.chatId === c.id),
+  ).length;
   const decisions = useItems({ noStale: true }).open.filter((i) => !i.res).length;
   const diskGb = vitals.diskFreeBytes === null ? null : Math.round(vitals.diskFreeBytes / 1e9);
   const dTone = diskGb !== null && diskGb < 50 ? "err" : "ok";
@@ -349,8 +353,8 @@ export function Vitals() {
         pop={<WorkersPopover idle={idle} />}
       >
         <Dots pattern="equalizer" cols={5} rows={5} h={13} hue={working ? "clover" : "silicon"} live={working > 0} />
-        <b data-testid="v-working">{working}</b> working · {decisions > 0 && <i className="mn-wdot" />}
-        <b data-testid="v-waiting">{decisions}</b> waiting on you
+        <b data-testid="v-working">{working}</b> agents working · {decisions > 0 && <i className="mn-wdot" />}
+        <b data-testid="v-waiting">{decisions}</b> decisions
       </Item>
       <Item id="tokens" open={open === "tokens"} onToggle={() => toggle("tokens")} pop={<UsageCard accounts={accounts} />}>
         <Icon n="spark" />

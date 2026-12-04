@@ -57,7 +57,7 @@ export function ProjectHub({ onOpenAsk, pid = "depot" }: { onOpenAsk: (id: strin
         <span className="grow" />
         {p.need > 0 && (
           <span className="pj-need" data-testid="project-need">
-            {p.need} need{p.need === 1 ? "s" : ""} you
+            {p.need} {p.need === 1 ? "decision" : "decisions"}
           </span>
         )}
       </header>

@@ -77,7 +77,7 @@ export function LiveProject({ pid }: { pid: string }) {
   if (snapshot.ready === false) return <Loading />;
   if (!p)
     return (
-      <div className="nx-empty" data-testid="project-missing">
+      <div className="mn-empty" data-testid="project-missing">
         This project is no longer available.
       </div>
     );
@@ -104,7 +104,7 @@ export function LiveProject({ pid }: { pid: string }) {
         <span className="grow" />
         {p.decisions.length > 0 && (
           <span className="pj-need" data-testid="project-need">
-            {p.decisions.length} need{p.decisions.length === 1 ? "s" : ""} you
+            {p.decisions.length} {p.decisions.length === 1 ? "decision" : "decisions"}
           </span>
         )}
       </header>
@@ -113,7 +113,11 @@ export function LiveProject({ pid }: { pid: string }) {
           <span />
           {shown.map((s) => (
             <b key={s.id} data-testid={`live-col-${s.id}`}>
-              {s.label} <small>{count(s.id)}</small>
+              {s.label}{" "}
+              <small>
+                {count(s.id)} {count(s.id) === 1 ? "ticket" : "tickets"}
+                {s.id === "needs" ? ` · ${p.decisions.length} ${p.decisions.length === 1 ? "decision" : "decisions"}` : ""}
+              </small>
             </b>
           ))}
           {doneCount > 0 && !showDone && (

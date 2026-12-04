@@ -1,3 +1,4 @@
+import { agentState } from "../api/fromContract";
 import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
 import { Transcript } from "../concepts/next/chatpane";
@@ -18,7 +19,11 @@ export function LiveChat({ id }: { id: string }) {
   const items = snapshot.items.filter((i) => i.chatIds.includes(id));
   const decisions = snapshot.decisions.filter((d) => d.chatId === id);
   const parent = snapshot.chats.find((c) => c.id === chat.parentId);
-  const line = [chat.status, chat.model, chat.harness].filter(Boolean).join(" · ");
+  const state =
+    decisions.length || agentState(chat.status) === "waiting" || agentState(chat.status) === "needs"
+      ? "waiting on you"
+      : agentState(chat.status);
+  const line = [state, chat.model, chat.harness].filter(Boolean).join(" · ");
   return (
     <section className="mn-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
       <header className="mn-chath">

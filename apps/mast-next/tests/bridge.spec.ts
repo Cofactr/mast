@@ -11,14 +11,14 @@ test.describe("contract only", () => {
     // projects with the most waiting on you come first, the card is the link, and the count is decisions
     const counts = await page
       .locator("[data-testid^=state-]")
-      .evaluateAll((e) => e.map((x) => Number((x.textContent ?? "").match(/^(\d+) waiting/)?.[1] ?? 0)));
+      .evaluateAll((e) => e.map((x) => Number((x.textContent ?? "").match(/^(\d+) decision/)?.[1] ?? 0)));
     expect(counts[0]).toBeGreaterThan(0);
     await expect(page.getByRole("button", { name: "Open project" })).toHaveCount(0);
     // items outside a project are a card named for their container, not "No project"
     await expect(page.getByTestId("open-project-i:reviews")).toContainText("PR reviews");
-    await expect(page.getByTestId("state-i:reviews")).toHaveText(/\d+ waiting on you/);
+    await expect(page.getByTestId("state-i:reviews")).toHaveText(/\d+ decisions?/);
     await expect(page.getByText("No project")).toHaveCount(0);
-    await expect(page.getByTestId("state-depot")).toHaveText(/\d+ waiting on you/);
+    await expect(page.getByTestId("state-depot")).toHaveText(/\d+ decisions?/);
     await page.getByTestId("open-project-depot").click();
     // "Open in Mast" on a ticket card uses its chat's link, else an ancestor's, else nothing
     await expect(page.getByTestId("live-item-DEP-4101").getByRole("link", { name: "Open in Mast" })).toHaveAttribute(
@@ -212,5 +212,22 @@ test.describe("contract only", () => {
     await page.getByTestId("view-done").click();
     await expect(page.getByTestId("done-empty")).toHaveText("Nothing resolved since you opened this window.");
     await expect(page.getByTestId("done-list").locator("li:not(.none)")).toHaveCount(0);
+  });
+
+  test("one vocabulary: decisions and agents working, and a chat with a decision open is waiting", async ({ page }) => {
+    await page.goto("/?bare=1");
+    // the top bar and the Inbox badge count the same decisions
+    await expect(page.getByTestId("v-waiting")).toHaveText(await page.getByTestId("panel-badge").innerText());
+    await expect(page.getByTestId("vital-agents")).toContainText("agents working");
+    await expect(page.getByTestId("vital-agents")).toContainText("decisions");
+    // a Board column header counts tickets and says how many decisions
+    await page.getByTestId("open-project-depot").click();
+    await expect(page.getByTestId("live-col-needs")).toContainText(/\d+ tickets? · \d+ decisions?/);
+    // a chat waiting on a decision is called waiting, not idle
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("DEP-4101 worker");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-testid^=chat-][data-chat] .mn-chath")).toContainText("waiting on you");
   });
 });

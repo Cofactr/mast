@@ -214,7 +214,7 @@ export function InboxView({
       {live.length > 0 && (
         <div className="mn-grp">
           <i className="mn-wdot" />
-          Waiting <b>{live.length}</b>
+          Decisions <b>{live.length}</b>
         </div>
       )}
       {groups.map((g) => {

@@ -53,7 +53,10 @@ export function LiveMap({ onOpenProject }: { onOpenProject: (id: string) => void
                 <button key={p.id} className="mn-live-card" data-testid={`open-project-${p.id}`} onClick={() => onOpenProject(p.id)}>
                   <h3>{p.name}</h3>
                   <p className={p.decisions.length ? "" : "mut"} data-testid={`state-${p.id}`}>
-                    {[p.decisions.length ? `${p.decisions.length} waiting on you` : "", working ? `${working} working` : ""]
+                    {[
+                      p.decisions.length ? `${p.decisions.length} ${p.decisions.length === 1 ? "decision" : "decisions"}` : "",
+                      working ? `${working} agents working` : "",
+                    ]
                       .filter(Boolean)
                       .join(" · ") || "Quiet"}
                   </p>

@@ -16,13 +16,14 @@ export const agentState = (status: string): Agent["state"] => {
   if (s.includes("work") || s.includes("run")) return "working";
   return "idle";
 };
-const bareAgent = (c: Chat): Agent => ({
+const bareAgent = (c: Chat, asking: boolean): Agent => ({
   id: c.id,
   name: c.title,
   hue: "cobalt",
   perm: "manual",
-  state: agentState(c.status),
-  verb: c.status,
+  // a chat with a decision open is waiting on you, whatever its status says
+  state: asking ? "waiting" : agentState(c.status),
+  verb: asking ? "waiting on you" : c.status,
   model: c.model ?? "",
   win: 1,
   tools: [],
@@ -76,11 +77,17 @@ const displayOf = (c: Chat) => c.displayTitle?.trim() || cleanTitle(c.title);
 export function toViewModel(raw: Snapshot, vitals: Vitals, extras: Extras | null): ViewModel {
   const snapshot: Snapshot = { ...raw, chats: raw.chats.map((c) => ({ ...c, title: displayOf(c) })) };
   const base = extras?.world ?? emptyWorld();
+  const asking = (id: string) => snapshot.decisions.some((d) => d.chatId === id);
   const richAgent = new Map(base.agents.map((a) => [a.id, a]));
   const richAsk = new Map(base.asks.map((a) => [a.id, a]));
   const world: World = {
     ...base,
-    agents: snapshot.chats.map((c) => ({ ...(richAgent.get(c.id) ?? bareAgent(c)), id: c.id, name: c.title, state: agentState(c.status) })),
+    agents: snapshot.chats.map((c) => ({
+      ...(richAgent.get(c.id) ?? bareAgent(c, asking(c.id))),
+      id: c.id,
+      name: c.title,
+      state: asking(c.id) ? "waiting" : agentState(c.status),
+    })),
     asks: [
       ...snapshot.decisions.map((d) => richAsk.get(d.id) ?? bareAsk(d, snapshot)),
       ...resolvedLocal.asks.filter((a) => !snapshot.decisions.some((d) => d.id === a.id)),
