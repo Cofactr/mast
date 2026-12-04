@@ -41,3 +41,31 @@ test("native transcript subscription reports failures", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(errors[0], /missing chat/);
 });
+
+test("browser transcript watch forwards frames and closes on error", () => {
+  const previous = globalThis.EventSource;
+  let source: FakeEventSource;
+  class FakeEventSource {
+    onmessage?: (event: { data: string }) => void;
+    onerror?: () => void;
+    closed = false;
+    url: string;
+    constructor(url: string) { this.url = url; source = this; }
+    close() { this.closed = true; }
+  }
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+  try {
+    const frames: unknown[] = [];
+    const errors: string[] = [];
+    const stop = watchTranscript(undefined, "http://example", "chat/a", (frame) => frames.push(frame), (error) => errors.push(error));
+    assert.equal(source!.url, "http://example/next/chats/chat%2Fa/transcript/events");
+    source!.onmessage?.({ data: JSON.stringify({ reset: [], contextUsage: null }) });
+    assert.equal(frames.length, 1);
+    source!.onerror?.();
+    assert.equal(source!.closed, true);
+    assert.deepEqual(errors, ["Transcript stream interrupted."]);
+    stop();
+  } finally {
+    globalThis.EventSource = previous;
+  }
+});

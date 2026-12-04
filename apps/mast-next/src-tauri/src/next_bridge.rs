@@ -24,6 +24,7 @@ pub trait Runtime:Send+Sync {
     fn validate_retry<'a>(&'a self,_command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn validate_interrupted<'a>(&'a self,_command:&'a InterruptedRunAction,_resume:bool)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
     fn watch_queue<'a>(&'a self,_chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async {Err("Queue watch is unavailable.".into())})}
+    fn watch_transcript<'a>(&'a self,_chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async {Err("Transcript watch is unavailable.".into())})}
     fn queue_action<'a>(&'a self,_command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async {Err("Queue controls are unavailable.".into())})}
     fn queue_edit<'a>(&'a self,_command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async {Err("Queue editing is unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
@@ -47,6 +48,7 @@ impl Runtime for EmbeddedAdapter {
         self.0.queue_action(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),action).await.map_err(|e|e.to_string())
     })}
     fn watch_queue<'a>(&'a self,chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async move {self.0.watch_queue(&mast_next_runtime::runtime::ChatId(chat_id.to_owned())).await.map_err(|e|e.to_string())})}
+    fn watch_transcript<'a>(&'a self,chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async move {self.0.watch_transcript(&mast_next_runtime::runtime::ChatId(chat_id.to_owned())).await.map_err(|e|e.to_string())})}
     fn validate_retry<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {
         let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
         let mut sessions=self.0.watch_sessions().await.map_err(|e|e.to_string())?;

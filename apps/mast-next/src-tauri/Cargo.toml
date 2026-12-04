@@ -32,6 +32,7 @@ tauri-plugin-window-state = "2"
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
+mast-rpc = { path = "../../../crates/rpc" }
 async-trait = "0.1"
 tokio-tungstenite = "0.24"
 tauri = { version = "2", features = ["test"] }

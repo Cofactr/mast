@@ -3,6 +3,8 @@ use std::{collections::HashMap,sync::Arc};
 use crate::next_bridge::NextBridge;
 #[path = "bridge/items.rs"]
 pub mod items;
+#[path = "bridge/transcripts.rs"]
+pub mod transcripts;
 
 type Handler<R> = Arc<dyn Fn(tauri::ipc::Invoke<R>)->bool + Send + Sync>;
 
@@ -22,10 +24,10 @@ impl<R:tauri::Runtime> CommandRegistry<R> {
 impl<R:tauri::Runtime> Default for CommandRegistry<R> {fn default()->Self {Self::new()}}
 
 /// Each extension adds one registration call here, next to its own module.
-pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new(); registry.register(&["next_item_action"],tauri::generate_handler![items::next_item_action]); registry}
+pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new(); registry.register(&["next_item_action"],tauri::generate_handler![items::next_item_action]); registry.register(&["next_watch_transcript","next_stop_transcript"],tauri::generate_handler![transcripts::next_watch_transcript,transcripts::next_stop_transcript]); registry}
 
 /// Each extension merges its own Axum router here before bridge state is bound.
-pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new().merge(items::routes())}
+pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new().merge(items::routes()).merge(transcripts::routes())}
 
 /// Apply only to JSON routes accepting the composer's four image uploads.
 pub fn attachment_body_limit()->axum::extract::DefaultBodyLimit {

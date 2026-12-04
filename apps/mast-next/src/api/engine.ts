@@ -1,4 +1,5 @@
 import type { ActionFailure, Vitals } from "./contract";
+import { watchTranscript } from "./transcripts";
 
 interface TauriApi {
   core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> };
@@ -50,6 +51,7 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  watchTranscript: (chatId: string, callback: (frame: import("./generated/bridge/transcripts").TranscriptFrame) => void, onError: (message: string) => void): (() => void) => watchTranscript(tauri(), nextBase, chatId, callback, onError),
   async itemAction(command: import("./generated/bridge/items").ItemCommand): Promise<NextCommandResult> {
     const native = tauri();
     if (native) { try { return await native.core.invoke<NextCommandResult>("next_item_action", { command }); } catch (error) { throw actionError(error, "Command failed"); } }
