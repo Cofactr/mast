@@ -16,6 +16,7 @@ pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &
         SessionStatus::Working => "working", SessionStatus::AwaitingInput => "waiting",
         SessionStatus::Idle => "idle", SessionStatus::Errored => "errored",
     })).collect();
+    let activity: HashMap<_, _> = sessions.iter().map(|s| (s.chat_id.as_str(), s.updated_at.timestamp_millis())).collect();
     let spaces = spaces.iter().map(|s| json!({"id":s.id,"name":s.display_name()})).collect::<Vec<_>>();
     let mut projects = Vec::new(); let mut items = Vec::new(); let mut decisions = Vec::new();
     for outline in outlines {
@@ -30,15 +31,17 @@ pub fn map_snapshot(spaces: &[Space], outlines: &[WorkOutlineSnapshot], chats: &
                 ancestor = node.parent_work_item_id.as_deref();
             }
             let refs = outline.external_references.iter().filter(|r| r.work_item_id == item.id).map(|r| json!({"kind":r.reference_type,"url":r.url,"label":r.cached_title})).collect::<Vec<_>>();
-            items.push(json!({"id":item.id,"spaceId":item.space_id,"projectId":project,"parentId":item.parent_work_item_id,"title":item.title,"status":wire(&item.effective_status),"externalReferences":refs,"chatIds":item.chat_ids,"itemUrl":item_link(&item.space_id,&item.id)}));
+            let raw_status = wire(&item.effective_status);
+            let label = match raw_status.as_str() {"active"=>"In progress","pending"=>"Not started","completed"=>"Done","userActionRequired"=>"Needs you",_=>"Unknown"};
+            items.push(json!({"id":item.id,"spaceId":item.space_id,"projectId":project,"parentId":item.parent_work_item_id,"depth":item.depth,"isProject":item.is_project,"completedAt":null,"createdAt":item.created_at,"title":item.title,"status":raw_status,"statusLabel":label,"externalReferences":refs,"chatIds":item.chat_ids,"itemUrl":item_link(&item.space_id,&item.id)}));
         }
         for request in outline.user_action_requests.iter().filter(|r| r.is_unresolved()) {
-            decisions.push(json!({"id":request.id,"itemId":request.work_item_id,"chatId":if request.chat_id.is_empty(){None}else{Some(&request.chat_id)},"kind":wire(&request.effective_kind()),"text":request.text,"info":request.info,"links":request.links,"facts":request.facts}));
+            decisions.push(json!({"id":request.id,"itemId":request.work_item_id,"itemTitle":by_id.get(request.work_item_id.as_str()).map(|i|&i.title),"createdAt":request.created_at,"chatId":if request.chat_id.is_empty(){None}else{Some(&request.chat_id)},"kind":wire(&request.effective_kind()),"text":request.text,"info":request.info,"links":request.links,"facts":request.facts}));
         }
     }
-    let chats = chats.iter().filter(|c| !c.archived).map(|c| json!({"id":c.id,"title":c.title.as_deref().unwrap_or("Untitled chat"),"status":status.get(c.id.as_str()).copied().unwrap_or("idle"),"model":c.actual_model.as_ref().or_else(||c.config.as_ref().and_then(|v|v.model.as_ref())),"harness":c.config.as_ref().map(|v|wire(&v.harness)),"parentId":c.parent_chat_id})).collect::<Vec<_>>();
+    let chats = chats.iter().filter(|c| !c.archived).map(|c| { let current = status.get(c.id.as_str()).copied().unwrap_or("idle"); let last = c.last_message_at.map(|t|t.timestamp_millis()).into_iter().chain(activity.get(c.id.as_str()).copied()).max(); json!({"id":c.id,"title":c.title.as_deref().unwrap_or("Untitled chat"),"status":current,"model":c.actual_model.as_ref().or_else(||c.config.as_ref().and_then(|v|v.model.as_ref())),"harness":c.config.as_ref().map(|v|wire(&v.harness)),"parentId":c.parent_chat_id,"lastActivityAt":last,"isActive":matches!(current,"working" | "waiting")}) }).collect::<Vec<_>>();
     // The engine supplies current windows, not usage history.
-    let accounts = accounts.accounts.iter().map(|a| json!({"id":a.id,"name":a.display_name.as_deref().unwrap_or("Account"),"harness":wire(&a.harness),"usagePercent":a.usage_windows.first().map(|w|w.used_fraction * 100.0),"usageHistory":null}))
-        .chain(managed.accounts.iter().map(|a| json!({"id":a.id,"name":a.label,"harness":wire(&a.harness),"usagePercent":a.usage_windows.first().map(|w|w.used_fraction * 100.0),"usageHistory":null}))).collect::<Vec<_>>();
+    let accounts = accounts.accounts.iter().map(|a| {let usage=a.usage_windows.first().map(|w|w.used_fraction * 100.0);json!({"id":a.id,"name":a.display_name.as_deref().unwrap_or("Account"),"harness":wire(&a.harness),"usagePercent":usage,"usage":usage,"usageUnavailableReason":if usage.is_none(){Some("Usage data is unavailable.")}else{None},"usageHistory":null})})
+        .chain(managed.accounts.iter().map(|a| {let usage=a.usage_windows.first().map(|w|w.used_fraction * 100.0);json!({"id":a.id,"name":a.label,"harness":wire(&a.harness),"usagePercent":usage,"usage":usage,"usageUnavailableReason":if usage.is_none(){Some(a.usage_note.as_deref().unwrap_or("Usage data is unavailable."))}else{None},"usageHistory":null})})).collect::<Vec<_>>();
     json!({"spaces":spaces,"projects":projects,"items":items,"decisions":decisions,"chats":chats,"accounts":accounts})
 }

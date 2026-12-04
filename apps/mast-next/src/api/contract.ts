@@ -18,8 +18,14 @@ export interface Item {
   spaceId: string;
   projectId: string | null;
   parentId: string | null;
+  depth: number;
+  isProject: boolean;
+  /** Unix milliseconds. The engine does not currently expose completion time. */
+  completedAt: number | null;
+  createdAt: number;
   title: string;
   status: string;
+  statusLabel: string;
   externalReferences: ExternalReference[];
   chatIds: string[];
   itemUrl: string | null;
@@ -40,6 +46,8 @@ export interface DecisionFact {
 export interface Decision {
   id: string;
   itemId: string;
+  itemTitle: string | null;
+  createdAt: number;
   chatId: string | null;
   kind: string;
   text: string;
@@ -54,12 +62,16 @@ export interface Chat {
   model: string | null;
   harness: string | null;
   parentId: string | null;
+  lastActivityAt: number | null;
+  isActive: boolean;
 }
 export interface Account {
   id: string;
   name: string;
   harness: string;
   usagePercent: number | null;
+  usage: number | null;
+  usageUnavailableReason: string | null;
   /** The engine does not retain usage history; the bridge returns null. */
   usageHistory: number[] | null;
 }

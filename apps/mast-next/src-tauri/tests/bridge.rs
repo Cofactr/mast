@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 fn outline() -> mast_proto::WorkOutlineSnapshot {
     serde_json::from_value(json!({"spaceId":"space-a","available":true,"items":[
         {"id":"project-a","spaceId":"space-a","title":"Harbor","isProject":true},
-        {"id":"item-a","spaceId":"space-a","title":"Review","parentWorkItemId":"project-a","chatIds":["chat-a"]}],
-        "userActionRequests":[{"id":"decision-a","spaceId":"space-a","workItemId":"item-a","chatId":"chat-a","text":"Review the change","state":"open"}]})).unwrap()
+        {"id":"item-a","spaceId":"space-a","title":"Review","parentWorkItemId":"project-a","chatIds":["chat-a"],"depth":1,"createdAt":1000,"effectiveStatus":"userActionRequired"}],
+        "userActionRequests":[{"id":"decision-a","spaceId":"space-a","workItemId":"item-a","chatId":"chat-a","text":"Review the change","state":"open","createdAt":2000}]})).unwrap()
 }
 
 #[test]
@@ -19,12 +19,19 @@ fn maps_projects_items_and_open_requests() {
     assert_eq!(snapshot["items"][1]["projectId"], "project-a");
     assert_eq!(snapshot["items"][1]["itemUrl"], "mast-item:space-a/item-a");
     assert_eq!(snapshot["decisions"][0]["chatId"], "chat-a");
+    assert_eq!(snapshot["decisions"][0]["itemTitle"], "Review");
+    assert_eq!(snapshot["decisions"][0]["createdAt"], 2000);
+    assert_eq!(snapshot["items"][1]["statusLabel"], "Needs you");
+    assert_eq!(snapshot["items"][1]["depth"], 1);
+    assert_eq!(snapshot["items"][1]["createdAt"], 1000);
+    assert!(snapshot["items"][1]["completedAt"].is_null());
+    assert_eq!(snapshot["items"][0]["isProject"], true);
     for key in ["spaces","projects","items","decisions","chats","accounts"] { assert!(snapshot[key].is_array(), "{key}"); }
     let contract = include_str!("../../src/api/contract.ts");
     for (collection, expected) in [
         ("projects", &["id","spaceId","name"][..]),
-        ("items", &["id","spaceId","projectId","parentId","title","status","externalReferences","chatIds","itemUrl"][..]),
-        ("decisions", &["id","itemId","chatId","kind","text","info","links","facts"][..]),
+        ("items", &["id","spaceId","projectId","parentId","depth","isProject","completedAt","createdAt","title","status","statusLabel","externalReferences","chatIds","itemUrl"][..]),
+        ("decisions", &["id","itemId","itemTitle","createdAt","chatId","kind","text","info","links","facts"][..]),
     ] {
         let object = snapshot[collection][0].as_object().unwrap();
         assert_eq!(object.len(), expected.len());
@@ -34,11 +41,35 @@ fn maps_projects_items_and_open_requests() {
 
 #[test]
 fn maps_managed_account_usage_without_history() {
-    let managed: mast_proto::ManagedAccountsSnapshot = serde_json::from_value(json!({"accounts":[{"id":"account-a","harness":"codex","label":"Team","signedIn":true,"usageWindows":[{"label":"Weekly","usedFraction":0.5,"resetsAt":null}]}],"projectDefaults":[],"chatPins":[]})).unwrap();
+    let managed: mast_proto::ManagedAccountsSnapshot = serde_json::from_value(json!({"accounts":[{"id":"account-a","harness":"codex","label":"Team","signedIn":true,"usageWindows":[{"label":"Weekly","usedFraction":0.5,"resetsAt":null}]},{"id":"account-b","harness":"codex","label":"Other","signedIn":false,"usageNote":"Not signed in"}],"projectDefaults":[],"chatPins":[]})).unwrap();
     let snapshot = map_snapshot(&[], &[], &[], &[], &Default::default(), &managed);
     assert_eq!(snapshot["accounts"][0]["name"], "Team");
     assert_eq!(snapshot["accounts"][0]["usagePercent"], 50.0);
+    assert_eq!(snapshot["accounts"][0]["usage"], 50.0);
+    assert!(snapshot["accounts"][0]["usageUnavailableReason"].is_null());
     assert!(snapshot["accounts"][0]["usageHistory"].is_null());
+    assert!(snapshot["accounts"][1]["usage"].is_null());
+    assert_eq!(snapshot["accounts"][1]["usageUnavailableReason"], "Not signed in");
+}
+
+#[test]
+fn maps_chat_activity_and_timestamp() {
+    let chat: mast_proto::Chat = serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":"Review","archived":false,"cwd":null,"branch":null,"checkoutId":null,"config":null,"lastMessagePreview":null,"lastMessageAt":"2026-01-01T00:00:00Z","createdAt":"2026-01-01T00:00:00Z"})).unwrap();
+    let session: mast_proto::Session = serde_json::from_value(json!({"chatId":"chat-a","deviceId":"device-a","status":"working","startedAt":null,"updatedAt":"2026-01-01T00:01:00Z"})).unwrap();
+    let snapshot = map_snapshot(&[], &[], &[chat], &[session], &Default::default(), &Default::default());
+    assert_eq!(snapshot["chats"][0]["isActive"], true);
+    assert_eq!(snapshot["chats"][0]["lastActivityAt"], 1767225660000_i64);
+}
+
+#[test]
+fn maps_all_effective_status_labels() {
+    let mut outline = outline();
+    for (status, expected) in [("active","In progress"),("pending","Not started"),("completed","Done"),("userActionRequired","Needs you")] {
+        outline.items[1].effective_status = serde_json::from_value(json!(status)).unwrap();
+        let snapshot = map_snapshot(&[], &[outline.clone()], &[], &[], &Default::default(), &Default::default());
+        assert_eq!(snapshot["items"][1]["status"], status);
+        assert_eq!(snapshot["items"][1]["statusLabel"], expected);
+    }
 }
 
 struct FakeEngine;
