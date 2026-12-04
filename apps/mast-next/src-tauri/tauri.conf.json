@@ -4,6 +4,6 @@
   "version": "0.1.0",
   "identifier": "computer.mikey.mast.next.dev",
   "build": { "beforeBuildCommand": "npm run build", "frontendDist": "../dist", "devUrl": "http://127.0.0.1:5180" },
-  "app": { "withGlobalTauri": true, "windows": [{ "title": "Mast Next", "width": 1200, "height": 800 }] },
+  "app": { "withGlobalTauri": true, "windows": [{ "title": "Mast Next", "width": 1440, "height": 900, "minWidth": 1100, "minHeight": 700 }] },
   "bundle": { "active": true, "targets": ["app"], "icon": ["icons/icon.icns"] }
 }

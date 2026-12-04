@@ -4,6 +4,20 @@ use mast_next_shell::bridge::{self, Bridge};
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 use tokio::sync::OnceCell;
+use tauri::menu::{AboutMetadata,MenuBuilder,MenuItem,SubmenuBuilder};
+
+fn app_menu<R:tauri::Runtime>(app:&tauri::App<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    let about=AboutMetadata {name:Some("Mast Next".into()),version:Some(format!("0.1.0 ({})",env!("MAST_NEXT_REVISION"))),..Default::default()};
+    let app_menu=SubmenuBuilder::new(app,"Mast Next").about(Some(about)).separator().services().separator().hide().hide_others().show_all().separator().quit().build()?;
+    let edit=SubmenuBuilder::new(app,"Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let reload=MenuItem::with_id(app,"reload","Reload",true,Some("CmdOrCtrl+R"))?;
+    let actual=MenuItem::with_id(app,"actual-size","Actual Size",true,Some("CmdOrCtrl+0"))?;
+    let zoom_in=MenuItem::with_id(app,"zoom-in","Zoom In",true,Some("CmdOrCtrl+="))?;
+    let zoom_out=MenuItem::with_id(app,"zoom-out","Zoom Out",true,Some("CmdOrCtrl+-"))?;
+    let view=SubmenuBuilder::new(app,"View").items(&[&reload,&actual,&zoom_in,&zoom_out]).separator().fullscreen().build()?;
+    let window=SubmenuBuilder::new(app,"Window").minimize().maximize().separator().close_window().build()?;
+    MenuBuilder::new(app).items(&[&app_menu,&edit,&view,&window]).build()
+}
 
 #[derive(Default)]
 struct BridgeState { bridge: OnceCell<Arc<Bridge>>, data_dir: Option<std::path::PathBuf>, forwarding: AtomicBool, next_watch: AtomicU64, transcripts: tokio::sync::Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>> }
@@ -57,7 +71,21 @@ async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_,
     Ok(())
 }
 fn main() {
-    tauri::Builder::default().setup(|app| { app.manage(BridgeState {data_dir:Some(app.path().app_data_dir()?),..Default::default()}); Ok(()) })
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .setup(|app| { app.manage(BridgeState {data_dir:Some(app.path().app_data_dir()?),..Default::default()});app.manage(std::sync::Mutex::new(1.0_f64));app.set_menu(app_menu(app)?)?; Ok(()) })
+        .on_menu_event(|app,event| {
+            let Some(window)=app.get_webview_window("main") else {return};
+            match event.id().as_ref() {
+                "reload"=>{let _=window.eval("location.reload()");},
+                id @ ("actual-size"|"zoom-in"|"zoom-out")=>{
+                    let state=app.state::<std::sync::Mutex<f64>>();
+                    if let Ok(mut zoom)=state.lock() { *zoom=match id {"actual-size"=>1.0,"zoom-in"=>(*zoom+0.1).min(3.0),_=>(*zoom-0.1).max(0.5)};let _=window.set_zoom(*zoom); }
+                },
+                _=>{},
+            }
+        })
         .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
@@ -91,6 +119,8 @@ mod tests {
         let app = tauri::test::mock_builder().manage(state)
             .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only,resolve_decision])
             .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        let revision=env!("MAST_NEXT_REVISION");
+        assert!(revision=="unknown" || revision.len()==7 && revision.bytes().all(|byte|byte.is_ascii_hexdigit()));
         let window = tauri::WebviewWindowBuilder::new(&app,"main",Default::default()).build().unwrap();
         let invoke = |command, body|tauri::test::get_ipc_response(&window,request(command,body)).unwrap().deserialize::<Value>().unwrap();
         assert_eq!(invoke("get_snapshot",serde_json::json!({}))["connection"],"connected");
