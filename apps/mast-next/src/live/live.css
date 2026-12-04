@@ -227,3 +227,58 @@
   color: var(--mn-ink);
   text-decoration: underline;
 }
+.mn-workers {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 460px;
+  max-height: 420px;
+  overflow: auto;
+  padding: 6px;
+}
+.mn-wrow {
+  display: grid;
+  grid-template-columns: 10px minmax(120px, 200px) 1fr auto;
+  gap: 10px;
+  align-items: center;
+  height: 28px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: 13px var(--font);
+  border-radius: 6px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.mn-wrow:hover {
+  background: var(--mn-pill, #0000000d);
+}
+.mn-wrow b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mn-wline,
+.mn-wproj {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.mn-wd {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mn-ink-3);
+}
+.mn-wd.waiting {
+  background: #e8590c;
+}
+.mn-wd.working {
+  background: #2f9e44;
+}
+.mn-widle {
+  padding: 6px 8px 2px;
+  font-size: 12px;
+}

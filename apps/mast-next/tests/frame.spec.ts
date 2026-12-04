@@ -78,4 +78,19 @@ test.describe("frame, tabs and vitals", () => {
     // decisions stay links into Mast either way
     await expect(page.getByTestId("decide-q-merge-docs").first()).toHaveAttribute("href", /^mast:\/\/open\//);
   });
+
+  test("the top bar counts decisions waiting on you and agents working; the workers popover lists rows that open chats", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(page.getByTestId("v-waiting")).toHaveText(await page.getByTestId("panel-badge").innerText());
+    await expect(page.getByTestId("vital-agents")).not.toContainText("idle");
+    await page.getByTestId("vital-agents").click();
+    const rows = page.getByTestId("workers-popover").locator(".mn-wrow");
+    expect(await rows.count()).toBeGreaterThan(3);
+    expect((await rows.first().boundingBox())!.height).toBeLessThanOrEqual(30);
+    await expect(rows.first()).toHaveAttribute("data-state", "waiting");
+    await rows.first().click();
+    await expect(page.locator("[data-testid^=chat-][data-chat]").first()).toBeVisible();
+  });
 });

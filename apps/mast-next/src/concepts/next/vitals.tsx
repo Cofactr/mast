@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type R
 import { Deck, MetricCard } from "../../cards2";
 import { Dots } from "../../dots";
 import { Icon } from "../../ui";
-import { Card } from "../chat/cards";
 import { useBridge } from "../../api/bridge";
+import { useItems } from "../inbox/store";
+import { agentState } from "../../api/fromContract";
+import { tabs } from "./tabs";
 import type { Account } from "../../api/contract";
 import { summary, useWorld, type Metric, type World } from "../../world";
 
@@ -256,6 +258,35 @@ const cpuMetric = (w: World, cpu: number): Metric => ({
   series: { "20 min": [22, 24, 21, 27, 31, 29, 33, 30, cpu - 2, cpu] },
 });
 
+/** One row per agent that is waiting or working: dot, name, one line of state, project. Click opens its chat. Idle agents are a count. */
+function WorkersPopover({ idle }: { idle: number }) {
+  const { snapshot } = useBridge();
+  const rows = snapshot.chats
+    .map((c) => {
+      const asks = snapshot.decisions.filter((d) => d.chatId === c.id);
+      const state = asks.length || /wait|need|input/i.test(c.status) ? "waiting" : agentState(c.status) === "working" ? "working" : "idle";
+      const item = snapshot.items.find((i) => i.chatIds.includes(c.id));
+      const project = snapshot.projects.find((p) => p.id === item?.projectId)?.name ?? "";
+      return { c, state, project, line: asks[0]?.text ?? c.status };
+    })
+    .filter((r) => r.state !== "idle")
+    .sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || (b.c.lastActivityAt ?? 0) - (a.c.lastActivityAt ?? 0));
+  return (
+    <div className="vt-card mn-workers" data-testid="workers-popover">
+      {rows.length === 0 && <span className="mut">Nobody is working or waiting.</span>}
+      {rows.map(({ c, state, project, line }) => (
+        <button key={c.id} className="mn-wrow" data-testid={`worker-${c.id}`} data-state={state} onClick={() => tabs.open(`chat:${c.id}`)}>
+          <i className={`mn-wd ${state}`} />
+          <b>{c.title}</b>
+          <span className="mut mn-wline">{line}</span>
+          <span className="mut mn-wproj">{project}</span>
+        </button>
+      ))}
+      {idle > 0 && <span className="mut mn-widle">{idle} idle</span>}
+    </div>
+  );
+}
+
 export function Vitals() {
   const w = useWorld();
   const { vitals } = useBridge();
@@ -280,7 +311,8 @@ export function Vitals() {
       document.removeEventListener("keydown", k);
     };
   }, [open]);
-  const { working, waiting, idle } = vitals;
+  const { working, idle } = vitals;
+  const decisions = useItems({ noStale: true }).open.filter((i) => !i.res).length;
   const diskGb = vitals.diskFreeBytes === null ? null : Math.round(vitals.diskFreeBytes / 1e9);
   const dTone = diskGb !== null && diskGb < 50 ? "err" : "ok";
   const cpu = vitals.cpuPercent === null ? null : Math.round(vitals.cpuPercent);
@@ -310,11 +342,11 @@ export function Vitals() {
         open={open === "agents"}
         onToggle={() => toggle("agents")}
         tone={s.lamp === "error" ? "err" : "idle"}
-        pop={<Card c={{ k: "workers" }} w={w} onWalk={() => {}} />}
+        pop={<WorkersPopover idle={idle} />}
       >
         <Dots pattern="equalizer" cols={5} rows={5} h={13} hue={working ? "clover" : "silicon"} live={working > 0} />
-        <b data-testid="v-working">{working}</b> working · {waiting > 0 && <i className="mn-wdot" />}
-        <b>{waiting}</b> waiting · <b>{idle}</b> idle
+        <b data-testid="v-working">{working}</b> working · {decisions > 0 && <i className="mn-wdot" />}
+        <b data-testid="v-waiting">{decisions}</b> waiting on you
       </Item>
       <Item id="tokens" open={open === "tokens"} onToggle={() => toggle("tokens")} pop={<UsageCard accounts={accounts} />}>
         <Icon n="spark" />
