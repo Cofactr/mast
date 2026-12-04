@@ -17,6 +17,12 @@ export const engineApi = {
   getTranscript: (chatId: string): Promise<Transcript> =>
     tauri()?.core.invoke("get_transcript", { chatId }) ?? get(`/transcript/${encodeURIComponent(chatId)}`),
   getVitals: (): Promise<Vitals> => tauri()?.core.invoke("get_vitals") ?? get("/vitals"),
+  setReadOnly: async (readOnly: boolean): Promise<void> => {
+    const native = tauri();
+    if (native) return native.core.invoke('set_read_only', { readOnly });
+    const response = await fetch(`${base}/read-only`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ readOnly }) });
+    if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
+  },
   watchTranscript(chatId: string, callback: (transcript: Transcript) => void): () => void {
     const native = tauri();
     if (native) {

@@ -1,5 +1,5 @@
 use std::{convert::Infallible, sync::Arc};
-use axum::{extract::{Path,State}, http::{header,HeaderMap,StatusCode}, response::{sse::{Event,KeepAlive,Sse},IntoResponse}, routing::get, Json, Router};
+use axum::{extract::{Path,State}, http::{header,HeaderMap,StatusCode}, response::{sse::{Event,KeepAlive,Sse},IntoResponse}, routing::{get,post}, Json, Router};
 use futures::{stream,StreamExt};
 use mast_next_shell::bridge::{self,Bridge};
 
@@ -19,6 +19,22 @@ async fn vitals(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 async fn transcript(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
     match bridge.transcript(&id).await {Ok(value)=>response(&headers,value),Err(_)=>StatusCode::BAD_GATEWAY.into_response()}
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct ReadOnlySetting {read_only:bool}
+async fn set_read_only(State(bridge):State<Arc<Bridge>>,headers:HeaderMap,Json(setting):Json<ReadOnlySetting>) -> axum::response::Response {
+    if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
+    match bridge.set_read_only(setting.read_only).await {Ok(())=>response(&headers,serde_json::json!({})),Err(_)=>StatusCode::INTERNAL_SERVER_ERROR.into_response()}
+}
+async fn preflight(headers:HeaderMap) -> axum::response::Response {
+    let Some(origin)=origin(&headers) else{return StatusCode::FORBIDDEN.into_response()};
+    let mut reply=StatusCode::NO_CONTENT.into_response();
+    reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);
+    reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());
+    reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_METHODS,"POST, OPTIONS".parse().unwrap());
+    reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_HEADERS,"content-type".parse().unwrap());
+    reply
 }
 async fn transcript_events(State(bridge):State<Arc<Bridge>>,Path(id):Path<String>,headers:HeaderMap) -> axum::response::Response {
     if !allowed(&headers) {return StatusCode::FORBIDDEN.into_response()}
@@ -47,8 +63,9 @@ async fn events(State(bridge):State<Arc<Bridge>>,headers:HeaderMap) -> axum::res
 }
 #[tokio::main]
 async fn main() -> Result<(),Box<dyn std::error::Error>> {
-    let bridge = Bridge::start(bridge::connect().await?).await?;
-    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).with_state(bridge);
+    let directory = dirs::data_dir().ok_or("Application data directory unavailable")?.join("computer.mikey.mast.next.dev");
+    let bridge = Bridge::start_persistent(bridge::connect().await?,directory).await?;
+    let app = Router::new().route("/snapshot",get(snapshot)).route("/vitals",get(vitals)).route("/transcript/{id}",get(transcript)).route("/transcript/{id}/events",get(transcript_events)).route("/events",get(events)).route("/read-only",post(set_read_only).options(preflight)).with_state(bridge);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:5181").await?;
     axum::serve(listener,app).await?; Ok(())
 }

@@ -2,7 +2,7 @@
 use std::{fs::{self, OpenOptions}, io::{self, Write}, path::{Path,PathBuf}};
 use serde_json::json;
 
-pub struct WritePolicy { directory: PathBuf, read_only: bool }
+pub struct WritePolicy { directory: Option<PathBuf>, read_only: bool }
 
 impl WritePolicy {
     /// Missing, unreadable, or invalid settings always leave writes disabled.
@@ -12,18 +12,21 @@ impl WritePolicy {
                 .and_then(|value|value.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true),
             Err(_) => true,
         };
-        Self {directory,read_only}
+        Self {directory:Some(directory),read_only}
     }
+    /// Tests and unconfigured hosts stay read-only and cannot enable writes.
+    pub fn disabled() -> Self { Self {directory:None,read_only:true} }
     pub fn read_only(&self) -> bool {self.read_only}
     pub fn require_writable(&self) -> Result<(), &'static str> {
         if self.read_only {Err("Mast Next is read-only.")} else {Ok(())}
     }
     pub fn set_read_only(&mut self, value: bool) -> io::Result<()> {
         if value == self.read_only {return Ok(())}
-        fs::create_dir_all(&self.directory)?;
+        let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
+        fs::create_dir_all(directory)?;
         self.audit(&json!({"event":"readOnlyChanged","readOnly":value,"via":"mast-next"}))?;
-        let temporary = self.directory.join("write-policy.pending");
-        let target = self.directory.join("write-policy.json");
+        let temporary = directory.join("write-policy.pending");
+        let target = directory.join("write-policy.json");
         let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
         serde_json::to_writer(&mut file,&json!({"readOnly":value}))?;
         file.sync_all()?;
@@ -32,14 +35,15 @@ impl WritePolicy {
         Ok(())
     }
     pub fn audit(&self, entry:&serde_json::Value) -> io::Result<()> {
-        fs::create_dir_all(&self.directory)?;
-        let path = self.directory.join("actions.jsonl");
+        let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
+        fs::create_dir_all(directory)?;
+        let path = directory.join("actions.jsonl");
         let mut file=OpenOptions::new().create(true).append(true).open(path)?;
         serde_json::to_writer(&mut file,entry)?;
         writeln!(file)?;
         file.sync_all()
     }
-    pub fn directory(&self) -> &Path {&self.directory}
+    pub fn directory(&self) -> Option<&Path> {self.directory.as_deref()}
 }
 
 #[cfg(test)]

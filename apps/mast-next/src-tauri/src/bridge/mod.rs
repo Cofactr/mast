@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use mast_rpc::RpcSubscription;
 use mast_proto::{AgentAccountsSnapshot, ManagedAccountsSnapshot, Chat, Session, Space, WorkOutlineSnapshot};
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{broadcast, Mutex, RwLock};
 use std::collections::{HashMap, HashSet};
 use futures::{stream, StreamExt};
 
@@ -69,6 +69,7 @@ struct State {
 pub struct Bridge {
     client: RwLock<Arc<RpcClient>>, state: Arc<RwLock<State>>, updates: broadcast::Sender<Value>,
     engine_url: String,
+    policy: Mutex<actions::WritePolicy>,
 }
 
 impl Bridge {
@@ -78,6 +79,15 @@ impl Bridge {
     }
 
     pub async fn start_with_url(client: Arc<RpcClient>, engine_url: String) -> Result<Arc<Self>, RpcError> {
+        Self::start_with_policy(client,engine_url,actions::WritePolicy::disabled()).await
+    }
+
+    pub async fn start_persistent(client: Arc<RpcClient>, directory: std::path::PathBuf) -> Result<Arc<Self>, RpcError> {
+        let port = std::env::var("MAST_IPC_PORT").ok().and_then(|v|v.parse::<u16>().ok()).unwrap_or(27654);
+        Self::start_with_policy(client,format!("ws://127.0.0.1:{port}"),actions::WritePolicy::load(directory)).await
+    }
+
+    async fn start_with_policy(client: Arc<RpcClient>, engine_url: String, policy: actions::WritePolicy) -> Result<Arc<Self>, RpcError> {
         let info: Option<mast_proto::EngineInfo> = call(&client, methods::ENGINE_INFO, serde_json::json!({})).await.ok().and_then(|v|serde_json::from_value(v).ok());
         let locator = info.as_ref().and_then(|info|links::workspace_locator(info,None));
         let accounts = call(&client, methods::LIST_AGENT_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
@@ -85,7 +95,7 @@ impl Bridge {
         let managed = call(&client, methods::LIST_MANAGED_ACCOUNTS, serde_json::json!({"forceUsage":false})).await
             .ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
         let (updates, _) = broadcast::channel(32);
-        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
+        let bridge = Arc::new(Self {client:RwLock::new(client), engine_url, policy:Mutex::new(policy), state:Arc::new(RwLock::new(State {accounts,managed,locator,..State::default()})), updates});
         for method in [methods::WATCH_SPACES, methods::WATCH_CHATS, methods::WATCH_SESSIONS] {
             let bridge = bridge.clone();
             tokio::spawn(async move {
@@ -104,6 +114,7 @@ impl Bridge {
     }
 
     pub async fn snapshot(&self) -> Value {
+        let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
         snapshot["connection"] = serde_json::json!(if state.recovering.is_empty() {"connected"} else if state.offline {"offline"} else {"reconnecting"});
@@ -115,12 +126,19 @@ impl Bridge {
         outlines.sort(); loading.extend(outlines);
         snapshot["ready"] = serde_json::json!(loading.is_empty());
         snapshot["loading"] = serde_json::json!(loading);
+        snapshot["readOnly"] = serde_json::json!(read_only);
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
         serde_json::to_value(typed).expect("bridge snapshot is serializable")
     }
 
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }
+
+    pub async fn set_read_only(&self, value:bool) -> Result<(),String> {
+        self.policy.lock().await.set_read_only(value).map_err(|e|e.to_string())?;
+        self.publish().await;
+        Ok(())
+    }
 
     pub async fn transcript(&self, chat_id: &str) -> Result<Value, RpcError> {
         let client = self.client.read().await.clone();

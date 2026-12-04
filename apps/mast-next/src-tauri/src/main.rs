@@ -6,12 +6,12 @@ use tauri::{Emitter, Manager, State};
 use tokio::sync::OnceCell;
 
 #[derive(Default)]
-struct BridgeState { bridge: OnceCell<Arc<Bridge>>, forwarding: AtomicBool, next_watch: AtomicU64, transcripts: tokio::sync::Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>> }
+struct BridgeState { bridge: OnceCell<Arc<Bridge>>, data_dir: Option<std::path::PathBuf>, forwarding: AtomicBool, next_watch: AtomicU64, transcripts: tokio::sync::Mutex<HashMap<u64, tauri::async_runtime::JoinHandle<()>>> }
 impl BridgeState {
     async fn bridge(&self) -> Result<Arc<Bridge>, String> {
         self.bridge.get_or_try_init(|| async {
             let client = bridge::connect().await.map_err(|e|e.to_string())?;
-            Bridge::start(client).await.map_err(|e|e.to_string())
+            match self.data_dir.as_ref() {Some(path)=>Bridge::start_persistent(client,path.clone()).await, None=>Bridge::start(client).await}.map_err(|e|e.to_string())
         }).await.cloned()
     }
 }
@@ -21,6 +21,8 @@ async fn get_snapshot(state: State<'_, BridgeState>) -> Result<Value,String> { O
 async fn get_transcript(state: State<'_, BridgeState>, chat_id: String) -> Result<Value,String> { state.bridge().await?.transcript(&chat_id).await.map_err(|e|e.to_string()) }
 #[tauri::command]
 async fn get_vitals(state: State<'_, BridgeState>) -> Result<Value,String> { Ok(state.bridge().await?.vitals().await) }
+#[tauri::command]
+async fn set_read_only(state: State<'_, BridgeState>, read_only:bool) -> Result<(),String> {state.bridge().await?.set_read_only(read_only).await}
 #[tauri::command]
 async fn watch_transcript<R: tauri::Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, BridgeState>, chat_id: String) -> Result<u64,String> {
     let mut stream = state.bridge().await?.watch_transcript(chat_id).await.map_err(|e|e.to_string())?;
@@ -51,8 +53,8 @@ async fn subscribe<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_,
     Ok(())
 }
 fn main() {
-    tauri::Builder::default().setup(|app| { app.manage(BridgeState::default()); Ok(()) })
-        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript])
+    tauri::Builder::default().setup(|app| { app.manage(BridgeState {data_dir:Some(app.path().app_data_dir()?),..Default::default()}); Ok(()) })
+        .invoke_handler(tauri::generate_handler![get_snapshot,subscribe,get_transcript,get_vitals,watch_transcript,stop_transcript,set_read_only])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
 }
 
