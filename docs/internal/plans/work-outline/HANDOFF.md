@@ -1221,6 +1221,29 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-04 12:01; coordinator 03e14a82, took over from a5ce7a34)
+
+- **Installed: release 124** (76308a489, 12:01): the merge of `engine-mast-next-hooks` (Mast Next provenance,
+  `expectedRevision` on resolve, `mast://open/item` links, EngineInfo capabilities) plus the snapshot-fixture fix. Michael
+  to restart. 123 backed up as `~/zeron-dev-app-backups/mast-release123-48fd25e6b`.
+  - Soak passed on 76308a489 (`/tmp/mast-soak-124.log`): steady CPU 0.6% vs 6.7% baseline, footprint growth −378 MB.
+  - The gate needed `--skip-perf-gate`: release tests were stamped on a93692bdf and the soak on 76308a489, and the gate
+    doesn't combine stamps across commits even when only docs differ. Recorded in `docs/internal/perf-gate-overrides.md`.
+    Possible gate fix: let a soak stamp inherit `release_tests` from a docs/tests-only ancestor.
+  - Soaks under load: `/tmp/mast-soak-124-retry.sh` is a retry loop (waits for 1-min load < 9 and 5-min < 11, retries
+    on exit 2, gives up after 6 h). The load comes from a Virtualization.framework VM at ~500% CPU.
+- **Disk:** about 102 GiB free. Freed today by this coordinator: main-checkout `target/{debug,installed}/incremental`
+  and three leftover `/tmp/mast-soak.*` roots. The `mast-next-review` worktree target is an APFS clone (`cp -c`) of the
+  `mast-next-v1` build. Workers clear their own `target/debug/incremental` before asking for space.
+- **Mast Next workers:**
+  - Chat and work actions (Terra, 16e05ece): `engineApi.sendMessage({chatId,text,messageId})` landed in 6d00e484e (text
+    only; refuses chats without persisted config). Next: interrupt, answer prompt, start chat, item actions. Forwarded
+    sendMessage to the Sonnet UI worker (6f190e42).
+  - Real evidence and review (Terra, c8f8e673; `mast-next-review`): diff, PR/CI/review reads, guarded local review
+    drafts, since-reviewed combined patch; fake-engine and Playwright tests pass. **GitHub review submission is blocked:**
+    the engine only accepts it from Mast's in-process connection, so it needs an engine change. Not merged yet.
+  - Engine workflow definitions (Terra, a8a98f82) and the gap audit (Terra, 9a07af0d) are still running.
+
 ## In flight (snapshot 2026-12-04 ~12:15; coordinator a5ce7a34 handing off)
 
 - **Release 124 is not installed yet.** The integration branch is at a93692bdf, local only and **not pushed**: it's the merge of
