@@ -145,25 +145,41 @@ pub struct ComposerSend {
 
 /// Resolve an existing chat's picker settings (crates/ui/src/pickers.rs
 /// `resolved`, `selected_catalog_model`, `trait_ladder`, `offered_options`).
+/// Mirrors the option-affecting parts of `normalize_model_rows` in the same
+/// file and `native_million_context` in crates/harness/src/claude/catalog.rs.
+fn native_million_context(id:&str) -> bool {
+    let id=id.strip_suffix("[1m]").unwrap_or(id);
+    ["claude-opus-5-5","claude-opus-5","claude-opus-4-8","claude-opus-4-7","claude-opus-4-6","claude-sonnet-5-5","claude-sonnet-5","claude-sonnet-4-6","claude-fable-5","claude-fable-5-1","claude-fable-5-2","claude-haiku-5-5"].contains(&id)
+}
+fn normalize_composer_models(harness:mast_proto::HarnessId,models:&[mast_proto::Model]) -> Vec<mast_proto::Model> {
+    let has_real=models.iter().any(|model|!model.id.eq_ignore_ascii_case("default"));
+    models.iter().filter_map(|model| {
+        if has_real && model.id.eq_ignore_ascii_case("default") {return None}
+        let mut model=model.clone();
+        if let Some(base)=model.id.strip_suffix("[1m]").or_else(||model.id.strip_suffix("-1m")).map(str::to_owned) {
+            if models.iter().any(|other|other.id==base) {return None}
+            model.id=base;
+            if !model.options.iter().any(|option|option.id=="contextWindow") {
+                model.options.push(mast_proto::ModelOption {id:"contextWindow".into(),label:"Context Window".into(),choices:vec![mast_proto::ModelOptionChoice {id:"200k".into(),label:"200K".into()},mast_proto::ModelOptionChoice {id:"1m".into(),label:"1M".into()}],default_choice:"1m".into()});
+            }
+        }
+        if harness==mast_proto::HarnessId::ClaudeCode && native_million_context(&model.id) {model.options.retain(|option|option.id!="contextWindow");}
+        Some(model)
+    }).collect()
+}
 pub fn composer_run_request(text:&str,chat:&mast_proto::Chat,models:Option<&[mast_proto::Model]>,harness_ladder:Option<&[mast_proto::ReasoningLevel]>) -> Result<mast_proto::RunRequest,String> {
     let config=chat.config.as_ref().ok_or("Chat model configuration is unavailable.")?;
-    if models.is_some_and(|rows|config.model.as_deref().is_some_and(|id|rows.iter().any(|m| {
-        let base=m.id.strip_suffix("[1m]").or_else(||m.id.strip_suffix("-1m"));
-        base.is_some_and(|base|m.id==id || (base==id && !rows.iter().any(|row|row.id==base)))
-    }))) {return Err("This model needs picker normalization before sending.".into())}
-    let selected=models.and_then(|models| match config.model.as_deref() {
-        Some(id)=>models.iter().find(|m|m.id==id && !(m.id.eq_ignore_ascii_case("default") && models.iter().any(|row|!row.id.eq_ignore_ascii_case("default")))),
-        None=>models.iter().find(|m|Some(m.id.as_str())==mast_proto::HarnessId::ClaudeCode.default_model()).or_else(||models.iter().find(|m|!m.id.eq_ignore_ascii_case("default"))).or_else(||models.first()),
+    let normalized=models.map(|models|normalize_composer_models(config.harness,models));
+    let selected=normalized.as_deref().and_then(|models| match config.model.as_deref() {
+        Some(id)=>models.iter().find(|m|m.id==id),
+        None=>models.iter().find(|m|Some(m.id.as_str())==mast_proto::HarnessId::ClaudeCode.default_model()).or_else(||models.first()),
     });
-    // GPUI folds these aliases and may inject a context-window option. Refuse
-    // until that picker normalization is available here rather than guess.
-    if selected.is_some_and(|m|m.id.ends_with("[1m]") || m.id.ends_with("-1m")) {return Err("This model needs picker normalization before sending.".into())}
     let model=selected.map(|m|m.id.clone()).or_else(||mast_proto::resolve_model(config.harness,config.model.as_deref()));
     let mut options=config.model_options.clone();
     if let Some(selected)=selected {
         options.retain(|id,value|selected.options.iter().any(|option|option.id==*id && value.as_str().is_some_and(|value|option.choices.iter().any(|choice|choice.id==value))));
-        if config.harness==mast_proto::HarnessId::ClaudeCode && options.contains_key("contextWindow") {return Err("This Claude option needs picker normalization before sending.".into())}
     }
+    if config.harness==mast_proto::HarnessId::ClaudeCode && config.model.as_deref().is_some_and(native_million_context) {options.remove("contextWindow");}
     let reasoning=if let Some(selected)=selected {
         let ladder=if selected.reasoning_levels.is_empty() {harness_ladder.unwrap_or(&[])} else {&selected.reasoning_levels};
         config.reasoning.filter(|level|ladder.contains(level)).or_else(||[mast_proto::ReasoningLevel::High,mast_proto::ReasoningLevel::Medium].into_iter().find(|level|ladder.contains(level))).or_else(||ladder.first().copied())
@@ -425,6 +441,17 @@ mod tests {
         let request=composer_run_request("Hello",&chat,Some(&models),None).unwrap();
         assert_eq!(serde_json::to_value(request).unwrap(),json!({"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{"speed":"fast"},"cwd":"/example","sandbox":"workspace-write","autoApprove":true,"resume":null}));
         let offline=composer_run_request("Hello",&chat,None,None).unwrap();assert_eq!(offline.reasoning,Some(mast_proto::ReasoningLevel::Ultra));assert!(offline.model_options.contains_key("removed"));
+    }
+    #[test]
+    fn composer_run_request_normalizes_catalog_aliases_and_native_context() {
+        let mut chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat-a","deviceId":"device-a","title":null,"archived":false,"cwd":"/example","branch":null,"checkoutId":null,"config":{"harness":"claude-code","model":"claude-legacy","reasoning":null,"modelOptions":{"contextWindow":"1m"},"sandbox":"workspace-write","autoApprove":false},"lastMessagePreview":null,"lastMessageAt":null,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
+        let models:Vec<mast_proto::Model>=serde_json::from_value(json!([{"id":"default","label":"Default"},{"id":"claude-legacy[1m]","label":"Legacy","reasoningLevels":["medium"]}])).unwrap();
+        let request=composer_run_request("Hello",&chat,Some(&models),None).unwrap();
+        assert_eq!(request.model.as_deref(),Some("claude-legacy"));assert_eq!(request.reasoning,Some(mast_proto::ReasoningLevel::Medium));assert_eq!(request.model_options["contextWindow"],"1m");
+        chat.config.as_mut().unwrap().model=Some("claude-opus-4-6".into());
+        let native:Vec<mast_proto::Model>=serde_json::from_value(json!([{"id":"claude-opus-4-6","label":"Opus","options":[{"id":"contextWindow","label":"Context","choices":[{"id":"1m","label":"1M"}],"defaultChoice":"1m"}]}])).unwrap();
+        let request=composer_run_request("Hello",&chat,Some(&native),None).unwrap();assert!(!request.model_options.contains_key("contextWindow"));
+        let request=composer_run_request("Hello",&chat,None,None).unwrap();assert!(!request.model_options.contains_key("contextWindow"));
     }
     #[test]
     fn defaults_to_read_only_and_persists_changes() {
