@@ -12,7 +12,7 @@ impl Runtime for FakeRuntime {
 fn seed(path:&std::path::Path) {
     let mut store=mast_next_core::Store::open(path).unwrap();
     let definition=serde_json::from_value(json!({"version":1,"name":"sample","title":"Sample","trigger":{"kind":"manual"},"start":"work","nodes":{"work":{"kind":"end","title":"Work"}},"edges":[]})).unwrap();
-    store.create_project("project",Project{id:"project-a".into(),name:"Example".into(),workflow_id:"workflow-a".into()},Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
+    store.create_project("project",serde_json::from_value::<Project>(json!({"id":"project-a","name":"Example","workflowId":"workflow-a"})).unwrap(),Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
     store.raise_ask("ask",Ask{id:"ask-a".into(),project_id:"project-a".into(),ticket_id:None,run_id:None,node_id:None,kind:"choose".into(),title:"Proceed?".into(),detail:"Choose".into(),options:vec![AskOption{key:"yes".into(),label:"Yes".into(),danger:false,primary:true},AskOption{key:"stop".into(),label:"Stop".into(),danger:true,primary:false}],resolution:None}).unwrap();
 }
 #[tokio::test]
@@ -63,8 +63,8 @@ async fn every_write_command_obeys_the_guard() {
     assert!(runtime.calls.lock().unwrap().is_empty());
     assert!(bridge.project("project-a").unwrap().runs.is_empty());
     bridge.set_read_only(false).await.unwrap();
-    bridge.execute(commands[1].clone()).await.unwrap();
-    assert_eq!(bridge.project("project-a").unwrap().runs.len(),1);
+    assert!(bridge.execute(commands[1].clone()).await.unwrap_err().message.contains("runner"));
+    assert!(bridge.project("project-a").unwrap().runs.is_empty());
     assert!(serde_json::from_value::<Command>(json!({"type":"arbitraryRpc","input":{"method":"danger"}})).is_err());
 }
 

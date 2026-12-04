@@ -10,6 +10,8 @@ autotests = false
 
 [dependencies]
 mast-next-core = { path = "../../../crates/next-core" }
+mast-next-runtime = { path = "../../../crates/next-runtime" }
+mast-proto = { path = "../../../crates/proto" }
 ts-rs = { version = "11", features = ["serde-compat"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

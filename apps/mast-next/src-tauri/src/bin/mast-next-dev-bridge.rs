@@ -2,7 +2,7 @@ use std::{convert::Infallible,sync::Arc,time::Duration};
 use axum::{extract::{Path,State},http::{header,HeaderMap,StatusCode},response::{sse::{Event,KeepAlive,Sse},IntoResponse},routing::{get,post},Json,Router};
 use futures::stream;
 use mast_next_core::Change;
-use mast_next_shell::next_bridge::{self,Command,NextBridge,UnavailableRuntime};
+use mast_next_shell::next_bridge::{self,Command,NextBridge};
 
 fn origin(headers:&HeaderMap)->Option<axum::http::HeaderValue>{headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184").cloned()}
 fn response(headers:&HeaderMap,value:serde_json::Value)->axum::response::Response {let Some(origin)=origin(headers) else{return StatusCode::FORBIDDEN.into_response()};let mut response=Json(value).into_response();response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);response.headers_mut().insert(header::VARY,"Origin".parse().unwrap());response}
@@ -28,7 +28,7 @@ async fn project_events(State(bridge):State<Arc<NextBridge>>,Path(id):Path<Strin
 async fn main()->Result<(),Box<dyn std::error::Error>> {
     let directory=match std::env::var_os("MAST_NEXT_DATA_DIR"){Some(path)=>std::path::PathBuf::from(path),None=>mast_next_core::data_dir()?.join("dev-fixture")};
     next_bridge::seed_fixture(&directory)?;
-    let bridge=Arc::new(NextBridge::open(directory,Arc::new(UnavailableRuntime))?);
+    let bridge=Arc::new(NextBridge::start_embedded(directory).await?);
     let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight)).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).with_state(bridge);
     let listener=tokio::net::TcpListener::bind("127.0.0.1:5181").await?;axum::serve(listener,app).await?;Ok(())
 }

@@ -1,10 +1,10 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
-const directory = await mkdtemp(resolve(tmpdir(), "mast-next-fixture-"));
+const directory = await realpath(await mkdtemp(resolve(tmpdir(), "mast-next-fixture-")));
 const binary = resolve(dirname(fileURLToPath(import.meta.url)), "../../../target/debug/mast-next-dev-bridge");
 console.log(`Starting the prebuilt fixture bridge with data in ${directory}`);
 const child = spawn(binary, [], { stdio: "inherit", env: { ...process.env, MAST_NEXT_DATA_DIR: directory } });

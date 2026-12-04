@@ -14,6 +14,21 @@ pub trait Runtime:Send+Sync {
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
+/// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
+pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
+impl Runtime for EmbeddedAdapter {
+    fn send_message<'a>(&'a self,command:&'a SendMessage)->RuntimeFuture<'a> {Box::pin(async move {
+        let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
+        let rows=tokio::time::timeout(std::time::Duration::from_secs(10),chats.recv()).await.map_err(|_|"Chat lookup timed out.")?.ok_or("Chat lookup closed.")?;
+        let chat=rows.into_iter().find(|chat|chat.id==command.chat_id && !chat.archived).ok_or("Chat is unavailable.")?;
+        let cwd=chat.cwd.ok_or("Chat working directory is unavailable.")?;
+        let config=chat.config;
+        let request=mast_proto::RunRequest {prompt:command.text.trim().to_owned(),harness:config.as_ref().map(|c|c.harness),model:config.as_ref().and_then(|c|c.model.clone()),reasoning:config.as_ref().and_then(|c|c.reasoning),model_options:config.as_ref().map(|c|c.model_options.clone()).unwrap_or_default(),cwd,sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:config.as_ref().is_some_and(|c|c.auto_approve),resume:None,attachments:vec![],worktree:None,instructions:None};
+        if request.prompt.is_empty(){return Err("Message is empty.".into())}
+        self.0.send_message(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id,request,command.operation_id.clone()).await.map(|_|()).map_err(|e|e.to_string())
+    })}
+    fn interrupt<'a>(&'a self,command:&'a Interrupt)->RuntimeFuture<'a> {Box::pin(async move {self.0.interrupt(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id).await.map(|_|()).map_err(|e|e.to_string())})}
+}
 pub struct UnavailableRuntime;
 impl Runtime for UnavailableRuntime {
     fn send_message<'a>(&'a self,_:&'a SendMessage)->RuntimeFuture<'a>{Box::pin(async {Err("The Mast Next runtime is not available yet.".into())})}
@@ -48,7 +63,13 @@ impl NextBridge {
         let store=Store::open(&directory).map_err(|e|e.to_string())?;
         Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,directory})
     }
-    pub fn open_default()->Result<Self,String>{Self::open(mast_next_core::data_dir().map_err(|e|e.to_string())?,Arc::new(UnavailableRuntime))}
+    pub async fn start_embedded(directory:impl AsRef<Path>)->Result<Self,String>{
+        let directory=directory.as_ref().to_path_buf();
+        let port=std::env::var("MAST_NEXT_RUNTIME_PORT").ok().map(|value|value.parse::<u16>().map_err(|_|"Invalid Mast Next runtime port.".to_string())).transpose()?.unwrap_or(mast_next_runtime::embedded::NEXT_PORT);
+        let runtime=mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await.map_err(|e|e.to_string())?;
+        Self::open(directory,Arc::new(EmbeddedAdapter(Arc::new(runtime))))
+    }
+    pub async fn open_default()->Result<Self,String>{Self::start_embedded(mast_next_core::data_dir().map_err(|e|e.to_string())?).await}
     pub fn global(&self)->Result<GlobalSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.global_snapshot().map_err(|e|e.to_string())}
     pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
     pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}
@@ -73,7 +94,7 @@ impl NextBridge {
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
-            Command::StartRun(v)=>self.store.lock().map_err(failed)?.start_run(op,v.run.clone()).map_err(failed)?,
+            Command::StartRun(_)=>return Err(failed("The workflow runner is not available yet.")),
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
         }

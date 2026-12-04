@@ -48,7 +48,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .setup(|app| {let bridge=NextBridge::open_default().map_err(std::io::Error::other)?;app.manage(BridgeState {bridge:Arc::new(bridge),next_watch:AtomicU64::new(1),watches:Default::default()});app.manage(std::sync::Mutex::new(1.0_f64));app.set_menu(app_menu(app)?)?;Ok(())})
+        .setup(|app| {let bridge=tauri::async_runtime::block_on(NextBridge::open_default()).map_err(std::io::Error::other)?;app.manage(BridgeState {bridge:Arc::new(bridge),next_watch:AtomicU64::new(1),watches:Default::default()});app.manage(std::sync::Mutex::new(1.0_f64));app.set_menu(app_menu(app)?)?;Ok(())})
         .on_menu_event(|app,event| {let Some(window)=app.get_webview_window("main") else {return};match event.id().as_ref(){"reload"=>{let _=window.eval("location.reload()");},id @ ("actual-size"|"zoom-in"|"zoom-out")=>{let state=app.state::<std::sync::Mutex<f64>>();if let Ok(mut zoom)=state.lock(){*zoom=match id {"actual-size"=>1.0,"zoom-in"=>(*zoom+0.1).min(3.0),_=>(*zoom-0.1).max(0.5)};let _=window.set_zoom(*zoom);}},_=>{}}})
         .invoke_handler(tauri::generate_handler![next_global,next_project,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals])
         .run(tauri::generate_context!()).expect("failed to run Mast Next");
