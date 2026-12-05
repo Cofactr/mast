@@ -79,7 +79,7 @@ async fn snapshots_and_guarded_commands_use_the_independent_store() {
     bridge.execute(answer()).await.unwrap();bridge.execute(answer()).await.unwrap();
     assert!(matches!(global.try_recv().unwrap(),Change::Global(_)));assert!(matches!(project.try_recv().unwrap(),Change::Project(_)));assert!(global.try_recv().is_err());
     assert!(bridge.project("project-a").unwrap().asks[0].resolution.is_some());
-    bridge.execute(Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()})).await.unwrap();
+    bridge.execute(Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into(),attachments:vec![]})).await.unwrap();
     let stop=||Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()});
     assert_eq!(bridge.execute(stop()).await.unwrap()["status"],"confirmationRequired");bridge.execute(stop()).await.unwrap();
     assert_eq!(*runtime.calls.lock().unwrap(),vec!["send:chat-a:Hello","interrupt:chat-a"]);
@@ -107,8 +107,8 @@ async fn every_write_command_obeys_the_guard() {
     let run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Run","state":"queued","currentNode":null})).unwrap();
     let commands=vec![
         Command::AnswerAsk(AnswerAsk{ask_id:"ask-a".into(),operation_id:"answer-a".into(),resolution:AskResolution{key:"yes".into(),label:"Yes".into(),by:"user".into()}}),
-        Command::StartRun(mast_next_shell::next_bridge::StartRun{run,operation_id:"run-a".into()}),
-        Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into()}),
+        Command::StartRun(mast_next_shell::next_bridge::StartRun{run,operation_id:"run-a".into(),config:None}),
+        Command::SendMessage(SendMessage{chat_id:"chat-a".into(),text:"Hello".into(),operation_id:"send-a".into(),attachments:vec![]}),
         Command::Interrupt(Interrupt{chat_id:"chat-a".into(),operation_id:"stop-a".into()}),
     ];
     for command in commands.clone(){assert_eq!(bridge.execute(command).await.unwrap_err().code,"readOnly");}
@@ -169,8 +169,9 @@ async fn startup_recovers_and_guarded_start_dispatches_pinned_run() {
     let runner=Arc::new(FakeRunner::default());let bridge=NextBridge::open_with_recovery(directory.path(),Arc::new(FakeRuntime::default()),runner.clone()).await.unwrap();
     assert_eq!(*runner.resumes.lock().unwrap(),1);
     let run:mast_next_core::Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":"wrong","cwd":"/wrong"})).unwrap();
-    let command=||Command::StartRun(mast_next_shell::next_bridge::StartRun{run:run.clone(),operation_id:"operation-a".into()});
+    let config:mast_next_core::ChatConfig=serde_json::from_value(json!({"harness":"mock","model":"model-a","reasoning":"high","modelOptions":{"mode":"example"}})).unwrap();
+    let command=||Command::StartRun(mast_next_shell::next_bridge::StartRun{run:run.clone(),operation_id:"operation-a".into(),config:Some(config.clone())});
     assert_eq!(bridge.execute(command()).await.unwrap_err().code,"readOnly");assert!(runner.starts.lock().unwrap().is_empty());
     bridge.set_read_only(false).await.unwrap();assert_eq!(bridge.execute(command()).await.unwrap()["status"],"done");
-    let calls=runner.starts.lock().unwrap();assert_eq!(calls.len(),1);assert_eq!(calls[0].0,"operation-a");assert_eq!(calls[0].1.current_node.as_deref(),Some("finish"));assert_eq!(calls[0].1.cwd.as_deref(),Some(root.as_str()));assert_eq!(calls[0].1.state,mast_next_core::RunState::Running);
+    let calls=runner.starts.lock().unwrap();assert_eq!(calls.len(),1);assert_eq!(calls[0].0,"operation-a");assert_eq!(calls[0].1.current_node.as_deref(),Some("finish"));assert_eq!(calls[0].1.cwd.as_deref(),Some(root.as_str()));assert_eq!(calls[0].1.state,mast_next_core::RunState::Running);assert_eq!(calls[0].1.default_chat_config,Some(config));
 }

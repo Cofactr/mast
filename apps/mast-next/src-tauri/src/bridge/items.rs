@@ -1,0 +1,114 @@
+//! Guarded mutations for Mast Next's own tickets and chats.
+use std::{future::Future, pin::Pin, sync::Arc};
+use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Json, Router};
+use mast_next_core::{Ticket, TicketDependency, TicketStatus};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use ts_rs::TS;
+use crate::next_bridge::{CommandError, GuardError, NextBridge};
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ItemCommand {
+    #[serde(rename_all = "camelCase")]
+    SetTicketStatus { ticket_id: String, status: TicketStatus, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    RenameTicket { ticket_id: String, title: String, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    AddTicket { ticket: Ticket, dependencies: Vec<TicketDependency>, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    ArchiveChat { chat_id: String, operation_id: String },
+}
+impl ItemCommand {
+    fn operation_id(&self) -> &str {
+        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } => operation_id }
+    }
+}
+
+pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_json::Value, CommandError> {
+    let operation_id = command.operation_id().to_owned();
+    let dangerous = matches!(command, ItemCommand::ArchiveChat { .. });
+    let payload = serde_json::to_vec(&command).map_err(|error| CommandError { code: "failed", message: error.to_string() })?;
+    let kind = format!("item:{:x}", Sha256::digest(payload));
+    bridge.guarded_store(&kind, &operation_id, dangerous, move |context| -> Pin<Box<dyn Future<Output = Result<serde_json::Value, GuardError>> + Send + '_>> {
+        Box::pin(async move {
+            let mut store = context.store.lock().map_err(|error| GuardError::Definite(error.to_string()))?;
+            match command {
+                ItemCommand::SetTicketStatus { ticket_id, status, operation_id } => store.set_ticket_status(&operation_id, &ticket_id, status),
+                ItemCommand::RenameTicket { ticket_id, title, operation_id } => store.rename_ticket(&operation_id, &ticket_id, &title),
+                ItemCommand::AddTicket { ticket, dependencies, operation_id } => store.add_ticket(&operation_id, ticket, dependencies),
+                ItemCommand::ArchiveChat { chat_id, operation_id } => store.archive_chat(&operation_id, &chat_id),
+            }.map_err(|error| GuardError::Definite(error.to_string()))?;
+            Ok(serde_json::json!({"status": "done"}))
+        })
+    }).await
+}
+
+#[tauri::command]
+pub async fn next_item_action(state: tauri::State<'_, Arc<NextBridge>>, command: ItemCommand) -> Result<serde_json::Value, CommandError> {
+    execute(&state, command).await
+}
+fn origin(headers: &HeaderMap) -> Option<axum::http::HeaderValue> {
+    headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184").cloned()
+}
+async fn action(State(bridge): State<Arc<NextBridge>>, headers: HeaderMap, Json(command): Json<ItemCommand>) -> Response {
+    let Some(origin) = origin(&headers) else { return StatusCode::FORBIDDEN.into_response() };
+    let (status, value) = match execute(&bridge, command).await { Ok(value) => (StatusCode::OK, value), Err(error) => (StatusCode::CONFLICT, serde_json::json!(error)) };
+    let mut response = (status, Json(value)).into_response();
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    response.headers_mut().insert(header::VARY, "Origin".parse().unwrap());
+    response
+}
+async fn preflight(headers: HeaderMap) -> Response {
+    let Some(origin) = origin(&headers) else { return StatusCode::FORBIDDEN.into_response() };
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    response.headers_mut().insert(header::VARY, "Origin".parse().unwrap());
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_METHODS, "POST, OPTIONS".parse().unwrap());
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type".parse().unwrap());
+    response
+}
+pub fn routes() -> Router<Arc<NextBridge>> { Router::new().route("/next/items/action", post(action).options(preflight)) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::next_bridge::UnavailableRuntime;
+    use mast_next_core::{Chat, Project, Store, Workflow, WorkflowVersion};
+    use serde_json::json;
+
+    fn seed(path: &std::path::Path) {
+        let mut store = Store::open(path).unwrap();
+        let project: Project = serde_json::from_value(json!({"id":"p","name":"Project","workflowId":"w"})).unwrap();
+        let workflow = Workflow { id:"w".into(), name:"Workflow".into() };
+        let version: WorkflowVersion = serde_json::from_value(json!({"id":"v","workflowId":"w","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]},"layout":null})).unwrap();
+        store.create_project("create",project,workflow,version).unwrap();
+        let ticket: Ticket = serde_json::from_value(json!({"id":"t","projectId":"p","title":"Ticket","nodeId":null,"group":"queued","status":"queued","createdAt":"2026-12-04T00:00:00Z","updatedAt":"2026-12-04T00:00:00Z"})).unwrap();
+        store.add_ticket("ticket",ticket,vec![]).unwrap();
+        let chat: Chat = serde_json::from_value(json!({"id":"c","projectId":"p","ticketId":null,"role":null,"name":"Chat","harness":null,"model":null,"state":"idle","startedAt":null,"waitingOnAskId":null})).unwrap();
+        store.put_chat("chat",chat).unwrap();
+    }
+    #[tokio::test]
+    async fn writes_are_guarded_and_archive_requires_two_presses() {
+        let directory = tempfile::tempdir().unwrap(); seed(directory.path());
+        let bridge = NextBridge::open(directory.path(), Arc::new(UnavailableRuntime)).unwrap();
+        let rename = || ItemCommand::RenameTicket { ticket_id:"t".into(), title:"Renamed".into(), operation_id:"rename".into() };
+        assert_eq!(execute(&bridge, rename()).await.unwrap_err().code, "readOnly");
+        bridge.set_read_only(false).await.unwrap();
+        assert_eq!(execute(&bridge, rename()).await.unwrap()["status"], "done");
+        assert_eq!(execute(&bridge, rename()).await.unwrap()["status"], "done");
+        assert_eq!(bridge.project("p").unwrap().tickets[0].title, "Renamed");
+        let wrong = ItemCommand::RenameTicket { ticket_id:"t".into(), title:"Different".into(), operation_id:"rename".into() };
+        assert!(execute(&bridge, wrong).await.is_err());
+        let archive = || ItemCommand::ArchiveChat { chat_id:"c".into(), operation_id:"archive".into() };
+        assert_eq!(execute(&bridge, archive()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(bridge.global().unwrap().chats.len(), 1);
+        assert_eq!(execute(&bridge, archive()).await.unwrap()["status"], "done");
+        assert!(bridge.global().unwrap().chats.is_empty());
+    }
+    #[test]
+    fn item_commands_reject_unclassified_or_extra_fields() {
+        assert!(serde_json::from_value::<ItemCommand>(json!({"type":"deleteEverything","operationId":"op"})).is_err());
+        assert!(serde_json::from_value::<ItemCommand>(json!({"type":"archiveChat","chatId":"c","operationId":"op","extra":true})).is_err());
+    }
+}

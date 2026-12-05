@@ -168,6 +168,21 @@ fn domain_event(mut event: mast_proto::AgentEvent, id: &ChatId) -> mast_proto::A
 }
 
 impl EmbeddedRuntime {
+    /// Isolated fixture engine with representative mock transcript events.
+    pub async fn start_fixture(path:PathBuf,port:u16)->Result<Self,RuntimeError> {
+        let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);
+        let protected=home.join(".zeron");validate_directory(&path,&protected)?;validate_directory(&path,&home.join(".mast"))?;
+        if let Some(configured)=mast_proto::env::var_os("MAST_DATA_DIR") {validate_directory(&path,Path::new(&configured))?;}
+        let registry=HarnessRegistry::new();
+        registry.register(Arc::new(mast_harness::mock::MockHarness {script:vec![
+            mast_proto::AgentEvent::TextDelta {text:"Example assistant response.".into()},
+            mast_proto::AgentEvent::ToolCall {id:"fixture-tool".into(),call:mast_proto::ToolCall::ReadFile {path:"example.txt".into()}},
+            mast_proto::AgentEvent::ToolResult {id:"fixture-tool".into(),is_error:false,output:Some("Example file contents".into()),exit_code:None,diff:None},
+            mast_proto::AgentEvent::DisplayCard {id:"fixture-card".into(),card:json!({"version":1,"kind":"display_status","stateLine":"Example task","sections":[{"rows":[{"text":"Example result"}]}]}),text:"Example task\n- Example result".into()},
+            mast_proto::AgentEvent::Done {status:mast_proto::DoneStatus::Completed,result:None,error:None,session_id:None},
+        ]}));
+        Self::start_with_registry(path,port,protected,Arc::new(registry),HarnessId::Mock).await
+    }
     pub async fn start(path: PathBuf, port: u16) -> Result<Self, RuntimeError> {
         let home = std::env::var_os("HOME").ok_or_else(|| failure("HOME is unavailable"))?;
         let home = PathBuf::from(home);
@@ -339,6 +354,9 @@ impl Runtime for EmbeddedRuntime {
             match existing {Some(id)=>id,None=>{self.core.workspace.create_space(&space_id,&self.core.device_id,checkout,Some("Mast Next search".into()),false).map_err(failure)?;space_id}}
         };
         crate::search::search(self.client.clone(), &space_id, checkout, kind).await
+    }
+    async fn upload_attachment(&self, upload_id:&str, file_name:&str, data:&str)->Result<String,RuntimeError> {
+        crate::attachments::upload(&self.client, upload_id, file_name, data).await
     }
     // Queue controls use the envelopes in crates/ui/src/queue.rs::queue_rpc and remove_queued.
     async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError> {
@@ -568,6 +586,22 @@ mod tests {
     use mast_harness::mock::MockHarness;
     use mast_proto::{AgentEvent, DoneStatus, RunRequest, SandboxLevel};
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn fixture_mock_emits_transcript_text_tools_and_cards() {
+        let directory=tempfile::tempdir().unwrap();let root=std::fs::canonicalize(directory.path()).unwrap();
+        let reservation=std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).unwrap();let port=reservation.local_addr().unwrap().port();drop(reservation);
+        let runtime=EmbeddedRuntime::start_fixture(root.join("profile"),port).await.unwrap();let id=ChatId("fixture-chat".into());
+        runtime.create_chat(&id,root.clone(),None).await.unwrap();let mut transcript=runtime.watch_transcript(&id).await.unwrap();
+        let request=RunRequest {prompt:"Example user request".into(),harness:Some(HarnessId::Mock),model:None,reasoning:None,model_options:Default::default(),cwd:root.to_string_lossy().into(),sandbox:SandboxLevel::WorkspaceWrite,auto_approve:false,attachments:vec![],worktree:None,resume:None,instructions:None};
+        runtime.run(&id,"fixture-operation",request,"fixture-message".into()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(20),async {let mut messages=Vec::new();loop {
+            let frame=transcript.recv().await.unwrap();let update:mast_doc::TranscriptUpdate=serde_json::from_value(frame).unwrap();mast_doc::apply_transcript_frame(&mut messages,update.frame).unwrap();
+            let user=messages.iter().any(|entry|entry.role==mast_doc::MessageRole::User && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Text {..})));
+            let assistant=messages.iter().any(|entry|entry.role==mast_doc::MessageRole::Assistant && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Text {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Tool {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Card {..})));
+            if user && assistant {break}
+        }}).await.unwrap();runtime.shutdown().await;
+    }
 
     #[tokio::test]
     async fn isolated_profile_runs_a_chat_without_opening_mast_profile() {
@@ -837,6 +871,21 @@ mod send_tests {
         let (method,params,outcome)=send_envelope("chat-a","operation-a",request,"message-a".into(),false);
         assert_eq!(method,methods::QUEUE_COMMAND);assert_eq!(outcome,SendOutcome::Started);
         assert_eq!(params,json!({"chatId":"chat-a","commandId":derive_id("operation-a"),"command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}}));
+    }
+    #[tokio::test]
+    async fn attachment_send_retries_keep_message_and_paths() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        let request:RunRequest=serde_json::from_value(json!({"prompt":"See image","harness":"mock","model":null,"reasoning":null,"modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null,"attachments":["/profile/uploads/image.png"]})).unwrap();
+        for busy in [false,true] {
+            for _ in 0..2 {dispatch_send(&client,"chat-a","operation-a",request.clone(),"message-a".into(),busy).await.unwrap();}
+        }
+        let calls=engine.0.lock().unwrap();
+        assert_eq!(calls[0],calls[1]);assert_eq!(calls[2],calls[3]);
+        assert_eq!(calls[0].1["command"]["messageId"],"message-a");
+        assert_eq!(calls[0].1["command"]["request"]["attachments"][0],"/profile/uploads/image.png");
+        assert_eq!(calls[2].1["messageId"],"message-a");
+        assert_eq!(calls[2].1["attachments"][0],"/profile/uploads/image.png");
     }
 }
 

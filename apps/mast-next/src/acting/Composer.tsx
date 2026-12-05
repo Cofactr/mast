@@ -39,9 +39,13 @@ export function Composer({ chat }: { chat: Chat }) {
   const [armed, setArmed] = useState(false);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const activeChat = useRef(chat.id);
+  activeChat.current = chat.id;
   useEffect(() => () => void (armTimer.current && clearTimeout(armTimer.current)), []);
   useEffect(() => {
     setText(drafts.get(chat.id) ?? "");
+    setFiles([]);
+    setFileError(null);
   }, [chat.id]);
   const set = (v: string) => {
     setText(v);
@@ -64,14 +68,19 @@ export function Composer({ chat }: { chat: Chat }) {
   };
   /** Stage images from the picker, a paste or a drop. Images only, and each under 24 MB. */
   const attach = async (list: File[]) => {
+    const targetChat = chat.id;
     const images = list.filter((f) => f.type.startsWith("image/"));
     if (list.length && !images.length) return setFileError("Only images can be attached.");
     if (images.some((f) => f.size > MAX_BYTES)) return setFileError("That image is over 24 MB.");
     setFileError(null);
-    const staged = await Promise.all(
-      images.map(async (f) => ({ uploadId: newId(), fileName: f.name || "image.png", data: await toBase64(f) })),
-    );
-    setFiles((cur) => [...cur, ...staged]);
+    try {
+      const staged = await Promise.all(
+        images.map(async (f) => ({ uploadId: newId(), fileName: f.name || "image.png", data: await toBase64(f) })),
+      );
+      if (activeChat.current === targetChat) setFiles((cur) => [...cur, ...staged]);
+    } catch {
+      if (activeChat.current === targetChat) setFileError("The image could not be read.");
+    }
   };
   if (readOnly || !api)
     return (
@@ -120,6 +129,7 @@ export function Composer({ chat }: { chat: Chat }) {
       )}
       <textarea
         ref={area}
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
         onPaste={(e) => {
           const pasted = Array.from(e.clipboardData.files);
           if (pasted.length) {

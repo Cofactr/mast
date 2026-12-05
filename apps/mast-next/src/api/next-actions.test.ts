@@ -37,7 +37,13 @@ test("a message goes as a sendMessage command, the same operation id on a retry"
   assert.deepEqual(await a.sendMessage("c1", "hi"), { status: "sent" });
   assert.equal((sent[0].input as { operationId: string }).operationId, (sent[1].input as { operationId: string }).operationId);
   assert.equal(sent[1].type, "sendMessage");
-  await assert.rejects(a.sendMessage("c1", "look", [{ uploadId: "u", fileName: "a.png", data: "A" }]), /Images/);
+  const image = { uploadId: "u", fileName: "a.png", data: "YWJj" };
+  fail = true;
+  await assert.rejects(a.sendMessage("c1", "look", [image]));
+  fail = false;
+  await a.sendMessage("c1", "look", [image]);
+  assert.deepEqual(sent[2], sent[3]);
+  assert.deepEqual((sent[3].input as { attachments: unknown[] }).attachments, [image]);
 });
 test("Stop is an interrupt command", async () => {
   const { a, sent } = make();
@@ -53,6 +59,8 @@ test("starting a chat on a project or ticket starts a run of the project's workf
     worktree: "new",
   });
   assert.equal(sent[0].type, "startRun");
+  // the picked agent and model go with the run
+  assert.deepEqual((sent[0].input as { config: unknown }).config, { harness: "x", model: null, reasoning: null, modelOptions: {} });
   const run = (
     sent[0].input as { run: { projectId: string; ticketId: string | null; workflowVersionId: string; title: string; state: string } }
   ).run;
@@ -150,7 +158,6 @@ test("the agent and model lists come from the runtime's catalogue: only installe
   const m = await a.models("codex");
   assert.equal(m[0].id, "codex-m");
   assert.deepEqual(m[0].options[0].choices, [{ id: "1m", label: "1M" }]);
-  assert.equal(a.ignoresConfig, true);
 });
 
 test("retry, resume and dismiss are commands with one operation id each; the interrupted list is the runtime's", async () => {

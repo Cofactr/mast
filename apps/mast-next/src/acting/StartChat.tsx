@@ -203,11 +203,6 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
               </select>
             </label>
           </div>
-          {actions?.ignoresConfig && harnesses.length > 0 && (
-            <p className="mut mn-hint" data-testid="start-config-note">
-              Mast Next does not pass the agent, model or reasoning to a run yet.
-            </p>
-          )}
           <div className="mn-dialog-foot">
             {readOnly || !api ? (
               <ReadOnlyHint />

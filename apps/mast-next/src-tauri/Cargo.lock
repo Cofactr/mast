@@ -3559,6 +3559,7 @@ dependencies = [
  "mast-next-runner",
  "mast-next-runtime",
  "mast-proto",
+ "mast-rpc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
