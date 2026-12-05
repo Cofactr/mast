@@ -139,6 +139,20 @@ mod tests {
             Ok(())
         }
     }
+    #[tokio::test]
+    async fn workflow_writes_obey_read_only_policy() {
+        let directory = tempfile::tempdir().unwrap();
+        let bridge = crate::next_bridge::NextBridge::open(
+            directory.path(),
+            std::sync::Arc::new(crate::next_bridge::UnavailableRuntime),
+        )
+        .unwrap();
+        let command: WorkflowCommand = serde_json::from_value(serde_json::json!({"type":"saveVersion","operationId":"op","version":{"id":"v","workflowId":"w","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]},"layout":null}})).unwrap();
+        assert_eq!(
+            execute(&bridge, command).await.unwrap_err().code,
+            "readOnly"
+        );
+    }
     #[test]
     fn preset_is_valid_and_is_given_to_store() {
         let mut store = RecordingStore::default();
