@@ -608,6 +608,6 @@ export const workflowRepository = {
     return inspection;
   },
   async selectProject(projectId: string, expectedEffectiveVersionId: string | null, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
-    return nextApi.workflowAction({ type: "setProject", projectId, expectedEffectiveVersionId, versionId, overrides, effectiveVersionId, operationId });
+    return nextApi.workflowAction({ type: "setProject", projectId, expectedEffectiveVersionId, versionId, overrides, effectiveVersionId: overrides.length ? effectiveVersionId : versionId, operationId });
   },
 };

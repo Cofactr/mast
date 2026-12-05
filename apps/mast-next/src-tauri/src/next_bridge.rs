@@ -272,6 +272,7 @@ impl NextBridge {
     /// Pin the run to its persisted workflow and project execution root.
     fn prepare_run(&self,mut run:Run)->Result<Run,String> {
         let snapshot=self.project(&run.project_id)?;
+        if snapshot.project_workflow.is_none() { return Err("Attach a workflow to this project before starting a run.".into()); }
         let version=snapshot.workflow_versions.iter().find(|version|version.id==run.workflow_version_id).ok_or("The selected workflow version is unavailable.")?;
         let cwd=snapshot.project.execution_root.filter(|root|!root.trim().is_empty()).ok_or("The project has no execution directory.")?;
         run.current_node=Some(version.definition.start.clone());
@@ -383,6 +384,15 @@ mod tests {
         let run:Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":"wrong","cwd":"/wrong"})).unwrap();
         let prepared=bridge.prepare_run(run.clone()).unwrap();assert_eq!(prepared.current_node.as_deref(),Some("finish"));assert_eq!(prepared.cwd.as_deref(),Some("/example"));assert_eq!(prepared.state,mast_next_core::RunState::Running);
         let mut missing=run;missing.workflow_version_id="missing".into();assert!(bridge.prepare_run(missing).unwrap_err().contains("workflow version"));
+    }
+    #[test]
+    fn unattached_project_reports_why_a_run_cannot_start() {
+        let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();
+        let plan:mast_next_core::ImportPlan=serde_json::from_value(json!({"project":{"id":"p","name":"Imported","workflowId":"placeholder"},"workflow":{"id":"placeholder","name":"Imported"},"version":{"id":"v","workflowId":"placeholder","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]},"layout":null},"tickets":[],"dependencies":[]})).unwrap();
+        store.apply_project_import(plan,"import").unwrap();drop(store);
+        let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+        let run:Run=serde_json::from_value(json!({"id":"r","projectId":"p","workflowVersionId":"v","title":"Run","state":"queued","currentNode":null})).unwrap();
+        assert_eq!(bridge.prepare_run(run).unwrap_err(),"Attach a workflow to this project before starting a run.");
     }
     #[test]
     fn composer_uses_stored_model_and_refuses_missing_config() {

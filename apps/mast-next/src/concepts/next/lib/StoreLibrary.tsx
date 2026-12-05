@@ -38,7 +38,7 @@ export function StoreLibraryPage() {
     try {
       const result = await workflowRepository.selectProject(projectId, current?.effectiveVersionId ?? null, versionId, preview.proposed.overrides, crypto.randomUUID(), crypto.randomUUID());
       if (result.status !== "done") throw new Error("The workflow was not attached.");
-      setCurrent(await workflowRepository.project(projectId)); setPreview(null);
+      setCurrent(await workflowRepository.loadProject(projectId, `project-workflow:${projectId}`)); setPreview(null);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   return <div className="mn-lib" data-testid="library-page" data-space="all">
@@ -55,7 +55,15 @@ export function StoreLibraryPage() {
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
         <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{library.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId} · {version.id}</option>)}</select></label>{" "}
         <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
-        {preview && <div role="dialog" aria-label="Preview workflow upgrade"><p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use the selected version on their next run.</p><button disabled={busy} onClick={() => void attach()}>Attach version</button> <button onClick={() => setPreview(null)}>Cancel</button></div>}
+        {preview && <div role="dialog" aria-label="Preview workflow upgrade">
+          <h4>Changes</h4>
+          <ul>{Object.entries(preview.proposed.effectiveDefinition.nodes).map(([id, node]) => {
+            const previous = preview.current?.effectiveDefinition.nodes[id];
+            if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
+            return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
+          })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
+          <p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use the selected version on their next run.</p>
+          <ul>{preview.pinnedRuns.map((run) => <li key={run.runId}>{run.ticketId ?? run.runId}: {run.state}</li>)}</ul><button disabled={busy} onClick={() => void attach()}>Attach version</button> <button onClick={() => setPreview(null)}>Cancel</button></div>}
       </section>
     </>}
   </div>;
