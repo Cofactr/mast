@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { nextApi } from "../../../api/engine";
+import { toWfFile } from "../../../workflow/adapter";
+import type { Definition as EditorDefinition } from "../../../workflow";
 import type { PatchOperation } from "../../../api/generated/bridge/workflows";
 import { store as world, type Agent, type Ask } from "../../../world";
 import { modelOf, setBodyOrder } from "../proj/model";
@@ -611,6 +613,14 @@ if (typeof window !== "undefined") (window as unknown as { __wf: unknown }).__wf
 export const workflowRepository = {
   library: () => nextApi.workflowLibrary(),
   project: (projectId: string) => nextApi.projectWorkflow(projectId),
+  async loadProject(projectId: string, documentName: string) {
+    const selected = await nextApi.projectWorkflow(projectId);
+    const file = toWfFile(selected.effectiveDefinition as unknown as EditorDefinition);
+    wf.put(documentName, file);
+    const doc = s.docs[documentName];
+    if (doc && selected.layout) upd(documentName, { layout: Object.fromEntries(Object.entries(selected.layout.positions).filter((entry): entry is [string, { x: number; y: number }] => entry[1] !== undefined)) });
+    return selected;
+  },
   inspect: (text: string) => nextApi.inspectWorkflow(text),
   preview: (projectId: string, versionId: string, overrides: PatchOperation[]) =>
     nextApi.previewWorkflow(projectId, versionId, overrides),
