@@ -97,7 +97,7 @@ pub mod storage {
     #[serde(rename_all = "camelCase")]
     pub struct WorkflowUpgradePreview {
         pub project_id: String,
-        pub current: ProjectWorkflow,
+        pub current: Option<ProjectWorkflow>,
         pub proposed: ProjectWorkflow,
         pub pinned_runs: Vec<WorkflowPinnedRun>,
         pub affected_tickets: Vec<Ticket>,
@@ -114,7 +114,7 @@ pub mod storage {
             version: WorkflowVersion,
         ) -> Result<()>;
         fn workflow_library(&self) -> Result<WorkflowLibrary>;
-        fn project_workflow(&self, project_id: &str) -> Result<ProjectWorkflow>;
+        fn project_workflow(&self, project_id: &str) -> Result<Option<ProjectWorkflow>>;
         fn create_workflow(
             &mut self,
             operation_id: &str,
@@ -136,7 +136,7 @@ pub mod storage {
             &mut self,
             operation_id: &str,
             project_id: &str,
-            expected_effective_version_id: &str,
+            expected_effective_version_id: Option<&str>,
             version_id: &str,
             overrides: Vec<PatchOperation>,
             effective_version_id: &str,

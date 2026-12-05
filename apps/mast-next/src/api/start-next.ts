@@ -29,6 +29,7 @@ export async function startNext(): Promise<void> {
       (c) => nextApi.command(c),
       () => domain.get().core,
       {
+        projectWorkflow: (id) => nextApi.projectWorkflow(id),
         listHarnesses: () => nextApi.listHarnesses(),
         listModels: (h) => nextApi.listModels(h),
         interruptedRuns: () => nextApi.interruptedRuns(),

@@ -22,7 +22,7 @@ pub enum WorkflowCommand {
     #[serde(rename_all = "camelCase")]
     SetProject {
         project_id: String,
-        expected_effective_version_id: String,
+        expected_effective_version_id: Option<String>,
         version_id: String,
         overrides: Vec<PatchOperation>,
         effective_version_id: String,
@@ -65,7 +65,7 @@ pub fn apply<S: WorkflowStorage>(
         } => store.set_project_workflow(
             &operation_id,
             &project_id,
-            &expected_effective_version_id,
+            expected_effective_version_id.as_deref(),
             &version_id,
             overrides,
             &effective_version_id,
@@ -98,7 +98,7 @@ mod tests {
         fn workflow_library(&self) -> mast_next_core::Result<WorkflowLibrary> {
             Err(Error::Invalid("unused".into()))
         }
-        fn project_workflow(&self, _: &str) -> mast_next_core::Result<ProjectWorkflow> {
+        fn project_workflow(&self, _: &str) -> mast_next_core::Result<Option<ProjectWorkflow>> {
             Err(Error::Invalid("unused".into()))
         }
         fn create_workflow(
@@ -130,7 +130,7 @@ mod tests {
             &mut self,
             _: &str,
             _: &str,
-            _: &str,
+            _: Option<&str>,
             _: &str,
             _: Vec<PatchOperation>,
             _: &str,
@@ -299,7 +299,7 @@ impl WorkflowStorage for StoreAdapter<'_> {
     fn project_workflow(
         &self,
         _: &str,
-    ) -> mast_next_core::Result<mast_next_core::workflows::storage::ProjectWorkflow> {
+    ) -> mast_next_core::Result<Option<mast_next_core::workflows::storage::ProjectWorkflow>> {
         unavailable()
     }
     fn create_workflow(
@@ -325,7 +325,7 @@ impl WorkflowStorage for StoreAdapter<'_> {
         &mut self,
         _: &str,
         _: &str,
-        _: &str,
+        _: Option<&str>,
         _: &str,
         _: Vec<PatchOperation>,
         _: &str,
@@ -352,7 +352,7 @@ fn library(
 fn project(
     bridge: &crate::next_bridge::NextBridge,
     id: &str,
-) -> Result<mast_next_core::workflows::storage::ProjectWorkflow, String> {
+) -> Result<Option<mast_next_core::workflows::storage::ProjectWorkflow>, String> {
     let mut store = bridge.store.lock().map_err(|error| error.to_string())?;
     StoreAdapter(&mut store)
         .project_workflow(id)
@@ -403,7 +403,7 @@ pub fn next_workflow_library(
 pub fn next_project_workflow(
     state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
     project_id: String,
-) -> Result<mast_next_core::workflows::storage::ProjectWorkflow, String> {
+) -> Result<Option<mast_next_core::workflows::storage::ProjectWorkflow>, String> {
     project(&state, &project_id)
 }
 #[tauri::command]
@@ -495,6 +495,10 @@ async fn action_route(
     }
     match execute(&bridge, command).await {
         Ok(value) => json_response(&headers, Ok(value)),
-        Err(error) => json_response(&headers, Err::<serde_json::Value, _>(error.message)),
+        Err(error) => {
+            let mut response = json_response(&headers, Ok(serde_json::json!(error)));
+            *response.status_mut() = axum::http::StatusCode::CONFLICT;
+            response
+        }
     }
 }

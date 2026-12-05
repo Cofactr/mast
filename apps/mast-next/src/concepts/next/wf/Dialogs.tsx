@@ -4,7 +4,7 @@ import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
 import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
-import type { ProjectWorkflow, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
+import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
 export function NewWorkflowDialog() {
@@ -282,14 +282,41 @@ export function ProjectWorkflowControls({ projectId, name }: { projectId: string
     {preview && <div role="dialog" aria-label="Preview workflow changes" data-testid="workflow-preview">
       <h3>Changes</h3>
       <ul>{Object.entries(preview.proposed.effectiveDefinition.nodes).map(([id, node]) => {
-        const previous = preview.current.effectiveDefinition.nodes[id];
+        const previous = preview.current?.effectiveDefinition.nodes[id];
         if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
         return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
-      })}{Object.entries(preview.current.effectiveDefinition.nodes).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
+      })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
       <p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use this workflow on their next run.</p>
       <ul>{preview.pinnedRuns.map((run) => <li key={run.runId}>{run.ticketId ?? run.runId}: {run.state}</li>)}</ul>
       <button disabled={busy} onClick={() => void save()}>Confirm {choice === "local" ? "project change" : "shared version"}</button>{" "}
       <button disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
     </div>}
+  </div>;
+}
+
+/** First attachment for an imported project. */
+export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAttached: () => void }) {
+  const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
+  const [versionId, setVersionId] = useState("");
+  const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { let active = true; void workflowRepository.library().then((value) => { if (active) setLibrary(value); }, (reason: unknown) => { if (active) setError(String(reason)); }); return () => { active = false; }; }, []);
+  const attach = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await workflowRepository.selectProject(projectId, null, versionId, [], crypto.randomUUID(), crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The workflow was not attached.");
+      onAttached();
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div data-testid="use-workflow">
+    <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}>
+      <option value="">Choose a workflow</option>
+      {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
+    </select></label>{" "}
+    <button type="button" disabled={!versionId || busy} onClick={() => { setBusy(true); setError(null); void workflowRepository.preview(projectId, versionId, []).then(setPreview, (reason: unknown) => setError(String(reason))).finally(() => setBusy(false)); }}>Preview</button>
+    {preview && <div><p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} tickets use this workflow on their next run.</p><button type="button" disabled={busy} onClick={() => void attach()}>Use workflow</button></div>}
+    {error && <p role="alert">{error}</p>}
   </div>;
 }

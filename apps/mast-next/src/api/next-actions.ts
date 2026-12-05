@@ -5,6 +5,7 @@ import type { HarnessCatalogEntry, InterruptedRun as BridgeInterruptedRun, Model
 
 /** The agent and model lists the runtime offers. */
 export interface Catalog {
+  projectWorkflow?(projectId: string): Promise<{ effectiveVersionId: string } | null>;
   listHarnesses(): Promise<HarnessCatalogEntry[]>;
   listModels(harness: string): Promise<ModelCatalogEntry[]>;
   /** Runs a restart cut off. */
@@ -55,7 +56,9 @@ export function nextActions(
           : (Object.values(core().projects).find((p) => p.tickets.some((t) => t.id === req.target.id))?.project.id ?? null);
       const snap = projectId ? core().projects[projectId] : undefined;
       const version = snap?.workflowVersions.find((v) => v.workflowId === snap.project.workflowId) ?? snap?.workflowVersions[0];
-      if (!snap || !version) throw new Error("This project has no workflow to run.");
+      if (!snap) throw new Error("This project has no workflow to run.");
+      const selected = catalog?.projectWorkflow ? await catalog.projectWorkflow(snap.project.id) : undefined;
+      if (selected === null || (!selected && !version)) throw new Error("Attach a workflow to this project before starting a run.");
       const id = `run-${newId()}`;
       const title = req.prompt.split("\n")[0].slice(0, 80);
       await once(`run\n${req.target.id}\n${req.prompt}`, (operationId) => ({
@@ -65,7 +68,7 @@ export function nextActions(
             id,
             projectId: snap.project.id,
             ticketId: req.target.kind === "item" ? req.target.id : null,
-            workflowVersionId: version.id,
+            workflowVersionId: selected?.effectiveVersionId ?? version!.id,
             title,
             state: "queued",
             currentNode: null,

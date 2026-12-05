@@ -60,7 +60,7 @@ async function importRequest<T>(command: string, path: string, input: Record<str
 }
 export const nextApi = {
   workflowLibrary: (): Promise<import("./generated/bridge/workflows").WorkflowLibrary> => tauri()?.core.invoke("next_workflow_library") ?? nextGet("/next/workflows"),
-  projectWorkflow: (projectId: string): Promise<import("./generated/bridge/workflows").ProjectWorkflow> => tauri()?.core.invoke("next_project_workflow", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/workflow`),
+  projectWorkflow: (projectId: string): Promise<import("./generated/bridge/workflows").ProjectWorkflow | null> => tauri()?.core.invoke("next_project_workflow", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/workflow`),
   async inspectWorkflow(text: string): Promise<import("./generated/bridge/workflows").WorkflowInspection> {
     const native = tauri();
     if (native) return native.core.invoke("next_inspect_workflow", { text });

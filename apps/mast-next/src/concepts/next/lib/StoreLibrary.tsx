@@ -12,30 +12,31 @@ export function StoreLibraryPage() {
   const [projectId, setProjectId] = useState("");
   const [versionId, setVersionId] = useState("");
   const [current, setCurrent] = useState<ProjectWorkflow | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason))); }, []);
   useEffect(() => {
     let active = true;
-    setCurrent(null); setPreview(null);
-    if (projectId) void workflowRepository.project(projectId).then((result) => { if (active) setCurrent(result); }, (reason: unknown) => { if (active) setError(String(reason)); });
+    setCurrent(null); setLoaded(false); setPreview(null);
+    if (projectId) void workflowRepository.project(projectId).then((result) => { if (active) { setCurrent(result); setLoaded(true); } }, (reason: unknown) => { if (active) setError(String(reason)); });
     return () => { active = false; };
   }, [projectId]);
   const showPreview = async () => {
-    if (!current || !versionId) return;
+    if (!loaded || !versionId) return;
     setBusy(true); setError(null);
     try {
       const version = library?.versions.find((entry) => entry.id === versionId);
-      setPreview(await workflowRepository.preview(projectId, versionId, version?.workflowId === current.workflowId ? current.overrides : []));
+      setPreview(await workflowRepository.preview(projectId, versionId, current && version?.workflowId === current.workflowId ? current.overrides : []));
     }
     catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   const attach = async () => {
-    if (!current || !preview) return;
+    if (!loaded || !preview) return;
     setBusy(true); setError(null);
     try {
-      const result = await workflowRepository.selectProject(projectId, current.effectiveVersionId, versionId, preview.proposed.overrides, crypto.randomUUID(), crypto.randomUUID());
+      const result = await workflowRepository.selectProject(projectId, current?.effectiveVersionId ?? null, versionId, preview.proposed.overrides, crypto.randomUUID(), crypto.randomUUID());
       if (result.status !== "done") throw new Error("The workflow was not attached.");
       setCurrent(await workflowRepository.project(projectId)); setPreview(null);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
@@ -53,7 +54,7 @@ export function StoreLibraryPage() {
       <section className="mn-libs"><h4>Attach or upgrade a project</h4>
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
         <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{library.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId} · {version.id}</option>)}</select></label>{" "}
-        <button disabled={!current || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
+        <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
         {preview && <div role="dialog" aria-label="Preview workflow upgrade"><p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use the selected version on their next run.</p><button disabled={busy} onClick={() => void attach()}>Attach version</button> <button onClick={() => setPreview(null)}>Cancel</button></div>}
       </section>
     </>}

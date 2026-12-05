@@ -586,6 +586,7 @@ export const workflowRepository = {
   project: (projectId: string) => nextApi.projectWorkflow(projectId),
   async loadProject(projectId: string, documentName: string) {
     const selected = await nextApi.projectWorkflow(projectId);
+    if (!selected) return null;
     const file = toWfFile(selected.effectiveDefinition as unknown as EditorDefinition);
     wf.put(documentName, file);
     const doc = s.docs[documentName];
@@ -606,7 +607,7 @@ export const workflowRepository = {
     if (result.status !== "done") throw new Error("The workflow version was not saved.");
     return inspection;
   },
-  async selectProject(projectId: string, expectedEffectiveVersionId: string, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
+  async selectProject(projectId: string, expectedEffectiveVersionId: string | null, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
     return nextApi.workflowAction({ type: "setProject", projectId, expectedEffectiveVersionId, versionId, overrides, effectiveVersionId, operationId });
   },
 };
