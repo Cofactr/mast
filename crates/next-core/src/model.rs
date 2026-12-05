@@ -69,6 +69,23 @@ pub struct ProjectWorkflow {
     pub effective_definition: mast_workflow::Definition,
     pub layout: Option<mast_workflow::Layout>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowUpgradePreview {
+    pub project_id: String,
+    pub current: Option<ProjectWorkflow>,
+    pub proposed: ProjectWorkflow,
+    pub pinned_runs: Vec<WorkflowPinnedRun>,
+    pub affected_tickets: Vec<Ticket>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowPinnedRun {
+    pub run_id: String,
+    pub ticket_id: Option<String>,
+    pub workflow_version_id: String,
+    pub state: RunState,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {

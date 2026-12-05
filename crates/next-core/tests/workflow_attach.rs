@@ -65,6 +65,10 @@ fn imported_project_is_unattached_until_preset_is_attached() {
         .seed_workflow_if_empty("seed", workflow, version)
         .unwrap();
     assert_eq!(store.workflow_library().unwrap().workflows.len(), 1);
+    let preview = store
+        .preview_project_workflow("imported", "preset-version", vec![])
+        .unwrap();
+    assert!(preview.current.is_none());
     let notifications = store.subscribe_project("imported").unwrap();
     notifications.recv().unwrap();
     assert!(store

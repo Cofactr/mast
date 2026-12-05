@@ -32,6 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WorkflowVersion,
         WorkflowLibrary,
         ProjectWorkflow,
+        WorkflowUpgradePreview,
+        WorkflowPinnedRun,
         Ticket,
         TicketSource,
         TicketSourceKind,
