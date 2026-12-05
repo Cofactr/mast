@@ -1,25 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { open, setReadOnly } from "./next-helpers";
+import { prepareImportFixture } from "./import-fixture";
 
-const bridge = "http://127.0.0.1:5185";
+const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
 const headers = { Origin: "http://127.0.0.1:5180" };
 
 test("imported project can attach the preset and start a run", async ({ page, request }) => {
   const directory = process.env.MAST_NEXT_IMPORT_SOURCE;
-  if (!directory || !directory.startsWith("/")) throw new Error("An isolated import fixture is required");
-  const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "../../crates/next-core/tests/fixtures/real/fixture.json"), "utf8"));
-  const original = fixture.projects[0];
+  if (!directory) throw new Error("An isolated import fixture is required");
   const sourceId = `workflow-import-${Date.now()}`;
-  const rows = [{ id: sourceId, kind: "spaces", fields: { path: "Workflow import test" } }, ...fixture.tickets.filter((ticket: { projectId: string }) => ticket.projectId === original.id).slice(0, 2).map((ticket: { id: string; title: string }) => {
-    const shape = fixture.ticketShape.find((item: { ticketId: string }) => item.ticketId === ticket.id);
-    return { id: ticket.id, kind: "workItems", fields: { spaceId: sourceId, title: ticket.title, status: shape.status, createdAt: shape.createdOffsetMs, updatedAt: shape.updatedOffsetMs } };
-  })];
-  const registry = join(directory, "registry.json");
-  writeFileSync(registry, JSON.stringify({ v: 1, rows }));
-  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `CREATE TABLE IF NOT EXISTS snapshots (doc_id TEXT, bytes BLOB); DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
+  prepareImportFixture(directory, sourceId);
   const library = await (await request.get(`${bridge}/next/workflows`, { headers })).json();
   expect(library.workflows.some((workflow: { name: string }) => workflow.name === "Cofactr project")).toBeTruthy();
   await open(page);

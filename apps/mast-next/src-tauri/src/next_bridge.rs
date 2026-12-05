@@ -338,6 +338,8 @@ pub fn seed_fixture(directory:impl AsRef<Path>)->Result<(),String> {
         if store.global_snapshot().map_err(|e|e.to_string())?.revision != 0 {return Ok(())}
         std::fs::write(&marker,b"T6 fixture v1").map_err(|e|e.to_string())?;
     }
+    // Match a fresh application's startup before adding fixture workflows.
+    crate::extensions::workflows_next::seed_store(&mut store).map_err(|e|e.to_string())?;
     let fixture:Fixture=serde_json::from_str(include_str!("../../../../crates/next-core/tests/fixtures/real/fixture.json")).map_err(|e|format!("Invalid fixture: {e}"))?;
     if fixture.version!=1 {return Err("Unsupported fixture version".into())}
     let definition=json!({"version":1,"name":"sample","title":"Sample workflow","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]});
@@ -367,6 +369,16 @@ impl NextBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_bridge_seeds_preset_once() {
+        let dir=tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+            let library=bridge.store.lock().unwrap().workflow_library().unwrap();
+            assert_eq!(library.workflows.iter().filter(|workflow|workflow.id=="cofactr-project" && workflow.name=="Cofactr project").count(),1);
+            assert_eq!(library.versions.iter().filter(|version|version.id=="cofactr-project-initial").count(),1);
+        }
+    }
     #[test]
     fn transcript_checks_require_the_initial_reset_frame() {
         let messages=transcript_reset(json!({"reset":[{"id":"message-a","role":"assistant","parts":[],"createdAt":0,"deviceId":"device-a"}]})).unwrap();
