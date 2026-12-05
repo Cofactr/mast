@@ -202,7 +202,7 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
                 None
             }
         });
-        let references: Vec<Reference> = registry
+        let mut references: Vec<Reference> = registry
             .rows
             .iter()
             .filter(|reference| {
@@ -220,6 +220,14 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
                 }
             })
             .collect();
+        references.sort_by(|a, b| {
+            (&a.provider, &a.reference_type, &a.external_id, &a.url).cmp(&(
+                &b.provider,
+                &b.reference_type,
+                &b.external_id,
+                &b.url,
+            ))
+        });
         let linear_count = references
             .iter()
             .filter(|reference| {

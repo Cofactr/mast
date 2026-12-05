@@ -27,30 +27,53 @@ pub struct RegistryRow {
 static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 struct TemporaryDirectory(PathBuf);
 impl Drop for TemporaryDirectory {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Copy an explicitly selected Mast profile with SQLite's online backup, then read the copy.
 pub fn read_mast_registry(profile: &Path) -> Result<Registry> {
     use std::os::unix::fs::DirBuilderExt;
     let sequence = TEMPORARY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!("mast-import-{}-{sequence}", std::process::id()));
+    let directory =
+        std::env::temp_dir().join(format!("mast-import-{}-{sequence}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
     let temporary = TemporaryDirectory(directory);
     let source = std::fs::canonicalize(profile.join("docs.sqlite3"))?;
+    if profile.join("docs.sqlite3-wal").exists() && !profile.join("docs.sqlite3-shm").exists() {
+        return Err(Error::Invalid("Mast's database has a write-ahead log without shared memory; the backup cannot be made read-only".into()));
+    }
     let mut uri = String::from("file:");
     for byte in source.to_string_lossy().bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) { uri.push(char::from(byte)); }
-        else { uri.push_str(&format!("%{byte:02X}")); }
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
     }
     uri.push_str("?mode=ro");
     let backup = temporary.0.join("docs.sqlite3");
-    let destination = backup.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
-    let result = std::process::Command::new("sqlite3").args(["-readonly", "-batch", &uri, &format!(".backup \"{destination}\"")]).output()?;
-    if !result.status.success() { return Err(Error::Invalid("could not back up Mast's database".into())); }
+    let destination = backup
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let result = std::process::Command::new("sqlite3")
+        .args([
+            "-readonly",
+            "-batch",
+            &uri,
+            &format!(".backup \"{destination}\""),
+        ])
+        .output()?;
+    if !result.status.success() {
+        return Err(Error::Invalid("could not back up Mast's database".into()));
+    }
     if let Some(root) = profile.parent().and_then(Path::parent) {
         let registry = root.join("local-profile.json");
-        if registry.is_file() { std::fs::copy(registry, temporary.0.join("local-profile.json"))?; }
+        if registry.is_file() {
+            std::fs::copy(registry, temporary.0.join("local-profile.json"))?;
+        }
     }
     read_registry(&backup)
 }
@@ -137,19 +160,75 @@ mod tests {
 
     #[test]
     fn online_backup_reads_source_without_modifying_it() {
+        use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("docs.sqlite3");
         {
             let db = Connection::open(&path).unwrap();
-            db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)").unwrap();
-            db.execute("INSERT INTO snapshots VALUES ('registry1', ?1)", [br#"{"v":1,"rows":[]}"#.as_slice()]).unwrap();
+            db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)")
+                .unwrap();
+            db.execute(
+                "INSERT INTO snapshots VALUES ('registry1', ?1)",
+                [br#"{"v":1,"rows":[]}"#.as_slice()],
+            )
+            .unwrap();
         }
         let before = std::fs::read(&path).unwrap();
-        let entries = || std::fs::read_dir(directory.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
+        let entries = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
         let names = entries();
-        assert!(read_mast_registry(directory.path()).unwrap().rows.is_empty());
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        assert!(
+            read_mast_registry(directory.path())
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(before, std::fs::read(path).unwrap());
         assert_eq!(names, entries());
+    }
+
+    #[test]
+    fn online_backup_includes_uncheckpointed_wal_without_creating_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let db = Connection::open(directory.path().join("docs.sqlite3")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)").unwrap();
+        db.execute(
+            "INSERT INTO snapshots VALUES ('registry1', ?1)",
+            [br#"{"v":1,"rows":[]}"#.as_slice()],
+        )
+        .unwrap();
+        let entries = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let names = entries();
+        assert!(
+            read_mast_registry(directory.path())
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        assert_eq!(names, entries());
+    }
+
+    #[test]
+    fn refuses_to_create_shared_memory_beside_the_source() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("docs.sqlite3"), b"placeholder").unwrap();
+        std::fs::write(directory.path().join("docs.sqlite3-wal"), b"placeholder").unwrap();
+        assert!(matches!(
+            read_mast_registry(directory.path()),
+            Err(Error::Invalid(_))
+        ));
+        assert!(!directory.path().join("docs.sqlite3-shm").exists());
     }
 
     #[test]
