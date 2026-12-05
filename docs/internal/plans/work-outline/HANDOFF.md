@@ -1227,6 +1227,68 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## In flight (snapshot 2026-12-05 ~12:10; coordinator 03e14a82 handing off)
+
+- **Installed:**
+  - Mast.app: release 124 (unchanged since 12-04).
+  - Mast Next: `~/Applications/Mast Next.app` from mast-next-v1 0633afaa4, official suite 55/55. The previous build is
+    `.old`; bundles are in `~/zeron-dev-app-backups/mast-next-*.app`.
+  - Michael is using Mast Next now. He has imported and can create projects and workflows. No `launchctl` override.
+- **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
+  (crates/next-runtime), and the workflow runner is crates/next-runner. The UI is the prototype screens on the real
+  domain. The plan is rev 18/19 (mast-artifact:35d836f8), and the sheet (mast-artifact:f12640a8) has open rows for
+  Michael: T8 GitHub review posting, T9 engine as its own process, the import scope (per-project preview import was built;
+  confirm), and the repo home. Workers can't read artifacts from child items; the exported cards are in
+  `/tmp/mast-next-plan/` (may be gone; regenerate from `~/.zeron/profiles/local/artifacts/<id>/` read-only).
+- **Branches:**
+  - `mast-next-v1` (b3fc4e828, pushed) holds everything; it is **not merged into work-outline-implementation**.
+  - It changes engine and proto crates that Mast.app shares: `EngineOptions` (external import, worktrees_root,
+    auto_branch_rename) and `WorktreeSpec.branch`. All defaults are unchanged, but merging needs a full Mast release
+    (run_release_tests plus the soak), done with Michael, not overnight.
+  - b3fc4e828 (T1b: walkthrough Setup and Library skip store reads) is newer than the installed build.
+- **Testing:**
+  - Official gate: `cd apps/mast-next && npx playwright test --config playwright.next.config.ts`. It uses the stable fixture
+    binary at `target/fixture-bridge/` (rebuild it from HEAD before gating new backend routes), the T6 real-shaped fixture
+    plus the Cofactr scenario, and bridge 5185, runtime 27656, Vite 5180.
+  - Private worker ports: search 5186/27658/5182, import 5187/27659/5184, runner 5188/27660, T1b 5189/27661/5194,
+    bridge 5191/27657, workflows 5195/27662/5196.
+  - Codex needs an approval for each headless Playwright run (Chromium sandbox); approve after checking the ports.
+  - The walkthrough config (`npm run test:walkthrough`) is stand-in only and never the gate.
+- **Build and install Mast Next:**
+  1. Use the detached worktree `.worktrees/zeron/mast-next-build`: `git checkout --detach <tested sha>`, then
+     `CARGO_INCREMENTAL=0 scripts/build-mast-next.sh`.
+  2. Copy the bundle to `~/Applications` (old one to `.old`) and to `~/zeron-dev-app-backups/`.
+  3. Only install a sha the official suite passed.
+- **Lessons (Michael, 12-05):**
+  - The Tauri shell's launch path was never exercised (no-GUI rule) and crashed at 10:41 on a busy port. Shell setup now
+    can't panic. Still, test real-launch paths by calling the shell's startup code headlessly, as `open_default` tests do.
+  - The app crash report is the only signal from the real app; read it.
+- **Active workers** (Codex terra unless noted; all idle or finishing):
+  - bridge and fixtures 16e05ece: owns src-tauri, next-runtime, playwright configs and the fixture binary
+  - T1b 7a5f68cf: owns next-core, crates/workflow, src/api/generated, wf/ and the create flows
+  - runner f5f138f8: owns next-runner, attachments, transcripts
+  - UI, Sonnet 6f190e42: owns src/ apart from the above
+  - planner, Sonnet a818f204
+  - Archived: import, search, workflows, T6, the gap audit and the review worker.
+- **Open asks for Michael:**
+  - keep or drop Follow on the map zoom bar (the UI worker made it real; leave it until he answers)
+  - the sheet rows above
+  - older items: audit fixes 2–5, pinned tabs A, the iOS research, the symbol-search shortcut
+- **Not built in Mast Next:**
+  - posting reviews to GitHub (needs real caller auth; see the Security bug on the unauthenticated local RPC)
+  - artifacts (plans and decision sheets)
+  - Linear
+  - activity history, and usage and release views
+  - files and terminal, settings and accounts
+  - queue edits with images
+  - tests/CI as review evidence
+  - a live Claude/Codex run: unverified by agents, so Michael's first Start is the first real run
+- **Housekeeping:**
+  - `.worktrees/zeron/mast-next-v1/apps/mast-next/src-tauri/target/` is a stray 4.3 GB build dir, untracked; safe to delete
+    when no worker is building.
+  - Disk is ~287 GiB free.
+  - The iOS companion bridge (node, port 27655, ios-companion worktree) is Michael's long-running tool; don't stop it.
+
 ## Overnight 2026-12-05 (coordinator 03e14a82)
 
 - **Installed 12:00: Mast Next from 0633afaa4** (official suite 55/55). It adds:
