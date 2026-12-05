@@ -1537,3 +1537,23 @@ fn project_execution_root_is_validated_canonicalized_and_replayable() {
         project.canonicalize().unwrap().to_str()
     );
 }
+
+#[test]
+fn project_creation_is_atomic_and_accepts_an_optional_workflow() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let folder = root.path().join("project");
+    std::fs::create_dir(&folder).unwrap();
+    let mut store = setup(&data);
+    let path = folder.to_str().unwrap();
+    assert!(store.create_project_record("bad", "Bad", path, Some("missing"), "bad").is_err());
+    assert!(store.project_snapshot("bad").is_err());
+    store.create_project_record("unattached", "New", path, None, "create-new").unwrap();
+    store.create_project_record("unattached", "New", path, None, "create-new").unwrap();
+    assert!(store.project_workflow("unattached").unwrap().is_none());
+    assert_eq!(store.project_snapshot("unattached").unwrap().project.execution_root.as_deref(), folder.canonicalize().unwrap().to_str());
+    store.create_project_record("attached", "Attached", path, Some("v1"), "create-attached").unwrap();
+    assert_eq!(store.project_workflow("attached").unwrap().unwrap().effective_version_id, "v1");
+    assert!(store.create_project_record("invalid", "Invalid", data.to_str().unwrap(), None, "invalid").is_err());
+    assert!(store.project_snapshot("invalid").is_err());
+}

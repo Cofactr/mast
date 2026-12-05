@@ -128,6 +128,40 @@ pub fn data_dir() -> Result<PathBuf> {
         .map(|h| PathBuf::from(h).join(".mast-next"))
         .ok_or_else(|| Error::Invalid("HOME is not set; set MAST_NEXT_DATA_DIR".into()))
 }
+fn validate_project_folder(path: &str, directory: &Path) -> Result<String> {
+    let requested = Path::new(path);
+    if !requested.is_absolute() {
+        return Err(Error::Invalid(
+            "Project folder must be an absolute path.".into(),
+        ));
+    }
+    let canonical = std::fs::canonicalize(requested)
+        .map_err(|_| Error::Invalid("Project folder must be an existing directory.".into()))?;
+    if !canonical.is_dir() {
+        return Err(Error::Invalid(
+            "Project folder must be an existing directory.".into(),
+        ));
+    }
+    let home = std::env::var_os("HOME").ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
+    let protected = [
+        PathBuf::from(home).join(".zeron"),
+        data_dir()?,
+        directory.to_path_buf(),
+    ];
+    if protected
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| canonical.starts_with(root))
+    {
+        return Err(Error::Invalid(
+            "Project folder cannot be inside Mast's data folders.".into(),
+        ));
+    }
+    let canonical = canonical
+        .to_str()
+        .ok_or_else(|| Error::Invalid("Project folder path must be valid UTF-8.".into()))?;
+    Ok(canonical.to_owned())
+}
 impl Store {
     pub fn open_default() -> Result<Self> {
         Self::open(data_dir()?)
@@ -428,44 +462,12 @@ impl Store {
         let directory = self.directory.clone();
         let payload = ("set_project_execution_root", project_id, path);
         self.change(operation_id, &payload, |state| {
-            let requested = Path::new(path);
-            if !requested.is_absolute() {
-                return Err(Error::Invalid(
-                    "Project folder must be an absolute path.".into(),
-                ));
-            }
-            let canonical = std::fs::canonicalize(requested).map_err(|_| {
-                Error::Invalid("Project folder must be an existing directory.".into())
-            })?;
-            if !canonical.is_dir() {
-                return Err(Error::Invalid(
-                    "Project folder must be an existing directory.".into(),
-                ));
-            }
-            let home = std::env::var_os("HOME")
-                .ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
-            let protected = [
-                PathBuf::from(home).join(".zeron"),
-                data_dir()?,
-                directory.clone(),
-            ];
-            if protected
-                .iter()
-                .filter_map(|root| std::fs::canonicalize(root).ok())
-                .any(|root| canonical.starts_with(root))
-            {
-                return Err(Error::Invalid(
-                    "Project folder cannot be inside Mast's data folders.".into(),
-                ));
-            }
-            let canonical = canonical
-                .to_str()
-                .ok_or_else(|| Error::Invalid("Project folder path must be valid UTF-8.".into()))?;
+            let canonical = validate_project_folder(path, &directory)?;
             let project = state
                 .projects
                 .get_mut(project_id)
                 .ok_or_else(|| Error::Invalid("project not found".into()))?;
-            project.execution_root = Some(canonical.into());
+            project.execution_root = Some(canonical);
             Ok(project_id.into())
         })
     }
@@ -503,6 +505,68 @@ impl Store {
         let (tx, rx) = mpsc::channel();
         hub.run_subscribers.push(tx);
         Ok(rx)
+    }
+    /// Create a project atomically with its folder and optional shared workflow.
+    pub fn create_project_record(
+        &mut self,
+        id: &str,
+        name: &str,
+        path: &str,
+        version_id: Option<&str>,
+        operation_id: &str,
+    ) -> Result<()> {
+        let directory = self.directory.clone();
+        let payload = ("create_project_record", id, name, path, version_id);
+        self.change(operation_id, &payload, |state| {
+            if id.is_empty() || name.trim().is_empty() || state.projects.contains_key(id) {
+                return Err(Error::Invalid(
+                    "Project name and a unique id are required.".into(),
+                ));
+            }
+            let root = validate_project_folder(path, &directory)?;
+            let workflow_id = match version_id {
+                Some(version_id) => {
+                    let version = state
+                        .versions
+                        .get(version_id)
+                        .filter(|v| {
+                            !state.internal_versions.contains(&v.id)
+                                && !state.import_placeholders.contains(&v.workflow_id)
+                        })
+                        .ok_or_else(|| Error::Invalid("Workflow version not found.".into()))?;
+                    if !state.workflows.contains_key(&version.workflow_id) {
+                        return Err(Error::Invalid("Workflow not found.".into()));
+                    }
+                    version.workflow_id.clone()
+                }
+                None => String::new(),
+            };
+            let project = Project {
+                id: id.into(),
+                name: name.trim().into(),
+                workflow_id,
+                execution_root: Some(root),
+                preset: None,
+                source_workflow: None,
+                ticket_prefix: None,
+                state: None,
+                space_id: None,
+            };
+            state.projects.insert(id.into(), project);
+            if let Some(version_id) = version_id {
+                state.workflow_selections.insert(
+                    id.into(),
+                    WorkflowSelection {
+                        version_id: version_id.into(),
+                        overrides: vec![],
+                        effective_version_id: version_id.into(),
+                    },
+                );
+            } else {
+                state.unattached_projects.insert(id.into());
+            }
+            Ok(id.into())
+        })
     }
     pub fn create_project(
         &mut self,
