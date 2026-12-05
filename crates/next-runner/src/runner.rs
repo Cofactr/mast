@@ -11,7 +11,7 @@ use mast_proto::{AgentEvent, ChatConfig, DoneStatus, HarnessId, RunRequest, Sand
 use mast_workflow::{Definition, Node};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -452,10 +452,184 @@ fn update_ticket(snapshot: &RunnerSnapshot, transition: &mut RunnerTransition) {
 
 /// A runner owns no authoritative progress: all claims, deadlines and routes
 /// are persisted before dispatch, so another instance can resume them.
+#[derive(Default)]
+struct RuntimeWatches {
+    key: Option<(String, String, bool, bool, bool)>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for RuntimeWatches {
+    fn drop(&mut self) {
+        for task in self.tasks.drain(..) {
+            task.abort();
+        }
+    }
+}
+
+fn current_execution(snapshot: &RunnerSnapshot) -> Option<&NodeExecution> {
+    let node_id = snapshot.run.current_node.as_ref()?;
+    snapshot
+        .executions
+        .iter()
+        .filter(|execution| {
+            &execution.node_id == node_id && execution.state != NodeState::Completed
+        })
+        .max_by_key(|execution| execution.visit)
+}
+
+fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
+    let execution = current_execution(snapshot)?;
+    let node = snapshot
+        .definition
+        .definition
+        .nodes
+        .get(&execution.node_id)?;
+    if execution.state == NodeState::Waiting && execution.chat.is_some() {
+        let acceptance = acceptance_ask(snapshot, execution, node, true).id;
+        if snapshot.asks.iter().any(|ask| ask.id == acceptance) {
+            return None;
+        }
+    }
+    if execution.state == NodeState::Running
+        || (execution.state == NodeState::Waiting
+            && node.timeout.is_some()
+            && matches!(node.kind.as_str(), "gate" | "review" | "ask"))
+    {
+        execution.deadline_ms
+    } else {
+        None
+    }
+}
+
+impl RuntimeWatches {
+    fn update(
+        &mut self,
+        snapshot: &RunnerSnapshot,
+        runtime: Arc<dyn Runtime>,
+        sender: tokio::sync::mpsc::Sender<()>,
+    ) {
+        let spec = current_execution(snapshot).and_then(|execution| {
+            if execution.state != NodeState::Running {
+                return None;
+            }
+            let node = snapshot
+                .definition
+                .definition
+                .nodes
+                .get(&execution.node_id)?;
+            if node.kind != "agent" && node.kind != "review" {
+                return None;
+            }
+            let chat = execution.chat.as_ref()?.chat_id.clone();
+            let command = execution.command_id.clone()?;
+            let checkout = execution
+                .command_id
+                .as_ref()
+                .is_some_and(|id| id.starts_with("checkout-"))
+                && snapshot.run.checkout.is_none();
+            Some((
+                execution.id.clone(),
+                chat,
+                command,
+                execution.deadline_ms.is_some(),
+                checkout,
+                node.kind == "review",
+            ))
+        });
+        let key = spec
+            .as_ref()
+            .map(|(execution, chat, command, acceptance, checkout, review)| {
+                (
+                    format!("{execution}:{chat}"),
+                    command.clone(),
+                    *acceptance,
+                    *checkout,
+                    *review,
+                )
+            });
+        if self.key == key {
+            return;
+        }
+        for task in self.tasks.drain(..) {
+            task.abort();
+        }
+        self.key = key;
+        let Some((_, chat, command, acceptance, checkout, review)) = spec else {
+            return;
+        };
+        let chat_id = ChatId(chat.clone());
+        {
+            let runtime = runtime.clone();
+            let sender = sender.clone();
+            let id = chat_id.clone();
+            self.tasks.push(tokio::spawn(async move {
+                if let Ok(mut events) = runtime.watch_events(&id, 0).await {
+                    while let Some(event) = events.recv().await {
+                        if match event {
+                            Ok(event) => matches!(event.event, AgentEvent::Done { .. }),
+                            Err(_) => true,
+                        } {
+                            let _ = sender.try_send(());
+                            break;
+                        }
+                    }
+                }
+            }));
+        }
+        if acceptance {
+            let runtime = runtime.clone();
+            let sender = sender.clone();
+            let id = chat_id.clone();
+            self.tasks.push(tokio::spawn(async move {
+                if let Ok(mut changes) = runtime.watch_command_status(&id, &command).await {
+                    while let Some(status) = changes.recv().await {
+                        if !matches!(status, Ok(CommandStatus::Pending)) {
+                            let _ = sender.try_send(());
+                            break;
+                        }
+                    }
+                }
+            }));
+        }
+        if checkout {
+            let runtime = runtime.clone();
+            let sender = sender.clone();
+            let cwd = snapshot.run.cwd.clone();
+            self.tasks.push(tokio::spawn(async move {
+                if let Ok(mut changes) = runtime.watch_chats().await {
+                    while let Some(chats) = changes.recv().await {
+                        if chats.iter().any(|row| {
+                            row.id == chat
+                                && row
+                                    .cwd
+                                    .as_ref()
+                                    .is_some_and(|path| Some(path) != cwd.as_ref())
+                                && row.branch.is_some()
+                        }) {
+                            let _ = sender.try_send(());
+                            break;
+                        }
+                    }
+                }
+            }));
+        }
+        if review {
+            self.tasks.push(tokio::spawn(async move {
+                if let Ok(mut changes) = runtime.watch_transcript(&chat_id).await {
+                    while changes.recv().await.is_some() {
+                        let _ = sender.try_send(());
+                    }
+                }
+            }));
+        }
+    }
+}
+
 pub struct Runner {
     store: Arc<dyn RunnerStore>,
     runtime: Arc<dyn Runtime>,
-    active: Mutex<HashSet<String>>,
+    active: Mutex<HashMap<String, tokio::sync::mpsc::Sender<()>>>,
+    notifications: tokio::sync::Mutex<bool>,
     reported_branch_changes: Mutex<HashSet<String>>,
 }
 
@@ -464,7 +638,8 @@ impl Runner {
         Arc::new(Self {
             store,
             runtime,
-            active: Mutex::new(HashSet::new()),
+            active: Mutex::new(HashMap::new()),
+            notifications: tokio::sync::Mutex::new(false),
             reported_branch_changes: Mutex::new(HashSet::new()),
         })
     }
@@ -474,6 +649,7 @@ impl Runner {
         operation_id: &str,
         run: Run,
     ) -> Result<(), RunnerError> {
+        self.ensure_notifications().await?;
         if operation_id.is_empty() {
             return Err(RunnerError::Workflow("operation id is empty".into()));
         }
@@ -593,6 +769,7 @@ impl Runner {
     }
 
     pub async fn resume_all(self: &Arc<Self>) -> Result<(), RunnerError> {
+        self.ensure_notifications().await?;
         for run in self
             .store
             .resumable_runs()
@@ -601,6 +778,67 @@ impl Runner {
         {
             self.schedule(run.id);
         }
+        Ok(())
+    }
+
+    async fn ensure_notifications(self: &Arc<Self>) -> Result<(), RunnerError> {
+        let mut started = self.notifications.lock().await;
+        if *started {
+            return Ok(());
+        }
+        // Subscribe before scanning so a concurrent commit remains queued.
+        let mut changes = self
+            .store
+            .subscribe_runs()
+            .await
+            .map_err(RunnerError::Store)?;
+        for run in self
+            .store
+            .resumable_runs()
+            .await
+            .map_err(RunnerError::Store)?
+        {
+            self.schedule(run.id);
+        }
+        let runner = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut subscribed = true;
+            let mut sweep = tokio::time::interval_at(
+                tokio::time::Instant::now() + Duration::from_secs(30),
+                Duration::from_secs(30),
+            );
+            loop {
+                tokio::select! {
+                    change = changes.recv(), if subscribed => {
+                        let Some(change) = change else { subscribed = false; continue };
+                        let Some(runner) = runner.upgrade() else { break };
+                        let missing = {
+                            let active = runner.active.lock().unwrap_or_else(|e| e.into_inner());
+                            change.run_ids.into_iter().filter(|id| {
+                                if let Some(sender) = active.get(id) {
+                                    let _ = sender.try_send(());
+                                    false
+                                } else { true }
+                            }).collect::<Vec<_>>()
+                        };
+                        for id in missing {
+                            if let Ok(snapshot) = runner.store.snapshot(&id).await {
+                                if matches!(snapshot.run.state, RunState::Queued | RunState::Running | RunState::Waiting) {
+                                    runner.schedule(id);
+                                }
+                            }
+                        }
+                    },
+                    _ = sweep.tick() => {
+                        let Some(runner) = runner.upgrade() else { break };
+                        if let Ok(runs) = runner.store.resumable_runs().await {
+                            for run in runs { runner.schedule(run.id); }
+                        }
+                    }
+                }
+            }
+        });
+        *started = true;
         Ok(())
     }
 
@@ -625,16 +863,17 @@ impl Runner {
     }
 
     fn schedule(self: &Arc<Self>, id: String) {
-        if !self
-            .active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id.clone())
+        let (sender, mut wake) = tokio::sync::mpsc::channel(1);
         {
-            return;
+            let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+            if active.contains_key(&id) {
+                return;
+            }
+            active.insert(id.clone(), sender.clone());
         }
         let runner = self.clone();
         tokio::spawn(async move {
+            let mut watches = RuntimeWatches::default();
             loop {
                 match runner.advance(&id).await {
                     Ok(Advance::Finished) => break,
@@ -652,7 +891,32 @@ impl Runner {
                         break;
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(150)).await;
+                let snapshot = match runner.store.snapshot(&id).await {
+                    Ok(snapshot) => snapshot,
+                    Err(_) => break,
+                };
+                if matches!(
+                    snapshot.run.state,
+                    RunState::Done | RunState::Completed | RunState::Failed | RunState::Stopped
+                ) {
+                    break;
+                }
+                watches.update(&snapshot, runner.runtime.clone(), sender.clone());
+                let deadline = next_deadline(&snapshot);
+                let wait = deadline
+                    .map(|deadline| {
+                        Duration::from_millis(
+                            deadline
+                                .saturating_sub(chrono::Utc::now().timestamp_millis())
+                                .max(0) as u64,
+                        )
+                    })
+                    .unwrap_or(Duration::from_secs(30))
+                    .min(Duration::from_secs(30));
+                tokio::select! {
+                    _ = wake.recv() => {},
+                    _ = tokio::time::sleep(wait) => {},
+                }
             }
             runner
                 .active
@@ -1630,6 +1894,198 @@ mod tests {
     use std::collections::{HashMap, HashSet};
     use tokio::sync::mpsc;
 
+    struct MeteredStore {
+        inner: Arc<CoreStore>,
+        snapshots: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait]
+    impl RunnerStore for MeteredStore {
+        async fn project_snapshot(
+            &self,
+            id: &str,
+        ) -> Result<mast_next_core::ProjectSnapshot, String> {
+            self.inner.project_snapshot(id).await
+        }
+        async fn snapshot(&self, id: &str) -> Result<RunnerSnapshot, String> {
+            self.snapshots
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.snapshot(id).await
+        }
+        async fn subscribe_runs(
+            &self,
+        ) -> Result<mpsc::Receiver<mast_next_core::RunChange>, String> {
+            self.inner.subscribe_runs().await
+        }
+        async fn resumable_runs(&self) -> Result<Vec<Run>, String> {
+            self.inner.resumable_runs().await
+        }
+        async fn start_run(&self, op: &str, run: Run) -> Result<(), String> {
+            self.inner.start_run(op, run).await
+        }
+        async fn transition(
+            &self,
+            op: &str,
+            generation: u64,
+            transition: RunnerTransition,
+        ) -> Result<TransitionResult, String> {
+            self.inner.transition(op, generation, transition).await
+        }
+        async fn expire_ask(
+            &self,
+            op: &str,
+            id: &str,
+            generation: u64,
+            transition: RunnerTransition,
+        ) -> Result<TransitionResult, String> {
+            self.inner.expire_ask(op, id, generation, transition).await
+        }
+    }
+
+    #[cfg(unix)]
+    fn process_cpu_time() -> Duration {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        assert_eq!(
+            unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) },
+            0
+        );
+        let usage = unsafe { usage.assume_init() };
+        let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
+        Duration::from_micros(micros(usage.ru_utime) + micros(usage.ru_stime))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn five_waiting_fixture_runs_do_not_poll_and_wake_on_answer() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        initialize_repository(directory.path());
+        let mut core = Store::open(directory.path()).unwrap();
+        let definition = mast_workflow::parse_definition(include_str!(
+            "../../workflow/tests/fixtures/cofactr-project.json"
+        ))
+        .unwrap();
+        let project: Project = serde_json::from_value(
+            serde_json::json!({"id":"project","name":"Fixture","workflowId":"workflow"}),
+        )
+        .unwrap();
+        core.create_project(
+            "project",
+            project,
+            Workflow {
+                id: "workflow".into(),
+                name: "Cofactr".into(),
+            },
+            WorkflowVersion {
+                id: "version".into(),
+                workflow_id: "workflow".into(),
+                definition,
+                layout: None,
+            },
+        )
+        .unwrap();
+        for index in 0..4 {
+            let ticket = serde_json::from_value(serde_json::json!({"id":format!("ticket-{index}"),"projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            core.add_ticket(&format!("ticket-{index}"), ticket, vec![])
+                .unwrap();
+        }
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"root","projectId":"project","workflowVersionId":"version","title":"Fixture run","state":"running","currentNode":"tickets","cwd":directory.path()})).unwrap();
+        core.start_run("start", run).unwrap();
+        let core = Arc::new(CoreStore::new(core));
+        let meter = Arc::new(MeteredStore {
+            inner: core.clone(),
+            snapshots: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let runner = Runner::new(meter.clone(), Arc::new(FakeRuntime::default()));
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let project = core.0.lock().unwrap().project_snapshot("project").unwrap();
+                if project.runs.len() == 5
+                    && project
+                        .runs
+                        .iter()
+                        .all(|run| run.state == RunState::Waiting)
+                    && project
+                        .asks
+                        .iter()
+                        .filter(|ask| ask.resolution.is_none())
+                        .count()
+                        == 4
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = meter.snapshots.load(Ordering::SeqCst);
+        let cpu = process_cpu_time();
+        let wall = std::time::Instant::now();
+        let seconds = std::env::var("MAST_NEXT_IDLE_MEASURE_SECONDS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| (1..=120).contains(value))
+            .unwrap_or(2);
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+        let cpu = process_cpu_time().saturating_sub(cpu);
+        let elapsed = wall.elapsed();
+        let after = meter.snapshots.load(Ordering::SeqCst);
+        println!(
+            "Cofactr fixture (one fan-out, four gated tickets): cpu={cpu:?}, wall={elapsed:?}, cpu_percent={:.3}, snapshots={}",
+            100.0 * cpu.as_secs_f64() / elapsed.as_secs_f64(),
+            after - before
+        );
+        if seconds < 30 {
+            assert_eq!(after, before, "waiting runs must not poll the store");
+        } else {
+            assert!(
+                after - before <= 10 * (seconds / 30 + 1) as usize,
+                "only the slow safety sweep may read waiting runs"
+            );
+        }
+        let ask = core
+            .0
+            .lock()
+            .unwrap()
+            .project_snapshot("project")
+            .unwrap()
+            .asks[0]
+            .clone();
+        let choice = ask.options[0].clone();
+        core.0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "answer",
+                &ask.id,
+                AskResolution {
+                    key: choice.key,
+                    label: choice.label,
+                    by: "test".into(),
+                },
+            )
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let run = core
+                    .0
+                    .lock()
+                    .unwrap()
+                    .runner_snapshot(ask.run_id.as_deref().unwrap())
+                    .unwrap()
+                    .run;
+                if run.current_node.as_deref() != Some("ask-pr") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("answer should wake the runner");
+    }
+
     #[derive(Default)]
     struct FakeRuntime {
         commands: Mutex<HashSet<String>>,
@@ -1642,6 +2098,9 @@ mod tests {
         requests: Mutex<HashMap<String, serde_json::Value>>,
         retries: std::sync::atomic::AtomicUsize,
         command_status_override: std::sync::atomic::AtomicU8,
+        status_watchers: Mutex<Vec<mpsc::Sender<Result<CommandStatus, RuntimeError>>>>,
+        defer_done: std::sync::atomic::AtomicBool,
+        deferred_events: Mutex<HashMap<String, RuntimeEvent>>,
         lost_send_reply: std::sync::atomic::AtomicBool,
         invalid_result: std::sync::atomic::AtomicBool,
         review_result: Mutex<Option<String>>,
@@ -1797,15 +2256,22 @@ mod tests {
                         session_id: None,
                     },
                 };
-                self.events
-                    .lock()
-                    .unwrap()
-                    .entry(id.0.clone())
-                    .or_default()
-                    .push(event.clone());
-                if let Some(watchers) = self.watchers.lock().unwrap().get(&id.0) {
-                    for watcher in watchers {
-                        let _ = watcher.try_send(Ok(event.clone()));
+                if self.defer_done.load(std::sync::atomic::Ordering::SeqCst) {
+                    self.deferred_events
+                        .lock()
+                        .unwrap()
+                        .insert(id.0.clone(), event);
+                } else {
+                    self.events
+                        .lock()
+                        .unwrap()
+                        .entry(id.0.clone())
+                        .or_default()
+                        .push(event.clone());
+                    if let Some(watchers) = self.watchers.lock().unwrap().get(&id.0) {
+                        for watcher in watchers {
+                            let _ = watcher.try_send(Ok(event.clone()));
+                        }
                     }
                 }
             }
@@ -1840,6 +2306,7 @@ mod tests {
         ) -> Result<mpsc::Receiver<Result<CommandStatus, RuntimeError>>, RuntimeError> {
             let (tx, rx) = mpsc::channel(1);
             let _ = tx.send(self.command_status(id, command).await).await;
+            self.status_watchers.lock().unwrap().push(tx);
             Ok(rx)
         }
         async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError> {
@@ -2222,16 +2689,25 @@ mod tests {
             Some(default)
         );
         let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        let execution = store
+            .snapshot("with-default")
+            .await
+            .unwrap()
+            .executions
+            .into_iter()
+            .find(|execution| execution.node_id == "agent")
+            .unwrap();
+        let chat_id = execution.chat.unwrap().chat_id;
         let chat = project
             .chats
             .iter()
-            .find(|chat| chat.name == "Agent")
+            .find(|chat| chat.id == chat_id)
             .unwrap();
         assert_eq!(chat.harness.as_deref(), Some("mock"));
         assert_eq!(chat.model.as_deref(), Some("dialog-model"));
         assert_eq!(chat.reasoning.as_deref(), Some("high"));
         let configs = runtime.configs.lock().unwrap();
-        let config = configs.values().next().unwrap();
+        let config = configs.get(&chat_id).unwrap();
         assert_eq!(config.harness, HarnessId::Mock);
         assert_eq!(config.model.as_deref(), Some("dialog-model"));
     }
@@ -2300,6 +2776,167 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn scheduled_run_wakes_on_delayed_done_without_duplicate_command() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .defer_done
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.resume_all().await.unwrap();
+        let (chat_id, event) = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let found = runtime
+                    .deferred_events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .next()
+                    .map(|(id, event)| (id.clone(), event.clone()));
+                if let Some(found) = found {
+                    break found;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if runtime
+                    .watchers
+                    .lock()
+                    .unwrap()
+                    .get(&chat_id)
+                    .is_some_and(|watchers| watchers.iter().any(|watcher| !watcher.is_closed()))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        runtime
+            .events
+            .lock()
+            .unwrap()
+            .entry(chat_id.clone())
+            .or_default()
+            .push(event.clone());
+        if let Some(watchers) = runtime.watchers.lock().unwrap().get(&chat_id) {
+            for watcher in watchers {
+                let _ = watcher.try_send(Ok(event.clone()));
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .run
+                    .current_node
+                    .as_deref()
+                    == Some("gate")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Done should wake the runner");
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn scheduled_run_wakes_when_command_is_accepted() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime
+            .command_status_override
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if runtime
+                    .status_watchers
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|watcher| watcher.capacity() > 0)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref(),
+            Some("agent")
+        );
+        runtime
+            .command_status_override
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        for watcher in runtime.status_watchers.lock().unwrap().iter() {
+            let _ = watcher.try_send(Ok(CommandStatus::Accepted));
+        }
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .run
+                    .current_node
+                    .as_deref()
+                    == Some("gate")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("accepted command should wake the runner");
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn scheduled_gate_timeout_wakes_without_store_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"timeout","title":"Timeout","trigger":{"kind":"manual"},"start":"gate","nodes":{"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved","expired"],"timeout":{"after":"50ms","outcome":"expired"}},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"gate","on":"approved","to":"done"},{"from":"gate","on":"expired","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                if store.snapshot("run").await.unwrap().run.state == RunState::Completed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("deadline should wake the runner");
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.asks[0].resolution.as_ref().unwrap().key, "expired");
     }
 
     #[tokio::test]
@@ -2422,6 +3059,22 @@ mod tests {
             .unwrap();
         assert_eq!(ask.title, "The engine didn't accept the command");
         assert!(ask.detail.contains("pending"));
+        let mut review_wait = snapshot.clone();
+        let review = review_wait
+            .definition
+            .definition
+            .nodes
+            .get_mut("agent")
+            .unwrap();
+        review.kind = "review".into();
+        review.timeout = Some(
+            serde_json::from_value(serde_json::json!({"after":"1ms","outcome":"expired"})).unwrap(),
+        );
+        assert_eq!(
+            next_deadline(&review_wait),
+            None,
+            "an acceptance Ask must not repeatedly fire a review timeout"
+        );
         let answer = AskResolution {
             key: "retry".into(),
             label: "Retry".into(),
