@@ -1227,6 +1227,29 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## Overnight 2026-12-05 (coordinator 03e14a82)
+
+- **Michael's ask (02:05):** "get as much as u can get done and ensure there is a working fully functional build by
+  morning 10 am". The Mac is caffeinated until 10:00 (`caffeinate -dimsu`, pid 72443).
+- **Done by 10:00:** a Mast Next app built from a clean worktree of mast-next-v1, with import, search, transcripts, items,
+  attachments, queue, the runner and StartRun config merged in, the full `playwright.next.config.ts` suite green, and the
+  app installed to `~/Applications/Mast Next.app` (previous copy kept as `.old`). Build with `scripts/build-mast-next.sh`
+  in `.worktrees/zeron/mast-next-build` (detached worktree; clone release cache and node_modules from mast-next-v1).
+  Don't do a Mast.app release overnight; the engine changes on mast-next-v1 wait for a normal release with Michael.
+- **Workers:**
+  - bridge 16e05ece: fixture seed stall
+  - import fdc38430: merge mast-next-v1 into `next-import`
+  - search 186b5e6a: merge mast-next-v1 into `next-search`, then the coordinator merges it
+  - UI 6f190e42: transcript, retry, interrupted, pickers and queue specs
+  - T1b 7a5f68cf: item spec
+  - runner f5f138f8: attachments spec
+  - workflow editing f33284c7: branch `next-workflows`
+- **Fixture ports:** UI 5185/27656; search 5186/27658 (Vite 5182); import 5187/27659 (Vite 5184); runner 5188/27660;
+  T1b 5189/27661 (Vite 5194); bridge 5191/27657; workflows 5195/27662 (Vite 5196).
+- **Disk:** 311 GiB free after removing 69 clean, merged and pushed personal-workspace worktrees, app caches
+  (Library/Caches updaters, Yarn, Homebrew, pnpm; conda; simulators) and zeron/target/installed, all approved by Michael.
+  Kept: the Claude vm_bundles (in use) and the Chrome cache (Chrome open).
+
 ## In flight (snapshot 2026-12-04 ~15:00; coordinator 03e14a82)
 
 - **Mast Next realigned to its own data** (Michael's 2026-11-30 decision, restored after the overnight run had replaced
