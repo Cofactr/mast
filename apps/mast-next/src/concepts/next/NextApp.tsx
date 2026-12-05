@@ -31,6 +31,7 @@ import { ui } from "./ui";
 import { Palette, type Cmd } from "./wf/Dialogs";
 import { SearchSections } from "../../acting/SearchSections";
 import { StartChatDialog, startChat } from "../../acting/StartChat";
+import { ImportProject, importProjectApi } from "../../acting/ImportProject";
 import { useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
@@ -167,6 +168,7 @@ export default function NextApp() {
   const setTab = (id: string) => tabs.open(id);
   const [menu, setMenu] = useState(false);
   const [pal, setPal] = useState<false | string>(false);
+  const [importOpen, setImportOpen] = useState(false);
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -331,6 +333,7 @@ export default function NextApp() {
           run: () => tabs.open(`library:${sp}`),
         }));
   const cmds: Cmd[] = [
+    { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...chatCmds,
     ...showMoreWaiting,
@@ -582,6 +585,7 @@ export default function NextApp() {
         )}
       </footer>
       <StartChatDialog />
+      {importOpen && <ImportProject api={importProjectApi} readOnly={snapshot.readOnly} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette
           key={pal}

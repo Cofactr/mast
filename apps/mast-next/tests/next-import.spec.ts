@@ -1,0 +1,46 @@
+import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { open, setReadOnly } from "./next-helpers";
+
+test("previews a project before importing and can undo it", async ({ page }) => {
+  const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "../../crates/next-core/tests/fixtures/real/fixture.json"), "utf8"));
+  const original = fixture.projects.find((candidate: { id: string }) => fixture.tickets.some((ticket: { projectId: string; status: string }) => ticket.projectId === candidate.id && ticket.status !== "done"));
+  const project = { ...original, id: `${original.id}-${Date.now()}` };
+  const rows = [{ id: project.id, kind: "spaces", fields: { path: project.name } }, ...fixture.tickets.filter((ticket: { projectId: string }) => ticket.projectId === original.id).map((ticket: { id: string; title: string }) => {
+    const shape = fixture.ticketShape.find((item: { ticketId: string }) => item.ticketId === ticket.id);
+    return { id: ticket.id, kind: "workItems", fields: { spaceId: project.id, title: ticket.title, status: shape.status, parentWorkItemId: shape.parentTicketId, createdAt: shape.createdOffsetMs, updatedAt: shape.updatedOffsetMs } };
+  })];
+  const directory = process.env.MAST_NEXT_IMPORT_SOURCE;
+  if (!directory || !directory.startsWith("/tmp/")) throw new Error("Set MAST_NEXT_IMPORT_SOURCE to an isolated /tmp fixture directory.");
+  mkdirSync(directory, { recursive: true });
+  const registry = join(directory, "registry.json");
+  const backup = join(directory, "docs.sqlite3");
+  writeFileSync(registry, JSON.stringify({ v: 1, rows }));
+  execFileSync("sqlite3", [backup, `CREATE TABLE IF NOT EXISTS snapshots (doc_id TEXT, bytes BLOB); DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
+  await open(page);
+  await setReadOnly(page, true);
+  await page.keyboard.press("Meta+k");
+  await page.getByPlaceholder("Type a command…").fill("Import a project");
+  await page.getByText("Import a project", { exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Import a project" });
+  await dialog.getByRole("button", { name: "Read from Mast" }).click();
+  await dialog.getByLabel("Project").selectOption(`space:${project.id}`);
+  await dialog.getByRole("button", { name: "Preview" }).click();
+  await expect(dialog.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+  await expect(dialog.getByText("Chat history remains in Mast.app.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await setReadOnly(page, false);
+  await page.keyboard.press("Meta+k");
+  await page.getByPlaceholder("Type a command…").fill("Import a project");
+  await page.getByText("Import a project", { exact: true }).first().click();
+  await dialog.getByRole("button", { name: "Read from Mast" }).click();
+  await dialog.getByLabel("Project").selectOption(`space:${project.id}`);
+  await dialog.getByRole("button", { name: "Preview" }).click();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog.getByText("Project imported.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Undo import" }).click();
+  await dialog.getByRole("button", { name: "Confirm undo" }).click();
+  await expect(dialog.getByText("Import undone.")).toBeVisible();
+});

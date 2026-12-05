@@ -50,7 +50,19 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   }).catch(() => { unlisten?.(); });
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
+async function importRequest<T>(command: string, path: string, input: Record<string, unknown>): Promise<T> {
+  const native = tauri();
+  if (native) return native.core.invoke<T>(command, input);
+  const response = await fetch(nextBase + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+  const value = await response.json();
+  if (!response.ok) throw actionError(value, "Import request failed");
+  return value as T;
+}
 export const nextApi = {
+  importList: (backup: string) => importRequest<import("../acting/ImportProject").ImportCandidate[]>("next_import_list", "/next/import/list", { backup }),
+  importPreview: (backup: string, kind: "space" | "workItem", id: string) => importRequest<import("../acting/ImportProject").ImportPreview>("next_import_preview", "/next/import/preview", { backup, kind, id }),
+  importApply: (plan: import("./generated/ImportPlan").ImportPlan, operationId: string) => importRequest<void>("next_import_apply", "/next/import/apply", { plan, operationId }),
+  importUndo: (projectId: string, operationId: string) => importRequest<{ status: string }>("next_import_undo", "/next/import/undo", { projectId, operationId }),
   watchWorkspaceSearch(request: import("./generated/bridge/commands").SearchRequest, callback: (event: import("./contract-search").WorkspaceSearchEvent) => void, onError: (message: string) => void): () => void {
     const native=tauri();let stopped=false;let watchId:number|undefined;let unlisten:(()=>void)|undefined;
     if (!native) {const source=new EventSource(`${nextBase}/next/search/events?request=${encodeURIComponent(JSON.stringify(request))}`);source.onmessage=event=>{if(!stopped) callback(JSON.parse(event.data));};source.addEventListener("complete",()=>source.close());source.onerror=()=>{if(!stopped) onError("Search stream interrupted.");source.close();};return ()=>{stopped=true;source.close();};}
