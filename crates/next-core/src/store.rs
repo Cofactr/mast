@@ -113,6 +113,7 @@ struct Hub {
     run_subscribers: Vec<Sender<RunChange>>,
 }
 pub struct Store {
+    directory: PathBuf,
     db: Connection,
     hub: Arc<Mutex<Hub>>,
 }
@@ -155,10 +156,14 @@ impl Store {
                 subscribers: Vec::new(),
                 run_subscribers: Vec::new(),
             }));
-            hubs.insert(path, Arc::downgrade(&hub));
+            hubs.insert(path.clone(), Arc::downgrade(&hub));
             hub
         };
-        Ok(Self { db, hub })
+        Ok(Self {
+            directory: path,
+            db,
+            hub,
+        })
     }
     fn load(db: &Connection) -> Result<State> {
         let json: Option<String> = db
@@ -411,6 +416,57 @@ impl Store {
             }
             s.map_layout = layout.clone();
             Ok(String::new())
+        })
+    }
+    /// Set the folder in which the runtime executes this project's work.
+    pub fn set_project_execution_root(
+        &mut self,
+        project_id: &str,
+        path: &str,
+        operation_id: &str,
+    ) -> Result<()> {
+        let directory = self.directory.clone();
+        let payload = ("set_project_execution_root", project_id, path);
+        self.change(operation_id, &payload, |state| {
+            let requested = Path::new(path);
+            if !requested.is_absolute() {
+                return Err(Error::Invalid(
+                    "Project folder must be an absolute path.".into(),
+                ));
+            }
+            let canonical = std::fs::canonicalize(requested).map_err(|_| {
+                Error::Invalid("Project folder must be an existing directory.".into())
+            })?;
+            if !canonical.is_dir() {
+                return Err(Error::Invalid(
+                    "Project folder must be an existing directory.".into(),
+                ));
+            }
+            let home = std::env::var_os("HOME")
+                .ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
+            let protected = [
+                PathBuf::from(home).join(".zeron"),
+                data_dir()?,
+                directory.clone(),
+            ];
+            if protected
+                .iter()
+                .filter_map(|root| std::fs::canonicalize(root).ok())
+                .any(|root| canonical.starts_with(root))
+            {
+                return Err(Error::Invalid(
+                    "Project folder cannot be inside Mast's data folders.".into(),
+                ));
+            }
+            let canonical = canonical
+                .to_str()
+                .ok_or_else(|| Error::Invalid("Project folder path must be valid UTF-8.".into()))?;
+            let project = state
+                .projects
+                .get_mut(project_id)
+                .ok_or_else(|| Error::Invalid("project not found".into()))?;
+            project.execution_root = Some(canonical.into());
+            Ok(project_id.into())
         })
     }
     pub fn project_snapshot(&self, id: &str) -> Result<ProjectSnapshot> {

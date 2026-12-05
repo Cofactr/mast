@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn refuses_paths_outside_temporary_directory_before_opening_sqlite() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let path = Path::new("/dev/null");
         assert!(matches!(read_registry(path), Err(Error::Invalid(_))));
     }
 
