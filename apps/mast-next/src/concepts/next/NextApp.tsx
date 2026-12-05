@@ -208,7 +208,9 @@ export default function NextApp() {
     setTimeout(() => inboxFocus.request(id), 30);
   };
   const locate = (it: Item) => {
-    const h = it.ask ? askHome(it.ask, w) : ({ project: "mast" } as ReturnType<typeof askHome>);
+    const h = it.ask
+      ? askHome(it.ask, w)
+      : ({ project: w.source === "stand-in" ? "mast" : (w.standIn.canvas.regions[0]?.id ?? "") } as ReturnType<typeof askHome>);
     setTab("map");
     setTimeout(() => jumpRef.current?.(h.project, h.wf, h.node), 0);
   };

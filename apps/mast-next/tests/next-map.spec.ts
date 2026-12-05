@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { counts, fixture, open, openProject, ticketsOf } from "./next-helpers";
+import { busiest, counts, fixture, open, openProject, scenario, ticketsOf } from "./next-helpers";
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
@@ -21,5 +21,25 @@ test.describe("map", () => {
     await open(page);
     const p = fixture.projects.find((x) => ticketsOf(x.id).length > 0)!;
     await openProject(page, p.id);
+  });
+  test("the Map starts on All projects, and a run's current node is the one drawn as current", async ({ page, request }) => {
+    const sc = await scenario(request);
+    const run = sc.runs.find((r) => (r.state === "waiting" || r.state === "running") && r.currentNode)!;
+    expect(run).toBeTruthy();
+    const w = await open(page);
+    await expect(page.locator("[data-level]").first()).toHaveAttribute("data-level", "1");
+    const node = page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`);
+    await expect(node).toHaveClass(/\bcur\b/);
+    await expect(node).toHaveAttribute("data-state", /running|waiting/);
+    w.clean();
+  });
+  test("opening a node zooms in on it and Follow is on, so the camera stays on the run's current node", async ({ page, request }) => {
+    const sc = await scenario(request);
+    const run = sc.runs.find((r) => (r.state === "waiting" || r.state === "running") && r.currentNode)!;
+    await open(page);
+    await expect(page.getByTestId("follow")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`).dispatchEvent("click");
+    await expect(page.locator("[data-level]").first()).toHaveAttribute("data-level", "3");
+    await expect(page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`)).toHaveClass(/\bsel\b/);
   });
 });

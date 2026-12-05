@@ -134,7 +134,12 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   const pl = usePlayer();
   const stage = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1200, h: 700 });
-  const [nav, setNav] = useState<Nav>({ level: 1, project: "mast", wf: null, node: null });
+  const [nav, setNav] = useState<Nav>({
+    level: 1,
+    project: w.source === "stand-in" ? "mast" : (REGIONS[0]?.id ?? ""),
+    wf: null,
+    node: null,
+  });
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [drag, setDrag] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -165,18 +170,20 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
 
   // scenario change: Morning starts on the map of all projects; Ship a feature starts on the pipeline run.
   useEffect(() => {
+    // the demo chapters name the walkthrough's own projects; the store's map starts on All projects
+    if (w.source !== "stand-in") return;
     if (pl.chapter === "pipeline") {
       setFollow(true);
       go({ level: 3, project: "nextgen", wf: "pipeline", node: wfView("pipeline", domainNow()).cur ?? "plan" });
     } else if (pl.chapter === "morning") go({ level: 1, wf: null, node: null });
   }, [pl.chapter]); // eslint-disable-line
-  // follow the run: the camera tracks the node the run is on.
-  const cur = views.pipeline?.cur ?? null;
+  // follow the run: on a workflow being looked at, the camera tracks the node its run is on (the walkthrough follows only its pipeline)
+  const cur = nav.wf && (w.source !== "stand-in" || nav.wf === "pipeline") ? (views[nav.wf]?.cur ?? null) : null;
   const followRef = useRef(true);
   followRef.current = follow;
   useEffect(() => {
-    if (followRef.current && cur && nav.wf === "pipeline" && nav.level >= 3 && nav.node !== cur) go({ node: cur });
-  }, [cur, follow]); // eslint-disable-line
+    if (followRef.current && cur && nav.level >= 3 && nav.node !== cur) go({ node: cur });
+  }, [cur, follow, nav.wf]); // eslint-disable-line
 
   const zoomIn = () => {
     if (nav.level === 1) go({ level: 2, wf: firstWf(nav.project) });

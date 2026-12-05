@@ -159,6 +159,12 @@ const base = (def: WorkflowDef, ns: Record<string, NS>, extra: Partial<WfView> =
   ...extra,
   nodes: Object.fromEntries(def.nodes.map((n) => [n.id, { state: ns[n.id] ?? "pending", panels: [] }])),
 });
+/** The run a project is doing now: its most recently started one that is running or waiting. */
+export function activeRun(w: Domain, pid: string) {
+  return Object.values(w.standIn.runs)
+    .filter((r) => r.wf === `project-workflow:${pid}` && (r.state === "running" || r.state === "waiting"))
+    .sort((a, b) => (b.started || "").localeCompare(a.started || ""))[0];
+}
 export function wfView(id: string, w: Domain): WfView {
   const def = defsOf(w)[id];
   const ag = (i: string) => w.standIn.chats.find((a) => a.id === i);
@@ -232,6 +238,20 @@ export function wfView(id: string, w: Domain): WfView {
   }
   if (id.startsWith("flow-")) {
     const pid = id.slice(5);
+    const live = w.source === "next" ? activeRun(w, pid) : undefined;
+    if (live && def) {
+      const ids = new Set(def.nodes.map((n) => n.id));
+      const ns: Record<string, NS> = {};
+      for (const n of def.nodes) ns[n.id] = "pending";
+      for (const [k, v] of Object.entries(live.ns))
+        if (ids.has(k)) ns[k] = v === ("planned" as NS) ? "pending" : v === ("completed" as NS) ? "done" : v;
+      return base(def, ns, {
+        cur: live.cur && ids.has(live.cur) ? live.cur : null,
+        live: true,
+        loops: live.loops,
+        runTitle: live.title,
+      });
+    }
     const p = project(w, pid);
     const M = p.model;
     const ns: Record<string, NS> = {};
@@ -304,6 +324,8 @@ export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node
       const v = wfView(x.id, w);
       for (const [n, nv] of Object.entries(v.nodes)) if (nv.ask === a.id) return { project: r.id, wf: x.id, node: n };
     }
+  // the store's asks all name their project; the guesses below are the walkthrough's
+  if (w.source !== "stand-in") return { project: regionsOf(w)[0]?.id ?? "" };
   return { project: /bench/.test(a.owner) ? "bench" : /docs|d6|fix/.test(a.owner) ? "mast" : "nextgen" };
 }
 export function regionStatus(r: RegionDef, w: Domain) {
