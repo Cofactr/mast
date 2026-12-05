@@ -228,10 +228,24 @@ async fn preflight(headers: axum::http::HeaderMap) -> axum::response::Response {
     response
 }
 pub fn routes() -> axum::Router<std::sync::Arc<crate::next_bridge::NextBridge>> {
-    axum::Router::new().route(
-        "/next/workflows/inspect",
-        axum::routing::post(inspect).options(preflight),
-    )
+    axum::Router::new()
+        .route(
+            "/next/workflows/inspect",
+            axum::routing::post(inspect).options(preflight),
+        )
+        .route("/next/workflows", axum::routing::get(library_route))
+        .route(
+            "/next/projects/{id}/workflow",
+            axum::routing::get(project_route),
+        )
+        .route(
+            "/next/workflows/preview",
+            axum::routing::post(preview_route).options(preflight),
+        )
+        .route(
+            "/next/workflows/action",
+            axum::routing::post(action_route).options(preflight),
+        )
 }
 
 /// Install the shipped preset once, using the store's atomic empty check.
@@ -257,4 +271,230 @@ pub fn seed<S: WorkflowStorage>(store: &mut S) -> mast_next_core::Result<()> {
         layout: None,
     };
     store.seed_workflow_if_empty("seed-cofactr-workflow", workflow, version)
+}
+
+// Replaced with calls to the store implementation when T1b lands. Explicit
+// errors keep drafts unsaved rather than claiming success in the meantime.
+struct StoreAdapter<'a>(&'a mut mast_next_core::Store);
+fn unavailable<T>() -> mast_next_core::Result<T> {
+    Err(mast_next_core::Error::Invalid(
+        "Workflow storage is not available yet".into(),
+    ))
+}
+impl WorkflowStorage for StoreAdapter<'_> {
+    fn seed_workflow_if_empty(
+        &mut self,
+        _: &str,
+        _: Workflow,
+        _: WorkflowVersion,
+    ) -> mast_next_core::Result<()> {
+        let _ = &self.0;
+        unavailable()
+    }
+    fn workflow_library(
+        &self,
+    ) -> mast_next_core::Result<mast_next_core::workflows::storage::WorkflowLibrary> {
+        unavailable()
+    }
+    fn project_workflow(
+        &self,
+        _: &str,
+    ) -> mast_next_core::Result<mast_next_core::workflows::storage::ProjectWorkflow> {
+        unavailable()
+    }
+    fn create_workflow(
+        &mut self,
+        _: &str,
+        _: Workflow,
+        _: WorkflowVersion,
+    ) -> mast_next_core::Result<()> {
+        unavailable()
+    }
+    fn save_workflow_version(&mut self, _: &str, _: WorkflowVersion) -> mast_next_core::Result<()> {
+        unavailable()
+    }
+    fn preview_project_workflow(
+        &self,
+        _: &str,
+        _: &str,
+        _: Vec<PatchOperation>,
+    ) -> mast_next_core::Result<mast_next_core::workflows::storage::WorkflowUpgradePreview> {
+        unavailable()
+    }
+    fn set_project_workflow(
+        &mut self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: Vec<PatchOperation>,
+        _: &str,
+    ) -> mast_next_core::Result<()> {
+        unavailable()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewRequest {
+    project_id: String,
+    version_id: String,
+    overrides: Vec<PatchOperation>,
+}
+fn library(
+    bridge: &crate::next_bridge::NextBridge,
+) -> Result<mast_next_core::workflows::storage::WorkflowLibrary, String> {
+    let mut store = bridge.store.lock().map_err(|error| error.to_string())?;
+    StoreAdapter(&mut store)
+        .workflow_library()
+        .map_err(|error| error.to_string())
+}
+fn project(
+    bridge: &crate::next_bridge::NextBridge,
+    id: &str,
+) -> Result<mast_next_core::workflows::storage::ProjectWorkflow, String> {
+    let mut store = bridge.store.lock().map_err(|error| error.to_string())?;
+    StoreAdapter(&mut store)
+        .project_workflow(id)
+        .map_err(|error| error.to_string())
+}
+fn preview(
+    bridge: &crate::next_bridge::NextBridge,
+    input: PreviewRequest,
+) -> Result<mast_next_core::workflows::storage::WorkflowUpgradePreview, String> {
+    let mut store = bridge.store.lock().map_err(|error| error.to_string())?;
+    StoreAdapter(&mut store)
+        .preview_project_workflow(&input.project_id, &input.version_id, input.overrides)
+        .map_err(|error| error.to_string())
+}
+async fn execute(
+    bridge: &crate::next_bridge::NextBridge,
+    command: WorkflowCommand,
+) -> Result<serde_json::Value, crate::next_bridge::CommandError> {
+    use sha2::{Digest, Sha256};
+    let operation_id = command.operation_id().to_owned();
+    let payload =
+        serde_json::to_vec(&command).map_err(|error| crate::next_bridge::CommandError {
+            code: "failed",
+            message: error.to_string(),
+        })?;
+    let kind = format!("workflow:{:x}", Sha256::digest(payload));
+    bridge
+        .guarded_store(&kind, &operation_id, false, move |context| {
+            Box::pin(async move {
+                let mut store = context
+                    .store
+                    .lock()
+                    .map_err(|error| crate::next_bridge::GuardError::Definite(error.to_string()))?;
+                apply(&mut StoreAdapter(&mut store), command)
+                    .map_err(|error| crate::next_bridge::GuardError::Definite(error.to_string()))?;
+                Ok(serde_json::json!({"status":"done"}))
+            })
+        })
+        .await
+}
+#[tauri::command]
+pub fn next_workflow_library(
+    state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
+) -> Result<mast_next_core::workflows::storage::WorkflowLibrary, String> {
+    library(&state)
+}
+#[tauri::command]
+pub fn next_project_workflow(
+    state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
+    project_id: String,
+) -> Result<mast_next_core::workflows::storage::ProjectWorkflow, String> {
+    project(&state, &project_id)
+}
+#[tauri::command]
+pub fn next_preview_workflow(
+    state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
+    project_id: String,
+    version_id: String,
+    overrides: Vec<PatchOperation>,
+) -> Result<mast_next_core::workflows::storage::WorkflowUpgradePreview, String> {
+    preview(
+        &state,
+        PreviewRequest {
+            project_id,
+            version_id,
+            overrides,
+        },
+    )
+}
+#[tauri::command]
+pub async fn next_workflow_action(
+    state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
+    command: WorkflowCommand,
+) -> Result<serde_json::Value, crate::next_bridge::CommandError> {
+    execute(&state, command).await
+}
+
+fn json_response<T: Serialize>(
+    headers: &axum::http::HeaderMap,
+    result: Result<T, String>,
+) -> axum::response::Response {
+    use axum::{
+        http::{StatusCode, header},
+        response::IntoResponse,
+    };
+    let Some(origin) = allowed_origin(headers) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    let (status, value) = match result {
+        Ok(value) => (StatusCode::OK, serde_json::to_value(value).unwrap()),
+        Err(error) => (
+            StatusCode::CONFLICT,
+            serde_json::json!({"code":"failed","message":error}),
+        ),
+    };
+    let mut response = (status, axum::Json(value)).into_response();
+    response
+        .headers_mut()
+        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    response
+        .headers_mut()
+        .insert(header::VARY, "Origin".parse().unwrap());
+    response
+}
+async fn library_route(
+    axum::extract::State(bridge): axum::extract::State<
+        std::sync::Arc<crate::next_bridge::NextBridge>,
+    >,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    json_response(&headers, library(&bridge))
+}
+async fn project_route(
+    axum::extract::State(bridge): axum::extract::State<
+        std::sync::Arc<crate::next_bridge::NextBridge>,
+    >,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    json_response(&headers, project(&bridge, &id))
+}
+async fn preview_route(
+    axum::extract::State(bridge): axum::extract::State<
+        std::sync::Arc<crate::next_bridge::NextBridge>,
+    >,
+    headers: axum::http::HeaderMap,
+    axum::Json(input): axum::Json<PreviewRequest>,
+) -> axum::response::Response {
+    json_response(&headers, preview(&bridge, input))
+}
+async fn action_route(
+    axum::extract::State(bridge): axum::extract::State<
+        std::sync::Arc<crate::next_bridge::NextBridge>,
+    >,
+    headers: axum::http::HeaderMap,
+    axum::Json(command): axum::Json<WorkflowCommand>,
+) -> axum::response::Response {
+    if allowed_origin(&headers).is_none() {
+        return axum::response::IntoResponse::into_response(axum::http::StatusCode::FORBIDDEN);
+    }
+    match execute(&bridge, command).await {
+        Ok(value) => json_response(&headers, Ok(value)),
+        Err(error) => json_response(&headers, Err::<serde_json::Value, _>(error.message)),
+    }
 }
