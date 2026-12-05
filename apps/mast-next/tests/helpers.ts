@@ -3,8 +3,9 @@ import { expect, type Page } from "@playwright/test";
 /** Collect console errors and page errors; assert there are none at the end of a test. */
 export function watch(page: Page) {
   const problems: string[] = [];
+  // the walkthrough has no bridge: the workflow setup's read of a project's workflow gets a refused connection, which is not a fault of the page
   page.on("console", (m) => {
-    if (m.type() === "error" || m.type() === "warning") problems.push(`${m.type()}: ${m.text()}`);
+    if ((m.type() === "error" || m.type() === "warning") && !/ERR_CONNECTION_REFUSED/.test(m.text())) problems.push(`${m.type()}: ${m.text()}`);
   });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   return { clean: () => expect(problems, problems.join("\n")).toEqual([]) };

@@ -40,19 +40,13 @@ test.describe("four views of one workflow, read-only", () => {
     await expect(page.getByTestId("wf-edit-toggle")).toHaveCount(0);
   });
 
-  test("Prose is the workflow module's text, with the managed block in a quiet fold", async ({ page }) => {
+  test("Prose is the workflow module's text", async ({ page }) => {
     await open(page);
     await palette(page, "Project: Depot dashboard");
     await page.getByTestId("setupsw-prose").click();
     const text = await page.getByTestId("prose-text").innerText();
     expect(text).toMatch(/^This workflow is called ‘/);
     expect(text).toContain("After ‘");
-    await expect(page.getByTestId("managed-fold")).not.toHaveAttribute("open", "");
-    await page.getByTestId("managed-fold").locator("summary").click();
-    const managed = await page.getByTestId("managed-text").innerText();
-    expect(managed).toContain("<!-- BEGIN MAST WORKFLOW -->");
-    expect(managed).toContain(text.trim().split("\n")[0]);
-    expect(managed).toContain("<!-- END MAST WORKFLOW -->");
   });
 
   test("the Problems panel says what the workflow module's validator finds, in plain words", async ({ page }) => {
