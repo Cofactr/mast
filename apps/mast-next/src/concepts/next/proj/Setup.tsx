@@ -379,7 +379,7 @@ export function WorkflowViews({
           ))}
         </div>
       )}
-      {projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} onReady={setReady} /></>}
+      {domain.source === "next" && projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} onReady={setReady} /></>}
       <fieldset disabled={!projectId || !ready} className="mn-ro">
         {view === "tree" && <SetupTree name={name} />}
         {view === "form" && <SetupForm name={name} />}

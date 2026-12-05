@@ -16,13 +16,13 @@ export function StoreLibraryPage() {
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason))); }, []);
+  useEffect(() => { if (domain.source === "next") void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason))); }, [domain.source]);
   useEffect(() => {
     let active = true;
     setCurrent(null); setLoaded(false); setPreview(null);
-    if (projectId) void workflowRepository.project(projectId).then((result) => { if (active) { setCurrent(result); setLoaded(true); } }, (reason: unknown) => { if (active) setError(String(reason)); });
+    if (domain.source === "next" && projectId) void workflowRepository.project(projectId).then((result) => { if (active) { setCurrent(result); setLoaded(true); } }, (reason: unknown) => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [projectId]);
+  }, [projectId, domain.source]);
   const showPreview = async () => {
     if (!loaded || !versionId) return;
     setBusy(true); setError(null);

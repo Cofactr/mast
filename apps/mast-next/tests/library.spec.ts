@@ -43,3 +43,19 @@ test.describe("workflow library, read-only", () => {
     w.clean();
   });
 });
+
+
+test("walkthrough setup and library do not request stored workflows", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (/\/next\/projects\/[^/]+\/workflow(?:\?|$)/.test(request.url())) requests.push(request.url());
+  });
+  await open(page);
+  await palette(page, "Project: Depot dashboard");
+  await page.getByTestId("setupsw-tree").click();
+  await expect(page.getByTestId("setup-tree")).toBeVisible();
+  await palette(page, "Workflows: Northwind");
+  await page.getByTestId("lib-row-project").click();
+  await expect(page.getByTestId("workflow-views")).toBeVisible();
+  expect(requests).toEqual([]);
+});
