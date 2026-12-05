@@ -1229,6 +1229,24 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ## Overnight 2026-12-05 (coordinator 03e14a82)
 
+- **Installed 03:45: Mast Next from mast-next-v1 f1ae809a2.** Official `playwright.next.config.ts` 50/50 on the real-shaped
+  fixture; clean-export npm build and cargo check pass. Previous build kept as `~/Applications/Mast Next.app.old`.
+  Fallback bundles are in `~/zeron-dev-app-backups/` (mast-next-747d17a79.app, mast-next-3b85939b3.app,
+  mast-next-f1ae809a2.app). ~/.mast-next doesn't exist yet, so the first launch starts fresh and seeds the Cofactr preset.
+- **Merged into mast-next-v1 overnight:**
+  - import (next-import, ea1696d52)
+  - search (ce9e8f5bf)
+  - workflow editing (first attach 747d17a79, full ec13877cb), plus the recovered test 18b83054e
+  - event-driven runner (4ebbec9d0, watch fix c78ba94c5)
+  - store cache and subscribe_runs (4ecf3a3da)
+  - import no-op (4d99aab25)
+  - project folder (ff46a902a)
+  - transcripts (fd2a9d9b2)
+  - the Map new-project fix (3bfe5ba9d)
+  - the suite fixes (071b985fc, f1ae809a2)
+- **Unverified (rules forbid):** a live Claude/Codex run, and logins on the Mast Next profile. The native folder picker
+  compiled but wasn't opened (no GUI).
+
 - **Michael's ask (02:05):** "get as much as u can get done and ensure there is a working fully functional build by
   morning 10 am". The Mac is caffeinated until 10:00 (`caffeinate -dimsu`, pid 72443).
 - **Done by 10:00:** a Mast Next app built from a clean worktree of mast-next-v1, with import, search, transcripts, items,
