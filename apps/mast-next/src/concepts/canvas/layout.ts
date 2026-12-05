@@ -308,7 +308,7 @@ export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node
 }
 export function regionStatus(r: RegionDef, w: Domain) {
   const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id).length;
-  const live = r.wfs.filter((x) => wfView(x.id, w).live).length;
+  const live = r.wfs.filter((x) => defsOf(w)[x.id] && wfView(x.id, w).live).length;
   return { needs: asks, live, status: (asks ? "needs" : live ? "working" : "idle") as "needs" | "working" | "idle" };
 }
 
