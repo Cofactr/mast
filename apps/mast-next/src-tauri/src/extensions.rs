@@ -26,10 +26,10 @@ impl<R:tauri::Runtime> CommandRegistry<R> {
 impl<R:tauri::Runtime> Default for CommandRegistry<R> {fn default()->Self {Self::new()}}
 
 /// Each extension adds one registration call here, next to its own module.
-pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new(); registry.register(&["next_inspect_workflow"],tauri::generate_handler![workflows_next::next_inspect_workflow]); registry.register(&["next_item_action"],tauri::generate_handler![items::next_item_action]); registry.register(&["next_watch_transcript","next_stop_transcript"],tauri::generate_handler![transcripts::next_watch_transcript,transcripts::next_stop_transcript]); registry}
+pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new(); crate::next_bridge::search_next::register(&mut registry); registry.register(&["next_inspect_workflow"],tauri::generate_handler![workflows_next::next_inspect_workflow]); registry.register(&["next_item_action"],tauri::generate_handler![items::next_item_action]); registry.register(&["next_watch_transcript","next_stop_transcript"],tauri::generate_handler![transcripts::next_watch_transcript,transcripts::next_stop_transcript]); registry}
 
 /// Each extension merges its own Axum router here before bridge state is bound.
-pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new().merge(items::routes()).merge(transcripts::routes()).merge(workflows_next::routes())}
+pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new().merge(crate::next_bridge::search_next::routes()).merge(items::routes()).merge(transcripts::routes()).merge(workflows_next::routes())}
 
 /// Apply only to JSON routes accepting the composer's four image uploads.
 pub fn attachment_body_limit()->axum::extract::DefaultBodyLimit {
