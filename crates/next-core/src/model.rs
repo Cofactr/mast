@@ -52,6 +52,23 @@ pub struct WorkflowVersion {
     pub definition: mast_workflow::Definition,
     pub layout: Option<mast_workflow::Layout>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowLibrary {
+    pub workflows: Vec<Workflow>,
+    pub versions: Vec<WorkflowVersion>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectWorkflow {
+    pub project_id: String,
+    pub workflow_id: String,
+    pub version_id: String,
+    pub overrides: Vec<mast_workflow::PatchOperation>,
+    pub effective_version_id: String,
+    pub effective_definition: mast_workflow::Definition,
+    pub layout: Option<mast_workflow::Layout>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ticket {
@@ -613,10 +630,21 @@ pub struct MapView {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ProjectWorkflowSummary {
+    pub workflow_id: String,
+    pub effective_version_id: String,
+    pub shared_version_id: String,
+    pub has_overrides: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
     #[ts(type = "number")]
     pub revision: u64,
     pub project: Project,
+    #[serde(default)]
+    #[ts(optional)]
+    pub project_workflow: Option<ProjectWorkflowSummary>,
     pub workflows: Vec<Workflow>,
     pub workflow_versions: Vec<WorkflowVersion>,
     pub tickets: Vec<Ticket>,
