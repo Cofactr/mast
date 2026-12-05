@@ -4,6 +4,37 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { open, setReadOnly } from "./next-helpers";
 
+test("groups candidates by Space, sorts by open tickets and hides empty candidates", async ({ page }) => {
+  const directory = process.env.MAST_NEXT_IMPORT_SOURCE;
+  if (!directory || !directory.startsWith("/tmp/")) throw new Error("An isolated import fixture is required.");
+  const item = (id: string, spaceId: string, parentWorkItemId: string | null = null) => ({ id, kind: "workItems", fields: { spaceId, title: id, status: "active", parentWorkItemId, createdAt: 1, updatedAt: 1 } });
+  const rows = [
+    { id: "space-a", kind: "spaces", fields: { path: "Alpha" } },
+    { id: "space-b", kind: "spaces", fields: { path: "Beta" } },
+    item("parent-a", "space-a"), item("parent-b", "space-a"),
+    item("leaf-a", "space-a", "parent-a"), item("leaf-b", "space-a", "parent-a"),
+    item("leaf-c", "space-a", "parent-b"), item("leaf-d", "space-b"),
+  ];
+  const registry = join(directory, "registry.json");
+  writeFileSync(registry, JSON.stringify({ v: 1, rows }));
+  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `CREATE TABLE IF NOT EXISTS snapshots (doc_id TEXT, bytes BLOB); DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
+  await open(page);
+  await page.keyboard.press("Meta+k");
+  await page.getByPlaceholder("Type a command…").fill("Import a project");
+  await page.getByText("Import a project", { exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Import a project" });
+  await dialog.getByRole("button", { name: "Read from Mast" }).click();
+  const select = dialog.getByLabel("Project");
+  await expect.poll(() => select.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Alpha", "Beta"]);
+  await expect.poll(() => select.locator('optgroup[label="Alpha"] option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).toEqual(["space:space-a", "workItem:parent-a", "workItem:parent-b"]);
+  await expect(select.locator('option[value="workItem:leaf-a"]')).toHaveCount(0);
+  await dialog.getByLabel("Show empty").check();
+  await select.selectOption("workItem:leaf-a");
+  await dialog.getByLabel("Show empty").uncheck();
+  await expect(select).toHaveValue("");
+  await expect(select.locator('option[value="workItem:leaf-a"]')).toHaveCount(0);
+});
+
 test("previews a project before importing and can undo it", async ({ page }) => {
   const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "../../crates/next-core/tests/fixtures/real/fixture.json"), "utf8"));
   const original = fixture.projects.find((candidate: { id: string }) => fixture.tickets.some((ticket: { projectId: string; status: string }) => ticket.projectId === candidate.id && ticket.status !== "done"));

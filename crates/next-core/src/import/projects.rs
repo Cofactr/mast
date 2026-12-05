@@ -18,6 +18,8 @@ pub struct ProjectCandidate {
     pub id: String,
     pub kind: ProjectKind,
     pub name: String,
+    #[serde(default)]
+    pub space_id: Option<String>,
     pub open_count: usize,
     pub completed_count: usize,
 }
@@ -119,6 +121,7 @@ pub fn list_projects(registry: &Registry) -> Result<Vec<ProjectCandidate>> {
             )
             .unwrap_or("")
             .into(),
+            space_id: if row.kind == "spaces" { Some(row.id.clone()) } else { field(row, "spaceId").map(str::to_owned) },
             open_count,
             completed_count,
         });
@@ -143,6 +146,8 @@ mod tests {
         let projects = list_projects(&registry).unwrap();
         let project = projects.iter().find(|project| project.id == "a").unwrap();
         assert_eq!((project.open_count, project.completed_count), (1, 1));
+        assert_eq!(project.space_id.as_deref(), Some("s"));
+        assert_eq!(projects.iter().find(|project| project.kind == ProjectKind::Space).unwrap().space_id.as_deref(), Some("s"));
         assert_eq!(
             project_items(&registry, ProjectKind::Space, "s")
                 .unwrap()

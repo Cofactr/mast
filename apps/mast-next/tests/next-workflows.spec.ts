@@ -19,6 +19,7 @@ test("imported project can attach the preset and start a run", async ({ page, re
   await page.getByText("Import a project", { exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Import a project" });
   await dialog.getByRole("button", { name: "Read from Mast" }).click();
+  await dialog.getByLabel("Show empty").check();
   await dialog.getByLabel("Project").selectOption(`space:${sourceId}`);
   await dialog.getByRole("button", { name: "Preview" }).click();
   await dialog.getByRole("button", { name: "Import", exact: true }).click();

@@ -7,6 +7,7 @@ export interface ImportCandidate {
   id: string;
   kind: "space" | "workItem";
   name: string;
+  spaceId: string | null;
   openCount: number;
   completedCount: number;
 }
@@ -32,6 +33,7 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
   const [backup, setBackup] = useState("");
   const [projects, setProjects] = useState<ImportCandidate[]>([]);
   const [selected, setSelected] = useState("");
+  const [showEmpty, setShowEmpty] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState("");
   const [error, setError] = useState("");
@@ -46,15 +48,24 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
     finally { setBusy(false); }
   }
   const project = projects.find((candidate) => `${candidate.kind}:${candidate.id}` === selected);
+  const spaces = new Map(projects.filter((candidate) => candidate.kind === "space").map((candidate) => [candidate.id, candidate.name]));
+  const groups = new Map<string, ImportCandidate[]>();
+  for (const candidate of projects.filter((candidate) => showEmpty || candidate.openCount > 0)) {
+    const id = candidate.spaceId ?? "";
+    groups.set(id, [...(groups.get(id) ?? []), candidate]);
+  }
+  const sortedGroups = [...groups.entries()].map(([id, candidates]) => ({ id, name: spaces.get(id) ?? "Other", candidates: candidates.sort((a, b) => b.openCount - a.openCount || a.name.localeCompare(b.name)) }))
+    .sort((a, b) => b.candidates[0].openCount - a.candidates[0].openCount || a.name.localeCompare(b.name));
   return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Import a project" data-testid="import-project">
       <h3>Import a project</h3>
       <button disabled={busy} onClick={() => void run(async () => { setBackup(""); setProjects(await api.list("")); setSelected(""); setPreview(null); })}>Read from Mast</button>
       <details><summary>Use a backup</summary><label>Path to Mast backup<input disabled={busy} value={backup} onChange={(event) => { setBackup(event.target.value); setProjects([]); setPreview(null); }} /></label>
       <button disabled={busy || !backup.trim()} onClick={() => void run(async () => { setProjects(await api.list(backup)); setSelected(""); setPreview(null); })}>Find projects</button></details>
-      {projects.length > 0 && <label>Project<select disabled={busy} value={selected} onChange={(event) => { setSelected(event.target.value); setPreview(null); setResult(""); }}>
-        <option value="">Choose a project</option>{projects.map((candidate) => <option key={`${candidate.kind}:${candidate.id}`} value={`${candidate.kind}:${candidate.id}`}>{candidate.name} ({candidate.openCount} open, {candidate.completedCount} done)</option>)}
-      </select></label>}
+      {projects.length > 0 && <><label><input type="checkbox" checked={showEmpty} disabled={busy} onChange={(event) => { const show = event.target.checked; setShowEmpty(show); if (!show && project?.openCount === 0) { setSelected(""); setPreview(null); setResult(""); } }} /> Show empty</label>
+      <label>Project<select disabled={busy} value={selected} onChange={(event) => { setSelected(event.target.value); setPreview(null); setResult(""); }}>
+        <option value="">Choose a project</option>{sortedGroups.map((group) => <optgroup key={group.id} label={group.name}>{group.candidates.map((candidate) => <option key={`${candidate.kind}:${candidate.id}`} value={`${candidate.kind}:${candidate.id}`}>{candidate.name} ({candidate.openCount} open, {candidate.completedCount} done)</option>)}</optgroup>)}
+      </select></label></>}
       {project && !preview && <button disabled={busy} onClick={() => void run(async () => { setPreview(await api.preview(backup, project)); setOperationId(crypto.randomUUID()); setUndoOperationId(crypto.randomUUID()); })}>Preview</button>}
       {preview && <><h4>Preview: {preview.plan.project.name}</h4><table><thead><tr><th>Work item → ticket</th><th>Status</th><th>Depends on</th><th>Links</th></tr></thead><tbody>
         {preview.plan.tickets.map((ticket) => <tr key={ticket.id}><td>{ticket.title}</td><td>{ticket.status}</td><td>{preview.plan.dependencies.filter((dependency) => dependency.ticketId === ticket.id).map((dependency) => preview.plan.tickets.find((candidate) => candidate.id === dependency.dependsOnTicketId)?.title ?? "Unavailable").join(", ") || "—"}</td><td>{[ticket.linear && "Linear", ticket.pullRequest && "Pull request"].filter(Boolean).join(", ") || "—"}</td></tr>)}
