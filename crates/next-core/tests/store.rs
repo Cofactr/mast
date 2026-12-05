@@ -1343,3 +1343,103 @@ fn archive_chat_hides_it_and_cannot_be_undone_by_runtime_sync() {
     assert!(store.project_snapshot("p").unwrap().chats.is_empty());
     assert!(store.put_chat("chat-sync", chat).is_err());
 }
+
+#[test]
+fn run_subscriptions_report_committed_changes_across_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reader = setup(dir.path());
+    let mut writer = Store::open(dir.path()).unwrap();
+    let changes = reader.subscribe_runs().unwrap();
+    writer.add_ticket("event-ticket", ticket(), vec![]).unwrap();
+    assert!(changes.try_recv().is_err());
+    let run: Run = serde_json::from_value(serde_json::json!({"id":"event-run","projectId":"p","ticketId":"ENG-1","workflowVersionId":"v1","title":"Run","state":"running","currentNode":null})).unwrap();
+    writer.start_run("event-run", run.clone()).unwrap();
+    assert_eq!(
+        changes.recv().unwrap(),
+        RunChange {
+            run_ids: vec![run.id.clone()],
+            resolved_ask_ids: vec![]
+        }
+    );
+    writer.start_run("event-run", run).unwrap();
+    assert!(changes.try_recv().is_err());
+    let mut question = ask();
+    question.run_id = Some("event-run".into());
+    writer.raise_ask("event-ask", question).unwrap();
+    assert!(changes.try_recv().is_err());
+    writer
+        .resolve_ask(
+            "event-resolve",
+            "a",
+            AskResolution {
+                key: "yes".into(),
+                label: "Approve".into(),
+                by: "Michael".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        changes.recv().unwrap(),
+        RunChange {
+            run_ids: vec!["event-run".into()],
+            resolved_ask_ids: vec!["a".into()]
+        }
+    );
+    assert_eq!(
+        reader.runner_snapshot("event-run").unwrap().run.generation,
+        1
+    );
+    assert!(
+        writer
+            .resolve_ask(
+                "event-resolve-again",
+                "a",
+                AskResolution {
+                    key: "yes".into(),
+                    label: "Approve".into(),
+                    by: "Michael".into()
+                }
+            )
+            .is_err()
+    );
+    assert!(changes.try_recv().is_err());
+}
+
+#[test]
+fn child_run_changes_and_resolved_asks_wake_the_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let changes = store.subscribe_runs().unwrap();
+    let parent: Run = serde_json::from_value(serde_json::json!({"id":"parent-event","projectId":"p","ticketId":null,"workflowVersionId":"v1","title":"Parent","state":"running","currentNode":null})).unwrap();
+    store.start_run("parent-event", parent.clone()).unwrap();
+    changes.recv().unwrap();
+    let mut child = parent;
+    child.id = "child-event".into();
+    child.parent_run_id = Some("parent-event".into());
+    store.start_run("child-event", child).unwrap();
+    assert_eq!(
+        changes.recv().unwrap().run_ids,
+        vec!["child-event", "parent-event"]
+    );
+    let mut question = ask();
+    question.run_id = Some("child-event".into());
+    store.raise_ask("child-ask", question).unwrap();
+    store
+        .resolve_ask(
+            "child-answer",
+            "a",
+            AskResolution {
+                key: "yes".into(),
+                label: "Approve".into(),
+                by: "Michael".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        changes.recv().unwrap(),
+        RunChange {
+            run_ids: vec!["child-event".into(), "parent-event".into()],
+            resolved_ask_ids: vec!["a".into()]
+        }
+    );
+}

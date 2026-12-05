@@ -79,11 +79,21 @@ struct Subscriber {
     project: Option<String>,
     sender: Sender<Change>,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunChange {
+    pub run_ids: Vec<String>,
+    pub resolved_ask_ids: Vec<String>,
+}
+struct Hub {
+    state: State,
+    subscribers: Vec<Subscriber>,
+    run_subscribers: Vec<Sender<RunChange>>,
+}
 pub struct Store {
     db: Connection,
-    subscribers: Arc<Mutex<Vec<Subscriber>>>,
+    hub: Arc<Mutex<Hub>>,
 }
-type Hubs = Mutex<BTreeMap<PathBuf, Weak<Mutex<Vec<Subscriber>>>>>;
+type Hubs = Mutex<BTreeMap<PathBuf, Weak<Mutex<Hub>>>>;
 static HUBS: OnceLock<Hubs> = OnceLock::new();
 
 pub fn data_dir() -> Result<PathBuf> {
@@ -114,12 +124,18 @@ impl Store {
         }
         let path = std::fs::canonicalize(dir.as_ref())?;
         let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
-        let subscribers = hubs.get(&path).and_then(Weak::upgrade).unwrap_or_else(|| {
-            let hub = Arc::new(Mutex::new(Vec::new()));
+        let hub = if let Some(hub) = hubs.get(&path).and_then(Weak::upgrade) {
+            hub
+        } else {
+            let hub = Arc::new(Mutex::new(Hub {
+                state: Self::load(&db)?,
+                subscribers: Vec::new(),
+                run_subscribers: Vec::new(),
+            }));
             hubs.insert(path, Arc::downgrade(&hub));
             hub
-        });
-        Ok(Self { db, subscribers })
+        };
+        Ok(Self { db, hub })
     }
     fn load(db: &Connection) -> Result<State> {
         let json: Option<String> = db
@@ -152,7 +168,7 @@ impl Store {
             return Err(Error::Invalid("operation id must not be empty".into()));
         }
         let command = serde_json::to_string(command)?;
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut hub = self.hub.lock().unwrap();
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -170,7 +186,7 @@ impl Store {
                 ))
             };
         }
-        let mut state = Self::load(&tx)?;
+        let mut state = hub.state.clone();
         let project_id = match f(&mut state) {
             Ok(id) => id,
             Err(Error::RunnerConflict) => return Ok(TransitionResult::Conflict),
@@ -183,23 +199,81 @@ impl Store {
             params![op, command],
         )?;
         tx.commit()?;
-        let global = state.global();
-        let project = if project_id.is_empty() {
+        let run_change = if hub.run_subscribers.is_empty() {
             None
         } else {
-            state.project(&project_id).ok()
+            let mut run_ids = std::collections::BTreeSet::new();
+            for (id, run) in &state.runs {
+                if hub.state.runs.get(id) != Some(run) {
+                    run_ids.insert(id.clone());
+                    if let Some(parent) = &run.parent_run_id {
+                        run_ids.insert(parent.clone());
+                    }
+                }
+            }
+            let mut resolved_ask_ids = Vec::new();
+            for (id, ask) in &state.asks {
+                if ask.resolution.is_some()
+                    && hub
+                        .state
+                        .asks
+                        .get(id)
+                        .is_none_or(|old| old.resolution.is_none())
+                {
+                    resolved_ask_ids.push(id.clone());
+                    if let Some(run_id) = &ask.run_id {
+                        run_ids.insert(run_id.clone());
+                        if let Some(parent) = state
+                            .runs
+                            .get(run_id)
+                            .and_then(|run| run.parent_run_id.as_ref())
+                        {
+                            run_ids.insert(parent.clone());
+                        }
+                    }
+                }
+            }
+            Some(RunChange {
+                run_ids: run_ids.into_iter().collect(),
+                resolved_ask_ids,
+            })
         };
-        subscribers.retain(|s| {
-            if s.project.as_deref() == Some(project_id.as_str()) && project.is_none() {
+        let global = hub
+            .subscribers
+            .iter()
+            .any(|s| s.project.is_none())
+            .then(|| state.global());
+        let has_project_subscribers = hub
+            .subscribers
+            .iter()
+            .any(|s| s.project.as_deref() == Some(project_id.as_str()));
+        let project = if has_project_subscribers {
+            state.project(&project_id).ok()
+        } else {
+            None
+        };
+        hub.state = state;
+        hub.subscribers.retain(|subscriber| {
+            if subscriber.project.as_deref() == Some(project_id.as_str()) && project.is_none() {
                 return false;
             }
-            let value = match &s.project {
-                None => Some(Change::Global(global.clone())),
-                Some(id) if id == &project_id => project.clone().map(Change::Project),
+            let value = match &subscriber.project {
+                None => global
+                    .as_ref()
+                    .map(|snapshot| Change::Global(snapshot.clone())),
+                Some(id) if id == &project_id => project
+                    .as_ref()
+                    .map(|snapshot| Change::Project(snapshot.clone())),
                 _ => None,
             };
-            value.is_none_or(|v| s.sender.send(v).is_ok())
+            value.is_none_or(|change| subscriber.sender.send(change).is_ok())
         });
+        if let Some(change) = run_change {
+            if !change.run_ids.is_empty() || !change.resolved_ask_ids.is_empty() {
+                hub.run_subscribers
+                    .retain(|sender| sender.send(change.clone()).is_ok());
+            }
+        }
         Ok(TransitionResult::Applied)
     }
     pub fn put_space(&mut self, op: &str, space: Space) -> Result<()> {
@@ -309,31 +383,38 @@ impl Store {
         })
     }
     pub fn project_snapshot(&self, id: &str) -> Result<ProjectSnapshot> {
-        Self::load(&self.db)?.project(id)
+        self.hub.lock().unwrap().state.project(id)
     }
     pub fn global_snapshot(&self) -> Result<GlobalSnapshot> {
-        Ok(Self::load(&self.db)?.global())
+        Ok(self.hub.lock().unwrap().state.global())
     }
     pub fn subscribe_project(&mut self, id: &str) -> Result<Receiver<Change>> {
-        let mut subscribers = self.subscribers.lock().unwrap();
-        let snapshot = self.project_snapshot(id)?;
+        let mut hub = self.hub.lock().unwrap();
+        let snapshot = hub.state.project(id)?;
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(Change::Project(snapshot));
-        subscribers.push(Subscriber {
+        hub.subscribers.push(Subscriber {
             project: Some(id.into()),
             sender: tx,
         });
         Ok(rx)
     }
     pub fn subscribe_global(&mut self) -> Result<Receiver<Change>> {
-        let mut subscribers = self.subscribers.lock().unwrap();
-        let snapshot = self.global_snapshot()?;
+        let mut hub = self.hub.lock().unwrap();
+        let snapshot = hub.state.global();
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(Change::Global(snapshot));
-        subscribers.push(Subscriber {
+        hub.subscribers.push(Subscriber {
             project: None,
             sender: tx,
         });
+        Ok(rx)
+    }
+    /// Subscribe before scanning resumable runs, then drain events after the scan.
+    pub fn subscribe_runs(&mut self) -> Result<Receiver<RunChange>> {
+        let mut hub = self.hub.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        hub.run_subscribers.push(tx);
         Ok(rx)
     }
     pub fn create_project(
@@ -522,7 +603,8 @@ impl Store {
         })
     }
     pub fn runner_snapshot(&self, run_id: &str) -> Result<RunnerSnapshot> {
-        let state = Self::load(&self.db)?;
+        let hub = self.hub.lock().unwrap();
+        let state = &hub.state;
         let run = state
             .runs
             .get(run_id)
@@ -533,7 +615,20 @@ impl Store {
             .get(&run.workflow_version_id)
             .ok_or_else(|| Error::Invalid("run workflow version not found".into()))?
             .clone();
-        let project = state.project(&run.project_id)?;
+        let tickets: Vec<_> = state
+            .tickets
+            .values()
+            .filter(|ticket| ticket.project_id == run.project_id)
+            .cloned()
+            .collect();
+        let ticket_ids: std::collections::HashSet<_> =
+            tickets.iter().map(|ticket| ticket.id.as_str()).collect();
+        let dependencies = state
+            .dependencies
+            .iter()
+            .filter(|dependency| ticket_ids.contains(dependency.ticket_id.as_str()))
+            .cloned()
+            .collect();
         Ok(RunnerSnapshot {
             executions: state
                 .executions
@@ -547,8 +642,8 @@ impl Store {
                 .filter(|ask| ask.run_id.as_deref() == Some(run_id))
                 .cloned()
                 .collect(),
-            tickets: project.tickets,
-            dependencies: project.dependencies,
+            tickets,
+            dependencies,
             child_runs: state
                 .runs
                 .values()
@@ -560,9 +655,14 @@ impl Store {
         })
     }
     pub fn resumable_runs(&self) -> Result<Vec<Run>> {
-        Ok(Self::load(&self.db)?
+        Ok(self
+            .hub
+            .lock()
+            .unwrap()
+            .state
             .runs
-            .into_values()
+            .values()
+            .cloned()
             .filter(|run| {
                 matches!(
                     run.state,
