@@ -245,8 +245,12 @@ export function wfView(id: string, w: Domain): WfView {
       for (const n of def.nodes) ns[n.id] = "pending";
       for (const [k, v] of Object.entries(live.ns))
         if (ids.has(k)) ns[k] = v === ("planned" as NS) ? "pending" : v === ("completed" as NS) ? "done" : v;
+      // a run inside the fan-out is on a step of one item, which the lane does not draw: the lane's current step is the fan-out
+      const fan = project(w, pid).model.fan?.id;
+      const inLane = !!live.cur && ids.has(live.cur);
+      if (!inLane && fan && ids.has(fan)) ns[fan] = live.state === "waiting" ? "waiting" : "running";
       return base(def, ns, {
-        cur: live.cur && ids.has(live.cur) ? live.cur : null,
+        cur: inLane ? live.cur : fan && ids.has(fan) ? fan : null,
         live: true,
         loops: live.loops,
         runTitle: live.title,

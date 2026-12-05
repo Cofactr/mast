@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { busiest, counts, fixture, open, openProject, scenario, ticketsOf } from "./next-helpers";
+import { activeRunOf, busiest, counts, fixture, open, openProject, scenario, ticketsOf } from "./next-helpers";
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
@@ -22,24 +22,29 @@ test.describe("map", () => {
     const p = fixture.projects.find((x) => ticketsOf(x.id).length > 0)!;
     await openProject(page, p.id);
   });
-  test("the Map starts on All projects, and a run's current node is the one drawn as current", async ({ page, request }) => {
-    const sc = await scenario(request);
-    const run = sc.runs.find((r) => (r.state === "waiting" || r.state === "running") && r.currentNode)!;
-    expect(run).toBeTruthy();
+  test("the Map starts on All projects, and the lane draws one current step for the project's active run", async ({ page, request }) => {
+    expect(activeRunOf(await scenario(request))).toBeTruthy();
     const w = await open(page);
     await expect(page.locator("[data-level]").first()).toHaveAttribute("data-level", "1");
-    const node = page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`);
-    await expect(node).toHaveClass(/\bcur\b/);
-    await expect(node).toHaveAttribute("data-state", /running|waiting/);
+    const current = page.locator(`[data-testid^="node-flow-${busiest.id}-"].cur`);
+    await expect(current).toHaveCount(1);
+    await expect(current).toHaveAttribute("data-state", /running|waiting/);
     w.clean();
   });
-  test("opening a node zooms in on it and Follow is on, so the camera stays on the run's current node", async ({ page, request }) => {
-    const sc = await scenario(request);
-    const run = sc.runs.find((r) => (r.state === "waiting" || r.state === "running") && r.currentNode)!;
+  test("zooming back into a workflow starts on the run's current step", async ({ page }) => {
     await open(page);
     await expect(page.getByTestId("follow")).toHaveAttribute("aria-pressed", "true");
-    await page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`).dispatchEvent("click");
-    await expect(page.locator("[data-level]").first()).toHaveAttribute("data-level", "3");
-    await expect(page.getByTestId(`node-flow-${busiest.id}-${run.currentNode}`)).toHaveClass(/\bsel\b/);
+    const level = page.locator("[data-level]").first();
+    const lane = page.locator(`[data-testid^="node-flow-${busiest.id}-"]`);
+    const current = (await lane.locator("xpath=self::*[contains(@class,' cur')]").first().getAttribute("data-testid"))!;
+    // pressing a step on the All projects map opens its project (level 2); zooming in goes to the run's current step, not the pressed one
+    const other = (
+      await lane.evaluateAll((els) => els.filter((e) => !/\bcur\b/.test(e.className)).map((e) => e.getAttribute("data-testid")!))
+    )[0];
+    await page.getByTestId(other).dispatchEvent("click");
+    await expect(level).toHaveAttribute("data-level", "2");
+    await page.getByTestId("zoom-in").click();
+    await expect(level).toHaveAttribute("data-level", "3");
+    await expect(page.getByTestId(current)).toHaveClass(/\bsel\b/);
   });
 });

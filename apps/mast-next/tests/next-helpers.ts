@@ -80,7 +80,7 @@ export const richest = (sc: { workflowVersions: { definition: { nodes: Record<st
   [...sc.workflowVersions].sort((a, b) => Object.keys(b.definition.nodes).length - Object.keys(a.definition.nodes).length)[0].definition;
 export interface Scenario {
   chats: { id: string; name: string; state: string; role: string | null; ticketId: string | null; waitingOnAskId: string | null }[];
-  runs: { id: string; state: string; currentNode: string | null }[];
+  runs: { id: string; state: string; currentNode: string | null; startedAt: string | null }[];
   tickets: { id: string; nodeId: string | null; status: string }[];
   asks: ScenarioAsk[];
   evidence: { ticketId: string | null; kind: string; details: { kind: string } | null }[];
@@ -111,3 +111,9 @@ export async function openEvidence(page: Page, askId: string) {
   await page.getByTestId(`evidence-${askId}`).dispatchEvent("click");
   await expect(page.getByTestId("evidence-pane")).toBeVisible();
 }
+
+/** The run a project's lane shows: its most recently started one that is running or waiting. */
+export const activeRunOf = (sc: Scenario) =>
+  [...sc.runs]
+    .filter((r) => (r.state === "waiting" || r.state === "running") && r.currentNode)
+    .sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))[0];
