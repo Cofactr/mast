@@ -46,9 +46,11 @@ export function StartChatDialog() {
 function Dialog({ initial }: { initial: WorkTarget | null }) {
   const { snapshot } = useBridge();
   const domain = useDomain();
+  // the store's own projects: the bridge snapshot has none on Mast Next
+  const projects = domain.standIn.projectMeta;
   const { api, readOnly } = useActions();
   const [target, setTarget] = useState<WorkTarget | null>(
-    initial ?? (snapshot.projects[0] ? { kind: "project", id: snapshot.projects[0].id } : null),
+    initial ?? (projects[0] ? { kind: "project", id: projects[0].id } : null),
   );
   const [prompt, setPrompt] = useState("");
   const [workflowState, setWorkflowState] = useState<"loading" | "attached" | "unattached" | "error">("loading");
@@ -121,7 +123,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const name = !target
     ? ""
     : target.kind === "project"
-      ? (snapshot.projects.find((p) => p.id === target.id)?.name ?? "")
+      ? (projects.find((p) => p.id === target.id)?.name ?? "")
       : (snapshot.items.find((i) => i.id === target.id)?.title ?? "");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,7 +151,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
                 value={target?.id ?? ""}
                 onChange={(e) => setTarget({ kind: "project", id: e.target.value })}
               >
-                {snapshot.projects.map((p) => (
+                {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
