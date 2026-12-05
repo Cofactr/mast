@@ -42,6 +42,10 @@ impl Store {
     pub fn workflow_library(&self) -> Result<WorkflowLibrary>;
     pub fn project_workflow(&self, project_id: &str) -> Result<ProjectWorkflow>;
 
+    /// Create the preset and its first version only if the library is still empty,
+    /// checking and writing in the same transaction. Otherwise leave it unchanged.
+    pub fn seed_workflow_if_empty(&mut self, operation_id: &str,
+        workflow: Workflow, version: WorkflowVersion) -> Result<()>;
     /// Create a library entry and its first immutable version atomically.
     pub fn create_workflow(&mut self, operation_id: &str,
         workflow: Workflow, version: WorkflowVersion) -> Result<()>;

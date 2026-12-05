@@ -61,7 +61,6 @@ export interface S {
   loopAsk: { from: string; on: string; to: string } | null;
   toast: string | null;
 }
-const KEY = "mast-next-wf";
 const subs = new Set<() => void>();
 let s: S = {
   docs: {},
@@ -112,35 +111,8 @@ export function parse(text: string): { file?: WfFile; err?: { line: number; msg:
     return { err: { line, msg: m.replace(/ in JSON at position.*/, "") } };
   }
 }
-const persist = () => {
-  try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(Object.fromEntries(Object.values(s.docs).map((d) => [d.name, { text: d.text, layout: d.layout }]))),
-    );
-  } catch {
-    /* ignore */
-  }
-};
-const load = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, { text: string; layout: Doc["layout"] }>;
-    for (const [name, v] of Object.entries(raw)) {
-      const p = parse(v.text);
-      if (p.file) {
-        s.docs[name] = { name, text: v.text, layout: v.layout ?? {}, good: p.file, history: [] };
-        s.order.push(name);
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-};
-if (typeof localStorage !== "undefined") load();
-
 const upd = (name: string, d: Partial<Doc>) => {
   set({ docs: { ...s.docs, [name]: { ...s.docs[name], ...d } } });
-  persist();
 };
 const uniq = (base: string) => {
   let n = base,
@@ -152,9 +124,11 @@ const uniq = (base: string) => {
 export const wf = {
   /** Replace all workflow files with the ones the API served. */
   hydrate(files: Record<string, WfFile>) {
-    const docs: S["docs"] = {};
-    for (const [name, f] of Object.entries(files)) docs[name] = { name, text: serialize(f), layout: autoLayout(f), good: f, history: [] };
-    set({ docs, order: [], active: null, sel: null });
+    const docs = { ...s.docs };
+    for (const [name, f] of Object.entries(files)) {
+      if (!docs[name]) docs[name] = { name, text: serialize(f), layout: autoLayout(f), good: f, history: [] };
+    }
+    set({ docs });
   },
   /** Copy a preset into the project as .mast/workflows/<name>.json. */
   create(presetId: string, name?: string) {
@@ -172,8 +146,7 @@ export const wf = {
       dialog: { open: false },
       toast: `Copied to .mast/workflows/${nm}.json`,
     });
-    persist();
-    return nm;
+      return nm;
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */
@@ -190,8 +163,7 @@ export const wf = {
     const file: WfFile = { ...structuredClone(p.file), name: nm };
     s.docs[nm] = { name: nm, text: serialize(file), layout: autoLayout(file), good: file, err: undefined, history: [] };
     set({ docs: { ...s.docs }, order: [...s.order, nm] });
-    persist();
-    return nm;
+      return nm;
   },
   open(name: string) {
     if (name in s.docs) set({ active: name, sel: null, dry: null });
@@ -201,8 +173,7 @@ export const wf = {
     void _x;
     const order = s.order.filter((n) => n !== name);
     set({ docs: rest, order, active: s.active === name ? (order[0] ?? null) : s.active });
-    persist();
-  },
+    },
   dialog(open: boolean, highlight?: string) {
     set({ dialog: { open, highlight } });
   },

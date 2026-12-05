@@ -1,3 +1,7 @@
+import { useEffect, useState } from "react";
+import { useDomain } from "../../../api/domain";
+import type { ProjectWorkflow } from "../../../api/generated/bridge/workflows";
+import { workflowRepository } from "../wf/store";
 import { useWf } from "../wf/store";
 import { editView, WorkflowViews } from "../proj/Setup";
 import { tabs } from "../tabs";
@@ -68,7 +72,7 @@ export function LibraryPage({ space }: { space: Space }) {
 }
 
 /** In a project's header: which version of the workflow it is on, its own changes, and what a newer version would change. */
-export function VersionLine({ pid }: { pid: string }) {
+function PrototypeVersionLine({ pid }: { pid: string }) {
   const L = lib.use();
   useWf();
   const l = L.links[pid];
@@ -98,7 +102,7 @@ export function VersionLine({ pid }: { pid: string }) {
 }
 
 /** The popover under a project's header: its changes, and what the newer version changes, in plain words. */
-export function ProjectPrompts({ pid }: { pid: string }) {
+function PrototypeProjectPrompts({ pid }: { pid: string }) {
   const L = lib.use();
   useWf();
   const l = L.links[pid];
@@ -154,4 +158,25 @@ export function LibBanner({ id }: { id: string }) {
 export function LibEditorViews({ name }: { name: string }) {
   const v = editView.use();
   return <WorkflowViews name={name} view={v} onView={() => {}} />;
+}
+
+
+export function VersionLine({ pid }: { pid: string }) {
+  const domain = useDomain();
+  const [workflow, setWorkflow] = useState<ProjectWorkflow | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (domain.source !== "next") return;
+    let active = true;
+    void workflowRepository.project(pid).then((value) => { if (active) setWorkflow(value); }, () => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [pid, domain.source]);
+  if (domain.source !== "next") return <PrototypeVersionLine pid={pid} />;
+  return <span className="pj-ver" data-testid="proj-ver">
+    <button className="pj-verb" onClick={() => tabs.open("library:all")}>{workflow ? `Workflow · ${workflow.overrides.length} project changes` : error ? "Workflow unavailable" : "Loading workflow…"}</button>
+  </span>;
+}
+export function ProjectPrompts({ pid }: { pid: string }) {
+  const domain = useDomain();
+  return domain.source === "next" ? null : <PrototypeProjectPrompts pid={pid} />;
 }

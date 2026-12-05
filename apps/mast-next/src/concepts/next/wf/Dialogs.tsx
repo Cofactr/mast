@@ -2,8 +2,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
+import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
-import type { PatchOperation, ProjectWorkflow, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
+import type { ProjectWorkflow, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
 export function NewWorkflowDialog() {
@@ -247,7 +248,10 @@ export function ProjectWorkflowControls({ projectId, name }: { projectId: string
         setError(inspection.problems.map((problem) => problem.message).join(" ") || "The workflow could not be read.");
         return;
       }
-      const patch: PatchOperation[] = [{ op: "replace", path: "", value: JSON.parse(JSON.stringify(inspection.definition)) }];
+      const library = await workflowRepository.library();
+      const base = library.versions.find((version) => version.id === selected.versionId);
+      if (!base) throw new Error("The selected shared version is unavailable.");
+      const patch = definitionPatch(JSON.parse(JSON.stringify(base.definition)), JSON.parse(JSON.stringify(inspection.definition)));
       const result = await workflowRepository.preview(projectId, selected.versionId, patch);
       setChoice(mode); setPreviewText(draft.text); setPreview(result);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }

@@ -103,7 +103,16 @@ pub mod storage {
         pub affected_tickets: Vec<Ticket>,
     }
 
+    pub const COFACTR_PRESET: &str =
+        include_str!("../../workflow/tests/fixtures/cofactr-project.json");
+
     pub trait WorkflowStorage {
+        fn seed_workflow_if_empty(
+            &mut self,
+            operation_id: &str,
+            workflow: Workflow,
+            version: WorkflowVersion,
+        ) -> Result<()>;
         fn workflow_library(&self) -> Result<WorkflowLibrary>;
         fn project_workflow(&self, project_id: &str) -> Result<ProjectWorkflow>;
         fn create_workflow(

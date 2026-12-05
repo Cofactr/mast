@@ -86,6 +86,15 @@ mod tests {
         called: String,
     }
     impl WorkflowStorage for RecordingStore {
+        fn seed_workflow_if_empty(
+            &mut self,
+            _: &str,
+            _: Workflow,
+            _: WorkflowVersion,
+        ) -> mast_next_core::Result<()> {
+            self.called = "seed".into();
+            Ok(())
+        }
         fn workflow_library(&self) -> mast_next_core::Result<WorkflowLibrary> {
             Err(Error::Invalid("unused".into()))
         }
@@ -129,6 +138,12 @@ mod tests {
             self.called = "select".into();
             Ok(())
         }
+    }
+    #[test]
+    fn preset_is_valid_and_is_given_to_store() {
+        let mut store = RecordingStore::default();
+        seed(&mut store).unwrap();
+        assert_eq!(store.called, "seed");
     }
     #[test]
     fn dispatches_save_with_its_operation_id() {
@@ -217,4 +232,29 @@ pub fn routes() -> axum::Router<std::sync::Arc<crate::next_bridge::NextBridge>> 
         "/next/workflows/inspect",
         axum::routing::post(inspect).options(preflight),
     )
+}
+
+/// Install the shipped preset once, using the store's atomic empty check.
+pub fn seed<S: WorkflowStorage>(store: &mut S) -> mast_next_core::Result<()> {
+    let inspection =
+        mast_next_core::inspect_workflow(mast_next_core::workflows::storage::COFACTR_PRESET);
+    let definition = inspection
+        .definition
+        .ok_or_else(|| mast_next_core::Error::Invalid("Invalid Cofactr preset".into()))?;
+    if !inspection.problems.is_empty() {
+        return Err(mast_next_core::Error::Invalid(
+            "Cofactr preset has validation problems".into(),
+        ));
+    }
+    let workflow = Workflow {
+        id: "cofactr-project".into(),
+        name: "Cofactr project".into(),
+    };
+    let version = WorkflowVersion {
+        id: "cofactr-project-initial".into(),
+        workflow_id: workflow.id.clone(),
+        definition,
+        layout: None,
+    };
+    store.seed_workflow_if_empty("seed-cofactr-workflow", workflow, version)
 }
