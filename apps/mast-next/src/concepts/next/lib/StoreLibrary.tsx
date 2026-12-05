@@ -1,58 +1,62 @@
+import { useEffect, useState } from "react";
 import { useDomain } from "../../../api/domain";
+import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
+import { workflowRepository } from "../wf/store";
 import { tabs } from "../tabs";
 
-/** The workflows in Mast Next's own store: each project's workflow, how many versions it has, and which projects use it. Read-only. */
+/** Workflows and immutable versions in Mast Next's store. */
 export function StoreLibraryPage() {
-  const w = useDomain();
-  const snaps = Object.values(w.core.projects);
-  const flows = new Map<string, { id: string; name: string; versions: number; users: string[] }>();
-  for (const p of snaps) {
-    for (const f of p.workflows) {
-      const cur = flows.get(f.id) ?? { id: f.id, name: f.name, versions: 0, users: [] };
-      cur.versions = Math.max(cur.versions, p.workflowVersions.filter((v) => v.workflowId === f.id).length);
-      if (p.project.workflowId === f.id) cur.users.push(p.project.name);
-      flows.set(f.id, cur);
+  const domain = useDomain();
+  const projects = Object.values(domain.core.projects);
+  const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
+  const [projectId, setProjectId] = useState("");
+  const [versionId, setVersionId] = useState("");
+  const [current, setCurrent] = useState<ProjectWorkflow | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason))); }, []);
+  useEffect(() => {
+    let active = true;
+    setCurrent(null); setLoaded(false); setPreview(null);
+    if (projectId) void workflowRepository.project(projectId).then((result) => { if (active) { setCurrent(result); setLoaded(true); } }, (reason: unknown) => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [projectId]);
+  const showPreview = async () => {
+    if (!loaded || !versionId) return;
+    setBusy(true); setError(null);
+    try {
+      const version = library?.versions.find((entry) => entry.id === versionId);
+      setPreview(await workflowRepository.preview(projectId, versionId, current && version?.workflowId === current.workflowId ? current.overrides : []));
     }
-  }
-  const rows = [...flows.values()];
-  return (
-    <div className="mn-lib" data-testid="library-page" data-space="all">
-      <header className="mn-libh">
-        <h2>Workflows</h2>
-        <span className="grow" />
-        <span className="mut">Read-only. Change workflows in Mast.</span>
-      </header>
-      <section className="mn-libs">
-        <h4>
-          Workflows <small>{rows.length}</small>
-        </h4>
-        {rows.length === 0 ? (
-          <p className="mut" data-testid="lib-empty">
-            No workflows in the store yet.
-          </p>
-        ) : (
-          <table className="mn-libt">
-            <tbody>
-              {rows.map((r) => (
-                <tr
-                  key={r.id}
-                  data-testid={`lib-row-${r.id}`}
-                  tabIndex={0}
-                  onClick={() => tabs.open(`project:${snaps.find((p) => p.project.workflowId === r.id)?.project.id ?? ""}`)}
-                >
-                  <th>{r.name}</th>
-                  <td data-testid={`lib-version-${r.id}`}>
-                    {r.versions} {r.versions === 1 ? "version" : "versions"}
-                  </td>
-                  <td data-testid={`lib-used-${r.id}`}>
-                    {r.users.length === 0 ? "not used yet" : `used by ${r.users.length} project${r.users.length === 1 ? "" : "s"}`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+    catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  const attach = async () => {
+    if (!loaded || !preview) return;
+    setBusy(true); setError(null);
+    try {
+      const result = await workflowRepository.selectProject(projectId, current?.effectiveVersionId ?? null, versionId, preview.proposed.overrides, crypto.randomUUID(), crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The workflow was not attached.");
+      setCurrent(await workflowRepository.project(projectId)); setPreview(null);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div className="mn-lib" data-testid="library-page" data-space="all">
+    <header className="mn-libh"><h2>Workflows</h2></header>
+    {error && <p role="alert">{error}</p>}
+    {!library ? <p>Loading workflows…</p> : <>
+      {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows in the store yet.</p> : <table className="mn-libt"><tbody>
+        {library.workflows.map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
+          <th>{workflow.name}</th><td>{library.versions.filter((version) => version.workflowId === workflow.id).length} versions</td>
+          <td>{projects.filter((project) => project.project.workflowId === workflow.id).map((project) => <button key={project.project.id} onClick={() => tabs.open(`project:${project.project.id}`)}>{project.project.name}</button>)}</td>
+        </tr>)}
+      </tbody></table>}
+      <section className="mn-libs"><h4>Attach or upgrade a project</h4>
+        <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
+        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{library.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId} · {version.id}</option>)}</select></label>{" "}
+        <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
+        {preview && <div role="dialog" aria-label="Preview workflow upgrade"><p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use the selected version on their next run.</p><button disabled={busy} onClick={() => void attach()}>Attach version</button> <button onClick={() => setPreview(null)}>Cancel</button></div>}
       </section>
-    </div>
-  );
+    </>}
+  </div>;
 }

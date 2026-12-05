@@ -187,3 +187,20 @@ test("retry, resume and dismiss are commands with one operation id each; the int
     { chatId: "c2", interruptedAtMs: 6, outcome: "stale" },
   ]);
 });
+
+
+test("starting uses the selected effective version and refuses unattached projects", async () => {
+  const sent: NextCommand[] = [];
+  let selected: { effectiveVersionId: string } | null = null;
+  const actions = nextActions(async (command) => { sent.push(command); return { status: "done" }; }, core, {
+    projectWorkflow: async () => selected,
+    listHarnesses: async () => [],
+    listModels: async () => [],
+  });
+  const request = { target: { kind: "project" as const, id: "p1" }, prompt: "Start", config: { harness: "x", model: null, reasoning: null, modelOptions: {} }, worktree: "new" as const };
+  await assert.rejects(actions.startChat(request), /Attach a workflow/);
+  assert.equal(sent.length, 0);
+  selected = { effectiveVersionId: "effective-v2" };
+  await actions.startChat(request);
+  assert.equal((sent[0].input as { run: { workflowVersionId: string } }).run.workflowVersionId, "effective-v2");
+});

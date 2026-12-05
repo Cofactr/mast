@@ -1,9 +1,11 @@
-import { managedInstructions, renderProse } from "../../../workflow/index.ts";
+import { renderProse } from "../../../workflow/index.ts";
 import { toDefinition } from "../../../workflow/adapter.ts";
 import { useSyncExternalStore, type ReactNode } from "react";
+import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "./model";
 import { outcomesOf, type NodeF, type WfFile } from "../wf/schema";
 import { WfEditor } from "../wf/Editor";
+import { ProjectFolder, ProjectWorkflowControls } from "../wf/Dialogs";
 import { useWf, wf } from "../wf/store";
 
 /** Four ways to edit one workflow file: Tree, Form, Prose and the node Graph. Every view reads and writes the same file, so an edit in one shows in the others at once. */
@@ -327,10 +329,12 @@ export function SetupProse({ name }: { name: string }) {
             {renderProse(definition)}
           </pre>
         </label>
-        <details className="su-managed" data-testid="managed-fold">
-          <summary>What Mast writes into item instructions</summary>
-          <pre data-testid="managed-text">{managedInstructions(definition)}</pre>
-        </details>
+        {rowsOf(f).rows.map(({ id, node }) => (
+          <label key={id}>
+            {node.title} instructions
+            <textarea value={instructionOf(node)} onChange={(event) => patch(name, id, withInstruction(node, event.target.value))} />
+          </label>
+        ))}
       </div>
       <Preview name={name} />
     </div>
@@ -343,12 +347,16 @@ export function WorkflowViews({
   view,
   onView,
   onOpenAsk,
+  projectId,
 }: {
   name: string;
   view: View;
+  projectId?: string;
   onView?: (v: View) => void;
   onOpenAsk?: (id: string) => void;
 }) {
+  const domain = useDomain();
+  const folder = projectId ? domain.core.projects[projectId]?.project.executionRoot ?? null : null;
   return (
     <div className="mn-wv" data-testid="workflow-views" data-view={view}>
       {onView && (
@@ -370,10 +378,8 @@ export function WorkflowViews({
           ))}
         </div>
       )}
-      <p className="mut mn-wvro" data-testid="readonly-note">
-        Read-only in this version. Change the workflow in Mast.
-      </p>
-      <fieldset disabled className="mn-ro">
+      {projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} /></>}
+      <fieldset disabled={!projectId} className="mn-ro">
         {view === "tree" && <SetupTree name={name} />}
         {view === "form" && <SetupForm name={name} />}
         {view === "prose" && <SetupProse name={name} />}

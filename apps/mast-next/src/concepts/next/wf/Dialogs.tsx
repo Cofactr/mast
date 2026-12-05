@@ -1,8 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { nextApi } from "../../../api/engine";
 import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
-import { useWf, wf } from "./store";
+import { definitionPatch } from "./patch";
+import { useWf, wf, workflowRepository } from "./store";
+import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
 export function NewWorkflowDialog() {
@@ -219,4 +222,122 @@ export function Palette({
       </div>
     </div>
   );
+}
+
+/** Save a project draft as an override or promote it to a shared version. */
+export function ProjectWorkflowControls({ projectId, name }: { projectId: string; name: string }) {
+  const docs = useWf().docs;
+  const [selected, setSelected] = useState<ProjectWorkflow | null>(null);
+  const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
+  const [previewText, setPreviewText] = useState("");
+  const [choice, setChoice] = useState<"local" | "shared">("local");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setSelected(null);
+    void workflowRepository.loadProject(projectId, name).then((value) => { if (active) setSelected(value); }, (reason: unknown) => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [projectId, name]);
+  const draft = docs[name];
+  const prepare = async (mode: "local" | "shared") => {
+    if (!draft || !selected) return;
+    setBusy(true); setError(null);
+    try {
+      const inspection = await workflowRepository.inspect(draft.text);
+      if (!inspection.definition || inspection.problems.length) {
+        setError(inspection.problems.map((problem) => problem.message).join(" ") || "The workflow could not be read.");
+        return;
+      }
+      const library = await workflowRepository.library();
+      const base = library.versions.find((version) => version.id === selected.versionId);
+      if (!base) throw new Error("The selected shared version is unavailable.");
+      const patch = definitionPatch(JSON.parse(JSON.stringify(base.definition)), JSON.parse(JSON.stringify(inspection.definition)));
+      const result = await workflowRepository.preview(projectId, selected.versionId, patch);
+      setChoice(mode); setPreviewText(draft.text); setPreview(result);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  const save = async () => {
+    if (!preview || !selected || !draft) return;
+    if (draft.text !== previewText) { setPreview(null); setError("The draft changed. Preview it again before saving."); return; }
+    setBusy(true); setError(null);
+    try {
+      let versionId = selected.versionId;
+      let overrides = preview.proposed.overrides;
+      if (choice === "shared") {
+        versionId = crypto.randomUUID();
+        const inspection = await workflowRepository.saveVersion(selected.workflowId, versionId, draft, crypto.randomUUID());
+        if (!inspection.definition || inspection.problems.length) throw new Error(inspection.problems.map((problem) => problem.message).join(" "));
+        overrides = [];
+      }
+      const result = await workflowRepository.selectProject(projectId, selected.effectiveVersionId, versionId, overrides, crypto.randomUUID(), crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The project change was not applied.");
+      setSelected(await workflowRepository.loadProject(projectId, name));
+      setPreview(null);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div data-testid="workflow-save-controls">
+    <button disabled={!selected || busy} onClick={() => void prepare("local")}>Keep in this project</button>{" "}
+    <button disabled={!selected || busy} onClick={() => void prepare("shared")}>Save as shared version</button>
+    {error && <p role="alert">{error}</p>}
+    {preview && <div role="dialog" aria-label="Preview workflow changes" data-testid="workflow-preview">
+      <h3>Changes</h3>
+      <ul>{Object.entries(preview.proposed.effectiveDefinition.nodes).map(([id, node]) => {
+        const previous = preview.current?.effectiveDefinition.nodes[id];
+        if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
+        return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
+      })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
+      <p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use this workflow on their next run.</p>
+      <ul>{preview.pinnedRuns.map((run) => <li key={run.runId}>{run.ticketId ?? run.runId}: {run.state}</li>)}</ul>
+      <button disabled={busy} onClick={() => void save()}>Confirm {choice === "local" ? "project change" : "shared version"}</button>{" "}
+      <button disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
+    </div>}
+  </div>;
+}
+
+/** First attachment for an imported project. */
+export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAttached: () => void }) {
+  const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
+  const [versionId, setVersionId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { let active = true; void workflowRepository.library().then((value) => { if (active) setLibrary(value); }, (reason: unknown) => { if (active) setError(String(reason)); }); return () => { active = false; }; }, []);
+  const attach = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await workflowRepository.selectProject(projectId, null, versionId, [], versionId, crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The workflow was not attached.");
+      onAttached();
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div data-testid="use-workflow">
+    <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); }}>
+      <option value="">Choose a workflow</option>
+      {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
+    </select></label>{" "}
+    <button type="button" disabled={!versionId || busy} onClick={() => void attach()}>Use workflow</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+
+export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: string; initialPath: string | null; onSaved?: (path: string) => void }) {
+  const [path, setPath] = useState(initialPath ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setPath(initialPath ?? ""); }, [projectId, initialPath]);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await nextApi.setProjectFolder(projectId, path.trim(), crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The project folder was not saved.");
+      onSaved?.(path.trim());
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div data-testid="project-folder">
+    <label>Project folder <input value={path} onChange={(event) => setPath(event.target.value)} /></label>{" "}
+    {nextApi.hasNativeFolderPicker() && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((chosen) => { if (chosen) setPath(chosen); })}>Choose folder</button>}{" "}
+    <button type="button" disabled={busy || !path.trim() || path.trim() === initialPath} onClick={() => void save()}>Save folder</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }

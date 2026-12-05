@@ -11,6 +11,9 @@ import {
 } from "../api/actions";
 import { transport, useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
+import { ProjectFolder, UseWorkflow } from "../concepts/next/wf/Dialogs";
+import { useDomain } from "../api/domain";
+import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
 import { loadConfig, saveConfig } from "./lastConfig";
@@ -42,11 +45,25 @@ export function StartChatDialog() {
 }
 function Dialog({ initial }: { initial: WorkTarget | null }) {
   const { snapshot } = useBridge();
+  const domain = useDomain();
   const { api, readOnly } = useActions();
   const [target, setTarget] = useState<WorkTarget | null>(
     initial ?? (snapshot.projects[0] ? { kind: "project", id: snapshot.projects[0].id } : null),
   );
   const [prompt, setPrompt] = useState("");
+  const [workflowState, setWorkflowState] = useState<"loading" | "attached" | "unattached" | "error">("loading");
+  const [choosingWorkflow, setChoosingWorkflow] = useState(false);
+  const projectId = target?.kind === "project" ? target.id : Object.values(domain.core.projects).find((p) => p.tickets.some((ticket) => ticket.id === target?.id))?.project.id;
+  const existingFolder = projectId ? domain.core.projects[projectId]?.project.executionRoot ?? null : null;
+  const [folderPath, setFolderPath] = useState<string | null>(existingFolder);
+  useEffect(() => { setFolderPath(existingFolder); }, [projectId, existingFolder]);
+  useEffect(() => {
+    if (domain.source !== "next" || !projectId) { setWorkflowState("attached"); return; }
+    let active = true;
+    setWorkflowState("loading"); setChoosingWorkflow(false);
+    void nextApi.projectWorkflow(projectId).then((selected) => { if (active) setWorkflowState(selected ? "attached" : "unattached"); }, () => { if (active) setWorkflowState("error"); });
+    return () => { active = false; };
+  }, [domain.source, projectId]);
   const [harnesses, setHarnesses] = useState<HarnessOption[]>([]);
   const [harness, setHarness] = useState("");
   const [models, setModels] = useState<ModelChoice[] | null>(null);
@@ -203,6 +220,10 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
               </select>
             </label>
           </div>
+          {workflowState === "unattached" && <div role="status">Attach a workflow to this project before starting a run. <button type="button" onClick={() => setChoosingWorkflow(true)}>Use workflow</button></div>}
+          {domain.source === "next" && projectId && !folderPath && <><p role="status">Set the project folder before starting a run.</p><ProjectFolder projectId={projectId} initialPath={existingFolder} onSaved={setFolderPath} /></>}
+          {workflowState === "error" && <p role="alert">Could not load the project workflow.</p>}
+          {choosingWorkflow && projectId && <UseWorkflow projectId={projectId} onAttached={() => { setWorkflowState("attached"); setChoosingWorkflow(false); }} />}
           <div className="mn-dialog-foot">
             {readOnly || !api ? (
               <ReadOnlyHint />
@@ -210,7 +231,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
               <button
                 className="btn primary"
                 data-testid="start-submit"
-                disabled={!prompt.trim() || !target || (harnesses.length > 0 && (!harness || !models)) || run.run.t === "sending"}
+                disabled={workflowState !== "attached" || (domain.source === "next" && !folderPath) || !prompt.trim() || !target || (!harness || !models) || run.run.t === "sending"}
               >
                 Start chat
               </button>

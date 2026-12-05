@@ -1,4 +1,8 @@
 import { useSyncExternalStore } from "react";
+import { nextApi } from "../../../api/engine";
+import { toWfFile } from "../../../workflow/adapter";
+import type { Definition as EditorDefinition } from "../../../workflow";
+import type { PatchOperation } from "../../../api/generated/bridge/workflows";
 import { store as world, type Agent, type Ask } from "../../../world";
 import { modelOf, setBodyOrder } from "../proj/model";
 import {
@@ -57,7 +61,6 @@ export interface S {
   loopAsk: { from: string; on: string; to: string } | null;
   toast: string | null;
 }
-const KEY = "mast-next-wf";
 const subs = new Set<() => void>();
 let s: S = {
   docs: {},
@@ -108,35 +111,8 @@ export function parse(text: string): { file?: WfFile; err?: { line: number; msg:
     return { err: { line, msg: m.replace(/ in JSON at position.*/, "") } };
   }
 }
-const persist = () => {
-  try {
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(Object.fromEntries(Object.values(s.docs).map((d) => [d.name, { text: d.text, layout: d.layout }]))),
-    );
-  } catch {
-    /* ignore */
-  }
-};
-const load = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, { text: string; layout: Doc["layout"] }>;
-    for (const [name, v] of Object.entries(raw)) {
-      const p = parse(v.text);
-      if (p.file) {
-        s.docs[name] = { name, text: v.text, layout: v.layout ?? {}, good: p.file, history: [] };
-        s.order.push(name);
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-};
-if (typeof localStorage !== "undefined") load();
-
 const upd = (name: string, d: Partial<Doc>) => {
   set({ docs: { ...s.docs, [name]: { ...s.docs[name], ...d } } });
-  persist();
 };
 const uniq = (base: string) => {
   let n = base,
@@ -148,9 +124,11 @@ const uniq = (base: string) => {
 export const wf = {
   /** Replace all workflow files with the ones the API served. */
   hydrate(files: Record<string, WfFile>) {
-    const docs: S["docs"] = {};
-    for (const [name, f] of Object.entries(files)) docs[name] = { name, text: serialize(f), layout: autoLayout(f), good: f, history: [] };
-    set({ docs, order: [], active: null, sel: null });
+    const docs = { ...s.docs };
+    for (const [name, f] of Object.entries(files)) {
+      if (!docs[name]) docs[name] = { name, text: serialize(f), layout: autoLayout(f), good: f, history: [] };
+    }
+    set({ docs });
   },
   /** Copy a preset into the project as .mast/workflows/<name>.json. */
   create(presetId: string, name?: string) {
@@ -168,8 +146,7 @@ export const wf = {
       dialog: { open: false },
       toast: `Copied to .mast/workflows/${nm}.json`,
     });
-    persist();
-    return nm;
+      return nm;
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */
@@ -186,8 +163,7 @@ export const wf = {
     const file: WfFile = { ...structuredClone(p.file), name: nm };
     s.docs[nm] = { name: nm, text: serialize(file), layout: autoLayout(file), good: file, err: undefined, history: [] };
     set({ docs: { ...s.docs }, order: [...s.order, nm] });
-    persist();
-    return nm;
+      return nm;
   },
   open(name: string) {
     if (name in s.docs) set({ active: name, sel: null, dry: null });
@@ -197,8 +173,7 @@ export const wf = {
     void _x;
     const order = s.order.filter((n) => n !== name);
     set({ docs: rest, order, active: s.active === name ? (order[0] ?? null) : s.active });
-    persist();
-  },
+    },
   dialog(open: boolean, highlight?: string) {
     set({ dialog: { open, highlight } });
   },
@@ -604,3 +579,35 @@ function route(name: string, id: string, outcome: string) {
 }
 
 if (typeof window !== "undefined") (window as unknown as { __wf: unknown }).__wf = { wf, getWf };
+
+/** Persistence boundary for workflow drafts and immutable versions. */
+export const workflowRepository = {
+  library: () => nextApi.workflowLibrary(),
+  project: (projectId: string) => nextApi.projectWorkflow(projectId),
+  async loadProject(projectId: string, documentName: string) {
+    const selected = await nextApi.projectWorkflow(projectId);
+    if (!selected) return null;
+    const file = toWfFile(selected.effectiveDefinition as unknown as EditorDefinition);
+    wf.put(documentName, file);
+    const doc = s.docs[documentName];
+    if (doc && selected.layout) upd(documentName, { layout: Object.fromEntries(Object.entries(selected.layout.positions).filter((entry): entry is [string, { x: number; y: number }] => entry[1] !== undefined)) });
+    return selected;
+  },
+  inspect: (text: string) => nextApi.inspectWorkflow(text),
+  preview: (projectId: string, versionId: string, overrides: PatchOperation[]) =>
+    nextApi.previewWorkflow(projectId, versionId, overrides),
+  async saveVersion(workflowId: string, versionId: string, doc: Doc, operationId: string) {
+    const inspection = await nextApi.inspectWorkflow(doc.text);
+    if (!inspection.definition || inspection.problems.length) return inspection;
+    const result = await nextApi.workflowAction({
+      type: "saveVersion",
+      operationId,
+      version: { id: versionId, workflowId, definition: inspection.definition, layout: { positions: doc.layout } },
+    });
+    if (result.status !== "done") throw new Error("The workflow version was not saved.");
+    return inspection;
+  },
+  async selectProject(projectId: string, expectedEffectiveVersionId: string | null, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
+    return nextApi.workflowAction({ type: "setProject", projectId, expectedEffectiveVersionId, versionId, overrides, effectiveVersionId, operationId });
+  },
+};

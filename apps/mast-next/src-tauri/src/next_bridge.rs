@@ -242,7 +242,8 @@ impl NextBridge {
     }
     pub fn open_with_runner(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
-        let store=Store::open(&directory).map_err(|e|e.to_string())?;
+        let mut store=Store::open(&directory).map_err(|e|e.to_string())?;
+        crate::extensions::workflows_next::seed_store(&mut store).map_err(|e|e.to_string())?;
         Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory})
     }
     pub async fn open_with_recovery(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{

@@ -53,7 +53,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   }, [focusId]);
   if (!doc) return <div className="we-empty">No such workflow.</div>;
   const f = doc.good;
-  const ro = !!doc.err;
+  const ro = !!doc.err || viewOnly;
   const auto = autoLayout(f);
   const pos = (id: string) => doc.layout[id] ?? auto[id] ?? { x: 0, y: 0 };
   const errors = problems.filter((p) => p.sev === "error");
@@ -154,7 +154,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     const t = e.target as HTMLElement;
     if (t.matches("input,textarea,select") || e.altKey) return;
     const k = e.key;
-    if ((e.metaKey || e.ctrlKey) && k === "z") {
+    if (!viewOnly && (e.metaKey || e.ctrlKey) && k === "z") {
       wf.undo(name);
       e.preventDefault();
       return;
@@ -164,7 +164,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       e.preventDefault();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && k === "Enter") {
+    if (!viewOnly && (e.metaKey || e.ctrlKey) && k === "Enter") {
       if (!errors.length) wf.runStart(name);
       e.preventDefault();
       return;
@@ -176,7 +176,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       const p = problems[(i + 1) % Math.max(1, problems.length)];
       if (p?.node) wf.select({ t: "node", id: p.node });
       e.preventDefault();
-    } else if ((k === "Delete" || k === "Backspace") && sel?.t === "node") {
+    } else if (!viewOnly && (k === "Delete" || k === "Backspace") && sel?.t === "node") {
       wf.removeNode(name, sel.id);
       e.preventDefault();
     } else if (k.startsWith("Arrow") && sel?.t === "node") {
@@ -268,7 +268,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
           {S.toast}
         </div>
       )}
-      {ro && (
+      {doc.err && (
         <div className="we-ro" data-testid="canvas-readonly">
           Canvas is read-only while the text has an error.
         </div>

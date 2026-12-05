@@ -59,7 +59,7 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
           p.reviews.find((r) => r.id === a.id),
         ),
       );
-    const v = p.workflowVersions.find((x) => x.workflowId === p.project.workflowId);
+    const v = p.workflowVersions.find((x) => x.id === p.projectWorkflow?.effectiveVersionId);
     if (v) workflows[p.project.workflowId] = toWfFile(v.definition as never, (v.layout ?? undefined) as never);
     for (const r of p.runs) {
       const ns: Record<string, never> = {};
@@ -282,10 +282,10 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
   const onGlobal = (g: GlobalSnapshot) => {
-    const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`]));
+    const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
     publish({ ...core, global: g });
     for (const m of g.map.projects)
-      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`) void refresh(m.project.id).catch(() => {});
+      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,
