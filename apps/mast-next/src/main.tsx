@@ -16,7 +16,7 @@ const walkthrough = (import.meta as ImportMeta & { env?: { VITE_MAST_API?: strin
 const element = document.getElementById("root");
 const root = element ? createRoot(element) : null;
 const render = () => root?.render(<NextApp />);
-const native = (window as Window & { __TAURI__?: { core: { invoke<T>(command: string): Promise<T> } } }).__TAURI__;
+const native = (window as Window & { __TAURI__?: { core: { invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> } } }).__TAURI__;
 const showError = (reason: unknown) => root?.render(
   <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
     <p>Mast Next couldn't start: {String(reason)}</p>
@@ -32,7 +32,10 @@ async function start(retry = false) {
     }
     await startNext();
     render();
-  } catch (error) { showError(error); }
+  } catch (error) {
+    if (native) void native.core.invoke("next_log_startup_error", { error: String(error) }).catch(() => {});
+    showError(error);
+  }
 }
 if (walkthrough) {
   seedWalkthrough();

@@ -32,6 +32,8 @@ fn install_bridge<R:tauri::Runtime>(app:&tauri::AppHandle<R>,bridge:NextBridge) 
 #[tauri::command]
 fn next_startup_error(state:State<'_,StartupState>)->Option<String>{state.error.lock().unwrap_or_else(|e|e.into_inner()).clone()}
 #[tauri::command]
+fn next_log_startup_error(error:String){log_startup_error(&error)}
+#[tauri::command]
 async fn next_retry_startup<R:tauri::Runtime>(app:tauri::AppHandle<R>,state:State<'_,StartupState>)->Result<(),String>{
     use futures::FutureExt;
     let _retry=state.retry.lock().await;
@@ -77,7 +79,7 @@ async fn next_stop_watch(state:State<'_,BridgeState>,watch_id:u64)->Result<(),St
 #[tauri::command]
 async fn next_vitals(state:State<'_,BridgeState>)->Result<Value,String> {Ok(state.bridge.vitals().await)}
 fn main() {
-    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals]);
+    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals]);
     let result=tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
         .plugin(tauri_plugin_window_state::Builder::default().build())
