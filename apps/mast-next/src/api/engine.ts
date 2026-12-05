@@ -59,6 +59,14 @@ async function importRequest<T>(command: string, path: string, input: Record<str
   return value as T;
 }
 export const nextApi = {
+  async setProjectFolder(projectId: string, path: string, operationId: string): Promise<NextCommandResult> {
+    const native = tauri();
+    if (native) { try { return await native.core.invoke("next_set_project_folder", { projectId, path, operationId }); } catch (error) { throw actionError(error, "Could not set project folder"); } }
+    const response = await fetch(nextBase + "/next/workflows/folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId, path, operationId }) });
+    const value = await response.json(); if (!response.ok) throw actionError(value, "Could not set project folder"); return value;
+  },
+  hasNativeFolderPicker: () => !!tauri(),
+  chooseProjectFolder: (): Promise<string | null> => tauri()?.core.invoke("next_choose_project_folder") ?? Promise.resolve(null),
   workflowLibrary: (): Promise<import("./generated/bridge/workflows").WorkflowLibrary> => tauri()?.core.invoke("next_workflow_library") ?? nextGet("/next/workflows"),
   projectWorkflow: (projectId: string): Promise<import("./generated/bridge/workflows").ProjectWorkflow | null> => tauri()?.core.invoke("next_project_workflow", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/workflow`),
   async inspectWorkflow(text: string): Promise<import("./generated/bridge/workflows").WorkflowInspection> {

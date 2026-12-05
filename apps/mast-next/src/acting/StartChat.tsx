@@ -11,7 +11,7 @@ import {
 } from "../api/actions";
 import { transport, useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
-import { UseWorkflow } from "../concepts/next/wf/Dialogs";
+import { ProjectFolder, UseWorkflow } from "../concepts/next/wf/Dialogs";
 import { useDomain } from "../api/domain";
 import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
@@ -54,6 +54,9 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const [workflowState, setWorkflowState] = useState<"loading" | "attached" | "unattached" | "error">("loading");
   const [choosingWorkflow, setChoosingWorkflow] = useState(false);
   const projectId = target?.kind === "project" ? target.id : Object.values(domain.core.projects).find((p) => p.tickets.some((ticket) => ticket.id === target?.id))?.project.id;
+  const existingFolder = projectId ? domain.core.projects[projectId]?.project.executionRoot ?? null : null;
+  const [folderPath, setFolderPath] = useState<string | null>(existingFolder);
+  useEffect(() => { setFolderPath(existingFolder); }, [projectId, existingFolder]);
   useEffect(() => {
     if (domain.source !== "next" || !projectId) { setWorkflowState("attached"); return; }
     let active = true;
@@ -218,6 +221,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
             </label>
           </div>
           {workflowState === "unattached" && <div role="status">Attach a workflow to this project before starting a run. <button type="button" onClick={() => setChoosingWorkflow(true)}>Use workflow</button></div>}
+          {domain.source === "next" && projectId && !folderPath && <><p role="status">Set the project folder before starting a run.</p><ProjectFolder projectId={projectId} initialPath={existingFolder} onSaved={setFolderPath} /></>}
           {workflowState === "error" && <p role="alert">Could not load the project workflow.</p>}
           {choosingWorkflow && projectId && <UseWorkflow projectId={projectId} onAttached={() => { setWorkflowState("attached"); setChoosingWorkflow(false); }} />}
           <div className="mn-dialog-foot">
@@ -227,7 +231,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
               <button
                 className="btn primary"
                 data-testid="start-submit"
-                disabled={workflowState !== "attached" || !prompt.trim() || !target || (harnesses.length > 0 && (!harness || !models)) || run.run.t === "sending"}
+                disabled={workflowState !== "attached" || (domain.source === "next" && !folderPath) || !prompt.trim() || !target || (harnesses.length > 0 && (!harness || !models)) || run.run.t === "sending"}
               >
                 Start chat
               </button>

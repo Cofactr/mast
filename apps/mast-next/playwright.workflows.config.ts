@@ -1,9 +1,10 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
-const importSource = mkdtempSync(join(tmpdir(), "mast-next-workflow-import-"));
+const importSource = process.env.MAST_NEXT_IMPORT_SOURCE ?? join(tmpdir(), "mast-next-workflow-import-5195");
+mkdirSync(importSource, { recursive: true });
 process.env.MAST_NEXT_IMPORT_SOURCE = importSource;
 
 export default defineConfig({

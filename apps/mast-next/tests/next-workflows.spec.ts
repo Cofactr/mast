@@ -19,7 +19,7 @@ test("imported project can attach the preset and start a run", async ({ page, re
   })];
   const registry = join(directory, "registry.json");
   writeFileSync(registry, JSON.stringify({ v: 1, rows }));
-  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `CREATE TABLE snapshots (doc_id TEXT, bytes BLOB); INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
+  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `CREATE TABLE IF NOT EXISTS snapshots (doc_id TEXT, bytes BLOB); DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
   const library = await (await request.get(`${bridge}/next/workflows`, { headers })).json();
   expect(library.workflows.some((workflow: { name: string }) => workflow.name === "Cofactr project")).toBeTruthy();
   await open(page);
@@ -44,7 +44,6 @@ test("imported project can attach the preset and start a run", async ({ page, re
   await expect(start.getByText("Attach a workflow to this project before starting a run.")).toBeVisible();
   await start.getByRole("button", { name: "Use workflow" }).click();
   await start.getByLabel("Workflow").selectOption({ label: "Cofactr project" });
-  await start.getByRole("button", { name: "Preview" }).click();
   await start.getByRole("button", { name: "Use workflow" }).last().click();
   await expect(start.getByText("Attach a workflow to this project before starting a run.")).toHaveCount(0);
   const selected = await (await request.get(`${bridge}/next/projects/${project.id}/workflow`, { headers })).json();

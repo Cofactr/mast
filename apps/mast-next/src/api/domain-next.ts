@@ -59,7 +59,7 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
           p.reviews.find((r) => r.id === a.id),
         ),
       );
-    const v = p.workflowVersions.find((x) => x.workflowId === p.project.workflowId);
+    const v = p.workflowVersions.find((x) => x.id === p.projectWorkflow?.effectiveVersionId);
     if (v) workflows[p.project.workflowId] = toWfFile(v.definition as never, (v.layout ?? undefined) as never);
     for (const r of p.runs) {
       const ns: Record<string, never> = {};

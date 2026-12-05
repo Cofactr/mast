@@ -298,23 +298,36 @@ fn unavailable<T>() -> mast_next_core::Result<T> {
 impl WorkflowStorage for StoreAdapter<'_> {
     fn seed_workflow_if_empty(
         &mut self,
-        _: &str,
-        _: Workflow,
-        _: WorkflowVersion,
+        op: &str,
+        workflow: Workflow,
+        version: WorkflowVersion,
     ) -> mast_next_core::Result<()> {
-        let _ = &self.0;
-        unavailable()
+        self.0.seed_workflow_if_empty(op, workflow, version)
     }
     fn workflow_library(
         &self,
     ) -> mast_next_core::Result<mast_next_core::workflows::storage::WorkflowLibrary> {
-        unavailable()
+        let value = self.0.workflow_library()?;
+        Ok(mast_next_core::workflows::storage::WorkflowLibrary {
+            workflows: value.workflows,
+            versions: value.versions,
+        })
     }
     fn project_workflow(
         &self,
-        _: &str,
+        id: &str,
     ) -> mast_next_core::Result<Option<mast_next_core::workflows::storage::ProjectWorkflow>> {
-        unavailable()
+        Ok(self.0.project_workflow(id)?.map(|value| {
+            mast_next_core::workflows::storage::ProjectWorkflow {
+                project_id: value.project_id,
+                workflow_id: value.workflow_id,
+                version_id: value.version_id,
+                overrides: value.overrides,
+                effective_version_id: value.effective_version_id,
+                effective_definition: value.effective_definition,
+                layout: value.layout,
+            }
+        }))
     }
     fn create_workflow(
         &mut self,
@@ -337,15 +350,21 @@ impl WorkflowStorage for StoreAdapter<'_> {
     }
     fn set_project_workflow(
         &mut self,
-        _: &str,
-        _: &str,
-        _: Option<&str>,
-        _: &str,
-        _: Vec<PatchOperation>,
-        _: &str,
+        op: &str,
+        project: &str,
+        expected: Option<&str>,
+        version: &str,
+        overrides: Vec<PatchOperation>,
+        effective: &str,
     ) -> mast_next_core::Result<()> {
-        unavailable()
+        self.0
+            .set_project_workflow(op, project, expected, version, overrides, effective)
     }
+}
+
+/// Initialize a new store before exposing it to the application.
+pub fn seed_store(store: &mut mast_next_core::Store) -> mast_next_core::Result<()> {
+    seed(&mut StoreAdapter(store))
 }
 
 #[derive(Deserialize)]
@@ -514,5 +533,20 @@ async fn action_route(
             *response.status_mut() = axum::http::StatusCode::CONFLICT;
             response
         }
+    }
+}
+
+#[tauri::command]
+pub async fn next_choose_project_folder() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        rfd::AsyncFileDialog::new()
+            .pick_folder()
+            .await
+            .map(|folder| folder.path().to_string_lossy().into_owned())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
     }
 }

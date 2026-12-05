@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { nextApi } from "../../../api/engine";
 import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
 import { PRESETS } from "./schema";
@@ -298,25 +299,45 @@ export function ProjectWorkflowControls({ projectId, name }: { projectId: string
 export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAttached: () => void }) {
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [versionId, setVersionId] = useState("");
-  const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { let active = true; void workflowRepository.library().then((value) => { if (active) setLibrary(value); }, (reason: unknown) => { if (active) setError(String(reason)); }); return () => { active = false; }; }, []);
   const attach = async () => {
     setBusy(true); setError(null);
     try {
-      const result = await workflowRepository.selectProject(projectId, null, versionId, [], crypto.randomUUID(), crypto.randomUUID());
+      const result = await workflowRepository.selectProject(projectId, null, versionId, [], versionId, crypto.randomUUID());
       if (result.status !== "done") throw new Error("The workflow was not attached.");
       onAttached();
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   return <div data-testid="use-workflow">
-    <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}>
+    <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); }}>
       <option value="">Choose a workflow</option>
       {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
     </select></label>{" "}
-    <button type="button" disabled={!versionId || busy} onClick={() => { setBusy(true); setError(null); void workflowRepository.preview(projectId, versionId, []).then(setPreview, (reason: unknown) => setError(String(reason))).finally(() => setBusy(false)); }}>Preview</button>
-    {preview && <div><p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} tickets use this workflow on their next run.</p><button type="button" disabled={busy} onClick={() => void attach()}>Use workflow</button></div>}
+    <button type="button" disabled={!versionId || busy} onClick={() => void attach()}>Use workflow</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+
+export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: string; initialPath: string | null; onSaved?: (path: string) => void }) {
+  const [path, setPath] = useState(initialPath ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setPath(initialPath ?? ""); }, [projectId, initialPath]);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await nextApi.setProjectFolder(projectId, path.trim(), crypto.randomUUID());
+      if (result.status !== "done") throw new Error("The project folder was not saved.");
+      onSaved?.(path.trim());
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
+  return <div data-testid="project-folder">
+    <label>Project folder <input value={path} onChange={(event) => setPath(event.target.value)} /></label>{" "}
+    {nextApi.hasNativeFolderPicker() && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((chosen) => { if (chosen) setPath(chosen); })}>Choose folder</button>}{" "}
+    <button type="button" disabled={busy || !path.trim() || path.trim() === initialPath} onClick={() => void save()}>Save folder</button>
     {error && <p role="alert">{error}</p>}
   </div>;
 }

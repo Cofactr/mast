@@ -28,6 +28,9 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = "0.17.2"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

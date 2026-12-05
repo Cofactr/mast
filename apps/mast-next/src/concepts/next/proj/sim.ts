@@ -20,9 +20,11 @@ export interface ItemSeed {
 // a project the store lists before its snapshot has loaded has no record yet: it reads as an empty one, never as undefined
 const metaOf = (w: Domain, pid: string) =>
   projectOf(w, pid) ?? { id: pid, name: pid, workflowDoc: "", preset: "", idPrefix: pid, started: false, planned: false };
+const UNATTACHED_WORKFLOW: WfFile = { version: 1, name: "unattached", title: "No workflow", trigger: { kind: "manual" }, start: "", nodes: {}, edges: [] };
 /** The workflow file a project is drawn from: the domain's copy, else the preset it started from. */
 const fileFor = (w: Domain, pid: string): WfFile => {
   const m = metaOf(w, pid);
+  if (w.source === "next") return w.standIn.workflows[m.workflowDoc] ?? UNATTACHED_WORKFLOW;
   return w.standIn.workflows[m.workflowDoc] ?? (m.workflowDoc ? fileOf(m.workflowDoc, m.preset) : PRESETS[0].file);
 };
 export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pid));
