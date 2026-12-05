@@ -30,6 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ReviewerKind,
         Workflow,
         WorkflowVersion,
+        WorkflowLibrary,
+        ProjectWorkflow,
         Ticket,
         TicketSource,
         TicketSourceKind,
