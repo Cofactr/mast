@@ -51,6 +51,11 @@ test("imported project can attach the preset and start a run", async ({ page, re
   expect(selected.workflowId).toBe("cofactr-project");
   const snapshot = await (await request.get(`${bridge}/next/projects/${project.id}`, { headers })).json();
   expect(snapshot.board.columns.length).toBeGreaterThan(0);
+  await start.getByTestId("start-cancel").click();
+  await page.getByTestId("wf-graph").click();
+  await expect(page.getByTestId("lane-canvas")).toBeVisible();
+  await page.getByTestId(`actions-btn-${project.id}`).click();
+  await page.getByTestId("act-start-chat").click();
   await start.getByTestId("start-prompt").fill("Start the project");
   await start.getByTestId("start-submit").click();
   await expect(start).toHaveCount(0);
