@@ -257,6 +257,10 @@ pub fn routes() -> axum::Router<std::sync::Arc<crate::next_bridge::NextBridge>> 
             axum::routing::post(preview_route).options(preflight),
         )
         .route(
+            "/next/workflows/folder",
+            axum::routing::post(folder_route).options(preflight),
+        )
+        .route(
             "/next/workflows/action",
             axum::routing::post(action_route).options(preflight),
         )
@@ -548,5 +552,75 @@ pub async fn next_choose_project_folder() -> Option<String> {
     #[cfg(not(target_os = "macos"))]
     {
         None
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectFolderRequest {
+    project_id: String,
+    path: String,
+    operation_id: String,
+}
+async fn set_project_folder(
+    bridge: &crate::next_bridge::NextBridge,
+    input: ProjectFolderRequest,
+) -> Result<serde_json::Value, crate::next_bridge::CommandError> {
+    use sha2::{Digest, Sha256};
+    let payload = serde_json::to_vec(&input).map_err(|error| crate::next_bridge::CommandError {
+        code: "failed",
+        message: error.to_string(),
+    })?;
+    let kind = format!("project-folder:{:x}", Sha256::digest(payload));
+    let operation_id = input.operation_id.clone();
+    bridge
+        .guarded_store(&kind, &operation_id, false, move |context| {
+            Box::pin(async move {
+                let mut store = context
+                    .store
+                    .lock()
+                    .map_err(|error| crate::next_bridge::GuardError::Definite(error.to_string()))?;
+                store
+                    .set_project_execution_root(&input.project_id, &input.path, &input.operation_id)
+                    .map_err(|error| crate::next_bridge::GuardError::Definite(error.to_string()))?;
+                Ok(serde_json::json!({"status":"done"}))
+            })
+        })
+        .await
+}
+#[tauri::command]
+pub async fn next_set_project_folder(
+    state: tauri::State<'_, std::sync::Arc<crate::next_bridge::NextBridge>>,
+    project_id: String,
+    path: String,
+    operation_id: String,
+) -> Result<serde_json::Value, crate::next_bridge::CommandError> {
+    set_project_folder(
+        &state,
+        ProjectFolderRequest {
+            project_id,
+            path,
+            operation_id,
+        },
+    )
+    .await
+}
+async fn folder_route(
+    axum::extract::State(bridge): axum::extract::State<
+        std::sync::Arc<crate::next_bridge::NextBridge>,
+    >,
+    headers: axum::http::HeaderMap,
+    axum::Json(input): axum::Json<ProjectFolderRequest>,
+) -> axum::response::Response {
+    if allowed_origin(&headers).is_none() {
+        return axum::response::IntoResponse::into_response(axum::http::StatusCode::FORBIDDEN);
+    }
+    match set_project_folder(&bridge, input).await {
+        Ok(value) => json_response(&headers, Ok(value)),
+        Err(error) => {
+            let mut response = json_response(&headers, Ok(serde_json::json!(error)));
+            *response.status_mut() = axum::http::StatusCode::CONFLICT;
+            response
+        }
     }
 }

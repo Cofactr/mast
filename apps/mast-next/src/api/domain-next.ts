@@ -282,10 +282,10 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
   const onGlobal = (g: GlobalSnapshot) => {
-    const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`]));
+    const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
     publish({ ...core, global: g });
     for (const m of g.map.projects)
-      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}`) void refresh(m.project.id).catch(() => {});
+      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,

@@ -231,7 +231,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
               <button
                 className="btn primary"
                 data-testid="start-submit"
-                disabled={workflowState !== "attached" || (domain.source === "next" && !folderPath) || !prompt.trim() || !target || (harnesses.length > 0 && (!harness || !models)) || run.run.t === "sending"}
+                disabled={workflowState !== "attached" || (domain.source === "next" && !folderPath) || !prompt.trim() || !target || (!harness || !models) || run.run.t === "sending"}
               >
                 Start chat
               </button>

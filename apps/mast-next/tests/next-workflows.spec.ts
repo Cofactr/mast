@@ -42,6 +42,10 @@ test("imported project can attach the preset and start a run", async ({ page, re
   await page.getByTestId("act-start-chat").click();
   const start = page.getByTestId("start-chat");
   await expect(start.getByText("Attach a workflow to this project before starting a run.")).toBeVisible();
+  await expect(start.getByText("Set the project folder before starting a run.")).toBeVisible();
+  await start.getByLabel("Project folder").fill(directory);
+  await start.getByRole("button", { name: "Save folder" }).click();
+  await expect(start.getByText("Set the project folder before starting a run.")).toHaveCount(0);
   await start.getByRole("button", { name: "Use workflow" }).click();
   await start.getByLabel("Workflow").selectOption({ label: "Cofactr project" });
   await start.getByRole("button", { name: "Use workflow" }).last().click();
