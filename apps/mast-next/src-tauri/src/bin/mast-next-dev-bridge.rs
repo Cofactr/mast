@@ -43,16 +43,16 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     let directory=match std::env::var_os("MAST_NEXT_DATA_DIR"){Some(path)=>std::path::PathBuf::from(path),None=>mast_next_core::data_dir()?.join("dev-fixture")};
     let scenario=std::env::var("MAST_NEXT_FIXTURE_SCENARIO").ok();
     let run_scenario=match scenario.as_deref() {
-        None|Some("")=>false,
+        None|Some("")|Some("workflow")=>false,
         Some("cofactr") if std::env::var_os("MAST_NEXT_DATA_DIR").is_some()=>mast_next_shell::fixture_scenario::prepare(&directory)?,
         Some("cofactr")=>return Err("Fixture scenario requires an explicit MAST_NEXT_DATA_DIR".into()),
         Some(_)=>return Err("Unknown fixture scenario".into()),
     };
     let fixture_started=std::time::Instant::now();
-    next_bridge::seed_fixture(&directory)?;
+    if scenario.as_deref()!=Some("workflow") { next_bridge::seed_fixture(&directory)?; }
     if scenario.is_some() {eprintln!("fixture phase: load={}ms",fixture_started.elapsed().as_millis());}
     let runtime_started=std::time::Instant::now();
-    let bridge=Arc::new(if scenario.as_deref()==Some("cofactr") {NextBridge::start_embedded_fixture(directory).await?} else {NextBridge::start_embedded(directory).await?});
+    let bridge=Arc::new(if matches!(scenario.as_deref(),Some("cofactr"|"workflow")) {NextBridge::start_embedded_fixture(directory).await?} else {NextBridge::start_embedded(directory).await?});
     if scenario.is_some() {eprintln!("fixture phase: runtime={}ms",runtime_started.elapsed().as_millis());}
     if run_scenario {let started=std::time::Instant::now();let summary=bridge.run_fixture_scenario().await?;eprintln!("fixture phase: scenario={}ms (includes mock transcript events)",started.elapsed().as_millis());eprintln!("fixture scenario: {}",serde_json::to_string(&summary)?);}
     let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight).layer(mast_next_shell::extensions::attachment_body_limit())).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).merge(mast_next_shell::extensions::routes()).with_state(bridge);
