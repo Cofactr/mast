@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ImportPlan } from "../api/generated/ImportPlan";
 import { useEscapeLayer } from "../escape";
+import { nextApi } from "../api/engine";
 
 export interface ImportCandidate {
   id: string;
@@ -20,21 +21,11 @@ export interface ImportProjectApi {
   undo(projectId: string, operationId: string): Promise<{ status: string }>;
 }
 
-async function call<T>(command: string, path: string, input: Record<string, unknown>): Promise<T> {
-  const native = (window as Window & { __TAURI__?: { core: { invoke<T>(command: string, input: Record<string, unknown>): Promise<T> } } }).__TAURI__;
-  if (native) return native.core.invoke<T>(command, input);
-  const response = await fetch(`${import.meta.env?.VITE_MAST_NEXT_BRIDGE || "http://127.0.0.1:5181"}${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
-  });
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.message ?? value.error ?? "Import request failed.");
-  return value as T;
-}
 export const importProjectApi: ImportProjectApi = {
-  list: (backup) => call("next_import_list", "/next/import/list", { backup }),
-  preview: (backup, project) => call("next_import_preview", "/next/import/preview", { backup, kind: project.kind, id: project.id }),
-  apply: (plan, operationId) => call("next_import_apply", "/next/import/apply", { plan, operationId }),
-  undo: (projectId, operationId) => call("next_import_undo", "/next/import/undo", { projectId, operationId }),
+  list: nextApi.importList,
+  preview: (backup, project) => nextApi.importPreview(backup, project.kind, project.id),
+  apply: nextApi.importApply,
+  undo: nextApi.importUndo,
 };
 
 export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectApi; readOnly: boolean; onClose(): void }) {
@@ -58,8 +49,9 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
   return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Import a project" data-testid="import-project">
       <h3>Import a project</h3>
-      <label>Path to Mast backup<input disabled={busy} value={backup} onChange={(event) => { setBackup(event.target.value); setProjects([]); setPreview(null); }} /></label>
-      <button disabled={busy || !backup.trim()} onClick={() => void run(async () => { setProjects(await api.list(backup)); setSelected(""); setPreview(null); })}>Find projects</button>
+      <button disabled={busy} onClick={() => void run(async () => { setBackup(""); setProjects(await api.list("")); setSelected(""); setPreview(null); })}>Read from Mast</button>
+      <details><summary>Use a backup</summary><label>Path to Mast backup<input disabled={busy} value={backup} onChange={(event) => { setBackup(event.target.value); setProjects([]); setPreview(null); }} /></label>
+      <button disabled={busy || !backup.trim()} onClick={() => void run(async () => { setProjects(await api.list(backup)); setSelected(""); setPreview(null); })}>Find projects</button></details>
       {projects.length > 0 && <label>Project<select disabled={busy} value={selected} onChange={(event) => { setSelected(event.target.value); setPreview(null); setResult(""); }}>
         <option value="">Choose a project</option>{projects.map((candidate) => <option key={`${candidate.kind}:${candidate.id}`} value={`${candidate.kind}:${candidate.id}`}>{candidate.name} ({candidate.openCount} open, {candidate.completedCount} done)</option>)}
       </select></label>}

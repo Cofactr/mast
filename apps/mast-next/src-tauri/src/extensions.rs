@@ -20,10 +20,10 @@ impl<R:tauri::Runtime> CommandRegistry<R> {
 impl<R:tauri::Runtime> Default for CommandRegistry<R> {fn default()->Self {Self::new()}}
 
 /// Each extension adds one registration call here, next to its own module.
-pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {CommandRegistry::new()}
+pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new();crate::import::register(&mut registry);registry}
 
 /// Each extension merges its own Axum router here before bridge state is bound.
-pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new()}
+pub fn routes()->axum::Router<Arc<NextBridge>> {crate::import::routes()}
 
 /// Apply only to JSON routes accepting the composer's four image uploads.
 pub fn attachment_body_limit()->axum::extract::DefaultBodyLimit {

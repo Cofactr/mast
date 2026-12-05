@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,37 @@ pub struct RegistryRow {
     #[serde(default)]
     pub deleted: bool,
     pub fields: Value,
+}
+
+static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+struct TemporaryDirectory(PathBuf);
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+/// Copy an explicitly selected Mast profile with SQLite's online backup, then read the copy.
+pub fn read_mast_registry(profile: &Path) -> Result<Registry> {
+    use std::os::unix::fs::DirBuilderExt;
+    let sequence = TEMPORARY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let directory = std::env::temp_dir().join(format!("mast-import-{}-{sequence}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
+    let temporary = TemporaryDirectory(directory);
+    let source = std::fs::canonicalize(profile.join("docs.sqlite3"))?;
+    let mut uri = String::from("file:");
+    for byte in source.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) { uri.push(char::from(byte)); }
+        else { uri.push_str(&format!("%{byte:02X}")); }
+    }
+    uri.push_str("?mode=ro");
+    let backup = temporary.0.join("docs.sqlite3");
+    let destination = backup.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    let result = std::process::Command::new("sqlite3").args(["-readonly", "-batch", &uri, &format!(".backup \"{destination}\"")]).output()?;
+    if !result.status.success() { return Err(Error::Invalid("could not back up Mast's database".into())); }
+    if let Some(root) = profile.parent().and_then(Path::parent) {
+        let registry = root.join("local-profile.json");
+        if registry.is_file() { std::fs::copy(registry, temporary.0.join("local-profile.json"))?; }
+    }
+    read_registry(&backup)
 }
 
 /// Open only a previously exported SQLite backup inside the system temporary directory.
@@ -101,6 +133,23 @@ mod tests {
         )
         .unwrap();
         assert!(read_registry(&path).is_err());
+    }
+
+    #[test]
+    fn online_backup_reads_source_without_modifying_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("docs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)").unwrap();
+            db.execute("INSERT INTO snapshots VALUES ('registry1', ?1)", [br#"{"v":1,"rows":[]}"#.as_slice()]).unwrap();
+        }
+        let before = std::fs::read(&path).unwrap();
+        let entries = || std::fs::read_dir(directory.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
+        let names = entries();
+        assert!(read_mast_registry(directory.path()).unwrap().rows.is_empty());
+        assert_eq!(before, std::fs::read(path).unwrap());
+        assert_eq!(names, entries());
     }
 
     #[test]
