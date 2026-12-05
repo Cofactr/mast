@@ -225,7 +225,7 @@ export function Palette({
 }
 
 /** Save a project draft as an override or promote it to a shared version. */
-export function ProjectWorkflowControls({ projectId, name }: { projectId: string; name: string }) {
+export function ProjectWorkflowControls({ projectId, name, onReady }: { projectId: string; name: string; onReady: (ready: boolean) => void }) {
   const docs = useWf().docs;
   const [selected, setSelected] = useState<ProjectWorkflow | null>(null);
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
@@ -235,10 +235,10 @@ export function ProjectWorkflowControls({ projectId, name }: { projectId: string
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    setSelected(null);
-    void workflowRepository.loadProject(projectId, name).then((value) => { if (active) setSelected(value); }, (reason: unknown) => { if (active) setError(String(reason)); });
+    setSelected(null); onReady(false);
+    void workflowRepository.loadProject(projectId, name).then((value) => { if (active) { setSelected(value); onReady(!!value); } }, (reason: unknown) => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [projectId, name]);
+  }, [projectId, name, onReady]);
   const draft = docs[name];
   const prepare = async (mode: "local" | "shared") => {
     if (!draft || !selected) return;

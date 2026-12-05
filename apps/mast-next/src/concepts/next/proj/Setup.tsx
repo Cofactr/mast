@@ -1,6 +1,6 @@
 import { renderProse } from "../../../workflow/index.ts";
 import { toDefinition } from "../../../workflow/adapter.ts";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "./model";
 import { outcomesOf, type NodeF, type WfFile } from "../wf/schema";
@@ -356,6 +356,7 @@ export function WorkflowViews({
   onOpenAsk?: (id: string) => void;
 }) {
   const domain = useDomain();
+  const [ready, setReady] = useState(false);
   const folder = projectId ? domain.core.projects[projectId]?.project.executionRoot ?? null : null;
   return (
     <div className="mn-wv" data-testid="workflow-views" data-view={view}>
@@ -378,8 +379,8 @@ export function WorkflowViews({
           ))}
         </div>
       )}
-      {projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} /></>}
-      <fieldset disabled={!projectId} className="mn-ro">
+      {projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} onReady={setReady} /></>}
+      <fieldset disabled={!projectId || !ready} className="mn-ro">
         {view === "tree" && <SetupTree name={name} />}
         {view === "form" && <SetupForm name={name} />}
         {view === "prose" && <SetupProse name={name} />}

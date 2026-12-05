@@ -60,14 +60,14 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
         ),
       );
     const v = p.workflowVersions.find((x) => x.id === p.projectWorkflow?.effectiveVersionId);
-    if (v) workflows[p.project.workflowId] = toWfFile(v.definition as never, (v.layout ?? undefined) as never);
+    if (v) workflows[`project-workflow:${p.project.id}`] = toWfFile(v.definition as never, (v.layout ?? undefined) as never);
     for (const r of p.runs) {
       const ns: Record<string, never> = {};
       for (const e of p.nodeExecutions.filter((x) => x.runId === r.id)) ns[e.nodeId] = e.state as never;
       const version = p.workflowVersions.find((x) => x.id === r.workflowVersionId);
       runs[r.id] = {
         id: r.id,
-        wf: version?.workflowId ?? p.project.workflowId,
+        wf: `project-workflow:${p.project.id}`,
         title: r.title,
         state: r.state === "completed" ? "done" : r.state,
         ns,
@@ -89,7 +89,7 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
     projectMeta: projects.map((p) => ({
       id: p.project.id,
       name: p.project.name,
-      workflowDoc: p.project.workflowId,
+      workflowDoc: `project-workflow:${p.project.id}`,
       preset: p.project.preset ?? p.project.workflowId,
       idPrefix: p.project.ticketPrefix ?? p.project.id,
       // a project that has tickets has been planned and started, whatever its stored state says
@@ -281,6 +281,10 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     const p = await api.getProject(id);
     publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
+  const onWorkflowChanged = (event: Event) => {
+    const projectId = (event as CustomEvent<unknown>).detail;
+    if (typeof projectId === "string") void refresh(projectId).catch(() => {});
+  };
   const onGlobal = (g: GlobalSnapshot) => {
     const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
     publish({ ...core, global: g });
@@ -323,9 +327,11 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       const projects = Object.fromEntries(loaded.filter((e): e is [string, ProjectSnapshot] => !!e[1]));
       publish({ global: g, projects });
       stopGlobal = api.watchGlobal(onGlobal);
+      if (typeof window !== "undefined") window.addEventListener("mast-next-workflow-changed", onWorkflowChanged);
     },
     stop() {
       stopGlobal?.();
+      if (typeof window !== "undefined") window.removeEventListener("mast-next-workflow-changed", onWorkflowChanged);
       watches.forEach((s) => s());
       watches.clear();
     },

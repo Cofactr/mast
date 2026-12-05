@@ -291,14 +291,8 @@ pub fn seed<S: WorkflowStorage>(store: &mut S) -> mast_next_core::Result<()> {
     store.seed_workflow_if_empty("seed-cofactr-workflow", workflow, version)
 }
 
-// Replaced with calls to the store implementation when T1b lands. Explicit
-// errors keep drafts unsaved rather than claiming success in the meantime.
+// Adapt the editor contract to the store implementation.
 struct StoreAdapter<'a>(&'a mut mast_next_core::Store);
-fn unavailable<T>() -> mast_next_core::Result<T> {
-    Err(mast_next_core::Error::Invalid(
-        "Workflow storage is not available yet".into(),
-    ))
-}
 impl WorkflowStorage for StoreAdapter<'_> {
     fn seed_workflow_if_empty(
         &mut self,
@@ -335,22 +329,29 @@ impl WorkflowStorage for StoreAdapter<'_> {
     }
     fn create_workflow(
         &mut self,
-        _: &str,
-        _: Workflow,
-        _: WorkflowVersion,
+        op: &str,
+        workflow: Workflow,
+        version: WorkflowVersion,
     ) -> mast_next_core::Result<()> {
-        unavailable()
+        self.0.create_workflow(op, workflow, version)
     }
-    fn save_workflow_version(&mut self, _: &str, _: WorkflowVersion) -> mast_next_core::Result<()> {
-        unavailable()
+    fn save_workflow_version(
+        &mut self,
+        op: &str,
+        version: WorkflowVersion,
+    ) -> mast_next_core::Result<()> {
+        self.0.save_workflow_version(op, version)
     }
     fn preview_project_workflow(
         &self,
-        _: &str,
-        _: &str,
-        _: Vec<PatchOperation>,
+        project: &str,
+        version: &str,
+        overrides: Vec<PatchOperation>,
     ) -> mast_next_core::Result<mast_next_core::workflows::storage::WorkflowUpgradePreview> {
-        unavailable()
+        let value = self
+            .0
+            .preview_project_workflow(project, version, overrides)?;
+        Ok(serde_json::from_value(serde_json::to_value(value)?)?)
     }
     fn set_project_workflow(
         &mut self,

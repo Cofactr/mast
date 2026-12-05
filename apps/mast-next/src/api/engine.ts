@@ -84,9 +84,14 @@ export const nextApi = {
   },
   async workflowAction(command: import("./generated/bridge/workflows").WorkflowCommand): Promise<NextCommandResult> {
     const native = tauri();
-    if (native) { try { return await native.core.invoke("next_workflow_action", { command }); } catch (error) { throw actionError(error, "Workflow command failed"); } }
-    const response = await fetch(nextBase + "/next/workflows/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
-    const value = await response.json(); if (!response.ok) throw actionError(value, "Workflow command failed"); return value;
+    let result: NextCommandResult;
+    if (native) { try { result = await native.core.invoke("next_workflow_action", { command }); } catch (error) { throw actionError(error, "Workflow command failed"); } }
+    else {
+      const response = await fetch(nextBase + "/next/workflows/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+      const value = await response.json(); if (!response.ok) throw actionError(value, "Workflow command failed"); result = value;
+    }
+    if (result.status === "done" && command.type === "setProject") window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: command.projectId }));
+    return result;
   },
   importList: (backup: string) => importRequest<import("../acting/ImportProject").ImportCandidate[]>("next_import_list", "/next/import/list", { backup }),
   importPreview: (backup: string, kind: "space" | "workItem", id: string) => importRequest<import("../acting/ImportProject").ImportPreview>("next_import_preview", "/next/import/preview", { backup, kind, id }),
