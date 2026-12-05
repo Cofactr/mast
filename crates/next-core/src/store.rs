@@ -23,6 +23,9 @@ pub enum Error {
     NewerSchema { found: i64, supported: i64 },
     #[error("runner generation or ask conflict")]
     RunnerConflict,
+    #[doc(hidden)]
+    #[error("operation did not change state")]
+    NoChange,
     #[error("{0}")]
     Invalid(String),
 }
@@ -190,6 +193,14 @@ impl Store {
         let project_id = match f(&mut state) {
             Ok(id) => id,
             Err(Error::RunnerConflict) => return Ok(TransitionResult::Conflict),
+            Err(Error::NoChange) => {
+                tx.execute(
+                    "INSERT INTO operations(id,command) VALUES(?1,?2)",
+                    params![op, command],
+                )?;
+                tx.commit()?;
+                return Ok(TransitionResult::Applied);
+            }
             Err(error) => return Err(error),
         };
         state.revision += 1;
@@ -1002,6 +1013,26 @@ impl State {
                 return Err(Error::Invalid("duplicate import dependency".into()));
             }
             dependencies.push(dependency);
+        }
+        let mut current_dependencies = before.dependencies.clone();
+        let mut proposed_dependencies = dependencies.clone();
+        current_dependencies.sort_by(|a, b| {
+            (&a.ticket_id, &a.depends_on_ticket_id).cmp(&(&b.ticket_id, &b.depends_on_ticket_id))
+        });
+        proposed_dependencies.sort_by(|a, b| {
+            (&a.ticket_id, &a.depends_on_ticket_id).cmp(&(&b.ticket_id, &b.depends_on_ticket_id))
+        });
+        if self.imports.contains_key(project_id)
+            && before.project.as_ref() == Some(&plan.project)
+            && before.workflow.as_ref() == Some(&plan.workflow)
+            && before.version.as_ref() == Some(&plan.version)
+            && before.active_version.as_ref() == Some(version_id)
+            && imported
+                .iter()
+                .all(|(id, ticket)| before.tickets.get(id) == Some(&Some(ticket.clone())))
+            && current_dependencies == proposed_dependencies
+        {
+            return Err(Error::NoChange);
         }
         self.projects
             .insert(project_id.clone(), plan.project.clone());

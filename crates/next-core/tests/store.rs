@@ -1443,3 +1443,41 @@ fn child_run_changes_and_resolved_asks_wake_the_parent() {
         }
     );
 }
+
+#[test]
+fn identical_import_is_noop_preserves_undo_and_can_be_reimported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let original = imported_ticket("local", "source");
+    store
+        .add_ticket("existing-noop", original.clone(), vec![])
+        .unwrap();
+    let mut imported = imported_ticket("proposed", "source");
+    imported.title = "Imported".into();
+    let plan = import_plan(&store, vec![imported]);
+    store
+        .apply_project_import(plan.clone(), "first-import")
+        .unwrap();
+    let before = store.project_snapshot("p").unwrap();
+    let events = store.subscribe_project("p").unwrap();
+    events.recv().unwrap();
+    store
+        .apply_project_import(plan.clone(), "identical-import")
+        .unwrap();
+    assert_eq!(store.project_snapshot("p").unwrap(), before);
+    assert!(events.try_recv().is_err());
+    let mut different = plan.clone();
+    different.tickets[0].title = "Different".into();
+    assert!(
+        store
+            .apply_project_import(different, "identical-import")
+            .is_err()
+    );
+    store.undo_project_import("p", "undo-noop").unwrap();
+    assert_eq!(store.project_snapshot("p").unwrap().tickets, vec![original]);
+    store.apply_project_import(plan, "reimport").unwrap();
+    assert_eq!(
+        store.project_snapshot("p").unwrap().tickets[0].title,
+        "Imported"
+    );
+}
