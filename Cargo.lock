@@ -5272,6 +5272,7 @@ version = "0.2.82"
 dependencies = [
  "async-trait",
  "chrono",
+ "libc",
  "mast-doc",
  "mast-harness",
  "mast-next-core",

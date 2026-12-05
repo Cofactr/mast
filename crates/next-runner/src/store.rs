@@ -12,6 +12,9 @@ pub trait RunnerStore: Send + Sync {
         project_id: &str,
     ) -> Result<mast_next_core::ProjectSnapshot, String>;
     async fn snapshot(&self, run_id: &str) -> Result<RunnerSnapshot, String>;
+    async fn subscribe_runs(
+        &self,
+    ) -> Result<tokio::sync::mpsc::Receiver<mast_next_core::RunChange>, String>;
     async fn resumable_runs(&self) -> Result<Vec<Run>, String>;
     async fn start_run(&self, operation_id: &str, run: Run) -> Result<(), String>;
     async fn transition(
@@ -56,6 +59,23 @@ impl RunnerStore for CoreStore {
             .unwrap_or_else(|e| e.into_inner())
             .runner_snapshot(run_id)
             .map_err(|e| e.to_string())
+    }
+    async fn subscribe_runs(
+        &self,
+    ) -> Result<tokio::sync::mpsc::Receiver<mast_next_core::RunChange>, String> {
+        let receiver = {
+            let mut store = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            store.subscribe_runs().map_err(|e| e.to_string())?
+        };
+        let (sender, output) = tokio::sync::mpsc::channel(64);
+        std::thread::spawn(move || {
+            while let Ok(change) = receiver.recv() {
+                if sender.blocking_send(change).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(output)
     }
     async fn resumable_runs(&self) -> Result<Vec<Run>, String> {
         self.0

@@ -217,9 +217,10 @@ function canvasRegions(core: Core): { list: StandIn["canvas"]["regions"]; size: 
     w: r.width,
     h: r.height,
     // a project's workflow is drawn as flow-<project>; the layout keys positions by workflow id
+    // a project the global snapshot lists before its own snapshot has arrived has a region but no lanes yet
     wfs: core.global.map.projects.flatMap((m) => {
       const pos = layout.workflowPositions[m.project.workflowId];
-      return pos?.regionId === r.id ? [{ id: `flow-${m.project.id}`, x: pos.x, y: pos.y }] : [];
+      return pos?.regionId === r.id && core.projects[m.project.id] ? [{ id: `flow-${m.project.id}`, x: pos.x, y: pos.y }] : [];
     }),
   }));
   const placed = new Set(stored.map((r) => r.id));
@@ -237,7 +238,7 @@ function canvasRegions(core: Core): { list: StandIn["canvas"]["regions"]; size: 
       y: pos ? pos.y : Math.floor(i / 2) * (H + gap),
       w: W,
       h: H,
-      wfs: [{ id: `flow-${m.project.id}`, x: 40, y: 40 }],
+      wfs: core.projects[m.project.id] ? [{ id: `flow-${m.project.id}`, x: 40, y: 40 }] : [],
     };
   });
   const list = [...stored, ...auto];
@@ -315,9 +316,11 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     },
     async start() {
       const g = await api.getGlobal();
-      const projects = Object.fromEntries(
-        await Promise.all(g.map.projects.map(async (m) => [m.project.id, await api.getProject(m.project.id)] as const)),
+      // a project whose snapshot cannot be read yet is left out until the stream says it changed; the others still load
+      const loaded = await Promise.all(
+        g.map.projects.map(async (m) => [m.project.id, await api.getProject(m.project.id).catch(() => undefined)] as const),
       );
+      const projects = Object.fromEntries(loaded.filter((e): e is [string, ProjectSnapshot] => !!e[1]));
       publish({ global: g, projects });
       stopGlobal = api.watchGlobal(onGlobal);
     },
