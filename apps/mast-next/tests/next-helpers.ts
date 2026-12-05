@@ -31,12 +31,12 @@ export const busiest = [...fixture.projects].sort((a, b) => openByProject(b.id) 
 export async function open(page: Page, path = "/") {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  // the stable fixture bridge predates the recovery endpoints, so its missing /next/interrupted-runs and /next/chats/<id>/queue/events are not a failure of the page yet
+  // the stable fixture bridge predates the recovery endpoints, so its missing /next/projects/<id>/workflow, /next/interrupted-runs and /next/chats/<id>/queue/events are not a failure of the page yet
   page.on(
     "console",
     (m) =>
       m.type() === "error" &&
-      !/interrupted-runs|queue\/events|ERR_FAILED/.test(m.text()) &&
+      !/interrupted-runs|queue\/events|projects\/[^/]+\/workflow|ERR_FAILED/.test(m.text()) &&
       errors.push(`console: ${m.text().slice(0, 300)}`),
   );
   await page.goto(path);
