@@ -348,6 +348,37 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cofactr_scenario_reaches_review_and_merge_with_event_scheduler() {
+        use mast_next_runtime::runtime::Runtime;
+        assert!(std::env::var_os("MAST_NO_LOGIN_SHELL").is_some());
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut store = Store::open(&root).unwrap();
+        let project: mast_next_core::Project = serde_json::from_value(json!({"id":PROJECT,"name":"Example","workflowId":"workflow"})).unwrap();
+        let workflow = mast_next_core::Workflow { id:"workflow".into(), name:"Example".into() };
+        let definition = serde_json::from_value(scenario_definition().unwrap()).unwrap();
+        let version = WorkflowVersion { id:"initial".into(), workflow_id:"workflow".into(), definition, layout:None };
+        store.create_project("project", project, workflow, version).unwrap();
+        for index in 0..4 {
+            let ticket = serde_json::from_value(json!({"id":format!("ticket-{index}"),"projectId":PROJECT,"title":"Example","group":"queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            store.add_ticket(&format!("ticket-{index}"), ticket, vec![]).unwrap();
+        }
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let runtime = std::sync::Arc::new(mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(root.join("runtime"), port).await.unwrap());
+        let runner = crate::next_bridge::RunnerAdapter(mast_next_runner::runner::Runner::new(
+            std::sync::Arc::new(mast_next_runner::store::CoreStore::new(store)), runtime.clone()));
+        let outcome = run(&root, &runner).await;
+        runtime.shutdown().await;
+        let summary = outcome.unwrap();
+        assert!(summary.approval > 0 && summary.review > 0 && summary.merge > 0);
+        let snapshot = Store::open(&root).unwrap().project_snapshot(PROJECT).unwrap();
+        assert!(snapshot.evidence.iter().any(|item| matches!(&item.details, Some(mast_next_core::EvidenceDetails::Diff { files }) if files.iter().any(|file| file.path == EXAMPLE_FILE && !file.lines.is_empty()))));
+        assert!(snapshot.evidence.iter().any(|item| matches!(&item.details, Some(mast_next_core::EvidenceDetails::Findings { findings }) if !findings.is_empty())));
+    }
+
     #[test]
     fn scenario_preserves_preset_and_uses_only_mock_agents() {
         let definition = scenario_definition().unwrap();
