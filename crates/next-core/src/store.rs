@@ -113,6 +113,7 @@ struct Hub {
     run_subscribers: Vec<Sender<RunChange>>,
 }
 pub struct Store {
+    directory: PathBuf,
     db: Connection,
     hub: Arc<Mutex<Hub>>,
 }
@@ -155,10 +156,14 @@ impl Store {
                 subscribers: Vec::new(),
                 run_subscribers: Vec::new(),
             }));
-            hubs.insert(path, Arc::downgrade(&hub));
+            hubs.insert(path.clone(), Arc::downgrade(&hub));
             hub
         };
-        Ok(Self { db, hub })
+        Ok(Self {
+            directory: path,
+            db,
+            hub,
+        })
     }
     fn load(db: &Connection) -> Result<State> {
         let json: Option<String> = db
@@ -411,6 +416,57 @@ impl Store {
             }
             s.map_layout = layout.clone();
             Ok(String::new())
+        })
+    }
+    /// Set the folder in which the runtime executes this project's work.
+    pub fn set_project_execution_root(
+        &mut self,
+        project_id: &str,
+        path: &str,
+        operation_id: &str,
+    ) -> Result<()> {
+        let directory = self.directory.clone();
+        let payload = ("set_project_execution_root", project_id, path);
+        self.change(operation_id, &payload, |state| {
+            let requested = Path::new(path);
+            if !requested.is_absolute() {
+                return Err(Error::Invalid(
+                    "Project folder must be an absolute path.".into(),
+                ));
+            }
+            let canonical = std::fs::canonicalize(requested).map_err(|_| {
+                Error::Invalid("Project folder must be an existing directory.".into())
+            })?;
+            if !canonical.is_dir() {
+                return Err(Error::Invalid(
+                    "Project folder must be an existing directory.".into(),
+                ));
+            }
+            let home = std::env::var_os("HOME")
+                .ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
+            let protected = [
+                PathBuf::from(home).join(".zeron"),
+                data_dir()?,
+                directory.clone(),
+            ];
+            if protected
+                .iter()
+                .filter_map(|root| std::fs::canonicalize(root).ok())
+                .any(|root| canonical.starts_with(root))
+            {
+                return Err(Error::Invalid(
+                    "Project folder cannot be inside Mast's data folders.".into(),
+                ));
+            }
+            let canonical = canonical
+                .to_str()
+                .ok_or_else(|| Error::Invalid("Project folder path must be valid UTF-8.".into()))?;
+            let project = state
+                .projects
+                .get_mut(project_id)
+                .ok_or_else(|| Error::Invalid("project not found".into()))?;
+            project.execution_root = Some(canonical.into());
+            Ok(project_id.into())
         })
     }
     pub fn project_snapshot(&self, id: &str) -> Result<ProjectSnapshot> {
@@ -922,6 +978,30 @@ impl Store {
     pub fn project_workflow(&self, project_id: &str) -> Result<Option<ProjectWorkflow>> {
         self.hub.lock().unwrap().state.project_workflow(project_id)
     }
+    pub fn create_workflow(
+        &mut self,
+        operation_id: &str,
+        workflow: Workflow,
+        version: WorkflowVersion,
+    ) -> Result<()> {
+        let payload = ("create_workflow", &workflow, &version);
+        self.change(operation_id, &payload, |state| {
+            if workflow.id.is_empty()
+                || version.id.is_empty()
+                || version.workflow_id != workflow.id
+                || state.workflows.contains_key(&workflow.id)
+                || state.versions.contains_key(&version.id)
+            {
+                return Err(Error::Invalid("invalid or duplicate workflow".into()));
+            }
+            State::validate_definition(&version.definition)?;
+            state
+                .workflows
+                .insert(workflow.id.clone(), workflow.clone());
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
     /// Seed a preset only if no workflow exists, in the same transaction.
     pub fn seed_workflow_if_empty(
         &mut self,
@@ -954,6 +1034,39 @@ impl Store {
             Ok(String::new())
         })
     }
+    pub fn save_workflow_version(
+        &mut self,
+        operation_id: &str,
+        version: WorkflowVersion,
+    ) -> Result<()> {
+        let payload = ("save_workflow_version", &version);
+        self.change(operation_id, &payload, |state| {
+            if version.id.is_empty()
+                || !state.workflows.contains_key(&version.workflow_id)
+                || state.import_placeholders.contains(&version.workflow_id)
+                || state.versions.contains_key(&version.id)
+            {
+                return Err(Error::Invalid(
+                    "invalid or duplicate workflow version".into(),
+                ));
+            }
+            State::validate_definition(&version.definition)?;
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
+    pub fn preview_project_workflow(
+        &self,
+        project_id: &str,
+        version_id: &str,
+        overrides: Vec<mast_workflow::PatchOperation>,
+    ) -> Result<WorkflowUpgradePreview> {
+        self.hub
+            .lock()
+            .unwrap()
+            .state
+            .preview_workflow(project_id, version_id, &overrides)
+    }
     pub fn set_project_workflow(
         &mut self,
         operation_id: &str,
@@ -972,47 +1085,50 @@ impl Store {
             effective_version_id,
         );
         self.change(operation_id, &payload, |state| {
-            let current = state.project_workflow(project_id)?;
-            if current
+            let preview = state.preview_workflow(project_id, version_id, &overrides)?;
+            if preview
+                .current
                 .as_ref()
-                .map(|workflow| workflow.effective_version_id.as_str())
+                .map(|current| current.effective_version_id.as_str())
                 != expected_effective_version_id
             {
                 return Err(Error::Invalid(
                     "workflow selection changed; preview again".into(),
                 ));
             }
-            if !overrides.is_empty() {
-                return Err(Error::Invalid(
-                    "Workflow overrides are not available yet.".into(),
-                ));
+            if overrides.is_empty() {
+                if effective_version_id != version_id {
+                    return Err(Error::Invalid(
+                        "empty overrides must select the shared version".into(),
+                    ));
+                }
+            } else {
+                if effective_version_id.is_empty()
+                    || state.versions.contains_key(effective_version_id)
+                {
+                    return Err(Error::Invalid(
+                        "effective workflow version id is empty or already used".into(),
+                    ));
+                }
+                state.versions.insert(
+                    effective_version_id.into(),
+                    WorkflowVersion {
+                        id: effective_version_id.into(),
+                        workflow_id: preview.proposed.workflow_id.clone(),
+                        definition: preview.proposed.effective_definition.clone(),
+                        layout: preview.proposed.layout.clone(),
+                    },
+                );
+                state.internal_versions.insert(effective_version_id.into());
             }
-            if effective_version_id != version_id {
-                return Err(Error::Invalid(
-                    "empty overrides must select the shared version".into(),
-                ));
-            }
-            let version = state
-                .versions
-                .get(version_id)
-                .filter(|version| {
-                    !state.internal_versions.contains(&version.id)
-                        && !state.import_placeholders.contains(&version.workflow_id)
-                })
-                .ok_or_else(|| Error::Invalid("shared workflow version not found".into()))?;
-            if !state.workflows.contains_key(&version.workflow_id) {
-                return Err(Error::Invalid("workflow not found".into()));
-            }
-            State::validate_definition(&version.definition)?;
-            let workflow_id = version.workflow_id.clone();
-            state.projects.get_mut(project_id).unwrap().workflow_id = workflow_id;
+            state.projects.get_mut(project_id).unwrap().workflow_id = preview.proposed.workflow_id;
             state.unattached_projects.remove(project_id);
             state.workflow_selections.insert(
                 project_id.into(),
                 WorkflowSelection {
                     version_id: version_id.into(),
-                    overrides: Vec::new(),
-                    effective_version_id: version_id.into(),
+                    overrides: overrides.clone(),
+                    effective_version_id: effective_version_id.into(),
                 },
             );
             Ok(project_id.into())
@@ -1078,6 +1194,90 @@ impl State {
             effective_definition: effective.definition.clone(),
             layout: effective.layout.clone(),
         }))
+    }
+    fn preview_workflow(
+        &self,
+        project_id: &str,
+        version_id: &str,
+        overrides: &[mast_workflow::PatchOperation],
+    ) -> Result<WorkflowUpgradePreview> {
+        use sha2::{Digest, Sha256};
+        let current = self.project_workflow(project_id)?;
+        let version = self
+            .versions
+            .get(version_id)
+            .filter(|version| {
+                !self.internal_versions.contains(&version.id)
+                    && !self.import_placeholders.contains(&version.workflow_id)
+            })
+            .ok_or_else(|| Error::Invalid("shared workflow version not found".into()))?;
+        if !self.workflows.contains_key(&version.workflow_id) {
+            return Err(Error::Invalid("workflow not found".into()));
+        }
+        let definition = if overrides.is_empty() {
+            version.definition.clone()
+        } else {
+            mast_workflow::apply_patch(&version.definition, overrides).map_err(
+                |error| match error {
+                    mast_workflow::PatchError::Validation(problems) => {
+                        Error::Invalid(format!("invalid workflow overrides: {problems:?}"))
+                    }
+                    other => Error::Invalid(format!("invalid workflow overrides: {other}")),
+                },
+            )?
+        };
+        Self::validate_definition(&definition)?;
+        let effective_version_id = if overrides.is_empty() {
+            version_id.to_owned()
+        } else {
+            let hash = Sha256::digest(serde_json::to_vec(&(project_id, version_id, overrides))?);
+            format!("effective-{:x}", hash)[..42].to_owned()
+        };
+        let pinned_runs: Vec<_> = self
+            .runs
+            .values()
+            .filter(|run| {
+                run.project_id == project_id
+                    && matches!(
+                        run.state,
+                        RunState::Queued | RunState::Running | RunState::Waiting
+                    )
+            })
+            .map(|run| WorkflowPinnedRun {
+                run_id: run.id.clone(),
+                ticket_id: run.ticket_id.clone(),
+                workflow_version_id: run.workflow_version_id.clone(),
+                state: run.state,
+            })
+            .collect();
+        let pinned_tickets: std::collections::HashSet<_> = pinned_runs
+            .iter()
+            .filter_map(|run| run.ticket_id.as_deref())
+            .collect();
+        let affected_tickets = self
+            .tickets
+            .values()
+            .filter(|ticket| {
+                ticket.project_id == project_id && !pinned_tickets.contains(ticket.id.as_str())
+            })
+            .cloned()
+            .collect();
+        let proposed = ProjectWorkflow {
+            project_id: project_id.into(),
+            workflow_id: version.workflow_id.clone(),
+            version_id: version.id.clone(),
+            overrides: overrides.to_vec(),
+            effective_version_id,
+            effective_definition: definition,
+            layout: version.layout.clone(),
+        };
+        Ok(WorkflowUpgradePreview {
+            project_id: project_id.into(),
+            current,
+            proposed,
+            pinned_runs,
+            affected_tickets,
+        })
     }
     fn import_snapshot(
         &self,

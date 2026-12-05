@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ProjectCandidate, ProjectKind, Registry, list_projects, project_items};
+use super::{list_projects, project_items, ProjectCandidate, ProjectKind, Registry};
 use crate::{
     Error, ImportPlan, LinearReference, Project, PullRequestRef, Result, Ticket, TicketDependency,
     TicketSource, TicketSourceKind, TicketStatus, Workflow, WorkflowVersion,
@@ -37,6 +37,8 @@ pub struct PreviewTicket {
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
     pub project: ProjectCandidate,
+    #[serde(default)]
+    pub execution_root: Option<String>,
     pub tickets: Vec<PreviewTicket>,
     pub dropped: Vec<String>,
 }
@@ -59,7 +61,7 @@ pub fn build_import_plan(
         id: project_id.clone(),
         name: preview.project.name.clone(),
         workflow_id: workflow_id.clone(),
-        execution_root: None,
+        execution_root: preview.execution_root.clone(),
         preset: None,
         source_workflow: None,
         ticket_prefix: None,
@@ -150,6 +152,26 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
         .into_iter()
         .find(|project| project.id == id && project.kind == kind)
         .ok_or_else(|| Error::Invalid("source project is unavailable".into()))?;
+    let space_id = match kind {
+        ProjectKind::Space => Some(id),
+        ProjectKind::WorkItem => registry
+            .rows
+            .iter()
+            .find(|row| !row.deleted && row.kind == "workItems" && row.id == id)
+            .and_then(|row| row.fields.get("spaceId"))
+            .and_then(|value| value.as_str()),
+    };
+    let execution_root = space_id
+        .and_then(|id| {
+            registry
+                .rows
+                .iter()
+                .find(|row| !row.deleted && row.kind == "spaces" && row.id == id)
+        })
+        .and_then(|row| row.fields.get("path"))
+        .and_then(|value| value.as_str())
+        .filter(|path| std::path::Path::new(path).is_absolute())
+        .map(str::to_owned);
     let selected_kind = kind.clone();
     let items = project_items(registry, kind, id)?;
     let open: HashSet<&str> = items
@@ -281,6 +303,7 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
     }
     Ok(Preview {
         project,
+        execution_root,
         tickets,
         dropped,
     })
@@ -289,7 +312,38 @@ pub fn preview_project(registry: &Registry, kind: ProjectKind, id: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn imports_the_containing_space_path_for_space_and_work_item() {
+        let registry: Registry = serde_json::from_value(json!({"v":1,"rows":[
+            {"id":"s","kind":"spaces","fields":{"path":"/workspace/project"}},
+            {"id":"p","kind":"workItems","fields":{"spaceId":"s","title":"Project","status":"active","createdAt":1700000000000_i64,"updatedAt":1700000000000_i64}}
+        ]})).unwrap();
+        let definition = mast_workflow::parse_definition(include_str!(
+            "../../../workflow/tests/fixtures/cofactr-project.json"
+        ))
+        .unwrap();
+        for (kind, id) in [(ProjectKind::Space, "s"), (ProjectKind::WorkItem, "p")] {
+            let preview = preview_project(&registry, kind, id).unwrap();
+            assert_eq!(
+                build_import_plan(&preview, definition.clone())
+                    .unwrap()
+                    .project
+                    .execution_root
+                    .as_deref(),
+                Some("/workspace/project")
+            );
+        }
+        let empty: Registry = serde_json::from_value(
+            json!({"v":1,"rows":[{"id":"s","kind":"spaces","fields":{"path":""}}]}),
+        )
+        .unwrap();
+        assert!(preview_project(&empty, ProjectKind::Space, "s")
+            .unwrap()
+            .execution_root
+            .is_none());
+    }
 
     #[test]
     fn plans_open_items_from_real_shaped_fixture() {
@@ -339,22 +393,20 @@ mod tests {
         let plan = preview_project(&registry, ProjectKind::Space, project_id).unwrap();
         assert!(!plan.tickets.is_empty());
         assert_eq!(plan.tickets.len(), plan.project.open_count);
-        assert!(
-            plan.tickets
-                .iter()
-                .all(|ticket| ticket.status != "completed")
-        );
+        assert!(plan
+            .tickets
+            .iter()
+            .all(|ticket| ticket.status != "completed"));
         assert_eq!(
             plan.project.completed_count + plan.tickets.len(),
             item_count
         );
         for ticket in &plan.tickets {
             if let Some(parent) = &ticket.parent_source_id {
-                assert!(
-                    plan.tickets
-                        .iter()
-                        .any(|candidate| &candidate.source_id == parent)
-                );
+                assert!(plan
+                    .tickets
+                    .iter()
+                    .any(|candidate| &candidate.source_id == parent));
             }
         }
         let definition = mast_workflow::parse_definition(include_str!(
@@ -401,11 +453,9 @@ mod tests {
             .apply_project_import(revised, "revised-import")
             .unwrap();
         let snapshot = store.project_snapshot(&import.project.id).unwrap();
-        assert!(
-            snapshot
-                .tickets
-                .iter()
-                .any(|ticket| ticket.id == original_id && ticket.title == "Revised mapping")
-        );
+        assert!(snapshot
+            .tickets
+            .iter()
+            .any(|ticket| ticket.id == original_id && ticket.title == "Revised mapping"));
     }
 }

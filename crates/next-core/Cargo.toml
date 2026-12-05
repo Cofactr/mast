@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 chrono.workspace = true
+sha2.workspace = true
 ts-rs = { version = "11", features = ["serde-json-impl"] }
 mast-workflow = { path = "../workflow" }
 serde.workspace = true

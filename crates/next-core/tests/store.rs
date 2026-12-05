@@ -1481,3 +1481,59 @@ fn identical_import_is_noop_preserves_undo_and_can_be_reimported() {
         "Imported"
     );
 }
+
+#[test]
+fn project_execution_root_is_validated_canonicalized_and_replayable() {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let project = root.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let alias = root.path().join("alias");
+    symlink(&project, &alias).unwrap();
+    let mut store = setup(&data);
+    let changes = store.subscribe_project("p").unwrap();
+    changes.recv().unwrap();
+    for path in [
+        "relative",
+        "/path-that-does-not-exist/mast-next",
+        data.to_str().unwrap(),
+    ] {
+        assert!(store
+            .set_project_execution_root("p", path, "rejected")
+            .is_err());
+    }
+    let protected_alias = root.path().join("protected-alias");
+    symlink(&data, &protected_alias).unwrap();
+    assert!(store
+        .set_project_execution_root("p", protected_alias.to_str().unwrap(), "protected")
+        .is_err());
+    store
+        .set_project_execution_root("p", alias.to_str().unwrap(), "set-root")
+        .unwrap();
+    store
+        .set_project_execution_root("p", alias.to_str().unwrap(), "set-root")
+        .unwrap();
+    let Change::Project(snapshot) = changes.try_recv().unwrap() else {
+        panic!("expected project snapshot")
+    };
+    assert_eq!(
+        snapshot.project.execution_root.as_deref(),
+        project.canonicalize().unwrap().to_str()
+    );
+    assert!(changes.try_recv().is_err());
+    assert!(store
+        .set_project_execution_root("p", project.to_str().unwrap(), "set-root")
+        .is_err());
+    drop(store);
+    let store = Store::open(&data).unwrap();
+    assert_eq!(
+        store
+            .project_snapshot("p")
+            .unwrap()
+            .project
+            .execution_root
+            .as_deref(),
+        project.canonicalize().unwrap().to_str()
+    );
+}
