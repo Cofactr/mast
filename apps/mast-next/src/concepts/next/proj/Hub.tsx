@@ -116,7 +116,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
             {W.docs[doc] ? <WfEditor name={doc} onOpenAsk={onOpenAsk} viewOnly={!edit} /> : null}
           </div>
         )}
-        {mode === "setup" && <WorkflowViews name={doc} view={setup} onOpenAsk={onOpenAsk} />}
+        {mode === "setup" && <WorkflowViews name={doc} view={setup} projectId={pid} onOpenAsk={onOpenAsk} />}
       </div>
     </div>
   );

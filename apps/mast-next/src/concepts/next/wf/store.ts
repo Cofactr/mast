@@ -627,11 +627,12 @@ export const workflowRepository = {
   async saveVersion(workflowId: string, versionId: string, doc: Doc, operationId: string) {
     const inspection = await nextApi.inspectWorkflow(doc.text);
     if (!inspection.definition || inspection.problems.length) return inspection;
-    await nextApi.workflowAction({
+    const result = await nextApi.workflowAction({
       type: "saveVersion",
       operationId,
       version: { id: versionId, workflowId, definition: inspection.definition, layout: { positions: doc.layout } },
     });
+    if (result.status !== "done") throw new Error("The workflow version was not saved.");
     return inspection;
   },
   async selectProject(projectId: string, expectedEffectiveVersionId: string, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
