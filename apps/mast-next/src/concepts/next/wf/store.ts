@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { nextApi } from "../../../api/engine";
+import type { PatchOperation } from "../../../api/generated/bridge/workflows";
 import { store as world, type Agent, type Ask } from "../../../world";
 import { modelOf, setBodyOrder } from "../proj/model";
 import {
@@ -604,3 +606,25 @@ function route(name: string, id: string, outcome: string) {
 }
 
 if (typeof window !== "undefined") (window as unknown as { __wf: unknown }).__wf = { wf, getWf };
+
+/** Persistence boundary for workflow drafts and immutable versions. */
+export const workflowRepository = {
+  library: () => nextApi.workflowLibrary(),
+  project: (projectId: string) => nextApi.projectWorkflow(projectId),
+  inspect: (text: string) => nextApi.inspectWorkflow(text),
+  preview: (projectId: string, versionId: string, overrides: PatchOperation[]) =>
+    nextApi.previewWorkflow(projectId, versionId, overrides),
+  async saveVersion(workflowId: string, versionId: string, doc: Doc, operationId: string) {
+    const inspection = await nextApi.inspectWorkflow(doc.text);
+    if (!inspection.definition || inspection.problems.length) return inspection;
+    await nextApi.workflowAction({
+      type: "saveVersion",
+      operationId,
+      version: { id: versionId, workflowId, definition: inspection.definition, layout: { positions: doc.layout } },
+    });
+    return inspection;
+  },
+  async selectProject(projectId: string, expectedEffectiveVersionId: string, versionId: string, overrides: PatchOperation[], effectiveVersionId: string, operationId: string) {
+    return nextApi.workflowAction({ type: "setProject", projectId, expectedEffectiveVersionId, versionId, overrides, effectiveVersionId, operationId });
+  },
+};

@@ -51,6 +51,27 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   return () => { stopped = true; unlisten?.(); if (watchId !== undefined) void native.core.invoke("next_stop_watch", { watchId }); };
 }
 export const nextApi = {
+  workflowLibrary: (): Promise<import("./generated/bridge/workflows").WorkflowLibrary> => tauri()?.core.invoke("next_workflow_library") ?? nextGet("/next/workflows"),
+  projectWorkflow: (projectId: string): Promise<import("./generated/bridge/workflows").ProjectWorkflow> => tauri()?.core.invoke("next_project_workflow", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/workflow`),
+  async inspectWorkflow(text: string): Promise<import("./generated/bridge/workflows").WorkflowInspection> {
+    const native = tauri();
+    if (native) return native.core.invoke("next_inspect_workflow", { text });
+    const response = await fetch(nextBase + "/next/workflows/inspect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    if (!response.ok) throw new Error(`Workflow inspection failed: ${response.status}`);
+    return response.json();
+  },
+  async previewWorkflow(projectId: string, versionId: string, overrides: import("./generated/bridge/workflows").PatchOperation[]): Promise<import("./generated/bridge/workflows").WorkflowUpgradePreview> {
+    const native = tauri();
+    if (native) return native.core.invoke("next_preview_workflow", { projectId, versionId, overrides });
+    const response = await fetch(nextBase + "/next/workflows/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId, versionId, overrides }) });
+    const value = await response.json(); if (!response.ok) throw actionError(value, "Workflow preview failed"); return value;
+  },
+  async workflowAction(command: import("./generated/bridge/workflows").WorkflowCommand): Promise<NextCommandResult> {
+    const native = tauri();
+    if (native) { try { return await native.core.invoke("next_workflow_action", { command }); } catch (error) { throw actionError(error, "Workflow command failed"); } }
+    const response = await fetch(nextBase + "/next/workflows/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
+    const value = await response.json(); if (!response.ok) throw actionError(value, "Workflow command failed"); return value;
+  },
   watchTranscript: (chatId: string, callback: (frame: import("./generated/bridge/transcripts").TranscriptFrame) => void, onError: (message: string) => void): (() => void) => watchTranscript(tauri(), nextBase, chatId, callback, onError),
   async itemAction(command: import("./generated/bridge/items").ItemCommand): Promise<NextCommandResult> {
     const native = tauri();
