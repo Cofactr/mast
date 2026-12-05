@@ -343,6 +343,18 @@ async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    async fn workspace_search(&self, id: &ChatId, checkout: &str, kind: crate::search::SearchKind) -> Result<mpsc::Receiver<Value>, RuntimeError> {
+        self.lookup(id)?;
+        let space_id={
+            // Serialize lookup and creation across the four simultaneous searches.
+            let _guard=self.mapping.lock().unwrap_or_else(|error|error.into_inner());
+            let space_id=derive_id(&format!("search-space:{checkout}"));
+            let spaces=self.core.workspace.read_spaces().map_err(failure)?;
+            let existing=spaces.iter().find(|space|space.device_id==self.core.device_id && space.path==checkout).map(|space|space.id.clone());
+            match existing {Some(id)=>id,None=>{self.core.workspace.create_space(&space_id,&self.core.device_id,checkout,Some("Mast Next search".into()),false).map_err(failure)?;space_id}}
+        };
+        crate::search::search(self.client.clone(), &space_id, checkout, kind).await
+    }
     async fn upload_attachment(&self, upload_id:&str, file_name:&str, data:&str)->Result<String,RuntimeError> {
         crate::attachments::upload(&self.client, upload_id, file_name, data).await
     }

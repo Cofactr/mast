@@ -63,6 +63,14 @@ export const nextApi = {
   importPreview: (backup: string, kind: "space" | "workItem", id: string) => importRequest<import("../acting/ImportProject").ImportPreview>("next_import_preview", "/next/import/preview", { backup, kind, id }),
   importApply: (plan: import("./generated/ImportPlan").ImportPlan, operationId: string) => importRequest<void>("next_import_apply", "/next/import/apply", { plan, operationId }),
   importUndo: (projectId: string, operationId: string) => importRequest<{ status: string }>("next_import_undo", "/next/import/undo", { projectId, operationId }),
+  watchWorkspaceSearch(request: import("./generated/bridge/commands").SearchRequest, callback: (event: import("./contract-search").WorkspaceSearchEvent) => void, onError: (message: string) => void): () => void {
+    const native=tauri();let stopped=false;let watchId:number|undefined;let unlisten:(()=>void)|undefined;
+    if (!native) {const source=new EventSource(`${nextBase}/next/search/events?request=${encodeURIComponent(JSON.stringify(request))}`);source.onmessage=event=>{if(!stopped) callback(JSON.parse(event.data));};source.addEventListener("complete",()=>source.close());source.onerror=()=>{if(!stopped) onError("Search stream interrupted.");source.close();};return ()=>{stopped=true;source.close();};}
+    type Payload={watchId:number;frame:import("./contract-search").WorkspaceSearchEvent};const pending:Payload[]=[];
+    const receive=(value:Payload)=>{if(watchId===undefined){pending.push(value);return;}if(!stopped && value.watchId===watchId)callback(value.frame);};
+    void native.event.listen<Payload>("mast-next-search",event=>receive(event.payload)).then(async stop=>{if(stopped){stop();return;}unlisten=stop;watchId=await native.core.invoke<number>("next_watch_workspace_search",{request});if(stopped){stop();await native.core.invoke("next_stop_workspace_search",{watchId});return;}pending.forEach(receive);}).catch((error:unknown)=>{unlisten?.();if(!stopped)onError(String(error));});
+    return ()=>{stopped=true;unlisten?.();if(watchId!==undefined)void native.core.invoke("next_stop_workspace_search",{watchId});};
+  },
   watchTranscript: (chatId: string, callback: (frame: import("./generated/bridge/transcripts").TranscriptFrame) => void, onError: (message: string) => void): (() => void) => watchTranscript(tauri(), nextBase, chatId, callback, onError),
   async itemAction(command: import("./generated/bridge/items").ItemCommand): Promise<NextCommandResult> {
     const native = tauri();

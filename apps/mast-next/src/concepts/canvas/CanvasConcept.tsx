@@ -35,7 +35,8 @@ const wfPos = (G: Geo, wf: string) => {
 function camFor(G: Geo, nav: Nav, vw: number, vh: number) {
   const { DEFS, REGIONS, RW, RH, WORLD } = { DEFS: G.defs, REGIONS: G.regions, RW: G.RW, RH: G.RH, WORLD: G.WORLD };
   if (nav.level === 1) return fit(0, 0, WORLD.w, WORLD.h, vw, vh, 40, 1);
-  const r = REGIONS.find((x) => x.id === nav.project)!;
+  const r = REGIONS.find((x) => x.id === nav.project) ?? REGIONS[0];
+  if (!r) return fit(0, 0, WORLD.w, WORLD.h, vw, vh, 40, 1);
   if (nav.level === 2 || !nav.wf) return fit(r.x, r.y, r.w ?? RW, r.h ?? RH, vw, vh, G.spacious ? 64 : 20, 1.3);
   const d = DEFS[nav.wf];
   const o = wfPos(G, nav.wf);
@@ -158,7 +159,8 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     setPan({ x: 0, y: 0 });
     setNav((o) => ({ ...o, ...n }));
   }, []);
-  const firstWf = (p: string) => REGIONS.find((r) => r.id === p)!.wfs[0].id;
+  // a region whose project has not loaded yet has no workflow to open
+  const firstWf = (p: string) => REGIONS.find((r) => r.id === p)?.wfs[0]?.id ?? null;
   const startNode = (wf: string) => views[wf].cur ?? DEFS[wf].nodes[0].id;
 
   // scenario change: Morning starts on the map of all projects; Ship a feature starts on the pipeline run.
@@ -180,6 +182,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     if (nav.level === 1) go({ level: 2, wf: firstWf(nav.project) });
     else if (nav.level === 2) {
       const wf = nav.wf ?? firstWf(nav.project);
+      if (!wf) return;
       go({ level: 3, wf, node: startNode(wf) });
     } else if (nav.level === 3) go({ level: 4 });
   };
@@ -240,7 +243,8 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
       const dx = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0,
         dy = k === "ArrowDown" ? 1 : k === "ArrowUp" ? -1 : 0;
       if (nav.level === 1) {
-        const c = REGIONS.find((r) => r.id === nav.project)!;
+        const c = REGIONS.find((r) => r.id === nav.project);
+        if (!c) return;
         const n = dir(
           { x: c.x, y: c.y },
           REGIONS.map((r) => ({ id: r.id, x: r.x, y: r.y })),
@@ -250,8 +254,9 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
         );
         if (n) go({ project: n });
       } else if (nav.level === 2) {
-        const wfs = REGIONS.find((r) => r.id === nav.project)!.wfs;
+        const wfs = REGIONS.find((r) => r.id === nav.project)?.wfs ?? [];
         const c = wfs.find((x) => x.id === nav.wf) ?? wfs[0];
+        if (!c) return;
         const n = dir(
           c,
           wfs.map((x) => ({ id: x.id, x: x.x, y: x.y })),
@@ -296,7 +301,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   const sheetAsk = selWf && selNode ? w.standIn.decisions.find((a) => a.id === views[selWf].nodes[selNode.id].ask) : undefined;
   const crumbs = [
     { t: "All projects", f: () => go({ level: 1 }) },
-    ...(nav.level >= 2 ? [{ t: REGIONS.find((r) => r.id === nav.project)!.name, f: () => go({ level: 2 }) }] : []),
+    ...(nav.level >= 2 ? [{ t: REGIONS.find((r) => r.id === nav.project)?.name ?? nav.project, f: () => go({ level: 2 }) }] : []),
     ...(nav.level >= 3 && nav.wf ? [{ t: DEFS[nav.wf].title, f: () => go({ level: 3 }) }] : []),
     ...(nav.level >= 4 && selNode ? [{ t: selNode.title, f: () => {} }] : []),
   ];
@@ -384,7 +389,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
                   <button key={a.id} className="nb" data-testid="needs-item" onClick={() => jump(h.project, h.wf, h.node)}>
                     <i />
                     {a.title}
-                    <small>{REGIONS.find((r) => r.id === h.project)!.name}</small>
+                    <small>{REGIONS.find((r) => r.id === h.project)?.name ?? h.project}</small>
                   </button>
                 );
               })

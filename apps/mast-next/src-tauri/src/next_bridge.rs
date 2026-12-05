@@ -1,4 +1,6 @@
 //! Independent Mast Next store and its explicitly classified commands.
+#[path="bridge/search_next.rs"]
+pub mod search_next;
 #[path="next_policy.rs"]
 mod policy;
 #[path="bridge/attachments.rs"]
@@ -15,6 +17,7 @@ type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,Stri
 type QueueWatchFuture<'a> = Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>> + Send + 'a>>;
 /// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
 pub trait Runtime:Send+Sync {
+    fn workspace_search<'a>(&'a self,_chat_id:&'a str,_checkout:&'a str,_kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async {Err("Workspace search is unavailable.".into())})}
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
     fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
     fn respond_to_input<'a>(&'a self,_command:&'a RespondToInput)->RuntimeFuture<'a> {Box::pin(async {Err("Agent input is unavailable.".into())})}
@@ -37,6 +40,7 @@ fn transcript_reset(value:serde_json::Value)->Result<Vec<mast_doc::SessionMessag
     match update.frame {mast_doc::TranscriptFrame::Reset {reset}=>Ok(reset),_=>Err("Transcript did not start with a reset.".into())}
 }
 impl Runtime for EmbeddedAdapter {
+    fn workspace_search<'a>(&'a self,chat_id:&'a str,checkout:&'a str,kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async move {self.0.workspace_search(&mast_next_runtime::runtime::ChatId(chat_id.into()),checkout,kind).await.map_err(|e|e.to_string())})}
     fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
         let action=match command.action {QueueEditKind::Begin=>QueueAction::BeginEdit{id,editor_instance_id:command.editor_instance_id.clone().ok_or("Editor identity is required.")?},QueueEditKind::Renew=>QueueAction::RenewEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?},QueueEditKind::Commit|QueueEditKind::Cancel|QueueEditKind::Discard=>QueueAction::FinishEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?,action:match command.action {QueueEditKind::Commit=>"commit",QueueEditKind::Cancel=>"cancel",_=>"discard"}.into(),text:command.text.clone()}};

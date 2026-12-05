@@ -17,10 +17,14 @@ export interface ItemSeed {
   opts?: { key: string; label: string }[];
 }
 /** A project's record from the domain. Every project in the domain has one. */
-const metaOf = (w: Domain, pid: string) => projectOf(w, pid)!;
+// a project the store lists before its snapshot has loaded has no record yet: it reads as an empty one, never as undefined
+const metaOf = (w: Domain, pid: string) =>
+  projectOf(w, pid) ?? { id: pid, name: pid, workflowDoc: "", preset: "", idPrefix: pid, started: false, planned: false };
 /** The workflow file a project is drawn from: the domain's copy, else the preset it started from. */
-const fileFor = (w: Domain, pid: string): WfFile =>
-  w.standIn.workflows[metaOf(w, pid).workflowDoc] ?? fileOf(metaOf(w, pid).workflowDoc, metaOf(w, pid).preset);
+const fileFor = (w: Domain, pid: string): WfFile => {
+  const m = metaOf(w, pid);
+  return w.standIn.workflows[m.workflowDoc] ?? (m.workflowDoc ? fileOf(m.workflowDoc, m.preset) : PRESETS[0].file);
+};
 export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pid));
 export const sourceFor = (w: Domain, pid: string): Source => sourceOf(fileFor(w, pid));
 // the model the item's position is measured against: the preset the project started from, or its own file when that preset is not one of ours

@@ -125,3 +125,31 @@ test("a destructive ask is sent twice with the same operation id; the id is drop
   assert.notEqual(sent[2], sent[1]);
   await assert.rejects(d.actions.resolveDecision("no-such-ask", "x", "you"), /no longer available/);
 });
+
+test("a project the global snapshot lists before its own snapshot loads has a region with no lanes, and nothing throws", async () => {
+  const snaps = snapshots();
+  const api = apiOf(snaps);
+  const first = Object.values(snaps)[0].project;
+  const fresh = { ...first, id: "project-new", name: "New project", workflowId: "workflow-new" };
+  const getGlobal = api.getGlobal;
+  api.getGlobal = async () => {
+    const g = await getGlobal();
+    return { ...g, map: { ...g.map, projects: [...g.map.projects, { project: fresh, ticketCount: 0, openAskCount: 0, runningCount: 0 }] } };
+  };
+  api.getProject = async (id) => {
+    if (id === "project-new") throw new Error("not yet");
+    return snaps[id];
+  };
+  const d = createNextDomain(api);
+  await d.start();
+  const dom = d.get();
+  const region = dom.standIn.canvas.regions.find((r) => r.id === "project-new");
+  assert.ok(region);
+  assert.equal(region.wfs.length, 0);
+  assert.equal(
+    dom.standIn.projectMeta.some((p) => p.id === "project-new"),
+    false,
+  );
+  assert.equal(dom.standIn.canvas.regions.filter((r) => r.wfs.length > 0).length, fixture.projects.length);
+  d.stop();
+});

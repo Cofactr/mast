@@ -4,6 +4,8 @@ import { Composer } from "./Composer";
 import { DecisionActions } from "./DecisionActions";
 import { InterruptedNote } from "./interrupted";
 import { ItemActions } from "./ItemActions";
+import { Transcript } from "../concepts/next/chatpane";
+import { useTranscript } from "./useTranscript";
 import { QueuePanel } from "./QueuePanel";
 import "./live.css";
 
@@ -15,12 +17,10 @@ const STATE: Record<string, string> = {
   error: "stopped with an error",
 };
 
-/**
- * A chat of Mast Next's own store: who it is, what it is for, what it waits on, and the queue and message box. The conversation itself
- * is not served by the bridge yet, so the page says so instead of showing an empty transcript.
- */
+/** A chat of Mast Next's own store: who it is, what it is for, what it waits on, its conversation, the queue and message box. */
 export function ChatView({ id }: { id: string }) {
   const w = useDomain();
+  const convo = useTranscript(id);
   const chat = w.core.global.chats.find((c) => c.id === id);
   if (!chat)
     return (
@@ -77,9 +77,12 @@ export function ChatView({ id }: { id: string }) {
           ))}
         </div>
       )}
-      <p className="mut mn-live-note" data-testid="chat-transcript-note">
-        The conversation is not available in Mast Next yet.
-      </p>
+      {convo.error && (
+        <p className="mut mn-live-note" data-testid="chat-transcript-error">
+          {convo.error}
+        </p>
+      )}
+      <Transcript msgs={convo.msgs} chatId={id} empty={convo.ready ? "No messages yet." : "Loading the conversation…"} />
       <QueuePanel chatId={id} />
       <Composer chat={{ id, status: chat.state } as never} />
     </section>
