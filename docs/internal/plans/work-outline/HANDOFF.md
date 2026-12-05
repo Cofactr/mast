@@ -1229,6 +1229,16 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ## Overnight 2026-12-05 (coordinator 03e14a82)
 
+- **Installed 12:00: Mast Next from 0633afaa4** (official suite 55/55). It adds:
+  - the startup fix: the runtime port is persisted, then 27655, then any free port; startup errors show Retry and are
+    logged to ~/.mast-next/logs. (The 10:41 crash was the iOS companion bridge holding 27655.)
+  - New project and New workflow (6ea20034e)
+  - the import picker grouped by Space (55d0ede6e)
+  - Follow and the Map on real runs (0633afaa4)
+  - the concurrent-undo fix (49a8a8104)
+  The temporary `launchctl setenv MAST_NEXT_RUNTIME_PORT` was removed. Real-data import check: 964/964 candidates
+  previewed, applied and undone without errors.
+
 - **Installed 03:45: Mast Next from mast-next-v1 f1ae809a2.** Official `playwright.next.config.ts` 50/50 on the real-shaped
   fixture; clean-export npm build and cargo check pass. Previous build kept as `~/Applications/Mast Next.app.old`.
   Fallback bundles are in `~/zeron-dev-app-backups/` (mast-next-747d17a79.app, mast-next-3b85939b3.app,
