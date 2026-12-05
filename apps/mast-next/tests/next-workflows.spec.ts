@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { open, setReadOnly } from "./next-helpers";
 
-const bridge = "http://127.0.0.1:5195";
-const headers = { Origin: "http://127.0.0.1:5196" };
+const bridge = "http://127.0.0.1:5185";
+const headers = { Origin: "http://127.0.0.1:5180" };
 
 test("imported project can attach the preset and start a run", async ({ page, request }) => {
   const directory = process.env.MAST_NEXT_IMPORT_SOURCE;
