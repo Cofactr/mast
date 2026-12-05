@@ -40,3 +40,12 @@ async fn store_commands_delegate_replay_to_store() {
     assert_eq!(calls.load(Ordering::SeqCst),2);
     assert!(!directory.path().join("extension-operations.json").exists());
 }
+
+#[tokio::test]
+async fn concurrent_store_confirmations_do_not_replace_each_other() {
+    let directory=tempfile::tempdir().unwrap();let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();bridge.set_read_only(false).await.unwrap();
+    for (operation,expected) in [("undo-a","confirmationRequired"),("undo-b","confirmationRequired"),("undo-a","done"),("undo-b","done")] {
+        let reply=bridge.guarded_store("undoProjectImport",operation,true,|_|Box::pin(async {Ok(json!({"status":"done"}))})).await.unwrap();
+        assert_eq!(reply["status"],expected);
+    }
+}

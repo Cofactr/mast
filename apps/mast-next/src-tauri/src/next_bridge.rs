@@ -222,7 +222,8 @@ impl NextBridge {
         policy.require_writable().map_err(refused)?;
         if command_kind.is_empty() || operation_id.is_empty() || operation_id.len()>64 {return Err(failed("Invalid command or operation ID."))}
         if !idempotent_store {match policy.extension_status(operation_id,command_kind).map_err(failed)? {Some(Some(value))=>{if let Some(message)=value.get("error").and_then(serde_json::Value::as_str){return Err(failed(message))}return value.get("ok").cloned().ok_or_else(||failed("Invalid stored command result."))},Some(None)=>return Err(failed("The previous attempt has an unknown outcome; inspect the result before trying again.")),None=>{}}}
-        if !policy.confirm(command_kind,operation_id,dangerous) {return Ok(json!({"status":"confirmationRequired"}))}
+        let confirmation_key=serde_json::to_string(&(command_kind,operation_id)).map_err(failed)?;
+        if !policy.confirm(&confirmation_key,operation_id,dangerous) {return Ok(json!({"status":"confirmationRequired"}))}
         policy.audit(&json!({"event":"commandAttempt","command":command_kind,"operationId":operation_id})).map_err(failed)?;
         if !idempotent_store {policy.record_extension(operation_id,command_kind,None).map_err(failed)?;}
         let result=match action(self).await {Ok(value)=>value,Err(GuardError::Definite(error))=>{if !idempotent_store {policy.record_extension(operation_id,command_kind,Some(json!({"error":error}))).map_err(failed)?;}return Err(failed(error))},Err(GuardError::OutcomeUnknown(error))=>return Err(failed(error))};
