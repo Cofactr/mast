@@ -1483,10 +1483,18 @@ pub async fn serve_ipc(
     service: std::sync::Arc<dyn mast_rpc::RpcService>,
 ) -> std::io::Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
-    if let Ok(addr) = listener.local_addr() {
-        agent_tools::note_bound_ipc_port(addr.port());
-    }
-    tracing::info!(port, "IPC server listening");
+    serve_ipc_listener(listener, service)
+}
+
+/// Serve IPC on an already reserved loopback listener.
+pub fn serve_ipc_listener(
+    listener: tokio::net::TcpListener,
+    service: std::sync::Arc<dyn mast_rpc::RpcService>,
+) -> std::io::Result<tokio::task::JoinHandle<()>> {
+    let addr=listener.local_addr()?;
+    if !addr.ip().is_loopback() {return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"IPC listener must be loopback"));}
+    agent_tools::note_bound_ipc_port(addr.port());
+    tracing::info!(port = addr.port(), "IPC server listening");
     Ok(tokio::spawn(mast_rpc::serve_ws_listener(
         listener,
         outward_transport(service, "local IPC"),

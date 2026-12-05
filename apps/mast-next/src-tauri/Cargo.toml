@@ -49,3 +49,7 @@ path = "src/lib.rs"
 [[test]]
 name = "next_bridge"
 path = "tests/next_bridge.rs"
+
+[[test]]
+name = "startup"
+path = "tests/startup.rs"

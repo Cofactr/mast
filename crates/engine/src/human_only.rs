@@ -95,7 +95,9 @@ mod tests {
     fn every_outward_transport_is_built_through_the_gate() {
         let lib = include_str!("lib.rs");
         let serve_ipc = lib.split_once("pub async fn serve_ipc(").unwrap().1.split_once("\n}\n").unwrap().0;
-        assert!(serve_ipc.contains("outward_transport(service"), "serve_ipc must wrap its service");
+        assert!(serve_ipc.contains("serve_ipc_listener(listener, service)"), "serve_ipc must use the listener transport");
+        let listener = lib.split_once("pub fn serve_ipc_listener(").unwrap().1.split_once("\n}\n").unwrap().0;
+        assert!(listener.contains("outward_transport(service"), "the listener must wrap its service");
         let relay = lib.split_once("pub fn start_host_relay(").unwrap().1.split_once("\n    }\n").unwrap().0;
         assert!(relay.contains("outward_transport("), "start_host_relay must wrap its service");
         // The app's in-process engine handle is the only place the raw service is used directly.

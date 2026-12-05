@@ -168,6 +168,37 @@ fn domain_event(mut event: mast_proto::AgentEvent, id: &ChatId) -> mast_proto::A
 }
 
 impl EmbeddedRuntime {
+    /// Reserve a profile-specific port before constructing the engine.
+    pub async fn start_auto(path: PathBuf, port_override: Option<u16>) -> Result<Self, RuntimeError> {
+        let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);
+        let protected=home.join(".zeron");
+        validate_directory(&path,&protected)?;validate_directory(&path,&home.join(".mast"))?;
+        if let Some(configured)=mast_proto::env::var_os("MAST_DATA_DIR") {validate_directory(&path,Path::new(&configured))?;}
+        let profile=path.parent().ok_or_else(||failure("Invalid runtime profile"))?.to_path_buf();
+        std::fs::create_dir_all(&profile)?;
+        let port_file=profile.join("runtime-port");
+        let saved=match std::fs::read_to_string(&port_file) {Ok(value)=>value.trim().parse::<u16>().ok().filter(|port|*port!=0),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,Err(e)=>return Err(e.into())};
+        let forbidden=|port:u16| port==MAST_APP_PORT || mast_proto::env::var("MAST_IPC_PORT").ok().and_then(|v|v.parse::<u16>().ok())==Some(port);
+        let mut candidates=Vec::new();
+        if let Some(port)=port_override {if port==0 || forbidden(port) {return Err(failure("Invalid Mast Next runtime port"))}candidates.push(port);} else {
+            if let Some(port)=saved.filter(|port|!forbidden(*port)) {candidates.push(port)}
+            if !forbidden(NEXT_PORT) && !candidates.contains(&NEXT_PORT) {candidates.push(NEXT_PORT)}
+            candidates.extend(std::iter::repeat_n(0,16));
+        }
+        let mut selected=None;
+        for port in candidates {
+            match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await {
+                Ok(listener)=>{let chosen=listener.local_addr()?.port();if forbidden(chosen) {continue}selected=Some((listener,chosen));break},
+                Err(error) if port_override.is_none() && error.kind()==std::io::ErrorKind::AddrInUse=>continue,
+                Err(error)=>return Err(error.into()),
+            }
+        }
+        let (listener,port)=selected.ok_or_else(||failure("Could not reserve a runtime port"))?;
+        let runtime=Self::start_with_registry_listener(path,protected,Arc::new(mast_engine::registry::default_registry()),HarnessId::ClaudeCode,listener).await?;
+        let pending=profile.join("runtime-port.pending");
+        std::fs::write(&pending,format!("{port}\n"))?;std::fs::rename(pending,port_file)?;
+        Ok(runtime)
+    }
     /// Isolated fixture engine with representative mock transcript events.
     pub async fn start_fixture(path:PathBuf,port:u16)->Result<Self,RuntimeError> {
         let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);
@@ -221,6 +252,18 @@ impl EmbeddedRuntime {
                 "runtime IPC port must be distinct from Mast.app's port",
             ));
         }
+        let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;
+        Self::start_with_registry_listener(path,protected,registry,harness,listener).await
+    }
+
+    async fn start_with_registry_listener(
+        path: PathBuf,
+        protected: PathBuf,
+        registry: Arc<HarnessRegistry>,
+        harness: HarnessId,
+        listener: tokio::net::TcpListener,
+    ) -> Result<Self, RuntimeError> {
+        validate_directory(&path, &protected)?;
         std::fs::create_dir_all(&path)?;
         let lock = InstanceLock::acquire(&path).map_err(failure)?;
         let mapping_path = path.join("next-chat-mapping.json");
@@ -248,7 +291,7 @@ impl EmbeddedRuntime {
         let service = core.rpc_service();
         let client = Arc::new(mast_rpc::memory_client(service.clone()));
         // Bind only; do not probe or attach to an existing listener.
-        let listener = match mast_engine::serve_ipc(port, service).await {
+        let listener = match mast_engine::serve_ipc_listener(listener, service) {
             Ok(listener) => listener,
             Err(error) => {
                 core.shutdown().await;

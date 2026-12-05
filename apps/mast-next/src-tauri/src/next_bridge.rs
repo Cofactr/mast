@@ -260,8 +260,8 @@ impl NextBridge {
     }
     async fn start_embedded_mode(directory:impl AsRef<Path>,fixture:bool)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
-        let port=std::env::var("MAST_NEXT_RUNTIME_PORT").ok().map(|value|value.parse::<u16>().map_err(|_|"Invalid Mast Next runtime port.".to_string())).transpose()?.unwrap_or(mast_next_runtime::embedded::NEXT_PORT);
-        let runtime=Arc::new(if fixture {mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(directory.join("runtime"),port).await} else {mast_next_runtime::embedded::EmbeddedRuntime::start(directory.join("runtime"),port).await}.map_err(|e|e.to_string())?);
+        let port=match std::env::var("MAST_NEXT_RUNTIME_PORT") {Ok(value)=>Some(value.parse::<u16>().map_err(|_|"Invalid Mast Next runtime port.".to_string())?),Err(std::env::VarError::NotPresent)=>None,Err(_)=>return Err("Invalid Mast Next runtime port.".into())};
+        let runtime=Arc::new(if fixture {mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(directory.join("runtime"),port.unwrap_or(mast_next_runtime::embedded::NEXT_PORT)).await} else {mast_next_runtime::embedded::EmbeddedRuntime::start_auto(directory.join("runtime"),port).await}.map_err(|e|e.to_string())?);
         let store=Store::open(&directory).map_err(|e|e.to_string())?;
         let runner=Arc::new(RunnerAdapter(mast_next_runner::runner::Runner::new(Arc::new(mast_next_runner::store::CoreStore::new(store)),runtime.clone())));
         Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await
