@@ -477,6 +477,32 @@ fn current_execution(snapshot: &RunnerSnapshot) -> Option<&NodeExecution> {
         .max_by_key(|execution| execution.visit)
 }
 
+fn completed_turn_text(
+    entries: &[mast_doc::SessionMessageEntry],
+    message_id: &str,
+) -> Option<String> {
+    let start = entries
+        .iter()
+        .position(|entry| entry.id == message_id && entry.role == mast_doc::MessageRole::User)?;
+    let message = entries[start + 1..]
+        .iter()
+        .take_while(|entry| entry.role != mast_doc::MessageRole::User)
+        .filter(|entry| entry.role == mast_doc::MessageRole::Assistant)
+        .last()?;
+    if message.status != Some(mast_doc::MessageStatus::Complete) {
+        return None;
+    }
+    let text: String = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            mast_doc::MessagePart::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    (!text.trim().is_empty()).then_some(text)
+}
+
 fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
     let execution = current_execution(snapshot)?;
     let node = snapshot
@@ -547,6 +573,9 @@ impl RuntimeWatches {
                     *review,
                 )
             });
+        if self.tasks.iter().any(|task| task.is_finished()) {
+            self.key = None;
+        }
         if self.key == key {
             return;
         }
@@ -554,25 +583,34 @@ impl RuntimeWatches {
             task.abort();
         }
         self.key = key;
-        let Some((_, chat, command, acceptance, checkout, review)) = spec else {
+        let Some((execution, chat, command, acceptance, checkout, review)) = spec else {
             return;
         };
         let chat_id = ChatId(chat.clone());
+        let review_message = review.then(|| stable_id(&["message", &execution, &command]));
         {
             let runtime = runtime.clone();
             let sender = sender.clone();
             let id = chat_id.clone();
             self.tasks.push(tokio::spawn(async move {
-                if let Ok(mut events) = runtime.watch_events(&id, 0).await {
-                    while let Some(event) = events.recv().await {
-                        if match event {
-                            Ok(event) => matches!(event.event, AgentEvent::Done { .. }),
-                            Err(_) => true,
-                        } {
-                            let _ = sender.try_send(());
-                            break;
+                let mut after = 0;
+                let mut backoff = Duration::from_millis(200);
+                while !sender.is_closed() {
+                    if let Ok(mut events) = runtime.watch_events(&id, after).await {
+                        while let Some(event) = events.recv().await {
+                            match event {
+                                Ok(event) => {
+                                    after = after.max(event.sequence);
+                                    if matches!(event.event, AgentEvent::Done { .. }) {
+                                        let _ = sender.try_send(());
+                                    }
+                                }
+                                Err(_) => break,
+                            }
                         }
                     }
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
                 }
             }));
         }
@@ -581,13 +619,22 @@ impl RuntimeWatches {
             let sender = sender.clone();
             let id = chat_id.clone();
             self.tasks.push(tokio::spawn(async move {
-                if let Ok(mut changes) = runtime.watch_command_status(&id, &command).await {
-                    while let Some(status) = changes.recv().await {
-                        if !matches!(status, Ok(CommandStatus::Pending)) {
-                            let _ = sender.try_send(());
-                            break;
+                let mut previous = None;
+                let mut backoff = Duration::from_millis(200);
+                while !sender.is_closed() {
+                    if let Ok(mut changes) = runtime.watch_command_status(&id, &command).await {
+                        while let Some(status) = changes.recv().await {
+                            let Ok(status) = status else { break };
+                            if previous.as_ref() != Some(&status)
+                                && !matches!(status, CommandStatus::Pending)
+                            {
+                                let _ = sender.try_send(());
+                            }
+                            previous = Some(status);
                         }
                     }
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
                 }
             }));
         }
@@ -596,29 +643,57 @@ impl RuntimeWatches {
             let sender = sender.clone();
             let cwd = snapshot.run.cwd.clone();
             self.tasks.push(tokio::spawn(async move {
-                if let Ok(mut changes) = runtime.watch_chats().await {
-                    while let Some(chats) = changes.recv().await {
-                        if chats.iter().any(|row| {
-                            row.id == chat
-                                && row
-                                    .cwd
-                                    .as_ref()
-                                    .is_some_and(|path| Some(path) != cwd.as_ref())
-                                && row.branch.is_some()
-                        }) {
-                            let _ = sender.try_send(());
-                            break;
+                let mut ready = false;
+                let mut backoff = Duration::from_millis(200);
+                while !sender.is_closed() {
+                    if let Ok(mut changes) = runtime.watch_chats().await {
+                        while let Some(chats) = changes.recv().await {
+                            let current = chats.iter().any(|row| {
+                                row.id == chat
+                                    && row
+                                        .cwd
+                                        .as_ref()
+                                        .is_some_and(|path| Some(path) != cwd.as_ref())
+                                    && row.branch.is_some()
+                            });
+                            if current && !ready {
+                                let _ = sender.try_send(());
+                            }
+                            ready = current;
                         }
                     }
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
                 }
             }));
         }
-        if review {
+        if let Some(message_id) = review_message {
             self.tasks.push(tokio::spawn(async move {
-                if let Ok(mut changes) = runtime.watch_transcript(&chat_id).await {
-                    while changes.recv().await.is_some() {
-                        let _ = sender.try_send(());
+                let mut last_text = None;
+                let mut backoff = Duration::from_millis(200);
+                while !sender.is_closed() {
+                    if let Ok(mut changes) = runtime.watch_transcript(&chat_id).await {
+                        let mut entries = Vec::new();
+                        while let Some(frame) = changes.recv().await {
+                            let Ok(update) =
+                                serde_json::from_value::<mast_doc::TranscriptUpdate>(frame)
+                            else {
+                                break;
+                            };
+                            if mast_doc::apply_transcript_frame(&mut entries, update.frame).is_err()
+                            {
+                                break;
+                            }
+                            if let Some(text) = completed_turn_text(&entries, &message_id) {
+                                if last_text.as_ref() != Some(&text) {
+                                    last_text = Some(text);
+                                    let _ = sender.try_send(());
+                                }
+                            }
+                        }
                     }
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
                 }
             }));
         }
@@ -1527,30 +1602,8 @@ impl Runner {
                 serde_json::from_value(value).map_err(|e| RunnerError::Runtime(e.to_string()))?;
             mast_doc::apply_transcript_frame(&mut entries, update.frame)
                 .map_err(|e| RunnerError::Runtime(e.to_string()))?;
-            let Some(start) = entries.iter().position(|entry| {
-                entry.id == message_id && entry.role == mast_doc::MessageRole::User
-            }) else {
-                continue;
-            };
-            let last = entries[start + 1..]
-                .iter()
-                .take_while(|entry| entry.role != mast_doc::MessageRole::User)
-                .filter(|entry| entry.role == mast_doc::MessageRole::Assistant)
-                .last();
-            if let Some(message) =
-                last.filter(|entry| entry.status == Some(mast_doc::MessageStatus::Complete))
-            {
-                let text = message
-                    .parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        mast_doc::MessagePart::Text { text, .. } => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<String>();
-                if !text.trim().is_empty() {
-                    return Ok(Some(text));
-                }
+            if let Some(text) = completed_turn_text(&entries, message_id) {
+                return Ok(Some(text));
             }
         }
         Ok(None)
@@ -2101,6 +2154,12 @@ mod tests {
         status_watchers: Mutex<Vec<mpsc::Sender<Result<CommandStatus, RuntimeError>>>>,
         defer_done: std::sync::atomic::AtomicBool,
         deferred_events: Mutex<HashMap<String, RuntimeEvent>>,
+        require_chat_for_watch: std::sync::atomic::AtomicBool,
+        missing_watch_attempts: std::sync::atomic::AtomicUsize,
+        closed_event_streams: std::sync::atomic::AtomicUsize,
+        pause_chat_creation: std::sync::atomic::AtomicBool,
+        creation_started: tokio::sync::Notify,
+        creation_release: tokio::sync::Notify,
         lost_send_reply: std::sync::atomic::AtomicBool,
         invalid_result: std::sync::atomic::AtomicBool,
         review_result: Mutex<Option<String>>,
@@ -2116,6 +2175,13 @@ mod tests {
             cwd: PathBuf,
             config: Option<ChatConfig>,
         ) -> Result<(), RuntimeError> {
+            if self
+                .pause_chat_creation
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                self.creation_started.notify_one();
+                self.creation_release.notified().await;
+            }
             self.configs.lock().unwrap().insert(
                 id.0.clone(),
                 config.ok_or_else(|| RuntimeError::Engine("missing chat config".into()))?,
@@ -2323,6 +2389,15 @@ mod tests {
             &self,
             id: &ChatId,
         ) -> Result<mpsc::Receiver<serde_json::Value>, RuntimeError> {
+            if self
+                .require_chat_for_watch
+                .load(std::sync::atomic::Ordering::SeqCst)
+                && !self.chats.lock().unwrap().contains_key(&id.0)
+            {
+                self.missing_watch_attempts
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Err(RuntimeError::Engine("chat not yet created".into()));
+            }
             let (tx, rx) = mpsc::channel(1);
             if let (Some(message_id), Some(result)) = (
                 self.message_ids.lock().unwrap().get(&id.0).cloned(),
@@ -2365,6 +2440,26 @@ mod tests {
             id: &ChatId,
             after: u64,
         ) -> Result<mpsc::Receiver<Result<RuntimeEvent, RuntimeError>>, RuntimeError> {
+            if self
+                .require_chat_for_watch
+                .load(std::sync::atomic::Ordering::SeqCst)
+                && !self.chats.lock().unwrap().contains_key(&id.0)
+            {
+                self.missing_watch_attempts
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Err(RuntimeError::Engine("chat not yet created".into()));
+            }
+            if self
+                .closed_event_streams
+                .fetch_update(
+                    std::sync::atomic::Ordering::SeqCst,
+                    std::sync::atomic::Ordering::SeqCst,
+                    |count| count.checked_sub(1),
+                )
+                .is_ok()
+            {
+                return Ok(mpsc::channel(1).1);
+            }
             let (tx, rx) = mpsc::channel(16);
             for event in self
                 .events
@@ -2776,6 +2871,204 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn review_transcript_watch_reconnects_after_chat_is_created() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        let node = workflow.nodes.get_mut("agent").unwrap();
+        node.kind = "review".into();
+        node.reviewer = Some(
+            serde_json::from_value(serde_json::json!({"type":"agent-then-human","harness":"mock"}))
+                .unwrap(),
+        );
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.require_chat_for_watch.store(true, Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut execution = snapshot.executions[0].clone();
+        execution.state = NodeState::Running;
+        execution.chat = Some(ChatRef {
+            chat_id: "late-review".into(),
+        });
+        execution.command_id = Some("command".into());
+        execution.deadline_ms = None;
+        let message_id = stable_id(&["message", &execution.id, "command"]);
+        let mut transition = empty_transition(&snapshot);
+        transition.executions.push(execution);
+        store
+            .transition("running-review", snapshot.run.generation, transition)
+            .await
+            .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut watches = RuntimeWatches::default();
+        let (sender, mut wake) = mpsc::channel(1);
+        watches.update(&snapshot, runtime.clone(), sender);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while runtime.missing_watch_attempts.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("event and transcript watches must first fail before chat creation");
+        let node = snapshot.definition.definition.nodes.get("agent").unwrap();
+        runtime
+            .message_ids
+            .lock()
+            .unwrap()
+            .insert("late-review".into(), message_id);
+        *runtime.review_result.lock().unwrap() = Some("Review notes".into());
+        runtime
+            .create_chat(
+                &ChatId("late-review".into()),
+                directory.path().into(),
+                Some(agent_config(node, None).unwrap()),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), wake.recv())
+            .await
+            .expect("transcript watch must reconnect and wake")
+            .expect("watch channel should stay open");
+    }
+
+    #[tokio::test]
+    async fn running_watch_reconnects_after_chat_is_created() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.require_chat_for_watch.store(true, Ordering::SeqCst);
+        runtime.closed_event_streams.store(1, Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut execution = snapshot.executions[0].clone();
+        execution.state = NodeState::Running;
+        execution.chat = Some(ChatRef {
+            chat_id: "late-chat".into(),
+        });
+        execution.command_id = Some("command".into());
+        execution.deadline_ms = None;
+        let mut transition = empty_transition(&snapshot);
+        transition.executions.push(execution);
+        store
+            .transition("running", snapshot.run.generation, transition)
+            .await
+            .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let mut watches = RuntimeWatches::default();
+        let (sender, mut wake) = mpsc::channel(1);
+        watches.update(&snapshot, runtime.clone(), sender);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while runtime.missing_watch_attempts.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let node = snapshot.definition.definition.nodes.get("agent").unwrap();
+        runtime
+            .create_chat(
+                &ChatId("late-chat".into()),
+                directory.path().into(),
+                Some(agent_config(node, None).unwrap()),
+            )
+            .await
+            .unwrap();
+        let event = RuntimeEvent {
+            sequence: 1,
+            event: AgentEvent::Done {
+                status: DoneStatus::Completed,
+                result: Some("done".into()),
+                error: None,
+                session_id: None,
+            },
+        };
+        runtime
+            .events
+            .lock()
+            .unwrap()
+            .insert("late-chat".into(), vec![event]);
+        tokio::time::timeout(Duration::from_secs(3), wake.recv())
+            .await
+            .expect("watch must retry after the chat is created")
+            .expect("watch channel should stay open");
+    }
+
+    #[tokio::test]
+    async fn watches_retry_when_armed_before_chat_exists() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.require_chat_for_watch.store(true, Ordering::SeqCst);
+        runtime.pause_chat_creation.store(true, Ordering::SeqCst);
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(3), runtime.creation_started.notified())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while runtime.missing_watch_attempts.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("a watch must be armed before chat creation");
+        runtime.pause_chat_creation.store(false, Ordering::SeqCst);
+        runtime.creation_release.notify_one();
+        let (chat_id, event) = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(found) = runtime
+                    .deferred_events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .next()
+                    .map(|(id, event)| (id.clone(), event.clone()))
+                {
+                    break found;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        runtime
+            .events
+            .lock()
+            .unwrap()
+            .entry(chat_id.clone())
+            .or_default()
+            .push(event.clone());
+        if let Some(watchers) = runtime.watchers.lock().unwrap().get(&chat_id) {
+            for watcher in watchers {
+                let _ = watcher.try_send(Ok(event.clone()));
+            }
+        }
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref()
+                != Some("gate")
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("retried watch must deliver Done without waiting for the safety sweep");
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
