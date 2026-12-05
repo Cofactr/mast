@@ -2,6 +2,7 @@
 
 pub mod embedded;
 pub mod runtime;
+mod attachments;
 
 #[cfg(test)]
 mod tests {

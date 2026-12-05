@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useActions } from "../api/actions";
 import { useBridge } from "../api/bridge";
+import { useDomain } from "../api/domain";
+import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
 import type { ActionResult } from "../api/actions";
 import { ReadOnlyHint, RunLine, useRun } from "./act";
@@ -9,6 +11,37 @@ import "./act.css";
 
 const DONE = /done|complete|merged|closed|shipped|cancel/i;
 type Mode = "menu" | "rename" | "child";
+type ItemGateway = {
+  setTicketStatus(ticketId: string, status: "queued" | "done", operationId: string): Promise<ActionResult>;
+  renameTicket(ticketId: string, title: string, operationId: string): Promise<ActionResult>;
+  addTicket(input: { projectId: string; title: string; ticketId: string; createdAt: string }, operationId: string): Promise<ActionResult>;
+  archiveChat(chatId: string, operationId: string): Promise<ActionResult>;
+};
+const itemGateway: ItemGateway = {
+  setTicketStatus: (ticketId, status, operationId) => nextApi.itemAction({ type: "setTicketStatus", ticketId, status, operationId }),
+  renameTicket: (ticketId, title, operationId) => nextApi.itemAction({ type: "renameTicket", ticketId, title, operationId }),
+  addTicket: ({ projectId, title, ticketId, createdAt }, operationId) =>
+    nextApi.itemAction({
+      type: "addTicket",
+      operationId,
+      dependencies: [],
+      ticket: {
+        id: ticketId,
+        projectId,
+        title,
+        nodeId: null,
+        group: "queued",
+        status: "queued",
+        createdAt,
+        updatedAt: createdAt,
+        flags: [],
+        pullRequest: null,
+        sideGate: null,
+      },
+    }),
+  archiveChat: (chatId, operationId) => nextApi.itemAction({ type: "archiveChat", chatId, operationId }),
+};
+const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /**
  * The actions menu of an item, a project or a chat: start a chat, mark done or active, add a child, rename, archive the chat. It opens
@@ -16,21 +49,39 @@ type Mode = "menu" | "rename" | "child";
  */
 export function ItemActions({
   itemId,
+  ticketId,
   projectId,
   chatId,
   label,
 }: {
   itemId?: string;
+  ticketId?: string;
   projectId?: string;
   chatId?: string;
   label?: string;
 }) {
   const { snapshot } = useBridge();
+  const domain = useDomain();
   const { api, readOnly } = useActions();
-  const chat = chatId ? snapshot.chats.find((c) => c.id === chatId) : undefined;
-  const iid = itemId ?? snapshot.items.find((i) => chatId && i.chatIds.includes(chatId))?.id;
-  const item = iid ? snapshot.items.find((i) => i.id === iid) : undefined;
-  const project = projectId && snapshot.projects.some((p) => p.id === projectId) ? projectId : undefined;
+  const walkthrough = import.meta.env.VITE_MAST_API === "mock";
+  const storedChat = chatId ? domain.core.global.chats.find((c) => c.id === chatId) : undefined;
+  const chat = storedChat
+    ? { id: storedChat.id, title: storedChat.name }
+    : chatId
+      ? snapshot.chats.find((c) => c.id === chatId)
+      : undefined;
+  const iid = ticketId ?? itemId ?? storedChat?.ticketId ?? snapshot.items.find((i) => chatId && i.chatIds.includes(chatId))?.id;
+  const storedItem = iid
+    ? Object.values(domain.core.projects)
+        .flatMap((p) => p.tickets)
+        .find((t) => t.id === iid)
+    : undefined;
+  const item = storedItem ?? (iid ? snapshot.items.find((i) => i.id === iid) : undefined);
+  const project =
+    projectId &&
+    (domain.core.global.map.projects.some((p) => p.project.id === projectId) || snapshot.projects.some((p) => p.id === projectId))
+      ? projectId
+      : undefined;
   const [shown, setShown] = useState(false);
   const [mode, setMode] = useState<Mode>("menu");
   const [text, setText] = useState("");
@@ -38,6 +89,14 @@ export function ItemActions({
   // set when Mast asked for a confirmation: the next press of that same button goes ahead
   const [ask, setAsk] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const attempts = useRef(new Map<string, { operationId: string; createdAt: string }>());
+  const invoke = async (key: string, action: (attempt: { operationId: string; createdAt: string }) => Promise<ActionResult>) => {
+    const attempt = attempts.current.get(key) ?? { operationId: newId(), createdAt: new Date().toISOString() };
+    attempts.current.set(key, attempt);
+    const result = await action(attempt);
+    if (result.status === "done") attempts.current.delete(key);
+    return result;
+  };
   useEscapeLayer(() => close(), shown);
   useEffect(() => {
     if (!shown) return;
@@ -99,14 +158,25 @@ export function ItemActions({
                 <button
                   role="menuitem"
                   data-testid="act-done"
-                  onClick={() => void doIt("done", () => api.setItemDone(item.id, !done), done ? "Marked active." : "Marked done.")}
+                  onClick={() =>
+                    void doIt(
+                      "done",
+                      () =>
+                        walkthrough
+                          ? api.setItemDone(item.id, !done)
+                          : invoke(`status:${item.id}:${!done}`, ({ operationId }) =>
+                              itemGateway.setTicketStatus(item.id, done ? "queued" : "done", operationId),
+                            ),
+                      done ? "Marked active." : "Marked done.",
+                    )
+                  }
                 >
                   {ask === "done" ? "It has open requests. Press again to mark done" : done ? "Mark active" : "Mark done"}
                 </button>
               )}
               {target && (
                 <button role="menuitem" data-testid="act-child" onClick={() => setMode("child")}>
-                  Add a child item
+                  Add ticket
                 </button>
               )}
               {item && (
@@ -125,7 +195,16 @@ export function ItemActions({
                 <button
                   role="menuitem"
                   data-testid="act-archive"
-                  onClick={() => void doIt("archive", () => api.archiveChat(chat.id), "Archived.")}
+                  onClick={() =>
+                    void doIt(
+                      "archive",
+                      () =>
+                        walkthrough
+                          ? api.archiveChat(chat.id)
+                          : invoke(`archive:${chat.id}`, ({ operationId }) => itemGateway.archiveChat(chat.id, operationId)),
+                      "Archived.",
+                    )
+                  }
                 >
                   {ask === "archive" ? "Press again to archive" : "Archive chat"}
                 </button>
@@ -138,8 +217,31 @@ export function ItemActions({
                 e.preventDefault();
                 const t = text.trim();
                 if (!t || !target) return;
-                if (mode === "rename" && item) void doIt("rename", () => api.renameItem(item.id, t), "Renamed.");
-                else void doIt("child", () => api.addChildItem(target, t), "Added.");
+                if (mode === "rename" && item)
+                  void doIt(
+                    "rename",
+                    () =>
+                      walkthrough
+                        ? api.renameItem(item.id, t)
+                        : invoke(`rename:${item.id}:${t}`, ({ operationId }) => itemGateway.renameTicket(item.id, t, operationId)),
+                    "Renamed.",
+                  );
+                else {
+                  if (walkthrough) {
+                    void doIt("child", () => api.addChildItem(target, t), "Added.");
+                    return;
+                  }
+                  const owner = storedItem?.projectId ?? project;
+                  if (!owner) return;
+                  void doIt(
+                    "child",
+                    () =>
+                      invoke(`add:${owner}:${t}`, ({ operationId, createdAt }) =>
+                        itemGateway.addTicket({ projectId: owner, title: t, ticketId: `ticket-${operationId}`, createdAt }, operationId),
+                      ),
+                    "Added.",
+                  );
+                }
               }}
             >
               <input

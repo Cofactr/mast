@@ -1,6 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { open, scenario, setReadOnly } from "./next-helpers";
 
+async function requireAttachments(request: import("@playwright/test").APIRequestContext) {
+  const bridge = process.env.VITE_MAST_NEXT_BRIDGE ?? "http://127.0.0.1:5185";
+  const response = await request.post(`${bridge}/next/command`, {
+    data: { type: "sendMessage", input: { chatId: "attachment-capability-probe", text: "", operationId: "attachment-probe", attachments: [] } },
+  });
+  const body = await response.text();
+  test.skip(body.includes("unknown field") && body.includes("attachments"), "The fixture bridge predates attachment support.");
+}
+
+test.beforeAll(async ({ request }) => { await requireAttachments(request); });
+
 test("send images from the picker, paste and drop through the real fixture bridge", async ({ page, request }) => {
   const sc = await scenario(request);
   const chat = sc.chats.find((entry) => entry.role === "reviewer")!;

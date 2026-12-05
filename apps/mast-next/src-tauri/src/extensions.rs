@@ -1,6 +1,10 @@
 //! Registration point for independently owned bridge modules.
 use std::{collections::HashMap,sync::Arc};
 use crate::next_bridge::NextBridge;
+#[path = "bridge/items.rs"]
+pub mod items;
+#[path = "bridge/transcripts.rs"]
+pub mod transcripts;
 
 type Handler<R> = Arc<dyn Fn(tauri::ipc::Invoke<R>)->bool + Send + Sync>;
 
@@ -20,12 +24,36 @@ impl<R:tauri::Runtime> CommandRegistry<R> {
 impl<R:tauri::Runtime> Default for CommandRegistry<R> {fn default()->Self {Self::new()}}
 
 /// Each extension adds one registration call here, next to its own module.
-pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new();crate::import::register(&mut registry);registry}
+pub fn commands<R:tauri::Runtime>()->CommandRegistry<R> {let mut registry=CommandRegistry::new(); crate::import::register(&mut registry); registry.register(&["next_item_action"],tauri::generate_handler![items::next_item_action]); registry.register(&["next_watch_transcript","next_stop_transcript"],tauri::generate_handler![transcripts::next_watch_transcript,transcripts::next_stop_transcript]); registry}
 
 /// Each extension merges its own Axum router here before bridge state is bound.
-pub fn routes()->axum::Router<Arc<NextBridge>> {crate::import::routes()}
+pub fn routes()->axum::Router<Arc<NextBridge>> {axum::Router::new().merge(crate::import::routes()).merge(items::routes()).merge(transcripts::routes())}
 
 /// Apply only to JSON routes accepting the composer's four image uploads.
 pub fn attachment_body_limit()->axum::extract::DefaultBodyLimit {
     axum::extract::DefaultBodyLimit::max(130 * 1024 * 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{routing::post,Json};
+    use tokio::io::{AsyncReadExt,AsyncWriteExt};
+
+    #[tokio::test]
+    async fn attachment_limit_is_scoped_to_its_route() {
+        async fn accept(Json(_):Json<String>)->axum::http::StatusCode {axum::http::StatusCode::OK}
+        let app=axum::Router::new().route("/command",post(accept).layer(attachment_body_limit())).route("/other",post(accept));
+        let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,0)).await.unwrap();let address=listener.local_addr().unwrap();
+        let server=tokio::spawn(async move {axum::serve(listener,app).await.unwrap()});
+        let body=format!("\"{}\"","a".repeat(2*1024*1024));
+        for (path,status) in [("/command","200"),("/other","413")] {
+            let mut stream=tokio::net::TcpStream::connect(address).await.unwrap();
+            let headers=format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len());
+            stream.write_all(headers.as_bytes()).await.unwrap();stream.write_all(body.as_bytes()).await.unwrap();
+            let mut response=Vec::new();tokio::time::timeout(std::time::Duration::from_secs(10),stream.read_to_end(&mut response)).await.unwrap().unwrap();
+            assert!(String::from_utf8_lossy(&response).starts_with(&format!("HTTP/1.1 {status}")));
+        }
+        server.abort();
+    }
 }
