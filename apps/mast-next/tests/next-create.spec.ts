@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+import { open, writable } from "./next-helpers";
+
+const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
+const origin = { Origin: "http://127.0.0.1:5180" };
+
+test("creates a project, creates a workflow, and attaches it", async ({ page, request }) => {
+  const feature = await request.fetch(`${bridge}/next/projects/create`, { method: "OPTIONS", headers: origin });
+  test.skip(feature.status() === 404, "The fixture bridge needs the project creation endpoint.");
+  const name = `Project ${Date.now()}`;
+  const workflow = `Workflow ${Date.now()}`;
+  await open(page);
+  await writable(page);
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  const projectDialog = page.getByRole("dialog", { name: "New project" });
+  await projectDialog.getByLabel("Name", { exact: true }).fill(name);
+  await projectDialog.getByLabel("Project folder").fill("/tmp");
+  await projectDialog.getByRole("button", { name: "Create project" }).click();
+  await expect(projectDialog).toBeHidden();
+  await expect(page.getByTestId("project-hub")).toBeVisible();
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("New workflow");
+  await page.getByText("New workflow", { exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New workflow" });
+  await dialog.getByTestId("new-name").fill(workflow);
+  await dialog.getByTestId("preset-blank").click();
+  await expect(dialog).toBeHidden();
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Workflows");
+  await page.getByText("Workflows", { exact: true }).first().click();
+  const library = page.getByTestId("library-page");
+  await expect(library.getByText(workflow, { exact: true }).first()).toBeVisible();
+  await library.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: name });
+  const workflowOption = library.getByRole("combobox", { name: "Workflow version" }).locator("option").filter({ hasText: workflow });
+  await library.getByRole("combobox", { name: "Workflow version" }).selectOption((await workflowOption.getAttribute("value"))!);
+  await library.getByRole("button", { name: "Preview" }).click();
+  await library.getByRole("button", { name: "Attach version" }).click();
+  await expect.poll(async () => {
+    const response = await request.get(`${bridge}/next/global`, { headers: origin });
+    const global = await response.json();
+    const project = global.map.projects.find((row: { project: { name: string } }) => row.project.name === name);
+    if (!project) return null;
+    const snapshot = await (await request.get(`${bridge}/next/projects/${project.project.id}`, { headers: origin })).json();
+    return snapshot.projectWorkflow?.workflowId ?? null;
+  }).not.toBeNull();
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(name);
+  await page.getByText(`Project: ${name}`, { exact: true }).click();
+  await page.getByTestId("wf-board").click();
+  await expect(page.getByTestId("view-board")).toBeVisible();
+});

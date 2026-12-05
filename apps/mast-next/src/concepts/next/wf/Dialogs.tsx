@@ -2,7 +2,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { nextApi } from "../../../api/engine";
 import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
-import { PRESETS } from "./schema";
+import { PRESETS, serialize } from "./schema";
+import { useDomain } from "../../../api/domain";
+import { toWfFile } from "../../../workflow/adapter";
+import type { Definition as EditorDefinition } from "../../../workflow";
 import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
 import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
@@ -10,11 +13,38 @@ import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from ".
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
 export function NewWorkflowDialog() {
   const { dialog, docs } = useWf();
+  const domain = useDomain();
+  const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const creation = useRef({ workflowId: crypto.randomUUID(), versionId: crypto.randomUUID(), operationId: crypto.randomUUID() });
+  useEffect(() => {
+    if (dialog.open && domain.source === "next") void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason)));
+  }, [dialog.open, domain.source]);
+  const createStored = async (presetId?: string, versionId?: string) => {
+    if (!name.trim()) { setError("Enter a workflow name."); return; }
+    setBusy(true); setError("");
+    try {
+      const source = versionId ? library?.versions.find((version) => version.id === versionId) : undefined;
+      const preset = PRESETS.find((entry) => entry.id === presetId);
+      const file = source ? toWfFile(source.definition as unknown as EditorDefinition) : preset?.file;
+      if (!file) throw new Error("Workflow template not found.");
+      const definitionFile = { ...structuredClone(file), name: name.trim(), title: name.trim() };
+      const inspected = await workflowRepository.inspect(serialize(definitionFile));
+      if (!inspected.definition || inspected.problems.length) throw new Error(inspected.problems.map((problem) => problem.message).join("; ") || "Invalid workflow.");
+      const { workflowId, versionId: createdVersionId, operationId } = creation.current;
+      const result = await nextApi.workflowAction({ type: "create", workflow: { id: workflowId, name: name.trim() }, version: { id: createdVersionId, workflowId, definition: inspected.definition, layout: source?.layout ?? null }, operationId });
+      if (result.status !== "done") throw new Error("Workflow creation was not completed.");
+      wf.openStored(name.trim(), toWfFile(inspected.definition as unknown as EditorDefinition));
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  };
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (dialog.open) {
+      creation.current = { workflowId: crypto.randomUUID(), versionId: crypto.randomUUID(), operationId: crypto.randomUUID() };
       setName("");
+      setError("");
       ref.current?.focus();
     }
   }, [dialog.open]);
@@ -43,7 +73,7 @@ export function NewWorkflowDialog() {
         <header>
           <b>New workflow</b>
           <span className="mut">
-            Each template is copied into <code>.mast/workflows/</code>, so you can edit your copy.
+            {domain.source === "next" ? "Start with a blank workflow, a preset, or a library version." : <>Each template is copied into <code>.mast/workflows/</code>, so you can edit your copy.</>}
           </span>
           <span className="grow" />
           <button className="mn-ib" aria-label="Close" onClick={() => wf.dialog(false)}>
@@ -51,23 +81,26 @@ export function NewWorkflowDialog() {
           </button>
         </header>
         <label className="nw-name">
-          File name{" "}
+          {domain.source === "next" ? "Name" : "File name"}{" "}
           <input
             value={name}
             placeholder="(template name)"
             data-testid="new-name"
-            onChange={(e) => setName(e.target.value.replace(/[^a-z0-9-]/gi, "-").toLowerCase())}
+            onChange={(e) => setName(domain.source === "next" ? e.target.value : e.target.value.replace(/[^a-z0-9-]/gi, "-").toLowerCase())}
             onKeyDown={(e) => e.stopPropagation()}
           />
-          <code>.json</code>
+          {domain.source !== "next" && <code>.json</code>}
         </label>
+        {error && <p role="alert">{error}</p>}
         <div className="nw-grid">
+          {domain.source === "next" && library?.versions.map((version) => <button key={version.id} disabled={busy} onClick={() => void createStored(undefined, version.id)}><b>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</b><span>Library workflow</span></button>)}
           {PRESETS.map((p) => (
             <button
               key={p.id}
               className={`nw-tile${dialog.highlight === p.id ? " hi" : ""}`}
               data-testid={`preset-${p.id}`}
-              onClick={() => wf.create(p.id, name || undefined)}
+              disabled={busy}
+              onClick={() => domain.source === "next" ? void createStored(p.id) : wf.create(p.id, name || undefined)}
             >
               <b>{p.name}</b>
               <span>{p.blurb}</span>

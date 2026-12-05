@@ -148,6 +148,11 @@ export const wf = {
     });
       return nm;
   },
+  openStored(name: string, file: WfFile) {
+    name = uniq(name);
+    const text = serialize(file);
+    set({ docs: { ...s.docs, [name]: { name, text, layout: autoLayout(file), good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+  },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */
   put(name: string, file: WfFile) {

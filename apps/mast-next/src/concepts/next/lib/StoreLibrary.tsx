@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDomain } from "../../../api/domain";
 import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
-import { workflowRepository } from "../wf/store";
+import { wf, workflowRepository } from "../wf/store";
 import { tabs } from "../tabs";
 
 /** Workflows and immutable versions in Mast Next's store. */
@@ -42,7 +42,7 @@ export function StoreLibraryPage() {
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   return <div className="mn-lib" data-testid="library-page" data-space="all">
-    <header className="mn-libh"><h2>Workflows</h2></header>
+    <header className="mn-libh"><h2>Workflows</h2><button onClick={() => wf.dialog(true)}>New workflow</button></header>
     {error && <p role="alert">{error}</p>}
     {!library ? <p>Loading workflows…</p> : <>
       {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows in the store yet.</p> : <table className="mn-libt"><tbody>

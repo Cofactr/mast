@@ -28,10 +28,11 @@ import { LibBanner, LibEditorViews, LibraryPage } from "./lib/LibraryUi";
 import { StoreLibraryPage } from "./lib/StoreLibrary";
 import { libOf, SPACE_NAME, type Space } from "./lib/library";
 import { ui } from "./ui";
-import { Palette, type Cmd } from "./wf/Dialogs";
+import { NewWorkflowDialog, Palette, type Cmd } from "./wf/Dialogs";
 import { SearchSections } from "../../acting/SearchSections";
 import { StartChatDialog, startChat } from "../../acting/StartChat";
 import { ImportProject, importProjectApi } from "../../acting/ImportProject";
+import { CreateProject } from "../../acting/CreateProject";
 import { useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
@@ -169,6 +170,7 @@ export default function NextApp() {
   const [menu, setMenu] = useState(false);
   const [pal, setPal] = useState<false | string>(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -335,6 +337,7 @@ export default function NextApp() {
           run: () => tabs.open(`library:${sp}`),
         }));
   const cmds: Cmd[] = [
+    ...(w.source === "next" ? [{ id: "create-project", label: "New project", run: () => setCreateProjectOpen(true) }, { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) }] : []),
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...chatCmds,
@@ -484,6 +487,7 @@ export default function NextApp() {
               aria-labelledby="tabbtn-map"
               data-testid="pane-map"
             >
+              {w.source === "next" && <button onClick={() => setCreateProjectOpen(true)}>New project</button>}
               <CanvasMap
                 spacious
                 onOpenProject={(id) => tabs.open(`project:${id}`)}
@@ -587,6 +591,8 @@ export default function NextApp() {
         )}
       </footer>
       <StartChatDialog />
+      <NewWorkflowDialog />
+      {createProjectOpen && <CreateProject onClose={() => setCreateProjectOpen(false)} onCreated={(id) => { setCreateProjectOpen(false); tabs.open(`project:${id}`); }} />}
       {importOpen && <ImportProject api={importProjectApi} readOnly={snapshot.readOnly} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette

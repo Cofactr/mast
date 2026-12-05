@@ -59,6 +59,14 @@ async function importRequest<T>(command: string, path: string, input: Record<str
   return value as T;
 }
 export const nextApi = {
+  async createProject(request: import("./generated/bridge/CreateProject").CreateProject): Promise<NextCommandResult & { projectId: string }> {
+    const native = tauri();
+    if (native) { try { return await native.core.invoke("next_create_project", { request }); } catch (error) { throw actionError(error, "Project creation failed"); } }
+    const response = await fetch(nextBase + "/next/projects/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+    const value = await response.json();
+    if (!response.ok) throw actionError(value, "Project creation failed");
+    return value;
+  },
   async setProjectFolder(projectId: string, path: string, operationId: string): Promise<NextCommandResult> {
     const native = tauri();
     if (native) { try { return await native.core.invoke("next_set_project_folder", { projectId, path, operationId }); } catch (error) { throw actionError(error, "Could not set project folder"); } }

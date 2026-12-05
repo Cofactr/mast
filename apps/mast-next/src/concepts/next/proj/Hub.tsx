@@ -27,7 +27,8 @@ export const projectParams = (search: string) => {
 
 /** The Northwind project, shown several ways so the choice can be made by clicking. */
 export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void; pid: string }) {
-  const meta = projectOf(useDomain(), pid);
+  const domain = useDomain();
+  const meta = projectOf(domain, pid);
   const PROJECT = meta?.name ?? pid;
   const doc = meta?.workflowDoc ?? pid;
   const q = new URLSearchParams(useSearch());
@@ -98,7 +99,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
       </div>
       <ProjectPrompts pid={pid} />
       <div className="pj-body">
-        {mode === "watch" && view === "board" && !p.started && (
+        {mode === "watch" && view === "board" && !p.started && domain.source !== "next" && (
           <div className="pj-start" data-testid="start-card">
             <h3>Start from a Linear project</h3>
             <dl>
@@ -110,7 +111,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
             <p className="mut">Start it in Mast. It will appear here once its plan is approved.</p>
           </div>
         )}
-        {mode === "watch" && view === "board" && p.started && <BoardView onOpen={onOpenAsk} pid={pid} />}
+        {mode === "watch" && view === "board" && (p.started || domain.source === "next") && <BoardView onOpen={onOpenAsk} pid={pid} />}
         {mode === "watch" && view === "graph" && (
           <div className={`pj-graph${edit ? "" : " view"}`} data-testid="view-graph" data-edit={edit}>
             {W.docs[doc] ? <WfEditor name={doc} onOpenAsk={onOpenAsk} viewOnly={!edit} /> : null}
