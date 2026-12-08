@@ -1354,6 +1354,78 @@ impl Store {
             Ok(String::new())
         })
     }
+    /// Upgrade only the untouched, originally seeded Cofactr preset.
+    pub fn upgrade_seeded_cofactr(&mut self) -> Result<()> {
+        const WORKFLOW_ID: &str = "cofactr-project";
+        const INITIAL_ID: &str = "cofactr-project-initial";
+        const OPERATION_ID: &str = "upgrade-seeded-cofactr-v2";
+        let done: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM operations WHERE id=?1)",
+            [OPERATION_ID], |row| row.get(0),
+        )?;
+        if done { return Ok(()); }
+        let seed: Option<String> = self
+            .db
+            .query_row(
+                "SELECT command FROM operations WHERE id=?1",
+                ["seed-cofactr-workflow"],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(seed) = seed else {
+            return Ok(());
+        };
+        let legacy =
+            mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v1.json"))
+                .map_err(|problem| Error::Invalid(problem.message))?;
+        let expected_workflow = Workflow {
+            id: WORKFLOW_ID.into(),
+            name: "Cofactr project".into(),
+        };
+        let expected_initial = WorkflowVersion {
+            id: INITIAL_ID.into(),
+            workflow_id: WORKFLOW_ID.into(),
+            definition: legacy,
+            layout: None,
+        };
+        let seeded: Result<(String, Workflow, WorkflowVersion)> =
+            serde_json::from_str(&seed).map_err(Into::into);
+        let Ok((command, workflow, initial)) = seeded else {
+            return Ok(());
+        };
+        if command != "seed_workflow_if_empty"
+            || workflow != expected_workflow
+            || initial != expected_initial
+        {
+            return Ok(());
+        }
+        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+            .map_err(|problem| Error::Invalid(problem.message))?;
+        let version = WorkflowVersion {
+            id: "cofactr-project-v2".into(),
+            workflow_id: WORKFLOW_ID.into(),
+            definition,
+            layout: None,
+        };
+        let payload = ("save_workflow_version", &version);
+        self.change(OPERATION_ID, &payload, |state| {
+            if state.workflows.get(WORKFLOW_ID) != Some(&expected_workflow)
+                || state.versions.get(INITIAL_ID) != Some(&expected_initial)
+                || state
+                    .versions
+                    .values()
+                    .filter(|v| v.workflow_id == WORKFLOW_ID)
+                    .count()
+                    != 1
+                || state.versions.contains_key(&version.id)
+            {
+                return Err(Error::NoChange);
+            }
+            State::validate_definition(&version.definition)?;
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
     pub fn preview_project_workflow(
         &self,
         project_id: &str,

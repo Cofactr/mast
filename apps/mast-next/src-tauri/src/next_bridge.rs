@@ -367,6 +367,36 @@ impl NextBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn old_seed(dir:&Path)->(mast_next_core::Workflow,mast_next_core::WorkflowVersion) {
+        let definition=mast_next_core::inspect_workflow(include_str!("../../../../crates/next-core/fixtures/cofactr-project-v1.json")).definition.unwrap();
+        let workflow=mast_next_core::Workflow{id:"cofactr-project".into(),name:"Cofactr project".into()};
+        let version=mast_next_core::WorkflowVersion{id:"cofactr-project-initial".into(),workflow_id:workflow.id.clone(),definition,layout:None};
+        Store::open(dir).unwrap().seed_workflow_if_empty("seed-cofactr-workflow",workflow.clone(),version.clone()).unwrap();
+        (workflow,version)
+    }
+    #[test]
+    fn open_upgrades_only_untouched_legacy_seed_once() {
+        let dir=tempfile::tempdir().unwrap();
+        let (_,old)=old_seed(dir.path());
+        for _ in 0..2 {
+            let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+            let library=bridge.store.lock().unwrap().workflow_library().unwrap();
+            assert_eq!(library.versions.len(),2);
+            assert_eq!(library.versions.iter().find(|v|v.id==old.id),Some(&old));
+            assert_eq!(library.versions.iter().find(|v|v.id=="cofactr-project-v2").unwrap().definition.version,2);
+        }
+    }
+    #[test]
+    fn open_leaves_edited_legacy_seed_alone() {
+        let dir=tempfile::tempdir().unwrap();
+        let (_,old)=old_seed(dir.path());
+        let mut edited=old.clone();edited.id="user-edit".into();edited.definition.title="Michael's edit".into();
+        Store::open(dir.path()).unwrap().save_workflow_version("edit",edited.clone()).unwrap();
+        let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+        let library=bridge.store.lock().unwrap().workflow_library().unwrap();
+        assert_eq!(library.versions.len(),2);
+        assert!(library.versions.contains(&old));assert!(library.versions.contains(&edited));
+    }
     #[test]
     fn fresh_bridge_seeds_preset_once() {
         let dir=tempfile::tempdir().unwrap();

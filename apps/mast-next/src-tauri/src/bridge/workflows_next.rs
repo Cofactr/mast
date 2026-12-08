@@ -355,7 +355,10 @@ impl WorkflowStorage for StoreAdapter<'_> {
 
 /// Initialize a new store before exposing it to the application.
 pub fn seed_store(store: &mut mast_next_core::Store) -> mast_next_core::Result<()> {
-    seed(&mut StoreAdapter(store))
+    if store.workflow_library()?.workflows.is_empty() {
+        seed(&mut StoreAdapter(store))?;
+    }
+    store.upgrade_seeded_cofactr()
 }
 
 #[derive(Deserialize)]
