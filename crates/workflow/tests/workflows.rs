@@ -248,7 +248,7 @@ fn open_loops_require_a_human_on_every_cycle() {
         })
         .map(|edge| edge.from.clone())
         .collect();
-    assert_eq!(loops.len(), 3);
+    assert_eq!(loops.len(), 4);
     assert!(
         validate(&d)
             .iter()

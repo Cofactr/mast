@@ -5,6 +5,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use ts_rs::TS;
 
+mod v2;
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Definition {
@@ -54,6 +56,17 @@ pub struct SignalEdge {
 pub struct SignalPayload {
     #[serde(rename = "type")]
     pub kind: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+/// The typed information a ticket sends to its project planner.
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanChangePayload {
+    pub ticket_id: String,
+    pub run_id: String,
+    pub summary: String,
+    pub proposed_change: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -454,11 +467,11 @@ pub fn board_columns(definition: &Definition, fanout: &str) -> Vec<String> {
 }
 pub fn validate(d: &Definition) -> Vec<Problem> {
     let mut problems = Vec::new();
-    if d.version != 1 {
+    if d.version != 1 && d.version != 2 {
         problems.push(problem(
             "version",
             None,
-            "The workflow version must be 1.".into(),
+            "The workflow version must be 1 or 2.".into(),
         ));
     }
     if ![
@@ -597,6 +610,9 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             }
         }
     }
+    if d.version == 2 {
+        v2::validate_v2(d, &mut problems);
+    }
     // An open edge may be visited indefinitely, so every path around its
     // cycle must contain a human touchpoint. Search for a bypass path.
     fn bypasses_human(d: &Definition, from: &str, to: &str) -> bool {
@@ -609,7 +625,18 @@ pub fn validate(d: &Definition) -> Vec<Problem> {
             let Some(node) = d.nodes.get(id) else {
                 continue;
             };
-            if matches!(node.kind.as_str(), "gate" | "review" | "ask") || node.ask.is_some() {
+            let human = match node.kind.as_str() {
+                "gate" | "ask" => node
+                    .approve
+                    .as_ref()
+                    .is_none_or(|approval| approval.by == "you"),
+                "review" => node.reviewer.as_ref().is_some_and(|reviewer| {
+                    matches!(reviewer.kind.as_str(), "human" | "agent-then-human")
+                }),
+                "code" => true,
+                _ => false,
+            };
+            if human {
                 continue;
             }
             if id == to {
@@ -759,6 +786,16 @@ pub fn render_prose(d: &Definition) -> String {
                 "The step is ‘{}’.",
                 node.title.trim_end_matches('.')
             ));
+            if d.version == 2 {
+                if let Some(key) = &node.chat_key {
+                    lines.push(format!(
+                        "This step uses the shared chat ‘{key}’ in its scope."
+                    ));
+                }
+                if node.stay_open == Some(true) {
+                    lines.push("This chat stays open until the project ends.".into());
+                }
+            }
             if let Some(condition) = node.when.as_ref().map(|w| w.text.as_str()) {
                 lines.push(format!(
                     "This step applies to {}.",
@@ -779,6 +816,23 @@ pub fn render_prose(d: &Definition) -> String {
                 lines.push("The following steps run for each item.".into());
                 visit(d, &body.entry, seen, lines);
                 lines.push("The per-item steps are listed above.".into());
+            }
+            if d.version == 2 {
+                for signal in d
+                    .signals
+                    .iter()
+                    .flatten()
+                    .filter(|signal| signal.from == id)
+                {
+                    let destination = d
+                        .nodes
+                        .get(&signal.to)
+                        .map(|node| node.title.as_str())
+                        .unwrap_or(&signal.to);
+                    lines.push(format!(
+                        "Plan changes are sent to ‘{destination}’ as a planChange signal."
+                    ));
+                }
             }
             for edge in d.edges.iter().filter(|e| e.from == id) {
                 let destination = d
@@ -830,6 +884,15 @@ pub fn render_prose(d: &Definition) -> String {
         }
         .into(),
     );
+    if d.version == 2 {
+        for (name, parameter) in d.parameters.iter().flatten() {
+            lines.push(format!(
+                "Parameter ‘{name}’ defaults to ‘{}’; choices: {}.",
+                parameter.default,
+                parameter.choices.join(", ")
+            ));
+        }
+    }
     visit(d, &d.start, &mut HashSet::new(), &mut lines);
     lines.join("\n") + "\n"
 }

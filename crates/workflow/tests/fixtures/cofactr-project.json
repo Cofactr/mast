@@ -1,7 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "cofactr-project",
-  "template": "cofactr-project@5",
+  "template": "cofactr-project@6",
   "title": "Cofactr project",
   "trigger": {
     "kind": "linear",
@@ -25,14 +25,18 @@
       "title": "Planning",
       "short": "Planning",
       "sub": "project-planner skill",
-      "harness": "claude",
-      "model": "opus",
+      "harness": "${plannerHarness}",
+      "model": "${plannerModel}",
       "perm": "safe",
-      "prompt": "Read the Human Doc. Keep a plan artifact and a decision sheet. Put product questions in the Human Doc’s “Open questions (planning agent)” block; Michael answers there in Linear. At the start of each chat, fold new answers into the plan, publish a revision and sync the Planning Specification. After approval, create the Linear tickets and report their IDs in dependency order.",
+      "prompt": "Read the Human Doc. Own the plan and decision sheet, orchestrate the project, and run the Storybook design loop during planning. Ask Michael to choose a design when needed. Incorporate answers and design decisions, revise the plan and sheet, and after plan approval create tickets from the chosen designs. Stay open to receive plan changes from ticket chats.",
       "outcomes": [
         "plan_ready",
-        "has_questions"
-      ]
+        "has_questions",
+        "design_ready"
+      ],
+      "stayOpen": true,
+      "chatKey": "planner",
+      "chatLifetime": "project"
     },
     "answer-questions": {
       "kind": "gate",
@@ -74,28 +78,10 @@
       "as": "ticket",
       "concurrency": 4,
       "body": {
-        "entry": "design"
+        "entry": "implement"
       },
       "outcomes": [
         "all_merged"
-      ]
-    },
-    "design": {
-      "kind": "agent",
-      "title": "Design (UI tickets only)",
-      "short": "Design loop",
-      "sub": "Storybook design loop",
-      "when": {
-        "flag": "ui",
-        "text": "UI tickets"
-      },
-      "harness": "claude",
-      "model": "sonnet",
-      "perm": "safe",
-      "prompt": "Only for tickets with UI decisions, before that ticket is built. Run the Storybook design loop. Undecided choices go to Michael as a “choose” with an options artifact.",
-      "outcomes": [
-        "designed",
-        "no_ui"
       ]
     },
     "choose-design": {
@@ -103,22 +89,12 @@
       "title": "Choose a design",
       "short": "Choose design",
       "tp": "choose",
-      "when": {
-        "flag": "ui",
-        "text": "UI tickets"
-      },
       "inputs": [
         "options"
       ],
-      "board": {
-        "col": "Design",
-        "group": "Choosing a design",
-        "done": "Chosen",
-        "need": "Choose a design"
-      },
       "ask": {
         "kind": "choose",
-        "text": "Choose a design: <TITLE> (<ID>)",
+        "text": "Choose the project design.",
         "options": [
           {
             "id": "a",
@@ -148,15 +124,16 @@
         "work": "Building",
         "done": "Built"
       },
-      "harness": "codex",
-      "model": "terra",
+      "harness": "${ticketHarness}",
+      "model": "${ticketModel}",
       "perm": "auto",
       "workspace": "worktree",
-      "prompt": "Run implement-ticket against the decided sheet rows only. A needed but undecided row raises an ask to Michael and pauses this ticket. Commit and push without asking.",
+      "prompt": "Build the ticket in this chat. Leave UI details open for the chosen design. You may start sub-agents. Send a plan-change signal to the planner when the plan needs to change. Commit and push; ask Michael before opening a PR.",
       "outcomes": [
         "pushed",
         "needs_row"
-      ]
+      ],
+      "chatKey": "ticket"
     },
     "ask-row": {
       "kind": "gate",
@@ -217,17 +194,18 @@
     },
     "open-pr": {
       "kind": "agent",
-      "title": "Open a draft PR",
+      "title": "Open a draft PR in the ticket chat",
       "short": "Draft PR",
-      "sub": "screenshots for UI",
+      "sub": "open-pr",
       "makes": "pr",
-      "harness": "claude",
-      "model": "sonnet",
+      "harness": "${ticketHarness}",
+      "model": "${ticketModel}",
       "perm": "auto",
-      "prompt": "Open a draft PR. For UI PRs, attach headless screenshots of each UI state.",
+      "prompt": "Continue the ticket chat and open a draft PR after Michael approves. For UI PRs, attach headless screenshots of each UI state.",
       "outcomes": [
         "opened"
-      ]
+      ],
+      "chatKey": "ticket"
     },
     "review": {
       "kind": "review",
@@ -309,8 +287,21 @@
       "to": "answer-questions"
     },
     {
+      "from": "planning",
+      "on": "design_ready",
+      "to": "choose-design"
+    },
+    {
       "from": "answer-questions",
       "on": "answered",
+      "to": "planning",
+      "loop": {
+        "open": true
+      }
+    },
+    {
+      "from": "choose-design",
+      "on": "chosen",
       "to": "planning",
       "loop": {
         "open": true
@@ -325,21 +316,6 @@
       "from": "tickets",
       "on": "all_merged",
       "to": "done"
-    },
-    {
-      "from": "design",
-      "on": "designed",
-      "to": "choose-design"
-    },
-    {
-      "from": "design",
-      "on": "no_ui",
-      "to": "implement"
-    },
-    {
-      "from": "choose-design",
-      "on": "chosen",
-      "to": "implement"
     },
     {
       "from": "implement",
@@ -412,5 +388,45 @@
       "art": true
     }
   ],
-  "orchestrator": "Orchestrator: watching, never approves for you"
+  "parameters": {
+    "plannerHarness": {
+      "choices": [
+        "claude",
+        "codex"
+      ],
+      "default": "claude"
+    },
+    "plannerModel": {
+      "choices": [
+        "opus",
+        "sonnet",
+        "terra"
+      ],
+      "default": "opus"
+    },
+    "ticketHarness": {
+      "choices": [
+        "codex",
+        "claude"
+      ],
+      "default": "codex"
+    },
+    "ticketModel": {
+      "choices": [
+        "terra",
+        "sonnet",
+        "opus"
+      ],
+      "default": "terra"
+    }
+  },
+  "signals": [
+    {
+      "from": "implement",
+      "to": "planning",
+      "payload": {
+        "type": "planChange"
+      }
+    }
+  ]
 }
