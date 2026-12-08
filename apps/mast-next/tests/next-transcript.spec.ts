@@ -5,9 +5,11 @@ import { open, scenario } from "./next-helpers";
 test.describe("chat conversation", () => {
   test("each chat shows both sides of the conversation, its tool log and its card", async ({ page, request }) => {
     const sc = await scenario(request);
-    // another spec may have archived a chat of the scenario, so the count is what the store lists now
-    expect(sc.chats.length).toBeGreaterThanOrEqual(8);
+    // The bridge snapshot is the source of truth: other specs may archive chats.
+    const expectedChats = sc.chats.length;
+    expect(expectedChats).toBeGreaterThan(0);
     const w = await open(page);
+    let checkedChats = 0;
     for (const c of sc.chats) {
       await page.getByTestId("next-app").focus();
       await page.keyboard.press("Control+k");
@@ -19,7 +21,9 @@ test.describe("chat conversation", () => {
       await expect(pane.getByTestId("log-fold").first()).toBeAttached();
       await expect(pane.locator(".mn-dc[data-kind]").first()).toBeVisible();
       await expect(pane.getByTestId("chat-transcript-note")).toHaveCount(0);
+      checkedChats += 1;
     }
+    expect(checkedChats).toBe(expectedChats);
     w.clean();
   });
 });

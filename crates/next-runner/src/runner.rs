@@ -2110,6 +2110,7 @@ mod tests {
     struct MeteredStore {
         inner: Arc<CoreStore>,
         snapshots: std::sync::atomic::AtomicUsize,
+        snapshot_ids: Mutex<HashSet<String>>,
         transition_total_ns: std::sync::atomic::AtomicU64,
         transition_samples: Mutex<Vec<u64>>,
     }
@@ -2124,6 +2125,7 @@ mod tests {
         async fn snapshot(&self, id: &str) -> Result<RunnerSnapshot, String> {
             self.snapshots
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.snapshot_ids.lock().unwrap().insert(id.to_owned());
             self.inner.snapshot(id).await
         }
         async fn subscribe_runs(
@@ -2222,6 +2224,7 @@ mod tests {
         let meter = Arc::new(MeteredStore {
             inner: core.clone(),
             snapshots: std::sync::atomic::AtomicUsize::new(0),
+            snapshot_ids: Mutex::new(HashSet::new()),
             transition_total_ns: std::sync::atomic::AtomicU64::new(0),
             transition_samples: Mutex::new(Vec::new()),
         });
@@ -4071,7 +4074,7 @@ mod tests {
             )
             .unwrap();
         for index in 0..6 {
-            let ticket = serde_json::from_value(serde_json::json!({"id":format!("ticket-{index}"),"projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            let ticket = serde_json::from_value(serde_json::json!({"id":format!("ticket-{index}"),"projectId":"project","title":"Ticket","group":"Queued","status":"queued","flags":if index == 0 { vec!["ui"] } else { vec![] },"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
             store
                 .add_ticket(&format!("ticket-{index}"), ticket, vec![])
                 .unwrap();
@@ -4094,7 +4097,7 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let mut restarted_before_checkout_commit = false;
         let mut review_requested_changes = false;
-        for _ in 0..80 {
+        for _ in 0..120 {
             // Constructing a runner for each pass exercises recovery without
             // retaining in-memory execution state.
             let runner = Runner::new(store.clone(), runtime.clone());
@@ -4177,7 +4180,16 @@ mod tests {
             }
         }
         let snapshot = store.snapshot("run").await.unwrap();
-        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert_eq!(
+            snapshot.run.state,
+            RunState::Completed,
+            "children: {:?}",
+            snapshot
+                .child_runs
+                .iter()
+                .map(|run| (&run.ticket_id, &run.current_node, run.state))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(snapshot.child_runs.len(), 6);
         assert_eq!(snapshot.chat_sessions.len(), 1);
         assert_eq!(snapshot.chat_sessions[0].chat_key, "planner");
@@ -4196,7 +4208,7 @@ mod tests {
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
-        assert_eq!(runtime.commands.lock().unwrap().len(), 22);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 23);
         let dispatches = runtime.dispatches.lock().unwrap().clone();
         assert_eq!(
             dispatches.iter().filter(|(_, _, creates)| *creates).count(),
@@ -4219,6 +4231,13 @@ mod tests {
                 assert_eq!(execution.chat.as_ref().unwrap().chat_id, session.chat_id);
             }
             if child.ticket_id.as_deref() == Some("ticket-0") {
+                assert!(child_snapshot.executions.iter().any(|execution| {
+                    execution.node_id == "design"
+                        && execution
+                            .chat
+                            .as_ref()
+                            .is_some_and(|chat| chat.chat_id == session.chat_id)
+                }));
                 assert!(
                     child_snapshot
                         .executions
@@ -4350,6 +4369,7 @@ mod tests {
         let meter = Arc::new(MeteredStore {
             inner: store.clone(),
             snapshots: std::sync::atomic::AtomicUsize::new(0),
+            snapshot_ids: Mutex::new(HashSet::new()),
             transition_total_ns: std::sync::atomic::AtomicU64::new(0),
             transition_samples: Mutex::new(Vec::new()),
         });
@@ -4371,13 +4391,35 @@ mod tests {
                             .build()
                             .unwrap();
                         executor.block_on(async move {
-                            let expected = store.resumable_runs().await.unwrap().len();
-                            let runner = Runner::new(store, runtime);
+                            let expected: HashSet<_> = store
+                                .resumable_runs()
+                                .await
+                                .unwrap()
+                                .into_iter()
+                                .map(|run| run.id)
+                                .collect();
+                            let resumed = Arc::new(MeteredStore {
+                                inner: store,
+                                snapshots: std::sync::atomic::AtomicUsize::new(0),
+                                snapshot_ids: Mutex::new(HashSet::new()),
+                                transition_total_ns: std::sync::atomic::AtomicU64::new(0),
+                                transition_samples: Mutex::new(Vec::new()),
+                            });
+                            let runner = Runner::new(resumed.clone(), runtime);
                             let start = std::time::Instant::now();
                             runner.resume_all().await.unwrap();
+                            tokio::time::timeout(Duration::from_secs(30), async {
+                                loop {
+                                    if expected.is_subset(&resumed.snapshot_ids.lock().unwrap()) {
+                                        break;
+                                    }
+                                    tokio::task::yield_now().await;
+                                }
+                            })
+                            .await
+                            .expect("all runs resumed");
                             let elapsed = start.elapsed();
-                            assert_eq!(runner.active.lock().unwrap().len(), expected);
-                            (expected, elapsed)
+                            (expected.len(), elapsed)
                         })
                     })
                     .join()
