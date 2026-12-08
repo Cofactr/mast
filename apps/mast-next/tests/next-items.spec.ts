@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { busiest, open, openProject } from "./next-helpers";
+import { busiest, open, openProject, testBridge, testOrigin } from "./next-helpers";
 
-const origin = { Origin: "http://127.0.0.1:5180" };
-const fixtureBridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
+const origin = { Origin: testOrigin };
+const fixtureBridge = testBridge;
 const projectUrl = `${fixtureBridge}/next/projects/${busiest.id}`;
 
 test.describe.serial("item menu on the fixture store", () => {

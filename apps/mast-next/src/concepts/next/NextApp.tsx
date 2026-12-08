@@ -227,7 +227,9 @@ export default function NextApp() {
   useEffect(() => {
     const f = (e: KeyboardEvent) => keyRef.current(e);
     window.addEventListener("keydown", f);
-    return () => window.removeEventListener("keydown", f);
+    const element = root.current;
+    element?.setAttribute("data-shortcuts-ready", "true");
+    return () => { element?.removeAttribute("data-shortcuts-ready"); window.removeEventListener("keydown", f); };
   }, []);
   const WEEK = 7 * 86_400_000;
   const [allChats, setAllChats] = useState(false);

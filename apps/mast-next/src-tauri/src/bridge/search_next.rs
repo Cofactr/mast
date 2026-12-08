@@ -77,7 +77,7 @@ pub fn register<R:tauri::Runtime>(registry:&mut crate::extensions::CommandRegist
     registry.register(&["next_watch_workspace_search","next_stop_workspace_search"],tauri::generate_handler![next_watch_workspace_search,next_stop_workspace_search]);
 }
 async fn search_events(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap,Query(input):Query<HashMap<String,String>>)->axum::response::Response {
-    let Some(origin)=headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184").cloned() else {return StatusCode::FORBIDDEN.into_response()};
+    let Some(origin)=headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(v)).cloned() else {return StatusCode::FORBIDDEN.into_response()};
     let Some(request)=input.get("request").and_then(|value|serde_json::from_str(value).ok()) else {return StatusCode::BAD_REQUEST.into_response()};
     let receiver=match bridge.workspace_search(request).await {Ok(receiver)=>receiver,Err(error)=>return (StatusCode::CONFLICT,error).into_response()};
     let values=stream::unfold(receiver,|mut receiver|async move {let value=receiver.recv().await?;Some((Ok::<_,Infallible>(Event::default().data(value.to_string())),receiver))}).chain(stream::once(async {Ok::<_,Infallible>(Event::default().event("complete").data("done"))}));

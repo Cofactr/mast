@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { open } from "./next-helpers";
+import { open, testBridge, testOrigin } from "./next-helpers";
 import { prepareImportFixture } from "./import-fixture";
 
-const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
-const headers = { Origin: "http://127.0.0.1:5180" };
+const bridge = testBridge;
+const headers = { Origin: testOrigin };
 
 test("imported project can attach the preset and start a run", async ({ page, request }) => {
   const directory = process.env.MAST_NEXT_IMPORT_SOURCE;

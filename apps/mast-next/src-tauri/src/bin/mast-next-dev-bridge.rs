@@ -4,7 +4,7 @@ use futures::stream;
 use mast_next_core::Change;
 use mast_next_shell::next_bridge::{self,Command,NextBridge};
 
-fn origin(headers:&HeaderMap)->Option<axum::http::HeaderValue>{headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184" || *v=="http://127.0.0.1:5196").cloned()}
+fn origin(headers:&HeaderMap)->Option<axum::http::HeaderValue>{headers.get(header::ORIGIN).filter(|v|*v=="http://127.0.0.1:5180" || *v=="http://127.0.0.1:5182" || *v=="http://127.0.0.1:5184" || *v=="http://127.0.0.1:5196" || mast_next_shell::extensions::is_fixture_origin(v)).cloned()}
 fn response(headers:&HeaderMap,value:serde_json::Value)->axum::response::Response {let Some(origin)=origin(headers) else{return StatusCode::FORBIDDEN.into_response()};let mut response=Json(value).into_response();response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);response.headers_mut().insert(header::VARY,"Origin".parse().unwrap());response}
 fn failure(headers:&HeaderMap,error:impl ToString)->axum::response::Response {let mut response=response(headers,serde_json::json!({"code":"failed","message":error.to_string()}));*response.status_mut()=StatusCode::CONFLICT;response}
 async fn preflight(headers:HeaderMap)->axum::response::Response {let Some(origin)=origin(&headers) else{return StatusCode::FORBIDDEN.into_response()};let mut reply=StatusCode::NO_CONTENT.into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_METHODS,"POST, OPTIONS".parse().unwrap());reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_HEADERS,"content-type".parse().unwrap());reply}

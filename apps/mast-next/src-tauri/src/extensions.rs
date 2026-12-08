@@ -1,6 +1,18 @@
 //! Registration point for independently owned bridge modules.
 use std::{collections::HashMap,sync::Arc};
 use crate::next_bridge::NextBridge;
+
+fn matches_fixture_origin(value:&str,scenario:Option<&str>,configured:Option<&str>)->bool {
+    if scenario!=Some("cofactr") || configured!=Some(value) {return false}
+    let Ok(uri)=value.parse::<axum::http::Uri>() else{return false};
+    uri.scheme_str()==Some("http") && uri.host()==Some("127.0.0.1") && uri.port_u16().is_some_and(|port|value==format!("http://127.0.0.1:{port}"))
+}
+/// Permit the explicitly configured loopback origin only on the isolated fixture bridge.
+pub fn is_fixture_origin(value:&axum::http::HeaderValue)->bool {
+    let scenario=std::env::var("MAST_NEXT_FIXTURE_SCENARIO").ok();
+    let configured=std::env::var("MAST_NEXT_TEST_VITE").ok();
+    value.to_str().is_ok_and(|value|matches_fixture_origin(value,scenario.as_deref(),configured.as_deref()))
+}
 #[path = "bridge/workflows_next.rs"]
 pub mod workflows_next;
 #[path = "bridge/folders.rs"]
@@ -45,6 +57,14 @@ mod tests {
     use super::*;
     use axum::{routing::post,Json};
     use tokio::io::{AsyncReadExt,AsyncWriteExt};
+
+    #[test]
+    fn fixture_origin_requires_the_exact_configured_loopback_origin() {
+        assert!(matches_fixture_origin("http://127.0.0.1:5230",Some("cofactr"),Some("http://127.0.0.1:5230")));
+        assert!(!matches_fixture_origin("http://127.0.0.1:5230",None,Some("http://127.0.0.1:5230")));
+        assert!(!matches_fixture_origin("http://localhost:5230",Some("cofactr"),Some("http://localhost:5230")));
+        assert!(!matches_fixture_origin("http://127.0.0.1:5231",Some("cofactr"),Some("http://127.0.0.1:5230")));
+    }
 
     #[tokio::test]
     async fn attachment_limit_is_scoped_to_its_route() {

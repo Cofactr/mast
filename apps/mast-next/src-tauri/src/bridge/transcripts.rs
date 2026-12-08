@@ -58,7 +58,7 @@ pub fn next_stop_transcript(watch_id: u64) -> Result<(), String> {
 }
 
 async fn transcript_events(State(bridge): State<Arc<NextBridge>>, Path(chat_id): Path<String>, headers: HeaderMap) -> Response {
-    let Some(origin) = headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184").cloned() else { return StatusCode::FORBIDDEN.into_response() };
+    let Some(origin) = headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(value)).cloned() else { return StatusCode::FORBIDDEN.into_response() };
     let source = match bridge.runtime.watch_transcript(&chat_id).await { Ok(source) => source, Err(error) => {
         let mut response = (StatusCode::CONFLICT, error).into_response();
         response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);

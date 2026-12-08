@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { open } from "./next-helpers";
+import { open, testBridge, testOrigin } from "./next-helpers";
 
-const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
-const origin = { Origin: "http://127.0.0.1:5180" };
+const bridge = testBridge;
+const origin = { Origin: testOrigin };
 
 test("creates a project, creates a workflow, and attaches it", async ({ page, request }) => {
   const feature = await request.fetch(`${bridge}/next/projects/create`, { method: "OPTIONS", headers: origin });

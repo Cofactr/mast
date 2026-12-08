@@ -56,7 +56,7 @@ use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{Int
 #[derive(Deserialize)]
 struct Backup { backup: String }
 fn response(headers: &HeaderMap, value: Value, status: StatusCode) -> Response {
-    let Some(origin) = headers.get(header::ORIGIN).filter(|origin| ["http://127.0.0.1:5180", "http://127.0.0.1:5182", "http://127.0.0.1:5184", "http://127.0.0.1:5196"].iter().any(|allowed| *origin == *allowed)) else { return StatusCode::FORBIDDEN.into_response(); };
+    let Some(origin) = headers.get(header::ORIGIN).filter(|origin| ["http://127.0.0.1:5180", "http://127.0.0.1:5182", "http://127.0.0.1:5184", "http://127.0.0.1:5196"].iter().any(|allowed| *origin == *allowed) || crate::extensions::is_fixture_origin(origin)) else { return StatusCode::FORBIDDEN.into_response(); };
     let mut response = (status, Json(value)).into_response();
     response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
     response.headers_mut().insert(header::VARY, "Origin".parse().unwrap());
@@ -86,7 +86,7 @@ async fn undo_route(State(bridge): State<Arc<NextBridge>>, headers: HeaderMap, J
     if !allowed_origin(&headers) { return StatusCode::FORBIDDEN.into_response(); }
     match undo(&bridge, input).await { Ok(value) => response(&headers, value, StatusCode::OK), Err(error) => response(&headers, json!(error), StatusCode::CONFLICT) }
 }
-fn allowed_origin(headers: &HeaderMap) -> bool { headers.get(header::ORIGIN).is_some_and(|origin| ["http://127.0.0.1:5180", "http://127.0.0.1:5182", "http://127.0.0.1:5184", "http://127.0.0.1:5196"].iter().any(|allowed| origin == *allowed)) }
+fn allowed_origin(headers: &HeaderMap) -> bool { headers.get(header::ORIGIN).is_some_and(|origin| ["http://127.0.0.1:5180", "http://127.0.0.1:5182", "http://127.0.0.1:5184", "http://127.0.0.1:5196"].iter().any(|allowed| origin == *allowed) || crate::extensions::is_fixture_origin(origin)) }
 pub fn routes() -> Router<Arc<NextBridge>> {
     Router::new().route("/next/import/list", post(list_route).options(preflight)).route("/next/import/preview", post(preview_route).options(preflight)).route("/next/import/apply", post(apply_route).options(preflight)).route("/next/import/undo", post(undo_route).options(preflight))
 }

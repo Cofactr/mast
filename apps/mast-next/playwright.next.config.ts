@@ -17,6 +17,13 @@ if (!importSource?.startsWith("/tmp/mast-next-import-")) {
 }
 process.env.MAST_NEXT_IMPORT_SOURCE = importSource;
 
+const bridge = new URL(process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185");
+const vite = new URL(process.env.MAST_NEXT_TEST_VITE ?? "http://127.0.0.1:5180");
+if ([bridge, vite].some((url) => url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || Number(url.port) === 0 || url.pathname !== "/" || url.search || url.hash || url.username || url.password)) throw new Error("Fixture URLs must be loopback HTTP origins with explicit ports.");
+process.env.MAST_NEXT_TEST_BRIDGE = bridge.origin;
+process.env.MAST_NEXT_TEST_VITE = vite.origin;
+process.env.VITE_MAST_NEXT_BRIDGE = bridge.origin;
+
 // Dedicated directory tree for folder completion; contains no user data.
 const folderHome = mkdtempSync("/tmp/mast-next-folders-");
 for (const folder of ["Projects/mast-app/.git", "Projects/cofactr/ui/.git", "Projects/.hidden", "Projects/mast-app/nested", "Projects/node_modules/ignored/.git", "Projects/Mast.app/MastNested/.git", "Projects/Mast.bundle", "Projects/Mast.framework"]) mkdirSync(join(folderHome, folder), { recursive: true });
@@ -27,11 +34,13 @@ process.env.MAST_NEXT_FOLDER_HOME = folderHome;
 export default defineConfig({
   testDir: "./tests",
   testMatch: "next-*.spec.ts",
+  outputDir: process.env.MAST_NEXT_TEST_OUTPUT_DIR ?? "test-results",
+  retries: 0,
   // Import and workflow specs replace the same fixture source.
   workers: 1,
-  use: { baseURL: "http://127.0.0.1:5180", headless: true },
+  use: { baseURL: vite.origin, headless: true },
   webServer: [
-    { command: "MAST_NEXT_BRIDGE_PORT=5185 MAST_NEXT_FIXTURE_SCENARIO=cofactr npm run bridge:fixture", url: "http://127.0.0.1:5185/next/global", reuseExistingServer: false, timeout: 180_000 },
-    { command: "VITE_MAST_NEXT_BRIDGE=http://127.0.0.1:5185 npm run dev", url: "http://127.0.0.1:5180", reuseExistingServer: false, timeout: 180_000 },
+    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr" }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
+    { command: `./node_modules/.bin/vite --host 127.0.0.1 --port ${vite.port} --strictPort`, env: { VITE_MAST_NEXT_BRIDGE: bridge.origin }, url: vite.origin, reuseExistingServer: false, timeout: 180_000 },
   ],
 });

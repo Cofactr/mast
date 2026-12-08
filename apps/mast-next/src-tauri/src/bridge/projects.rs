@@ -72,7 +72,7 @@ fn origin(headers: &HeaderMap) -> Option<axum::http::HeaderValue> {
                 "http://127.0.0.1:5196",
             ]
             .iter()
-            .any(|origin| *value == *origin)
+            .any(|origin| *value == *origin) || crate::extensions::is_fixture_origin(value)
         })
         .cloned()
 }

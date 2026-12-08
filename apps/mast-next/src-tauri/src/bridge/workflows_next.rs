@@ -178,7 +178,7 @@ fn allowed_origin(headers: &axum::http::HeaderMap) -> Option<axum::http::HeaderV
                 "http://127.0.0.1:5196",
             ]
             .iter()
-            .any(|origin| *value == *origin)
+            .any(|origin| *value == *origin) || crate::extensions::is_fixture_origin(value)
         })
         .cloned()
 }

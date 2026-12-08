@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { fixture, inboxOpen, open, openProject } from "./next-helpers";
+import { fixture, inboxOpen, open, openProject, testBridge, testOrigin } from "./next-helpers";
 
 /**
  * Held tickets, the plan-change feed and the planner chat, drawn from the store's own records. What a project holds is read from the
@@ -14,7 +14,7 @@ interface Snap {
 const snapshots = async (request: APIRequestContext): Promise<Snap[]> =>
   Promise.all(
     fixture.projects.map(async (p) =>
-      (await request.get(`http://127.0.0.1:5185/next/projects/${p.id}`, { headers: { Origin: "http://127.0.0.1:5180" } })).json(),
+      (await request.get(`${testBridge}/next/projects/${p.id}`, { headers: { Origin: testOrigin } })).json(),
     ),
   );
 const open_ = (s: Snap) => (s.planChanges ?? []).filter((c) => c.state !== "resolved");

@@ -49,7 +49,7 @@ pub async fn next_item_action(state: tauri::State<'_, Arc<NextBridge>>, command:
     execute(&state, command).await
 }
 fn origin(headers: &HeaderMap) -> Option<axum::http::HeaderValue> {
-    headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184").cloned()
+    headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(value)).cloned()
 }
 async fn action(State(bridge): State<Arc<NextBridge>>, headers: HeaderMap, Json(command): Json<ItemCommand>) -> Response {
     let Some(origin) = origin(&headers) else { return StatusCode::FORBIDDEN.into_response() };

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { busiest, fixture, open, scenario } from "./next-helpers";
+import { busiest, fixture, open, scenario, testBridge, testOrigin } from "./next-helpers";
 
 /**
  * Acting on the fixture bridge. The commands are real requests from the page; where a run, a restart or a queue would be needed to make
@@ -92,8 +92,8 @@ test.describe("start a chat", () => {
 
   test("the picked agent and model go with the run", async ({ page, request }) => {
     // starting a run needs the project's folder and workflow, which older fixture binaries cannot serve
-    const wf = await request.get(`http://127.0.0.1:5185/next/projects/${busiest.id}/workflow`, {
-      headers: { Origin: "http://127.0.0.1:5180" },
+    const wf = await request.get(`${testBridge}/next/projects/${busiest.id}/workflow`, {
+      headers: { Origin: testOrigin },
     });
     test.skip(wf.status() === 404, "this fixture binary has no project workflow or folder endpoints yet");
     await catalogue(page);

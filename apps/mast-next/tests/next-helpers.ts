@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
+export const testBridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
+export const testOrigin = process.env.MAST_NEXT_TEST_VITE ?? "http://127.0.0.1:5180";
+
 /** The real-shaped fixture the dev bridge is seeded from: 8 projects, 944 tickets, 1,477 asks. Names are placeholders. */
 interface Fixture {
   projects: { id: string; name: string; workflowId: string }[];
@@ -42,6 +45,7 @@ export async function open(page: Page, path = "/") {
   await page.goto(path);
   // if the app does not come up, say why
   await expect(page.getByTestId("next-app"), errors.join("\n")).toBeVisible();
+  await expect(page.getByTestId("next-app"), errors.join("\n")).toHaveAttribute("data-shortcuts-ready", "true");
   return { clean: () => expect(errors, errors.join("\n")).toEqual([]) };
 }
 /** Open a project from the Map. With eight projects the whole map is small, so the title is pressed in place rather than scrolled to. */
@@ -76,13 +80,13 @@ export interface Scenario {
 }
 /** What the Cofactr scenario left in the busiest project, read from the bridge: the runs, chats, reviews and gates the specs check. */
 export async function scenario(request: APIRequestContext): Promise<Scenario> {
-  const r = await request.get(`http://127.0.0.1:5185/next/projects/${busiest.id}`, { headers: { Origin: "http://127.0.0.1:5180" } });
+  const r = await request.get(`${testBridge}/next/projects/${busiest.id}`, { headers: { Origin: testOrigin } });
   expect(r.ok()).toBeTruthy();
   return (await r.json()) as Scenario;
 }
 /** The open asks the bridge holds right now, in all and by project. The specs answer asks, so what a test expects is read at its start. */
 export async function counts(request: APIRequestContext): Promise<{ total: number; byProject: Record<string, number> }> {
-  const r = await request.get("http://127.0.0.1:5185/next/global", { headers: { Origin: "http://127.0.0.1:5180" } });
+  const r = await request.get(`${testBridge}/next/global`, { headers: { Origin: testOrigin } });
   const g = (await r.json()) as { inbox: { groups: { projectId: string; asks: unknown[] }[] } };
   const byProject = Object.fromEntries(g.inbox.groups.map((x) => [x.projectId, x.asks.length]));
   return { total: Object.values(byProject).reduce((n, x) => n + x, 0), byProject };

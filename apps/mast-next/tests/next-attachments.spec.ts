@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { open, scenario } from "./next-helpers";
+import { open, scenario, testBridge } from "./next-helpers";
 
 async function requireAttachments(request: import("@playwright/test").APIRequestContext) {
-  const bridge = process.env.VITE_MAST_NEXT_BRIDGE ?? "http://127.0.0.1:5185";
+  const bridge = testBridge;
   const response = await request.post(`${bridge}/next/command`, {
     data: { type: "sendMessage", input: { chatId: "attachment-capability-probe", text: "", operationId: "attachment-probe", attachments: [] } },
   });
