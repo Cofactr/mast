@@ -8,6 +8,7 @@ import { PRESETS } from "../wf/schema";
 export interface ItemSeed {
   id: string;
   title: string;
+  /** The planner's reason for holding this ticket back, when it is held. */ hold?: string;
   /** A step id, 'merged', or 'queued' (waits for `dep`). */ at: string;
   flags?: Flags;
   dep?: string;
@@ -245,6 +246,8 @@ export interface Col {
 export interface Ticket {
   id: string;
   title: string;
+  /** Why the planner holds this ticket, when it does. */
+  hold?: string;
   flags: Flags;
   dep?: string;
   cells: Record<string, Cell>;
@@ -320,7 +323,7 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
     const col = cols.find((c) => idxs(c.id) >= curIdx);
     // with no steps to place an item on, an unfinished item is not merged
     const group = st.merged ? "merged" : st.blocked ? "queued" : (col?.id ?? (st.steps.length === 0 ? "queued" : "merged"));
-    return { id: seed.id, title: seed.title, flags: seed.flags ?? {}, dep: seed.at === "queued" ? seed.dep : undefined, cells, group };
+    return { id: seed.id, title: seed.title, hold: seed.hold, flags: seed.flags ?? {}, dep: seed.at === "queued" ? seed.dep : undefined, cells, group };
   });
   return { cols: cols.map((c) => ({ id: c.id, label: c.node.board!.col, group: c.node.board!.group ?? c.node.board!.col })), tickets };
 }

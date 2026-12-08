@@ -153,3 +153,29 @@ test("a project the global snapshot lists before its own snapshot loads has a re
   assert.equal(dom.standIn.canvas.regions.filter((r) => r.wfs.length > 0).length, fixture.projects.length);
   d.stop();
 });
+test("held tickets, plan changes and the planner chat come from the store's own records", async () => {
+  const snaps = snapshots();
+  const p = Object.values(snaps).find((s) => s.tickets.length > 1)!;
+  const [a, b] = p.tickets;
+  p.tickets[0] = { ...a, hold: { reason: "Waiting on the cases API" } };
+  p.planChanges = [
+    { id: "pc-1", projectId: p.project.id, ticketId: a.id, runId: "run-1", summary: "Cases needs a new API", details: "", state: "filed", plannerResponse: null },
+    { id: "pc-2", projectId: p.project.id, ticketId: b.id, runId: "run-1", summary: "Rename the column", details: "", state: "routed", plannerResponse: null },
+    { id: "pc-3", projectId: p.project.id, ticketId: b.id, runId: "run-1", summary: "Drop the filter", details: "", state: "resolved", plannerResponse: "Agreed" },
+  ];
+  p.chatSessions = [{ runId: "run-1", chatKey: "planner", chatId: "chat-planner" }];
+  const d = createNextDomain(apiOf(snaps));
+  await d.start();
+  const dom = d.get();
+  assert.equal(dom.standIn.items[p.project.id].find((i) => i.id === a.id)?.hold, "Waiting on the cases API");
+  assert.equal(dom.standIn.items[p.project.id].find((i) => i.id === b.id)?.hold, undefined);
+  assert.equal(dom.standIn.planChanges[p.project.id].length, 3);
+  assert.deepEqual(dom.standIn.planners[p.project.id], { chatId: "chat-planner", chatKey: "planner" });
+  const { openPlanChanges } = await import("./domain.ts");
+  assert.equal(openPlanChanges(dom, p.project.id).length, 2);
+  assert.equal(openPlanChanges(dom, p.project.id, b.id).length, 1);
+  const other = Object.values(snaps).find((s) => s !== p)!;
+  assert.deepEqual(dom.standIn.planChanges[other.project.id], []);
+  assert.equal(dom.standIn.planners[other.project.id], undefined);
+  d.stop();
+});

@@ -1,4 +1,5 @@
 import { ItemActions } from "../../../acting/ItemActions";
+import { HeldBadge, PlanChangeCount } from "./Planning";
 import { VerbPill } from "../../../dots";
 import { Icon } from "../../../ui";
 import { useState } from "react";
@@ -54,6 +55,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
         {p.source.text}
       </p>
       <StageStrip stages={p.stages} />
+      <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {empty && (
         <p className="pj-empty" data-testid="board-empty">
           No items yet. They appear here when the plan is approved.
@@ -104,6 +106,8 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                           {t.id}
                         </b>{" "}
                         <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}
+                        {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
+                        <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />{" "}
                         {chatOf(t.id) ? (
                           <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
                             {t.title}

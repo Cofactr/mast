@@ -8,6 +8,7 @@ import { useWf } from "../wf/store";
 import { Coordinator, BoardView } from "./Views";
 import { editView, VIEWS, viewOf, WorkflowViews } from "./Setup";
 import { useProject } from "./mock";
+import { PlannerLink, PlanChangeFeed } from "./Planning";
 import "./proj.css";
 
 export const WATCH = [
@@ -58,6 +59,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
         </div>
         {!(mode === "watch" && view === "graph") && <Coordinator text={W.docs[doc]?.good.orchestrator} />}
         <span className="grow" />
+        <PlannerLink pid={pid} />
         <ItemActions projectId={pid} label={`Actions for ${PROJECT}`} />
         {p.need > 0 && (
           <span className="pj-need" data-testid="project-need">
@@ -111,6 +113,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
             <p className="mut">Start it in Mast. It will appear here once its plan is approved.</p>
           </div>
         )}
+        {mode === "watch" && view === "board" && <PlanChangeFeed pid={pid} />}
         {mode === "watch" && view === "board" && (p.started || domain.source === "next") && <BoardView onOpen={onOpenAsk} pid={pid} />}
         {mode === "watch" && view === "graph" && (
           <div className={`pj-graph${edit ? "" : " view"}`} data-testid="view-graph" data-edit={edit}>

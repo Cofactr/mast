@@ -1,0 +1,55 @@
+.pl-held {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: var(--mn-amber-bg, rgba(200, 140, 0, 0.14));
+}
+.pl-held b {
+  font-weight: 600;
+}
+.pl-count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: var(--mn-chip-bg, rgba(80, 100, 200, 0.14));
+}
+.pl-feed {
+  margin: 12px 0;
+}
+.pl-feed h3 small {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.pl-card {
+  border: 1px solid var(--mn-line, rgba(128, 128, 128, 0.3));
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+.pl-card header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.pl-card p {
+  margin: 4px 0 0;
+}
+.pl-state {
+  margin-left: auto;
+  font-size: 11px;
+}
+.pl-state.resolved {
+  opacity: 0.7;
+}
+.pl-planner {
+  cursor: pointer;
+}
+.pl-pin {
+  margin-right: 4px;
+}

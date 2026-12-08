@@ -2,9 +2,11 @@
 import type { Ask } from "./Ask";
 import type { BoardView } from "./BoardView";
 import type { Chat } from "./Chat";
+import type { ChatSession } from "./ChatSession";
 import type { Event } from "./Event";
 import type { Evidence } from "./Evidence";
 import type { NodeExecution } from "./NodeExecution";
+import type { PlanChange } from "./PlanChange";
 import type { Project } from "./Project";
 import type { ProjectWorkflowSummary } from "./ProjectWorkflowSummary";
 import type { Review } from "./Review";
@@ -14,4 +16,4 @@ import type { TicketDependency } from "./TicketDependency";
 import type { Workflow } from "./Workflow";
 import type { WorkflowVersion } from "./WorkflowVersion";
 
-export type ProjectSnapshot = { revision: number, project: Project, projectWorkflow?: ProjectWorkflowSummary, workflows: Array<Workflow>, workflowVersions: Array<WorkflowVersion>, tickets: Array<Ticket>, dependencies: Array<TicketDependency>, runs: Array<Run>, nodeExecutions: Array<NodeExecution>, chats: Array<Chat>, asks: Array<Ask>, evidence: Array<Evidence>, reviews: Array<Review>, events: Array<Event>, board: BoardView, };
+export type ProjectSnapshot = { revision: number, project: Project, projectWorkflow?: ProjectWorkflowSummary, planChanges?: Array<PlanChange>, chatSessions?: Array<ChatSession>, workflows: Array<Workflow>, workflowVersions: Array<WorkflowVersion>, tickets: Array<Ticket>, dependencies: Array<TicketDependency>, runs: Array<Run>, nodeExecutions: Array<NodeExecution>, chats: Array<Chat>, asks: Array<Ask>, evidence: Array<Evidence>, reviews: Array<Review>, events: Array<Event>, board: BoardView, };

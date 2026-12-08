@@ -127,6 +127,7 @@ pub fn build_import_plan(
             },
             created_at: timestamp(item.created_at)?,
             updated_at: timestamp(item.updated_at)?,
+            hold: None,
             flags: vec![],
             pull_request,
             side_gate: None,

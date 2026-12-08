@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database error: {0}")]
@@ -55,6 +55,10 @@ struct State {
     spaces: BTreeMap<String, Space>,
     #[serde(default)]
     imports: BTreeMap<String, ImportReceipt>,
+    #[serde(default)]
+    plan_changes: BTreeMap<String, PlanChange>,
+    #[serde(default)]
+    chat_sessions: BTreeMap<String, BTreeMap<String, ChatSession>>,
     #[serde(default)]
     workflow_selections: BTreeMap<String, WorkflowSelection>,
     #[serde(default)]
@@ -186,6 +190,10 @@ impl Store {
         if found < 1 {
             db.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, command TEXT NOT NULL); PRAGMA user_version=1; COMMIT;")?;
         }
+        if found < 2 {
+            // New records are optional JSON fields; old state stays intact until the next write.
+            db.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;")?;
+        }
         let path = std::fs::canonicalize(dir.as_ref())?;
         let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
         let hub = if let Some(hub) = hubs.get(&path).and_then(Weak::upgrade) {
@@ -281,6 +289,41 @@ impl Store {
             let mut run_ids = std::collections::BTreeSet::new();
             for (id, run) in &state.runs {
                 if hub.state.runs.get(id) != Some(run) {
+                    run_ids.insert(id.clone());
+                    if let Some(parent) = &run.parent_run_id {
+                        run_ids.insert(parent.clone());
+                    }
+                }
+            }
+            let mut changed_run_ids = std::collections::BTreeSet::new();
+            for (id, change) in &state.plan_changes {
+                if hub.state.plan_changes.get(id) != Some(change) {
+                    changed_run_ids.insert(change.run_id.clone());
+                }
+            }
+            for (run_id, sessions) in &state.chat_sessions {
+                if hub.state.chat_sessions.get(run_id) != Some(sessions) {
+                    changed_run_ids.insert(run_id.clone());
+                }
+            }
+            for (id, ticket) in &state.tickets {
+                if hub
+                    .state
+                    .tickets
+                    .get(id)
+                    .is_some_and(|previous| previous.hold != ticket.hold)
+                {
+                    changed_run_ids.extend(
+                        state
+                            .runs
+                            .values()
+                            .filter(|run| run.ticket_id.as_deref() == Some(id.as_str()))
+                            .map(|run| run.id.clone()),
+                    );
+                }
+            }
+            for id in changed_run_ids {
+                if let Some(run) = state.runs.get(&id) {
                     run_ids.insert(id.clone());
                     if let Some(parent) = &run.parent_run_id {
                         run_ids.insert(parent.clone());
@@ -685,6 +728,179 @@ impl Store {
             Ok(ticket.project_id.clone())
         })
     }
+    /// Apply a planner record change and its idempotency receipt in one transaction.
+    pub fn apply_planner_command(&mut self, command: PlannerCommand) -> Result<()> {
+        let operation_id = match &command {
+            PlannerCommand::Hold { operation_id, .. }
+            | PlannerCommand::Resume { operation_id, .. }
+            | PlannerCommand::FilePlanChange { operation_id, .. }
+            | PlannerCommand::RoutePlanChange { operation_id, .. }
+            | PlannerCommand::ResolvePlanChange { operation_id, .. }
+            | PlannerCommand::PutChatSession { operation_id, .. } => operation_id.clone(),
+        };
+        self.change(&operation_id, &command, |state| match &command {
+            PlannerCommand::Hold {
+                ticket_id, reason, ..
+            } => {
+                if reason.trim().is_empty() {
+                    return Err(Error::Invalid("A hold needs a reason.".into()));
+                }
+                let ticket = state
+                    .tickets
+                    .get_mut(ticket_id)
+                    .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+                let hold = TicketHold {
+                    reason: reason.clone(),
+                };
+                if ticket.hold.as_ref() == Some(&hold) {
+                    return Err(Error::NoChange);
+                }
+                ticket.hold = Some(hold);
+                Ok(ticket.project_id.clone())
+            }
+            PlannerCommand::Resume { ticket_id, .. } => {
+                let ticket = state
+                    .tickets
+                    .get_mut(ticket_id)
+                    .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+                if ticket.hold.take().is_none() {
+                    return Err(Error::NoChange);
+                }
+                Ok(ticket.project_id.clone())
+            }
+            PlannerCommand::FilePlanChange { change, .. } => {
+                let ticket = state
+                    .tickets
+                    .get(&change.ticket_id)
+                    .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+                let run = state
+                    .runs
+                    .get(&change.run_id)
+                    .ok_or_else(|| Error::Invalid("run not found".into()))?;
+                if change.id.is_empty()
+                    || change.summary.trim().is_empty()
+                    || change.project_id != ticket.project_id
+                    || run.project_id != change.project_id
+                    || run.ticket_id.as_deref() != Some(change.ticket_id.as_str())
+                    || change.state != PlanChangeState::Filed
+                    || change.planner_response.is_some()
+                {
+                    return Err(Error::Invalid("invalid plan change".into()));
+                }
+                if let Some(existing) = state.plan_changes.get(&change.id) {
+                    if existing == change {
+                        return Err(Error::NoChange);
+                    }
+                    return Err(Error::Invalid("plan change id already exists".into()));
+                }
+                state.plan_changes.insert(change.id.clone(), change.clone());
+                Ok(change.project_id.clone())
+            }
+            PlannerCommand::RoutePlanChange { change_id, .. } => {
+                let change = state
+                    .plan_changes
+                    .get_mut(change_id)
+                    .ok_or_else(|| Error::Invalid("plan change not found".into()))?;
+                match change.state {
+                    PlanChangeState::Filed => change.state = PlanChangeState::Routed,
+                    PlanChangeState::Routed => return Err(Error::NoChange),
+                    PlanChangeState::Resolved => {
+                        return Err(Error::Invalid("plan change is already resolved".into()))
+                    }
+                }
+                Ok(change.project_id.clone())
+            }
+            PlannerCommand::ResolvePlanChange {
+                change_id,
+                planner_response,
+                ..
+            } => {
+                let change = state
+                    .plan_changes
+                    .get_mut(change_id)
+                    .ok_or_else(|| Error::Invalid("plan change not found".into()))?;
+                if change.state == PlanChangeState::Resolved {
+                    return Err(Error::NoChange);
+                }
+                change.state = PlanChangeState::Resolved;
+                change.planner_response = Some(planner_response.clone());
+                Ok(change.project_id.clone())
+            }
+            PlannerCommand::PutChatSession { session, .. } => {
+                let run = state
+                    .runs
+                    .get(&session.run_id)
+                    .ok_or_else(|| Error::Invalid("run not found".into()))?;
+                let chat = state
+                    .chats
+                    .get(&session.chat_id)
+                    .ok_or_else(|| Error::Invalid("chat not found".into()))?;
+                let ticket_matches = chat
+                    .ticket_id
+                    .as_ref()
+                    .is_some_and(|id| run.ticket_id.as_ref() == Some(id));
+                if session.chat_key.trim().is_empty()
+                    || (chat.project_id.as_deref() != Some(run.project_id.as_str())
+                        && !ticket_matches)
+                    || (chat.ticket_id.is_some() && !ticket_matches)
+                {
+                    return Err(Error::Invalid("invalid chat session".into()));
+                }
+                let sessions = state
+                    .chat_sessions
+                    .entry(session.run_id.clone())
+                    .or_default();
+                if sessions.get(&session.chat_key) == Some(session) {
+                    return Err(Error::NoChange);
+                }
+                sessions.insert(session.chat_key.clone(), session.clone());
+                Ok(run.project_id.clone())
+            }
+        })
+    }
+    pub fn hold_ticket(&mut self, operation_id: &str, ticket_id: &str, reason: &str) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::Hold {
+            ticket_id: ticket_id.into(),
+            reason: reason.into(),
+            operation_id: operation_id.into(),
+        })
+    }
+    pub fn resume_ticket(&mut self, operation_id: &str, ticket_id: &str) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::Resume {
+            ticket_id: ticket_id.into(),
+            operation_id: operation_id.into(),
+        })
+    }
+    pub fn file_plan_change(&mut self, operation_id: &str, change: PlanChange) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::FilePlanChange {
+            change,
+            operation_id: operation_id.into(),
+        })
+    }
+    pub fn route_plan_change(&mut self, operation_id: &str, change_id: &str) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::RoutePlanChange {
+            change_id: change_id.into(),
+            operation_id: operation_id.into(),
+        })
+    }
+    pub fn resolve_plan_change(
+        &mut self,
+        operation_id: &str,
+        change_id: &str,
+        planner_response: &str,
+    ) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::ResolvePlanChange {
+            change_id: change_id.into(),
+            planner_response: planner_response.into(),
+            operation_id: operation_id.into(),
+        })
+    }
+    pub fn put_chat_session(&mut self, operation_id: &str, session: ChatSession) -> Result<()> {
+        self.apply_planner_command(PlannerCommand::PutChatSession {
+            session,
+            operation_id: operation_id.into(),
+        })
+    }
     pub fn update_ticket(&mut self, op: &str, ticket: Ticket) -> Result<()> {
         let payload = ("update_ticket", &ticket);
         self.change(op, &payload, |s| {
@@ -711,7 +927,9 @@ impl Store {
                     "ticket project and creation time cannot change".into(),
                 ));
             }
-            s.tickets.insert(ticket.id.clone(), ticket.clone());
+            let mut updated = ticket.clone();
+            updated.hold = previous.hold.clone();
+            s.tickets.insert(ticket.id.clone(), updated);
             Ok(ticket.project_id.clone())
         })
     }
@@ -799,6 +1017,17 @@ impl Store {
             .cloned()
             .collect();
         Ok(RunnerSnapshot {
+            chat_sessions: state
+                .chat_sessions
+                .get(run_id)
+                .map(|sessions| sessions.values().cloned().collect())
+                .unwrap_or_default(),
+            plan_changes: state
+                .plan_changes
+                .values()
+                .filter(|change| change.run_id == run_id)
+                .cloned()
+                .collect(),
             executions: state
                 .executions
                 .values()
@@ -1465,6 +1694,9 @@ impl State {
         for ticket in &plan.tickets {
             let mut ticket = ticket.clone();
             ticket.id = mapping[&ticket.id].clone();
+            if let Some(previous) = self.tickets.get(&ticket.id) {
+                ticket.hold = previous.hold.clone();
+            }
             imported.insert(ticket.id.clone(), ticket);
         }
         let mut dependencies = Vec::new();
@@ -1926,7 +2158,12 @@ impl State {
             });
         }
         for ticket in &transition.tickets {
-            self.tickets.insert(ticket.id.clone(), ticket.clone());
+            let mut updated = ticket.clone();
+            updated.hold = self
+                .tickets
+                .get(&ticket.id)
+                .and_then(|existing| existing.hold.clone());
+            self.tickets.insert(ticket.id.clone(), updated);
         }
         for chat in &transition.chats {
             self.chats.insert(chat.id.clone(), chat.clone());
@@ -2114,7 +2351,35 @@ impl State {
             })
             .cloned()
             .collect();
+        let plan_changes: Vec<_> = self
+            .plan_changes
+            .values()
+            .filter(|change| change.project_id == id)
+            .cloned()
+            .collect();
+        let open_changes: Vec<_> = plan_changes
+            .iter()
+            .filter(|change| change.state != PlanChangeState::Resolved)
+            .collect();
+        let mut plan_change_counts = BTreeMap::new();
+        for change in &open_changes {
+            *plan_change_counts
+                .entry(change.ticket_id.clone())
+                .or_insert(0) += 1;
+        }
+        let chat_sessions = runs
+            .iter()
+            .flat_map(|run| {
+                self.chat_sessions
+                    .get(&run.id)
+                    .into_iter()
+                    .flat_map(|sessions| sessions.values().cloned())
+            })
+            .collect();
+        let open_plan_change_count = open_changes.len();
         Ok(ProjectSnapshot {
+            plan_changes,
+            chat_sessions,
             revision: self.revision,
             project,
             project_workflow: self
@@ -2137,6 +2402,8 @@ impl State {
             reviews,
             events,
             board: BoardView {
+                open_plan_change_count,
+                plan_change_counts,
                 project_id: id.into(),
                 columns,
             },
@@ -2152,7 +2419,29 @@ impl State {
                 .filter(|a| a.project_id == project.id && a.resolution.is_none())
                 .cloned()
                 .collect();
+            let plan_changes: Vec<_> = self
+                .plan_changes
+                .values()
+                .filter(|change| {
+                    change.project_id == project.id && change.state != PlanChangeState::Resolved
+                })
+                .cloned()
+                .collect();
+            let held_tickets: Vec<_> = self
+                .tickets
+                .values()
+                .filter(|ticket| ticket.project_id == project.id && ticket.hold.is_some())
+                .cloned()
+                .collect();
+            let mut plan_change_counts = BTreeMap::new();
+            for change in &plan_changes {
+                *plan_change_counts
+                    .entry(change.ticket_id.clone())
+                    .or_insert(0) += 1;
+            }
+            let open_plan_change_count = plan_changes.len();
             projects.push(MapProject {
+                open_plan_change_count,
                 project: project.clone(),
                 ticket_count: self
                     .tickets
@@ -2166,8 +2455,12 @@ impl State {
                     .filter(|r| r.project_id == project.id && r.state == RunState::Running)
                     .count(),
             });
-            if !asks.is_empty() {
+            if !asks.is_empty() || !plan_changes.is_empty() || !held_tickets.is_empty() {
                 groups.push(InboxGroup {
+                    plan_changes,
+                    held_tickets,
+                    open_plan_change_count,
+                    plan_change_counts,
                     project_id: project.id.clone(),
                     asks,
                 });

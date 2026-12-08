@@ -5,7 +5,7 @@ import { VerbPill } from "../../dots";
 import { resolveAsk, usePlayer } from "../../player";
 import type { WEdge, WNode } from "../../workflows";
 import type { Ask } from "../../world";
-import { domainNow, openDecisions, type Domain, useDomain } from "../../api/domain";
+import { domainNow, openDecisions, openPlanChanges, type Domain, useDomain } from "../../api/domain";
 import type { WfView as WfViewT } from "./layout";
 import { askHome, CLASSIC, geoOf, KIND_WORD, regionStatus, wfView, type Geo, type RegionDef, type WfView } from "./layout";
 const GeoCtx = createContext<Geo>(CLASSIC);
@@ -545,6 +545,7 @@ function Region({
 }) {
   const { RW, RH } = useContext(GeoCtx);
   const st = regionStatus(r, w);
+  const planChanges = openPlanChanges(w, r.id).length;
   const sel = nav.project === r.id;
   const agents = w.standIn.chats.filter((a) => regionOf2(a.name) === r.id);
   const loose = w.standIn.decisions.filter((a) => !a.res && !a.project && askHome(a, w).project === r.id && !askHome(a, w).node);
@@ -600,6 +601,12 @@ function Region({
         <span className="rg-sum" data-testid={`region-sum-${r.id}`}>
           {r.wfs.length} {r.wfs.length === 1 ? "workflow" : "workflows"} · {st.needs} {st.needs === 1 ? "decision" : "decisions"} ·{" "}
           {agents.length} {agents.length === 1 ? "agent" : "agents"}
+          {planChanges > 0 && (
+            <span data-testid={`region-plan-changes-${r.id}`} data-count={planChanges}>
+              {" "}
+              · {planChanges} {planChanges === 1 ? "plan change" : "plan changes"}
+            </span>
+          )}
         </span>
         {st.needs > 0 && <span className="rg-badge">{st.needs}</span>}
       </div>
