@@ -28,6 +28,10 @@ export type { NodeState } from "./generated/NodeState";
 export type { Workflow } from "./generated/Workflow";
 export type { WorkflowVersion } from "./generated/WorkflowVersion";
 export type { Ticket } from "./generated/Ticket";
+export type { TicketHold } from "./generated/TicketHold";
+export type { PlanChange } from "./generated/PlanChange";
+export type { PlanChangeState } from "./generated/PlanChangeState";
+export type { ChatSession } from "./generated/ChatSession";
 export type { TicketStatus } from "./generated/TicketStatus";
 export type { TicketDependency } from "./generated/TicketDependency";
 export type { Run } from "./generated/Run";
@@ -111,6 +115,10 @@ export interface StandIn {
   workflows: Record<string, WorkflowFile>;
   library: { workflows: LibraryWorkflow[]; links: Record<string, { workflow: string; version: number }> };
   chats: ChatRecord[];
+  /** Plan changes by project id, as the store holds them: filed, routed or resolved. */
+  planChanges: Record<string, import("./generated/PlanChange").PlanChange[]>;
+  /** The planner chat of each project, from its chat sessions; absent when the project has none. */
+  planners: Record<string, { chatId: string; chatKey: string } | undefined>;
   decisions: DecisionRecord[];
   runs: Record<string, RunRecord>;
   events: ActivityEvent[];
@@ -187,5 +195,10 @@ export function summary(d: Domain, win?: 1 | 2) {
 }
 /** One project's record, with its started and planned state. */
 export const projectOf = (d: Domain, id: string) => d.standIn.projectMeta.find((p) => p.id === id);
+/** A plan change is open until the planner has resolved it. */
+export const isOpenPlanChange = (c: { state: string }) => c.state !== "resolved";
+/** Open plan changes of a project, or of one ticket of it. */
+export const openPlanChanges = (d: Domain, pid: string, ticketId?: string) =>
+  (d.standIn.planChanges[pid] ?? []).filter((c) => isOpenPlanChange(c) && (ticketId === undefined || c.ticketId === ticketId));
 /** The domain when a store has been set, for code that can run before startup finishes. */
 export const domainIfReady = (): Domain | null => current?.get() ?? null;

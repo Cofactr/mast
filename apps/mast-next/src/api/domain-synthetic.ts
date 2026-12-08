@@ -93,6 +93,8 @@ export function buildDomain(w: World): Domain {
     workflows: Object.fromEntries(Object.entries(wfDocs).map(([name, d]) => [name, d.good])),
     library: libraryOf(),
     chats: w.agents,
+    planChanges: {},
+    planners: {},
     decisions: w.asks,
     runs: w.runs,
     events: w.events,

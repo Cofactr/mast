@@ -36,6 +36,8 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
   const projects = Object.values(core.projects);
   const items: StandIn["items"] = {};
   const decisions: StandIn["decisions"] = [];
+  const planChanges: StandIn["planChanges"] = {};
+  const planners: StandIn["planners"] = {};
   const workflows: StandIn["workflows"] = {};
   const runs: StandIn["runs"] = {};
   const evidenceByTicket = new Map<string, EvidenceRecord>();
@@ -48,9 +50,14 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
       at: t.status === "done" ? "merged" : (t.nodeId ?? "queued"),
       ...(t.flags?.length ? { flags: Object.fromEntries(t.flags.map((f) => [f, true])) } : {}),
       ...(dep.has(t.id) ? { dep: dep.get(t.id) } : {}),
+      ...(t.hold ? { hold: t.hold.reason } : {}),
       ...(t.pullRequest ? { pr: t.pullRequest.number } : {}),
       ...(t.sideGate ? { q: t.sideGate.question, opts: t.sideGate.options.map((o) => ({ key: o.key, label: o.label })) } : {}),
     }));
+    planChanges[p.project.id] = p.planChanges ?? [];
+    // the planner is the chat session the project keeps under a planner key
+    const planner = (p.chatSessions ?? []).find((s) => s.chatKey === "planner");
+    if (planner) planners[p.project.id] = { chatId: planner.chatId, chatKey: planner.chatKey };
     for (const a of p.asks)
       decisions.push(
         askRecord(
@@ -116,6 +123,8 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
       calls: 0,
       ...(c.waitingOnAskId ? { ask: c.waitingOnAskId } : {}),
     })),
+    planChanges,
+    planners,
     decisions,
     runs,
     events: [...(g.events ?? []), ...projects.flatMap((p) => p.events ?? [])].map((e) => ({

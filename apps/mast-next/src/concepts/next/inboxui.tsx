@@ -1,4 +1,5 @@
 import { projectOf } from "../../api/domain";
+import { InboxPlanChanges, PlanChangeCount } from "./proj/Planning";
 import { DecideLink } from "../../decide";
 import { useBridge } from "../../api/bridge";
 import { compareGroups, groupsOf, NO_GROUP, type Group } from "../../acting/groups";
@@ -269,6 +270,7 @@ export function InboxView({
                   <small className="mn-pgs">{meta.get(g.project)!.space}</small>
                 )}
                 <span>{g.need}</span>
+                <PlanChangeCount pid={g.project} testid={`ix-plan-changes-${g.project}`} />
               </button>
               {batches.map((b) => (
                 <a
@@ -285,6 +287,7 @@ export function InboxView({
                 </a>
               ))}
             </header>
+            {isOpen && <InboxPlanChanges pid={g.project} />}
             {isOpen &&
               g.tickets.map((t) => (
                 <div key={t.ticket || "none"} className="mn-tg" data-testid={t.ticket ? `ix-ticket-${t.ticket}` : undefined}>
