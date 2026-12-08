@@ -9,7 +9,7 @@ import { toWfFile } from "../../../workflow/adapter";
 import type { Definition as EditorDefinition } from "../../../workflow";
 import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
-import { ReadOnlyNotice } from "../../../acting/act";
+import { FailLine, ReadOnlyNotice } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
@@ -17,11 +17,11 @@ export function NewWorkflowDialog() {
   const { dialog, docs } = useWf();
   const domain = useDomain();
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const creation = useRef({ workflowId: crypto.randomUUID(), versionId: crypto.randomUUID(), operationId: crypto.randomUUID() });
   useEffect(() => {
-    if (dialog.open && domain.source === "next") void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(String(reason)));
+    if (dialog.open && domain.source === "next") void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(reason));
   }, [dialog.open, domain.source]);
   const createStored = async (presetId?: string, versionId?: string) => {
     if (!name.trim()) { setError("Enter a workflow name."); return; }
@@ -38,7 +38,7 @@ export function NewWorkflowDialog() {
       const result = await nextApi.workflowAction({ type: "create", workflow: { id: workflowId, name: name.trim() }, version: { id: createdVersionId, workflowId, definition: inspected.definition, layout: source?.layout ?? null }, operationId });
       if (result.status !== "done") throw new Error("Workflow creation was not completed.");
       wf.openStored(name.trim(), toWfFile(inspected.definition as unknown as EditorDefinition));
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -94,7 +94,7 @@ export function NewWorkflowDialog() {
           />
           {domain.source !== "next" && <code>.json</code>}
         </label>
-        {error && <p role="alert">{error}</p>}
+        <FailLine error={error} />
         <div className="nw-grid">
           {domain.source === "next" && library?.versions.map((version) => <button key={version.id} disabled={busy} onClick={() => void createStored(undefined, version.id)}><b>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</b><span>Library workflow</span></button>)}
           {PRESETS.map((p) => (
@@ -267,12 +267,12 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [previewText, setPreviewText] = useState("");
   const [choice, setChoice] = useState<"local" | "shared">("local");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
     setSelected(null); onReady(false);
-    void workflowRepository.loadProject(projectId, name).then((value) => { if (active) { setSelected(value); onReady(!!value); } }, (reason: unknown) => { if (active) setError(String(reason)); });
+    void workflowRepository.loadProject(projectId, name).then((value) => { if (active) { setSelected(value); onReady(!!value); } }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
   }, [projectId, name, onReady]);
   const draft = docs[name];
@@ -291,7 +291,7 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
       const patch = definitionPatch(JSON.parse(JSON.stringify(base.definition)), JSON.parse(JSON.stringify(inspection.definition)));
       const result = await workflowRepository.preview(projectId, selected.versionId, patch);
       setChoice(mode); setPreviewText(draft.text); setPreview(result);
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   const save = async () => {
     if (!preview || !selected || !draft) return;
@@ -310,12 +310,13 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
       if (result.status !== "done") throw new Error("The project change was not applied.");
       setSelected(await workflowRepository.loadProject(projectId, name));
       setPreview(null);
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="workflow-save-controls">
+    <ReadOnlyNotice doing="save workflow changes" />
     <button disabled={!selected || busy} onClick={() => void prepare("local")}>Keep in this project</button>{" "}
     <button disabled={!selected || busy} onClick={() => void prepare("shared")}>Save as shared version</button>
-    {error && <p role="alert">{error}</p>}
+    <FailLine error={error} />
     {preview && <div role="dialog" aria-label="Preview workflow changes" data-testid="workflow-preview">
       <h3>Changes</h3>
       <ul>{Object.entries(preview.proposed.effectiveDefinition.nodes).map(([id, node]) => {
@@ -335,24 +336,25 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
 export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAttached: () => void }) {
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [versionId, setVersionId] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; void workflowRepository.library().then((value) => { if (active) setLibrary(value); }, (reason: unknown) => { if (active) setError(String(reason)); }); return () => { active = false; }; }, []);
+  useEffect(() => { let active = true; void workflowRepository.library().then((value) => { if (active) setLibrary(value); }, (reason: unknown) => { if (active) setError(reason); }); return () => { active = false; }; }, []);
   const attach = async () => {
     setBusy(true); setError(null);
     try {
       const result = await workflowRepository.selectProject(projectId, null, versionId, [], versionId, crypto.randomUUID());
       if (result.status !== "done") throw new Error("The workflow was not attached.");
       onAttached();
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="use-workflow">
+    <ReadOnlyNotice doing="attach a workflow" />
     <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); }}>
       <option value="">Choose a workflow</option>
       {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
     </select></label>{" "}
     <button type="button" disabled={!versionId || busy} onClick={() => void attach()}>Use workflow</button>
-    {error && <p role="alert">{error}</p>}
+    <FailLine error={error} />
   </div>;
 }
 
@@ -360,7 +362,7 @@ export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAt
 export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: string; initialPath: string | null; onSaved?: (path: string) => void }) {
   const [path, setPath] = useState(initialPath ?? "");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   useEffect(() => { setPath(initialPath ?? ""); }, [projectId, initialPath]);
   const save = async () => {
     setBusy(true); setError(null);
@@ -369,12 +371,13 @@ export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: 
       if (result.status !== "done") throw new Error("The project folder was not saved.");
       rememberFolder(path.trim());
       onSaved?.(path.trim());
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="project-folder">
+    <ReadOnlyNotice doing="save the project folder" />
     <FolderInput value={path} onChange={setPath} />{" "}
     {nextApi.hasNativeFolderPicker() && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((chosen) => { if (chosen) setPath(chosen); })}>Choose folder</button>}{" "}
     <button type="button" disabled={busy || !path.trim() || path.trim() === initialPath} onClick={() => void save()}>Save folder</button>
-    {error && <p role="alert">{error}</p>}
+    <FailLine error={error} />
   </div>;
 }

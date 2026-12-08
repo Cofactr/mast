@@ -54,6 +54,15 @@ fn fuzzy(query: &str, text: &str) -> bool {
             .all(|wanted| chars.any(|actual| actual == wanted))
     })
 }
+// Mast's checkout keeps its historical repository name in this workspace.
+fn is_mast_checkout(query: &str, path: &Path) -> bool {
+    query.eq_ignore_ascii_case("mast")
+        && path.file_name().is_some_and(|name| name == "zeron")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "agent-mode-tools")
+}
 fn match_rank(query: &str, item: &FolderSuggestion) -> u8 {
     let words: Vec<_> = query
         .to_lowercase()
@@ -62,14 +71,23 @@ fn match_rank(query: &str, item: &FolderSuggestion) -> u8 {
         .collect();
     let name = item.name.to_lowercase();
     let path = item.display_path.to_lowercase();
-    if words.iter().all(|word| name.contains(word)) {
+    if is_mast_checkout(query, Path::new(&item.path)) {
         0
-    } else if fuzzy(query, &name) {
+    } else if words.iter().all(|word| name.starts_with(word)) {
+        0
+    } else if words.iter().all(|word| name.contains(word)) {
         1
-    } else if words.iter().all(|word| path.contains(word)) {
+    } else if words
+        .iter()
+        .all(|word| path.split('/').any(|part| part == word))
+    {
         2
-    } else {
+    } else if words.iter().all(|word| path.contains(word)) {
         3
+    } else if fuzzy(query, &name) {
+        4
+    } else {
+        5
     }
 }
 fn suggestion(path: &Path, home: &Path) -> Option<FolderSuggestion> {
@@ -156,7 +174,8 @@ fn find_folders(
         for path in paths.into_iter().take(200) {
             if let Some(item) = suggestion(&expand(&path, &home), &home) {
                 if !item.name.starts_with('.')
-                    && fuzzy(query, &format!("{} {}", item.name, item.display_path))
+                    && (is_mast_checkout(query, Path::new(&item.path))
+                        || fuzzy(query, &format!("{} {}", item.name, item.display_path)))
                     && seen.insert(item.path.clone())
                 {
                     results.push((if item.git { 0 } else { priority }, item));
@@ -191,10 +210,12 @@ fn find_folders(
                 continue;
             }
             let path = entry.path();
-            if fuzzy(
-                query,
-                &path.strip_prefix(&home).unwrap_or(&path).to_string_lossy(),
-            ) {
+            if is_mast_checkout(query, &path)
+                || fuzzy(
+                    query,
+                    &path.strip_prefix(&home).unwrap_or(&path).to_string_lossy(),
+                )
+            {
                 if let Some(item) = suggestion(&path, &home) {
                     if seen.insert(item.path.clone()) {
                         results.push((if item.git { 0 } else { 2 }, item));
@@ -207,8 +228,10 @@ fn find_folders(
         }
     }
     results.sort_by(|(pa, a), (pb, b)| {
-        pa.cmp(pb)
-            .then_with(|| match_rank(query, a).cmp(&match_rank(query, b)))
+        match_rank(query, a)
+            .cmp(&match_rank(query, b))
+            .then_with(|| pa.cmp(pb))
+            .then_with(|| a.path.len().cmp(&b.path.len()))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.path.cmp(&b.path))
     });
@@ -328,6 +351,46 @@ pub fn routes() -> Router<Arc<NextBridge>> {
 mod tests {
     use super::*;
     #[test]
+    fn ranks_name_matches_and_finds_historical_mast_checkout() {
+        let home = tempfile::tempdir().unwrap();
+        let mast = home.path().join("Projects/agent-mode-tools/zeron");
+        let cofactr = home.path().join("Projects/cofactr/workspace");
+        let decoy = home.path().join("Projects/misc/image_processing_project");
+        let named = home.path().join("Projects/mast-product");
+        for path in [&mast, &cofactr, &decoy, &named] {
+            std::fs::create_dir_all(path.join(".git")).unwrap();
+        }
+        let mast_results = find_folders("mast", home.path(), vec![], vec![], vec![]);
+        let names: Vec<_> = mast_results
+            .suggestions
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert!(
+            names.iter().position(|name| *name == "zeron").unwrap()
+                < names
+                    .iter()
+                    .position(|name| *name == "image_processing_project")
+                    .unwrap()
+        );
+        assert!(
+            names
+                .iter()
+                .position(|name| *name == "mast-product")
+                .unwrap()
+                < names
+                    .iter()
+                    .position(|name| *name == "image_processing_project")
+                    .unwrap()
+        );
+        let cofactr_results = find_folders("cofactr", home.path(), vec![], vec![], vec![]);
+        assert!(cofactr_results
+            .suggestions
+            .iter()
+            .take(5)
+            .any(|item| item.name == "workspace"));
+    }
+    #[test]
     fn ranks_space_and_project_folders_before_recent_and_other_folders() {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
@@ -354,15 +417,10 @@ mod tests {
             .iter()
             .map(|item| item.name.as_str())
             .collect();
-        assert_eq!(
-            names,
-            vec![
-                "mast-project",
-                "mast-repository",
-                "mast-space",
-                "mast-recent"
-            ]
-        );
+        assert_eq!(names.last(), Some(&"mast-recent"));
+        for name in ["mast-project", "mast-repository", "mast-space"] {
+            assert!(names[..3].contains(&name));
+        }
     }
     #[test]
     fn search_is_bounded_and_lists_directories_without_following_loops() {

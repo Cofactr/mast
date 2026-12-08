@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { open, setReadOnly } from "./next-helpers";
+import { busiest, open, setReadOnly } from "./next-helpers";
 
 /** Read-only is shown where it is in the way: the top bar, and every form that writes, before anything is submitted. */
 const palette = async (page: Page, label: string, id: string) => {
@@ -73,4 +73,44 @@ test.describe("read-only, where it is in the way", () => {
     await expect(failed).not.toContainText("ActionError");
     await expect(failed.getByTestId("turn-off-read-only-failed")).toBeVisible();
   });
+});
+
+test("folder save and workflow creation show a read-only refusal", async ({ page }) => {
+  await open(page);
+  await setReadOnly(page, false);
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Project:");
+  await page.locator('[data-testid^="cmd-project:"]').first().click();
+  await page.getByTestId("setupsw-tree").click();
+  const folder = page.getByTestId("project-folder");
+  await page.route("**/next/workflows/folder", (route) => route.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" }, json: { code: "readOnly", message: "Mast Next is read-only." } }));
+  await folder.getByLabel("Project folder").fill("/tmp");
+  await folder.getByRole("button", { name: "Save folder" }).click();
+  await expect(folder.getByTestId("read-only-failed")).toContainText("Mast Next is read-only.");
+  await expect(folder.getByTestId("turn-off-read-only-failed")).toBeVisible();
+  await palette(page, "New workflow", "create-workflow");
+  const dialog = page.getByTestId("new-dialog");
+  await page.route("**/next/workflows/action", (route) => route.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" }, json: { code: "readOnly", message: "Mast Next is read-only." } }));
+  await dialog.getByTestId("new-name").fill("Read-only workflow");
+  await dialog.getByTestId("preset-blank").click();
+  await expect(dialog.getByTestId("read-only-failed")).toContainText("Mast Next is read-only.");
+});
+
+
+test("the workflow library explains a read-only attachment refusal", async ({ page }) => {
+  await open(page);
+  await setReadOnly(page, false);
+  await palette(page, "Workflows", "lib-store");
+  const library = page.getByTestId("library-page");
+  await library.getByRole("combobox", { name: "Project", exact: true }).selectOption(busiest.id);
+  const versions = library.getByRole("combobox", { name: "Workflow version" });
+  await expect(versions.locator("option").nth(1)).toBeAttached();
+  await versions.selectOption((await versions.locator("option").nth(1).getAttribute("value"))!);
+  await library.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(library.getByRole("dialog", { name: "Preview workflow upgrade" })).toBeVisible();
+  await page.route("**/next/workflows/action", (route) => route.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" }, json: { code: "readOnly", message: "Mast Next is read-only." } }));
+  await library.getByRole("button", { name: "Attach version" }).click();
+  await expect(library.getByTestId("read-only-failed")).toContainText("Mast Next is read-only.");
+  await expect(library.getByTestId("turn-off-read-only-failed")).toBeVisible();
 });
