@@ -1,6 +1,6 @@
 //! Optional, isolated T6 scenario driven by the real workflow runner.
 use crate::next_bridge::RunExecutor;
-use mast_next_core::{Ask, AskResolution, ChatSession, PlanChange, PlanChangeState, Run, Store, WorkflowVersion};
+use mast_next_core::{Ask, AskResolution, ChatSession, PlanChange, PlanChangeState, Run, RunnerTransition, Store, TransitionResult, WorkflowVersion};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -320,6 +320,31 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
             store.put_chat_session("fixture-planner-chat-session", ChatSession {
                 run_id: RUN.into(), chat_key: "planner".into(), chat_id: planner_chat.chat_id.clone(),
             }).map_err(|error| error.to_string())?;
+            // T13 will reuse chats at runtime; seed the corresponding shared records in this mock scenario now.
+            let shared_run_id = ticket_run(&selected[1])?;
+            let mut recorded = false;
+            for _ in 0..5 {
+                let current = store.runner_snapshot(&shared_run_id).map_err(|error| error.to_string())?;
+                let shared_chat = current.executions.iter().find(|execution| execution.node_id == "implement")
+                    .and_then(|execution| execution.chat.clone()).ok_or("Missing fixture build chat")?;
+                let mut open_pr = current.executions.iter().find(|execution| execution.node_id == "open-pr")
+                    .cloned().ok_or("Missing fixture open-PR execution")?;
+                if open_pr.chat.as_ref() != Some(&shared_chat) {
+                    open_pr.chat = Some(shared_chat.clone());
+                    let expected = current.run.generation;
+                    let mut run = current.run;
+                    run.generation = expected.checked_add(1).ok_or("Fixture run generation overflow")?;
+                    let transition = RunnerTransition { run, executions: vec![open_pr], asks: vec![], child_runs: vec![], chats: vec![], tickets: vec![], reviews: vec![], evidence: vec![] };
+                    let operation = format!("fixture-shared-chat-{expected}");
+                    if store.apply_runner_transition(&operation, expected, transition).map_err(|error| error.to_string())? == TransitionResult::Conflict { continue; }
+                }
+                store.put_chat_session("fixture-ticket-chat-session", ChatSession {
+                    run_id: shared_run_id.clone(), chat_key: "ticket".into(), chat_id: shared_chat.chat_id,
+                }).map_err(|error| error.to_string())?;
+                recorded = true;
+                break;
+            }
+            if !recorded { return Err("Fixture shared chat update conflicted repeatedly".into()); }
             let global = store.global_snapshot().map_err(|e| e.to_string())?;
             let mut run_states = std::collections::BTreeMap::new();
             for run in &snapshot.runs {
@@ -411,6 +436,9 @@ mod tests {
         assert_eq!(snapshot.plan_changes.iter().filter(|change| change.state == PlanChangeState::Routed && change.planner_response.is_none()).count(), 1);
         assert_eq!(snapshot.plan_changes.iter().filter(|change| change.state == PlanChangeState::Resolved && change.planner_response.is_some()).count(), 1);
         assert!(snapshot.chat_sessions.iter().any(|session| session.chat_key == "planner" && snapshot.chats.iter().any(|chat| chat.id == session.chat_id)));
+        let session = snapshot.chat_sessions.iter().find(|session| session.chat_key == "ticket").unwrap();
+        let shared_nodes: std::collections::BTreeSet<_> = snapshot.node_executions.iter().filter(|execution| execution.run_id == session.run_id && execution.chat.as_ref().is_some_and(|chat| chat.chat_id == session.chat_id)).map(|execution| execution.node_id.as_str()).collect();
+        assert!(shared_nodes.contains("implement") && shared_nodes.contains("open-pr"));
     }
 
     #[test]
