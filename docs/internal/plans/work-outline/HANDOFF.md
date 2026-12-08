@@ -1229,6 +1229,24 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ## 2026-12-08 (coordinator c759b262)
 
+- **Installed 17:50: Mast Next from mast-next-v1 53c747b50.** Official suite 60/60 three times in a row, with a second suite
+  running in parallel each time; no retries. Contains:
+  - planner-orchestrator T10 (workflow schema v2, Cofactr preset rewritten, 38ed327b3)
+  - T11 (store: holds, plan changes, chat sessions; fixture seeded)
+  - T14 (UI: held badge, plan-change counts and feed, pinned Planner chat; display only)
+  - the untouched-seed preset upgrade (7fc37546a)
+  - the palette flake fix (53c747b50)
+- **Plan rev 20 approved (Michael, 12-08).** Planner-orchestrator model (mast-artifact:dcb57d4ee4db573384109d062d96884e):
+  - the planning chat stays open as the orchestrator, and design happens during planning;
+  - one `ticket` chat per ticket runs design (leftover UI only) → choose → implement → ask-pr → PR → review;
+  - plan changes route back to the `planner` chat.
+  - Next: T12 (runner). T13, T15 and T16 wait on four open sheet rows (Required Action 97ebe810).
+  - The preset uses literal harness defaults until T12/T13 resolve parameters.
+- **Test hygiene:**
+  - Specs now read MAST_NEXT_TEST_BRIDGE / MAST_NEXT_TEST_VITE, so private ports need no temporary patched export.
+  - The palette helper waits for a key-handler readiness signal.
+  - A retry pass counts as flaky, never green.
+
 - **Installed 16:04: Mast Next from mast-next-v1 e53f23dba** (official suite 56/56 on the real-shaped fixture; src-tauri
   cargo test 42/42; walkthrough 47/47 stand-in). Previous build is `.old`; bundles in `~/zeron-dev-app-backups/`.
 - **Read-only mode removed (Michael, 12-08: "get rid of read only").** It was left over from the overnight run that attached
