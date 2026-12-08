@@ -110,8 +110,17 @@ fn read_source(backup: &str) -> Result<import::Registry, String> {
 }
 
 pub(crate) fn folder_paths() -> Result<Vec<String>, String> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<String>)>>> = OnceLock::new();
+    let mut cache = CACHE.get_or_init(|| Mutex::new(None)).lock().map_err(|error| error.to_string())?;
+    if let Some((loaded, paths)) = &*cache {
+        if loaded.elapsed() < Duration::from_secs(30) { return Ok(paths.clone()); }
+    }
     let registry = read_source("")?;
-    Ok(registry.rows.into_iter().filter(|row| !row.deleted && row.kind == "spaces").filter_map(|row| row.fields.get("path").and_then(|v| v.as_str()).map(str::to_owned)).collect())
+    let paths: Vec<String> = registry.rows.into_iter().filter(|row| !row.deleted && row.kind == "spaces").filter_map(|row| row.fields.get("path").and_then(|v| v.as_str()).map(str::to_owned)).collect();
+    *cache = Some((Instant::now(), paths.clone()));
+    Ok(paths)
 }
 
 pub fn preview_project(selection: &ImportSelection) -> Result<ImportPreview, String> {
