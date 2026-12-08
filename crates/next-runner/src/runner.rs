@@ -3802,6 +3802,20 @@ mod tests {
 
     #[tokio::test]
     async fn shared_chat_continues_through_embedded_mock_runtime() {
+        if std::env::var_os("MAST_NEXT_DELAYED_RESTART_TEST").is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "runner::tests::shared_chat_continues_through_embedded_mock_runtime",
+                    "--nocapture",
+                ])
+                .env("MAST_NEXT_DELAYED_RESTART_TEST", "1")
+                .env("MAST_MOCK_DELAY_MS", "150")
+                .status()
+                .unwrap();
+            assert!(result.success(), "delayed restart subprocess failed");
+            return;
+        }
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -3828,19 +3842,46 @@ mod tests {
                     let chat = ChatId(execution.chat.as_ref().unwrap().chat_id.clone());
                     let command = execution.command_id.as_ref().unwrap();
                     let message = stable_id(&["message", &execution.id, command]);
+                    let mut watch = runtime.watch_transcript(&chat).await.unwrap();
+                    let frame = tokio::time::timeout(Duration::from_secs(1), watch.recv())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    let update: mast_doc::TranscriptUpdate = serde_json::from_value(frame).unwrap();
+                    let mut before = Vec::new();
+                    mast_doc::apply_transcript_frame(&mut before, update.frame).unwrap();
+                    assert!(
+                        completed_turn(&before, &message).is_none(),
+                        "second turn must still be running when the runner stops"
+                    );
+                    drop(runner);
+                    let mut completed_while_stopped = false;
                     for _ in 0..100 {
-                        if let Some((assistant, _)) =
-                            runner.turn_transcript(&chat, &message).await.unwrap()
-                        {
+                        let mut watch = runtime.watch_transcript(&chat).await.unwrap();
+                        let frame = tokio::time::timeout(Duration::from_millis(100), watch.recv())
+                            .await
+                            .ok()
+                            .flatten();
+                        let mut entries = Vec::new();
+                        if let Some(frame) = frame {
+                            let update: mast_doc::TranscriptUpdate =
+                                serde_json::from_value(frame).unwrap();
+                            mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+                        }
+                        if let Some((assistant, _)) = completed_turn(&entries, &message) {
                             if runtime.last_completed_turn(&chat).await.unwrap().as_deref()
                                 == Some(&assistant)
                             {
+                                completed_while_stopped = true;
                                 break;
                             }
                         }
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     }
-                    drop(runner);
+                    assert!(
+                        completed_while_stopped,
+                        "the second turn completed while the runner was stopped"
+                    );
                     runtime.shutdown().await;
                     drop(runtime);
                     runtime = Arc::new(
