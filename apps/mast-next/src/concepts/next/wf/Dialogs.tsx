@@ -9,6 +9,7 @@ import { toWfFile } from "../../../workflow/adapter";
 import type { Definition as EditorDefinition } from "../../../workflow";
 import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
+import { ReadOnlyNotice } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
@@ -81,6 +82,7 @@ export function NewWorkflowDialog() {
             <Icon n="x" />
           </button>
         </header>
+        {domain.source === "next" && <ReadOnlyNotice doing="save a workflow" />}
         <label className="nw-name">
           {domain.source === "next" ? "Name" : "File name"}{" "}
           <input

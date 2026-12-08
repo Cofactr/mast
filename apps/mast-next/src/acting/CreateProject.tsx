@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { FolderInput, rememberFolder } from "./FolderInput";
 import { nextApi } from "../api/engine";
 import type { WorkflowLibrary } from "../api/generated/bridge/workflows";
+import { FailLine, ReadOnlyNotice } from "./act";
 
 export function CreateProject({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
   const [versionId, setVersionId] = useState("");
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   const [busy, setBusy] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
   const [projectId] = useState(() => crypto.randomUUID());
@@ -21,16 +22,17 @@ export function CreateProject({ onClose, onCreated }: { onClose: () => void; onC
       if (result.status !== "done") throw new Error("Project creation was not completed.");
       rememberFolder(folder);
       onCreated(result.projectId);
-    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div className="nw-back" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="nw" role="dialog" aria-label="New project">
       <header><b>New project</b><span className="grow"/><button aria-label="Close" onClick={onClose}>×</button></header>
+      <ReadOnlyNotice doing="create a project" />
       <label>Name <input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
       <FolderInput value={folder} onChange={setFolder} />
       {native && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((path) => { if (path) setFolder(path); }, (reason: unknown) => setError(String(reason)))}>Choose folder</button>}
       <label>Use workflow <select value={versionId} onChange={(event) => setVersionId(event.target.value)}><option value="">Choose later</option>{library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}</select></label>
-      {error && <p role="alert">{error}</p>}
+      <FailLine error={error} />
       <button disabled={busy || !name.trim() || !folder.trim()} onClick={() => void submit()}>Create project</button>
     </div>
   </div>;

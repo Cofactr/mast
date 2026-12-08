@@ -293,3 +293,19 @@
   display: grid;
   gap: 6px;
 }
+
+.mn-ro-notice {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--mn-amber-bg, rgba(200, 140, 0, 0.12));
+}
+.mn-ro-off {
+  margin-left: 6px;
+}
+.mn-syn-btn {
+  cursor: pointer;
+  border: 1px solid currentColor;
+  background: transparent;
+  font: inherit;
+}

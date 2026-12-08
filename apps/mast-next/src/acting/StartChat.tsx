@@ -15,7 +15,7 @@ import { ProjectFolder, UseWorkflow } from "../concepts/next/wf/Dialogs";
 import { useDomain } from "../api/domain";
 import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ReadOnlyHint, ReadOnlyNotice, RunLine, useRun } from "./act";
 import { loadConfig, saveConfig } from "./lastConfig";
 import "./act.css";
 
@@ -143,6 +143,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
       <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Start a chat" data-testid="start-chat">
         <form onSubmit={submit}>
           <h3>Start a chat{name ? ` on ${name}` : ""}</h3>
+          <ReadOnlyNotice doing="start a chat" />
           {!initial && (
             <label>
               Project
