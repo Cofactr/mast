@@ -49,11 +49,11 @@ test.describe("planner records", () => {
     const feed = page.getByTestId("plan-change-feed");
     await expect(feed).toHaveAttribute("data-open", String(open_(snap!).length));
     for (const c of snap!.planChanges!) {
-      await expect(page.getByTestId(`plan-change-ticket-${c.id}`)).toHaveText(c.ticketId);
-      await expect(page.getByTestId(`plan-change-summary-${c.id}`)).toHaveText(c.summary);
-      await expect(page.getByTestId(`plan-change-${c.id}`)).toHaveAttribute("data-state", c.state);
-      if (c.plannerResponse) await expect(page.getByTestId(`plan-change-response-${c.id}`)).toContainText(c.plannerResponse);
-      else await expect(page.getByTestId(`plan-change-response-${c.id}`)).toHaveCount(0);
+      await expect(feed.getByTestId(`plan-change-ticket-${c.id}`)).toHaveText(c.ticketId);
+      await expect(feed.getByTestId(`plan-change-summary-${c.id}`)).toHaveText(c.summary);
+      await expect(feed.getByTestId(`plan-change-${c.id}`)).toHaveAttribute("data-state", c.state);
+      if (c.plannerResponse) await expect(feed.getByTestId(`plan-change-response-${c.id}`)).toContainText(c.plannerResponse);
+      else await expect(feed.getByTestId(`plan-change-response-${c.id}`)).toHaveCount(0);
     }
   });
 
