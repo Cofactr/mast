@@ -799,6 +799,8 @@ impl Store {
             .cloned()
             .collect();
         Ok(RunnerSnapshot {
+            chat_sessions: vec![],
+            plan_changes: vec![],
             executions: state
                 .executions
                 .values()
@@ -2115,6 +2117,8 @@ impl State {
             .cloned()
             .collect();
         Ok(ProjectSnapshot {
+            plan_changes: vec![],
+            chat_sessions: vec![],
             revision: self.revision,
             project,
             project_workflow: self
@@ -2137,6 +2141,8 @@ impl State {
             reviews,
             events,
             board: BoardView {
+                open_plan_change_count: 0,
+                plan_change_counts: BTreeMap::new(),
                 project_id: id.into(),
                 columns,
             },
@@ -2153,6 +2159,7 @@ impl State {
                 .cloned()
                 .collect();
             projects.push(MapProject {
+                open_plan_change_count: 0,
                 project: project.clone(),
                 ticket_count: self
                     .tickets
@@ -2168,6 +2175,10 @@ impl State {
             });
             if !asks.is_empty() {
                 groups.push(InboxGroup {
+                    plan_changes: vec![],
+                    held_tickets: vec![],
+                    open_plan_change_count: 0,
+                    plan_change_counts: BTreeMap::new(),
                     project_id: project.id.clone(),
                     asks,
                 });

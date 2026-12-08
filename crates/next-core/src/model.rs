@@ -98,6 +98,9 @@ pub struct Ticket {
     pub created_at: String,
     pub updated_at: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
+    pub hold: Option<TicketHold>,
+    #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub flags: Vec<String>,
     #[serde(default)]
@@ -112,6 +115,84 @@ pub struct Ticket {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub linear: Option<LinearReference>,
+}
+/// A hold is separate from execution status: recording it does not interrupt a running node.
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketHold {
+    pub reason: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PlanChangeState {
+    Filed,
+    Routed,
+    Resolved,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanChangePayload {
+    pub ticket: String,
+    pub summary: String,
+    pub details: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanChange {
+    pub id: String,
+    pub project_id: String,
+    pub ticket_id: String,
+    pub run_id: String,
+    pub summary: String,
+    pub details: String,
+    pub state: PlanChangeState,
+    pub planner_response: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSession {
+    pub run_id: String,
+    pub chat_key: String,
+    pub chat_id: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PlannerCommand {
+    Hold {
+        ticket_id: String,
+        reason: String,
+        operation_id: String,
+    },
+    Resume {
+        ticket_id: String,
+        operation_id: String,
+    },
+    FilePlanChange {
+        change: PlanChange,
+        operation_id: String,
+    },
+    RoutePlanChange {
+        change_id: String,
+        operation_id: String,
+    },
+    ResolvePlanChange {
+        change_id: String,
+        planner_response: String,
+        operation_id: String,
+    },
+    PutChatSession {
+        session: ChatSession,
+        operation_id: String,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -619,12 +700,30 @@ pub struct BoardColumn {
 pub struct BoardView {
     pub project_id: String,
     pub columns: Vec<BoardColumn>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub open_plan_change_count: usize,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub plan_change_counts: BTreeMap<String, usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxGroup {
     pub project_id: String,
     pub asks: Vec<Ask>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub plan_changes: Vec<PlanChange>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub held_tickets: Vec<Ticket>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub open_plan_change_count: usize,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub plan_change_counts: BTreeMap<String, usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -634,6 +733,9 @@ pub struct InboxView {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MapProject {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub open_plan_change_count: usize,
     pub project: Project,
     pub ticket_count: usize,
     pub open_ask_count: usize,
@@ -662,6 +764,12 @@ pub struct ProjectSnapshot {
     #[serde(default)]
     #[ts(optional)]
     pub project_workflow: Option<ProjectWorkflowSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub plan_changes: Vec<PlanChange>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub chat_sessions: Vec<ChatSession>,
     pub workflows: Vec<Workflow>,
     pub workflow_versions: Vec<WorkflowVersion>,
     pub tickets: Vec<Ticket>,
@@ -694,6 +802,12 @@ pub struct GlobalSnapshot {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunnerSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub chat_sessions: Vec<ChatSession>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub plan_changes: Vec<PlanChange>,
     pub run: Run,
     pub definition: WorkflowVersion,
     pub executions: Vec<NodeExecution>,

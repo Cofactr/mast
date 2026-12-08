@@ -2,7 +2,8 @@
 import type { LinearReference } from "./LinearReference";
 import type { PullRequestRef } from "./PullRequestRef";
 import type { SideGate } from "./SideGate";
+import type { TicketHold } from "./TicketHold";
 import type { TicketSource } from "./TicketSource";
 import type { TicketStatus } from "./TicketStatus";
 
-export type Ticket = { id: string, projectId: string, title: string, nodeId: string | null, group: string, status: TicketStatus, createdAt: string, updatedAt: string, flags?: Array<string>, pullRequest?: PullRequestRef | null, sideGate?: SideGate | null, source?: TicketSource | null, linear?: LinearReference | null, };
+export type Ticket = { id: string, projectId: string, title: string, nodeId: string | null, group: string, status: TicketStatus, createdAt: string, updatedAt: string, hold?: TicketHold | null, flags?: Array<string>, pullRequest?: PullRequestRef | null, sideGate?: SideGate | null, source?: TicketSource | null, linear?: LinearReference | null, };
