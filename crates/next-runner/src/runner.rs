@@ -481,6 +481,13 @@ fn completed_turn_text(
     entries: &[mast_doc::SessionMessageEntry],
     message_id: &str,
 ) -> Option<String> {
+    completed_turn(entries, message_id).map(|(_, text)| text)
+}
+
+fn completed_turn(
+    entries: &[mast_doc::SessionMessageEntry],
+    message_id: &str,
+) -> Option<(String, String)> {
     let start = entries
         .iter()
         .position(|entry| entry.id == message_id && entry.role == mast_doc::MessageRole::User)?;
@@ -500,7 +507,7 @@ fn completed_turn_text(
             _ => None,
         })
         .collect();
-    (!text.trim().is_empty()).then_some(text)
+    (!text.trim().is_empty()).then_some((message.id.clone(), text))
 }
 
 fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
@@ -559,7 +566,7 @@ impl RuntimeWatches {
                 command,
                 execution.deadline_ms.is_some(),
                 checkout,
-                node.kind == "review",
+                node.kind == "review" || node.chat_key.is_some(),
             ))
         });
         let key = spec
@@ -668,6 +675,29 @@ impl RuntimeWatches {
             }));
         }
         if let Some(message_id) = review_message {
+            let session_runtime = runtime.clone();
+            let session_sender = sender.clone();
+            let session_chat = chat_id.clone();
+            self.tasks.push(tokio::spawn(async move {
+                let mut previous = None;
+                let mut backoff = Duration::from_millis(200);
+                while !session_sender.is_closed() {
+                    if let Ok(mut changes) = session_runtime.watch_sessions().await {
+                        while let Some(rows) = changes.recv().await {
+                            let current = rows
+                                .into_iter()
+                                .find(|row| row.chat_id == session_chat.0)
+                                .map(|row| (row.status, row.last_completed_turn));
+                            if current != previous {
+                                previous = current;
+                                let _ = session_sender.try_send(());
+                            }
+                        }
+                    }
+                    tokio::time::sleep(backoff).await;
+                    backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
+                }
+            }));
             self.tasks.push(tokio::spawn(async move {
                 let mut last_text = None;
                 let mut backoff = Duration::from_millis(200);
@@ -1146,9 +1176,19 @@ impl Runner {
                     .timestamp_millis()
                     .saturating_add(COMMAND_ACCEPTANCE_WAIT_MS),
             );
-            next.chat = Some(ChatRef {
-                chat_id: stable_id(&["chat", &current.id]),
-            });
+            let chat_id = node
+                .chat_key
+                .as_ref()
+                .map(|key| {
+                    snapshot
+                        .chat_sessions
+                        .iter()
+                        .find(|session| &session.chat_key == key)
+                        .map(|session| session.chat_id.clone())
+                        .unwrap_or_else(|| stable_id(&["session-chat", &snapshot.run.id, key]))
+                })
+                .unwrap_or_else(|| stable_id(&["chat", &current.id]));
+            next.chat = Some(ChatRef { chat_id });
             let command = stable_id(&["command", &current.id]);
             // Persist whether this command creates the checkout, so replay
             // keeps the same payload after the checkout is recorded.
@@ -1202,6 +1242,33 @@ impl Runner {
             .command_id
             .as_ref()
             .ok_or_else(|| RunnerError::Workflow("agent execution missing command".into()))?;
+        if let Some(key) = &node.chat_key {
+            let session = snapshot
+                .chat_sessions
+                .iter()
+                .find(|session| &session.chat_key == key);
+            match session {
+                Some(session) if session.chat_id != chat_id.0 => {
+                    return Err(RunnerError::Workflow(
+                        "chat session does not match execution".into(),
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    self.store
+                        .put_chat_session(
+                            &stable_id(&["chat-session", &snapshot.run.id, key]),
+                            mast_next_core::ChatSession {
+                                run_id: snapshot.run.id.clone(),
+                                chat_key: key.clone(),
+                                chat_id: chat_id.0.clone(),
+                            },
+                        )
+                        .await
+                        .map_err(RunnerError::Store)?;
+                }
+            }
+        }
         let cwd = snapshot
             .run
             .cwd
@@ -1379,6 +1446,58 @@ impl Runner {
             // The engine may not have published the checkout yet. Replay the
             // same command on the next pass; never dispatch later nodes here.
             return Ok(());
+        }
+        let continued = node.chat_key.is_some()
+            && snapshot.executions.iter().any(|other| {
+                other.id != current.id
+                    && other
+                        .chat
+                        .as_ref()
+                        .is_some_and(|chat| chat.chat_id == chat_id.0)
+            });
+        if continued {
+            let message_id = stable_id(&["message", &current.id, command]);
+            let Some((assistant_id, result)) = self.turn_transcript(&chat_id, &message_id).await?
+            else {
+                return Ok(());
+            };
+            let mut sessions = self
+                .runtime
+                .watch_sessions()
+                .await
+                .map_err(|e| RunnerError::Runtime(e.to_string()))?;
+            let Some(rows) = tokio::time::timeout(Duration::from_millis(500), sessions.recv())
+                .await
+                .ok()
+                .flatten()
+            else {
+                return Ok(());
+            };
+            if !rows.iter().any(|row| {
+                row.chat_id == chat_id.0
+                    && row.last_completed_turn.as_deref() == Some(assistant_id.as_str())
+            }) {
+                return Ok(());
+            }
+            if let Some(outcome) = selected_outcome(node, Some(&result)) {
+                let mut transition = complete(snapshot, current, &outcome)?;
+                transition
+                    .chats
+                    .push(stored_chat(snapshot, current, node, ChatState::Idle)?);
+                return self.commit(snapshot, transition).await;
+            }
+            let mut transition = empty_transition(snapshot);
+            let mut waiting = current.clone();
+            waiting.state = NodeState::Waiting;
+            let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
+            chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
+            transition.chats.push(chat);
+            transition.executions.push(waiting);
+            transition
+                .asks
+                .push(make_ask(snapshot, current, node, true));
+            transition.run.state = RunState::Waiting;
+            return self.commit(snapshot, transition).await;
         }
         let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
         while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
@@ -1590,6 +1709,17 @@ impl Runner {
         chat_id: &ChatId,
         message_id: &str,
     ) -> Result<Option<String>, RunnerError> {
+        Ok(self
+            .turn_transcript(chat_id, message_id)
+            .await?
+            .map(|(_, text)| text))
+    }
+
+    async fn turn_transcript(
+        &self,
+        chat_id: &ChatId,
+        message_id: &str,
+    ) -> Result<Option<(String, String)>, RunnerError> {
         let mut watch = self
             .runtime
             .watch_transcript(chat_id)
@@ -1602,8 +1732,8 @@ impl Runner {
                 serde_json::from_value(value).map_err(|e| RunnerError::Runtime(e.to_string()))?;
             mast_doc::apply_transcript_frame(&mut entries, update.frame)
                 .map_err(|e| RunnerError::Runtime(e.to_string()))?;
-            if let Some(text) = completed_turn_text(&entries, message_id) {
-                return Ok(Some(text));
+            if let Some(turn) = completed_turn(&entries, message_id) {
+                return Ok(Some(turn));
             }
         }
         Ok(None)
@@ -1975,6 +2105,13 @@ mod tests {
         async fn start_run(&self, op: &str, run: Run) -> Result<(), String> {
             self.inner.start_run(op, run).await
         }
+        async fn put_chat_session(
+            &self,
+            op: &str,
+            session: mast_next_core::ChatSession,
+        ) -> Result<(), String> {
+            self.inner.put_chat_session(op, session).await
+        }
         async fn transition(
             &self,
             op: &str,
@@ -2164,6 +2301,7 @@ mod tests {
         invalid_result: std::sync::atomic::AtomicBool,
         review_result: Mutex<Option<String>>,
         message_ids: Mutex<HashMap<String, String>>,
+        transcript_results: Mutex<HashMap<String, String>>,
         suppress_chat_updates: std::sync::atomic::AtomicBool,
     }
     #[async_trait]
@@ -2314,10 +2452,15 @@ mod tests {
                     Some(serde_json::json!({"outcome":outcome}).to_string())
                 };
                 let event = RuntimeEvent {
-                    sequence: 1,
+                    sequence: self
+                        .events
+                        .lock()
+                        .unwrap()
+                        .get(&id.0)
+                        .map_or(1, |events| events.len() as u64 + 1),
                     event: AgentEvent::Done {
                         status: DoneStatus::Completed,
-                        result,
+                        result: result.clone(),
                         error: None,
                         session_id: None,
                     },
@@ -2328,6 +2471,14 @@ mod tests {
                         .unwrap()
                         .insert(id.0.clone(), event);
                 } else {
+                    if let Some(text) = result {
+                        if let Some(message) = self.message_ids.lock().unwrap().get(&id.0) {
+                            self.transcript_results
+                                .lock()
+                                .unwrap()
+                                .insert(message.clone(), text);
+                        }
+                    }
                     self.events
                         .lock()
                         .unwrap()
@@ -2383,7 +2534,17 @@ mod tests {
             Ok(rx)
         }
         async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError> {
-            Ok(mpsc::channel(1).1)
+            let (tx, rx) = mpsc::channel(1);
+            let messages = self.message_ids.lock().unwrap();
+            let results = self.transcript_results.lock().unwrap();
+            let rows = messages.iter().filter(|(_, message)| results.contains_key(*message)).map(|(chat, message)| {
+                serde_json::from_value(serde_json::json!({
+                    "chatId": chat, "deviceId": "fake", "status": "idle", "updatedAt": "2026-01-01T00:00:00Z",
+                    "lastCompletedTurn": format!("assistant-{message}")
+                })).unwrap()
+            }).collect();
+            let _ = tx.try_send(rows);
+            Ok(rx)
         }
         async fn watch_transcript(
             &self,
@@ -2399,13 +2560,15 @@ mod tests {
                 return Err(RuntimeError::Engine("chat not yet created".into()));
             }
             let (tx, rx) = mpsc::channel(1);
-            if let (Some(message_id), Some(result)) = (
-                self.message_ids.lock().unwrap().get(&id.0).cloned(),
-                self.review_result.lock().unwrap().clone(),
-            ) {
+            let message_id = self.message_ids.lock().unwrap().get(&id.0).cloned();
+            let result = message_id
+                .as_ref()
+                .and_then(|id| self.transcript_results.lock().unwrap().get(id).cloned())
+                .or_else(|| self.review_result.lock().unwrap().clone());
+            if let (Some(message_id), Some(result)) = (message_id, result) {
                 let entries = vec![
                     mast_doc::SessionMessageEntry {
-                        id: message_id,
+                        id: message_id.clone(),
                         role: mast_doc::MessageRole::User,
                         parts: vec![],
                         created_at: 0,
@@ -2414,7 +2577,7 @@ mod tests {
                         continuation_of: None,
                     },
                     mast_doc::SessionMessageEntry {
-                        id: "assistant".into(),
+                        id: format!("assistant-{message_id}"),
                         role: mast_doc::MessageRole::Assistant,
                         parts: vec![mast_doc::MessagePart::Text {
                             id: "text".into(),
@@ -3795,6 +3958,8 @@ mod tests {
         let snapshot = store.snapshot("run").await.unwrap();
         assert_eq!(snapshot.run.state, RunState::Completed);
         assert_eq!(snapshot.child_runs.len(), 6);
+        assert_eq!(snapshot.chat_sessions.len(), 1);
+        assert_eq!(snapshot.chat_sessions[0].chat_key, "planner");
         assert!(
             snapshot
                 .child_runs
@@ -3820,6 +3985,34 @@ mod tests {
             let checkout = child.checkout.as_ref().expect("ticket has a checkout");
             assert_ne!(checkout.path, directory.path().to_string_lossy());
             let child_snapshot = store.snapshot(&child.id).await.unwrap();
+            assert_eq!(child_snapshot.chat_sessions.len(), 1);
+            let session = &child_snapshot.chat_sessions[0];
+            assert_eq!(session.chat_key, "ticket");
+            for execution in child_snapshot.executions.iter().filter(|execution| {
+                child_snapshot.definition.definition.nodes[&execution.node_id]
+                    .chat_key
+                    .as_deref()
+                    == Some("ticket")
+                    && execution.chat.is_some()
+            }) {
+                assert_eq!(execution.chat.as_ref().unwrap().chat_id, session.chat_id);
+            }
+            if child.ticket_id.as_deref() == Some("ticket-0") {
+                assert!(
+                    child_snapshot
+                        .executions
+                        .iter()
+                        .filter(|execution| {
+                            execution.node_id == "implement"
+                                && execution
+                                    .chat
+                                    .as_ref()
+                                    .is_some_and(|chat| chat.chat_id == session.chat_id)
+                        })
+                        .count()
+                        >= 2
+                );
+            }
             let creator = child_snapshot
                 .executions
                 .iter()

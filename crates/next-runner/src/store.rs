@@ -17,6 +17,11 @@ pub trait RunnerStore: Send + Sync {
     ) -> Result<tokio::sync::mpsc::Receiver<mast_next_core::RunChange>, String>;
     async fn resumable_runs(&self) -> Result<Vec<Run>, String>;
     async fn start_run(&self, operation_id: &str, run: Run) -> Result<(), String>;
+    async fn put_chat_session(
+        &self,
+        operation_id: &str,
+        session: mast_next_core::ChatSession,
+    ) -> Result<(), String>;
     async fn transition(
         &self,
         operation_id: &str,
@@ -89,6 +94,17 @@ impl RunnerStore for CoreStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .start_run(operation_id, run)
+            .map_err(|e| e.to_string())
+    }
+    async fn put_chat_session(
+        &self,
+        operation_id: &str,
+        session: mast_next_core::ChatSession,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .put_chat_session(operation_id, session)
             .map_err(|e| e.to_string())
     }
     async fn transition(
