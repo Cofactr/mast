@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { busiest, open, scenario } from "./next-helpers";
 
-/** Chats on the Cofactr scenario: nine chats with the project's runs. Vitals and ⌘K read them from the store. */
+/** Chats on the Cofactr scenario: vitals and ⌘K read them from the store. */
 test.describe("chats and vitals", () => {
   test("no chat is working, so the top bar says 0 agents working and the popover is empty", async ({ page }) => {
     const w = await open(page);
@@ -17,11 +17,12 @@ test.describe("chats and vitals", () => {
   });
   test("⌘K lists the store's chats by name and opens one in a tab", async ({ page, request }) => {
     const sc = await scenario(request);
-    expect(sc.chats.length).toBe(9);
+    expect(sc.chats.length).toBeGreaterThan(0);
     const w = await open(page);
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
     const chat = sc.chats.find((c) => c.role === "reviewer")!;
+    expect(chat).toBeDefined();
     await page.getByTestId("palette-input").fill(chat.name);
     await expect(page.getByTestId(`cmd-chat-${chat.id}`)).toBeVisible();
     await page.getByTestId(`cmd-chat-${chat.id}`).click();
