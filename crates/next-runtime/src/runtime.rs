@@ -88,6 +88,10 @@ pub trait Runtime: Send + Sync {
     }
     async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError>;
     async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError>;
+    /// Durable assistant-message ID of the most recent successfully completed turn.
+    async fn last_completed_turn(&self, _id: &ChatId) -> Result<Option<String>, RuntimeError> {
+        Err(RuntimeError::Engine("Turn completion lookup is unavailable".into()))
+    }
     async fn watch_transcript(&self, id: &ChatId) -> Result<mpsc::Receiver<Value>, RuntimeError>;
     async fn watch_events(
         &self,

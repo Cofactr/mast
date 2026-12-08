@@ -481,7 +481,8 @@ fn completed_turn_text(
     entries: &[mast_doc::SessionMessageEntry],
     message_id: &str,
 ) -> Option<String> {
-    completed_turn(entries, message_id).map(|(_, text)| text)
+    completed_turn(entries, message_id)
+        .and_then(|(_, text)| (!text.trim().is_empty()).then_some(text))
 }
 
 fn completed_turn(
@@ -507,7 +508,7 @@ fn completed_turn(
             _ => None,
         })
         .collect();
-    (!text.trim().is_empty()).then_some((message.id.clone(), text))
+    Some((message.id.clone(), text))
 }
 
 fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
@@ -1333,7 +1334,7 @@ impl Runner {
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
         let choices = outcomes(node).join(", ");
-        let prompt = if node.kind == "review" {
+        let mut prompt = if node.kind == "review" {
             format!(
                 "Review the ticket checkout. {}\n{}\nReturn JSON with outcome (choose one of: {}) and findings, each with file, line, severity and text.",
                 node.prompt.as_deref().unwrap_or(""),
@@ -1351,6 +1352,43 @@ impl Runner {
                 choices
             )
         };
+        if node.chat_key.is_some() {
+            let review = snapshot
+                .executions
+                .iter()
+                .filter(|execution| {
+                    execution.state == NodeState::Completed
+                        && snapshot
+                            .definition
+                            .definition
+                            .nodes
+                            .get(&execution.node_id)
+                            .is_some_and(|node| node.kind == "review")
+                        && execution.outcome.as_deref() == Some("changes_requested")
+                        && snapshot.definition.definition.edges.iter().any(|edge| {
+                            edge.from == execution.node_id
+                                && edge.to == current.node_id
+                                && edge.on == "changes_requested"
+                        })
+                })
+                .max_by(|a, b| a.started_at.cmp(&b.started_at).then(a.visit.cmp(&b.visit)));
+            if let Some(review) = review {
+                let project = self
+                    .store
+                    .project_snapshot(&snapshot.run.project_id)
+                    .await
+                    .map_err(RunnerError::Store)?;
+                let evidence_id = stable_id(&["review-findings", &review.id]);
+                if let Some(findings) = project
+                    .evidence
+                    .iter()
+                    .find(|entry| entry.id == evidence_id)
+                {
+                    prompt.push_str("\n\nReview feedback (changes requested):\n");
+                    prompt.push_str(&findings.content);
+                }
+            }
+        }
         let request = RunRequest {
             prompt,
             harness: Some(config.harness),
@@ -1461,22 +1499,14 @@ impl Runner {
             else {
                 return Ok(());
             };
-            let mut sessions = self
+            if self
                 .runtime
-                .watch_sessions()
+                .last_completed_turn(&chat_id)
                 .await
-                .map_err(|e| RunnerError::Runtime(e.to_string()))?;
-            let Some(rows) = tokio::time::timeout(Duration::from_millis(500), sessions.recv())
-                .await
-                .ok()
-                .flatten()
-            else {
-                return Ok(());
-            };
-            if !rows.iter().any(|row| {
-                row.chat_id == chat_id.0
-                    && row.last_completed_turn.as_deref() == Some(assistant_id.as_str())
-            }) {
+                .map_err(|e| RunnerError::Runtime(e.to_string()))?
+                .as_deref()
+                != Some(assistant_id.as_str())
+            {
                 return Ok(());
             }
             if let Some(outcome) = selected_outcome(node, Some(&result)) {
@@ -1712,7 +1742,7 @@ impl Runner {
         Ok(self
             .turn_transcript(chat_id, message_id)
             .await?
-            .map(|(_, text)| text))
+            .and_then(|(_, text)| (!text.trim().is_empty()).then_some(text)))
     }
 
     async fn turn_transcript(
@@ -2545,6 +2575,17 @@ mod tests {
             }).collect();
             let _ = tx.try_send(rows);
             Ok(rx)
+        }
+        async fn last_completed_turn(&self, id: &ChatId) -> Result<Option<String>, RuntimeError> {
+            let message = self.message_ids.lock().unwrap().get(&id.0).cloned();
+            Ok(message
+                .filter(|message| {
+                    self.transcript_results
+                        .lock()
+                        .unwrap()
+                        .contains_key(message)
+                })
+                .map(|message| format!("assistant-{message}")))
         }
         async fn watch_transcript(
             &self,
@@ -3749,6 +3790,170 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_chat_continues_through_embedded_mock_runtime() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let mut runtime = Arc::new(
+            mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(root.join("engine"), port)
+                .await
+                .unwrap(),
+        );
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"first","nodes":{"first":{"kind":"agent","title":"First","harness":"mock","prompt":"First turn","outcomes":["ready"],"chatKey":"ticket"},"second":{"kind":"agent","title":"Second","harness":"mock","prompt":"Second turn","outcomes":["ready"],"chatKey":"ticket"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"ready","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(&root.join("store"), workflow);
+        let mut restarted = false;
+        for _ in 0..150 {
+            let runner = Runner::new(store.clone(), runtime.clone());
+            runner.advance("run").await.unwrap();
+            let snapshot = store.snapshot("run").await.unwrap();
+            if !restarted {
+                if let Some(execution) = snapshot.executions.iter().find(|entry| {
+                    entry.node_id == "second"
+                        && entry.state == NodeState::Running
+                        && entry.deadline_ms.is_none()
+                }) {
+                    let chat = ChatId(execution.chat.as_ref().unwrap().chat_id.clone());
+                    let command = execution.command_id.as_ref().unwrap();
+                    let message = stable_id(&["message", &execution.id, command]);
+                    for _ in 0..100 {
+                        if let Some((assistant, _)) =
+                            runner.turn_transcript(&chat, &message).await.unwrap()
+                        {
+                            if runtime.last_completed_turn(&chat).await.unwrap().as_deref()
+                                == Some(&assistant)
+                            {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    drop(runner);
+                    runtime.shutdown().await;
+                    drop(runtime);
+                    runtime = Arc::new(
+                        mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(
+                            root.join("engine"),
+                            port,
+                        )
+                        .await
+                        .unwrap(),
+                    );
+                    assert!(
+                        runtime.last_completed_turn(&chat).await.unwrap().is_some(),
+                        "completion marker survives runtime restart"
+                    );
+                    restarted = true;
+                    continue;
+                }
+            }
+            if snapshot.run.state == RunState::Completed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert!(restarted);
+        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert_eq!(snapshot.chat_sessions.len(), 1);
+        let chat_id = &snapshot.chat_sessions[0].chat_id;
+        assert_eq!(
+            snapshot
+                .executions
+                .iter()
+                .filter(|entry| entry
+                    .chat
+                    .as_ref()
+                    .is_some_and(|chat| &chat.chat_id == chat_id))
+                .count(),
+            2
+        );
+        let mut transcript = runtime
+            .watch_transcript(&ChatId(chat_id.clone()))
+            .await
+            .unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(2), transcript.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let update: mast_doc::TranscriptUpdate = serde_json::from_value(frame).unwrap();
+        let mut entries = Vec::new();
+        mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.role == mast_doc::MessageRole::User)
+                .count(),
+            2,
+            "restart must not dispatch either turn twice"
+        );
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn continued_turn_does_not_consume_previous_turns_done_after_restart() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"first","nodes":{"first":{"kind":"agent","title":"First","harness":"mock","prompt":"First","outcomes":["ready"],"chatKey":"ticket"},"second":{"kind":"agent","title":"Second","harness":"mock","prompt":"Second","outcomes":["pass","retry"],"chatKey":"ticket"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"pass","to":"done"},{"from":"second","on":"retry","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        for _ in 0..20 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+            if store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref()
+                == Some("second")
+            {
+                break;
+            }
+        }
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let pending = store.snapshot("run").await.unwrap();
+        assert_eq!(pending.run.current_node.as_deref(), Some("second"));
+        let current = pending
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "second")
+            .unwrap();
+        assert_eq!(current.state, NodeState::Running);
+        let chat = current.chat.as_ref().unwrap().chat_id.clone();
+        let message = stable_id(&["message", &current.id, current.command_id.as_ref().unwrap()]);
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"pass"}"#.into());
+        runtime.defer_done.store(false, Ordering::SeqCst);
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store.snapshot("run").await.unwrap().run.state,
+            RunState::Completed
+        );
+        assert_eq!(runtime.chats.lock().unwrap().len(), 1);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+        assert_eq!(pending.chat_sessions[0].chat_id, chat);
+    }
+
+    #[tokio::test]
     async fn restart_after_each_step_preserves_agent_and_gate() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(directory.path()).unwrap();
@@ -4012,6 +4217,22 @@ mod tests {
                         .count()
                         >= 2
                 );
+                assert!(
+                    child_snapshot
+                        .executions
+                        .iter()
+                        .filter(|execution| execution.node_id == "implement")
+                        .filter_map(|execution| execution.command_id.as_ref())
+                        .any(|command| runtime
+                            .requests
+                            .lock()
+                            .unwrap()
+                            .get(command)
+                            .and_then(|request| request["prompt"].as_str())
+                            .is_some_and(
+                                |prompt| prompt.contains("Review feedback (changes requested):")
+                            ))
+                );
             }
             let creator = child_snapshot
                 .executions
@@ -4056,6 +4277,7 @@ mod tests {
         let projects = fixture["projects"].as_array().unwrap();
         let source_tickets = fixture["tickets"].as_array().unwrap();
         let directory = tempfile::tempdir().unwrap();
+        initialize_repository(directory.path());
         let mut store = Store::open(directory.path()).unwrap();
         let definition = mast_workflow::parse_definition(include_str!(
             "../../workflow/tests/fixtures/cofactr-project.json"
@@ -4152,9 +4374,39 @@ mod tests {
                 RunState::Completed
             );
         }
+        let sessions = projects
+            .iter()
+            .map(|project| {
+                store
+                    .0
+                    .lock()
+                    .unwrap()
+                    .project_snapshot(project["id"].as_str().unwrap())
+                    .unwrap()
+                    .chat_sessions
+            })
+            .flatten()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            sessions
+                .iter()
+                .filter(|session| session.chat_key == "planner")
+                .count(),
+            projects.len()
+        );
+        assert_eq!(
+            sessions
+                .iter()
+                .filter(|session| session.chat_key == "ticket")
+                .count(),
+            ticket_total
+        );
         println!(
-            "fixture scale: {} projects, {ticket_total} tickets, setup {:?}, execution {:?}, mock commands {}",
+            "fixture scale: {} projects, {ticket_total} tickets, {} planner sessions, {} ticket sessions, {} total chats, setup {:?}, execution {:?}, mock commands {}",
             projects.len(),
+            projects.len(),
+            ticket_total,
+            runtime.chats.lock().unwrap().len(),
             setup_elapsed,
             execute_started.elapsed(),
             runtime.commands.lock().unwrap().len()

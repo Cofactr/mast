@@ -7,6 +7,13 @@ a stable start operation ID, a pinned workflow version, a start node and an
 absolute execution directory. Agent turns use deterministic chat and command
 IDs so dispatch can be retried after a restart.
 
+Version 2 agent nodes with the same `chatKey` in a run share a durable
+`ChatSession`. The project planner and each ticket run have separate scopes.
+A continued turn is matched to its deterministic user-message ID and the
+runtime's persisted completed-assistant marker; an earlier turn's `Done` cannot
+complete the new node. Review findings are sent back to the ticket chat when
+changes are requested. Agent reviewers remain separate chats.
+
 The first ticket agent marked `workspace: "worktree"` asks the engine to
 materialize a checkout. Its reported path and branch are stored on the ticket
 run before the runner advances; later nodes use the stored path. A retry of the

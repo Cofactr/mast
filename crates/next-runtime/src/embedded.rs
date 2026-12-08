@@ -571,6 +571,14 @@ impl Runtime for EmbeddedRuntime {
         Ok(rx)
     }
 
+    async fn last_completed_turn(&self, id: &ChatId) -> Result<Option<String>, RuntimeError> {
+        let engine_id = self.lookup(id)?;
+        let live = self.core.sessions.watch_sessions().borrow().iter()
+            .find(|session| session.chat_id == engine_id)
+            .and_then(|session| session.last_completed_turn.clone());
+        Ok(live.or_else(|| self.core.workspace.session(&engine_id).and_then(|session| session.last_completed_turn)))
+    }
+
     async fn watch_transcript(&self, id: &ChatId) -> Result<mpsc::Receiver<Value>, RuntimeError> {
         self.client
             .subscribe(
