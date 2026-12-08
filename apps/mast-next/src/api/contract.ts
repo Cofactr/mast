@@ -1,7 +1,7 @@
 import type { Definition, Layout } from "../workflow/index";
 export type { ArtifactContent, ReviewEvidence, ReviewFile } from "./contract-review";
 
-/** Read-only bridge contract. All IDs and links come from the engine. */
+/** Bridge contract. All IDs and links come from the engine. */
 export interface Space {
   id: string;
   name: string;
@@ -140,7 +140,6 @@ export interface RecentEntry {
 export interface Snapshot {
   connection: ConnectionStatus;
   ready: boolean;
-  readOnly: boolean;
   /** Sources still awaiting their first valid frame: spaces, chats, sessions, or outline:<spaceId>. */
   loading: string[];
   spaces: Space[];
@@ -186,9 +185,8 @@ export type WorktreeChoice = { type: "createNew"; name: string } | { type: "useE
 export interface StartChatInput { itemId: string; prompt: string; config: ChatConfiguration; worktree?: WorktreeChoice | null; operationId: string; accountId?: string | null }
 export interface StartChatResult { chatId: string; messageId: string; commandId: string; executionRoot: string; state: "queued" | "started" | "rejected"; detail?: string; revisionId?: string; applicationId?: string }
 export interface ItemActionResult { status: "done" | "confirmationRequired"; itemId?: string | null }
-export interface ActionFailure { code: "readOnly" | "failed"; message: string }
+export interface ActionFailure { code: "failed"; message: string }
 export interface DecisionActions {
-  setReadOnly(readOnly: boolean): Promise<void>;
   resolveDecision(decisionId: string, optionId: string, note?: string): Promise<DecisionResult>;
 }
 /** A delta replaces the snapshot; this keeps reconnects and missed events unambiguous. */
@@ -221,7 +219,6 @@ export interface EntityRemoves {
 export interface SnapshotMetadata {
   connection: ConnectionStatus;
   ready: boolean;
-  readOnly: boolean;
   loading: string[];
   spaces: Space[];
 }

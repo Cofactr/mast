@@ -198,7 +198,6 @@ pub(crate) enum GuardError {Definite(String),OutcomeUnknown(String)}
 impl From<String> for GuardError {fn from(value:String)->Self {Self::Definite(value)}}
 impl From<&str> for GuardError {fn from(value:&str)->Self {Self::Definite(value.to_owned())}}
 fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
-fn refused(message:&str)->CommandError {CommandError{code:"readOnly",message:message.into()}}
 
 pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
 impl NextBridge {
@@ -217,9 +216,9 @@ impl NextBridge {
     }
     async fn guarded_with_mode<'a,F>(&'a self,command_kind:&str,operation_id:&str,dangerous:bool,idempotent_store:bool,action:F)->Result<serde_json::Value,CommandError>
     where F:FnOnce(&'a Self)->Pin<Box<dyn Future<Output=Result<serde_json::Value,GuardError>>+Send+'a>> {
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
+        let mut policy=self.policy.lock().await;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
-        policy.require_writable().map_err(refused)?;
+        
         if command_kind.is_empty() || operation_id.is_empty() || operation_id.len()>64 {return Err(failed("Invalid command or operation ID."))}
         if !idempotent_store {match policy.extension_status(operation_id,command_kind).map_err(failed)? {Some(Some(value))=>{if let Some(message)=value.get("error").and_then(serde_json::Value::as_str){return Err(failed(message))}return value.get("ok").cloned().ok_or_else(||failed("Invalid stored command result."))},Some(None)=>return Err(failed("The previous attempt has an unknown outcome; inspect the result before trying again.")),None=>{}}}
         let confirmation_key=serde_json::to_string(&(command_kind,operation_id)).map_err(failed)?;
@@ -285,12 +284,10 @@ impl NextBridge {
     pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
     pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}
     pub fn watch_project(&self,id:&str)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_project(id).map_err(|e|e.to_string())}
-    pub async fn set_read_only(&self,value:bool)->Result<(),String>{let mut policy=self.policy.lock().await;let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;policy.set_read_only(value).map_err(|e|e.to_string())}
-    pub async fn read_only(&self)->bool {self.policy.lock().await.read_only()}
     pub async fn execute(&self,command:Command)->Result<serde_json::Value,CommandError>{
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(refused)?;
+        let mut policy=self.policy.lock().await;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
-        policy.require_writable().map_err(refused)?;
+        
         let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));

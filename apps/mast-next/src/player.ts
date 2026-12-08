@@ -1,6 +1,6 @@
 import { mastLink } from "./decide";
 
-/** Read-only Mast Next has no scenario player. These stubs keep shared components that look for one inert. */
+/** Mast Next has no scenario player. These stubs keep shared components that look for one inert. */
 export interface PState {
   chapter: string | null;
   i: number;

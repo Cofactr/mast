@@ -13,7 +13,7 @@ export class ActionError extends Error implements ActionFailure {
 }
 function actionError(value: unknown, fallback: string): ActionError {
   const error = value as { code?: unknown; message?: unknown; error?: unknown } | null;
-  const code = error?.code === "readOnly" ? "readOnly" : "failed";
+  const code = "failed";
   const message = typeof error?.message === "string" ? error.message : typeof error?.error === "string" ? error.error : typeof value === "string" ? value : fallback;
   return new ActionError(code, message);
 }
@@ -156,12 +156,5 @@ export const nextApi = {
     const response = await fetch(nextBase + "/next/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) });
     const value = await response.json(); if (!response.ok) throw actionError(value, "Command failed"); return value as NextCommandResult;
   },
-  async setReadOnly(readOnly: boolean): Promise<void> {
-    const native = tauri();
-    if (native) { await native.core.invoke("next_set_read_only", { readOnly }); return; }
-    const response = await fetch(nextBase + "/next/read-only", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ readOnly }) });
-    if (!response.ok) throw actionError(await response.json(), "Read-only setting failed");
-  },
-  async readOnly(): Promise<boolean> { const native = tauri(); return native ? native.core.invoke<boolean>("next_read_only") : (await nextGet<{ readOnly: boolean }>("/next/read-only")).readOnly; },
   vitals: (): Promise<Vitals> => tauri()?.core.invoke("next_vitals") ?? nextGet("/vitals"),
 };

@@ -125,6 +125,6 @@ export interface ArtifactActionResult {
   notified: boolean;
 }
 export interface ArtifactActionFailure {
-  code: "readOnly" | "failed" | "stale" | "unknown";
+  code: "failed" | "stale" | "unknown";
   message: string;
 }

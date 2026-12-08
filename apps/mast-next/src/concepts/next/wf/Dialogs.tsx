@@ -9,7 +9,7 @@ import { toWfFile } from "../../../workflow/adapter";
 import type { Definition as EditorDefinition } from "../../../workflow";
 import { definitionPatch } from "./patch";
 import { useWf, wf, workflowRepository } from "./store";
-import { FailLine, ReadOnlyNotice } from "../../../acting/act";
+import { FailLine } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** "New workflow": pick a preset (copied into the project, so it stays editable) or start blank. */
@@ -82,7 +82,6 @@ export function NewWorkflowDialog() {
             <Icon n="x" />
           </button>
         </header>
-        {domain.source === "next" && <ReadOnlyNotice doing="save a workflow" />}
         <label className="nw-name">
           {domain.source === "next" ? "Name" : "File name"}{" "}
           <input
@@ -313,7 +312,6 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="workflow-save-controls">
-    <ReadOnlyNotice doing="save workflow changes" />
     <button disabled={!selected || busy} onClick={() => void prepare("local")}>Keep in this project</button>{" "}
     <button disabled={!selected || busy} onClick={() => void prepare("shared")}>Save as shared version</button>
     <FailLine error={error} />
@@ -348,7 +346,6 @@ export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAt
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="use-workflow">
-    <ReadOnlyNotice doing="attach a workflow" />
     <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); }}>
       <option value="">Choose a workflow</option>
       {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
@@ -374,7 +371,6 @@ export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: 
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div data-testid="project-folder">
-    <ReadOnlyNotice doing="save the project folder" />
     <FolderInput value={path} onChange={setPath} />{" "}
     {nextApi.hasNativeFolderPicker() && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((chosen) => { if (chosen) setPath(chosen); })}>Choose folder</button>}{" "}
     <button type="button" disabled={busy || !path.trim() || path.trim() === initialPath} onClick={() => void save()}>Save folder</button>

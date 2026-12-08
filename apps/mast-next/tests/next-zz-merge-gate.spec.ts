@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { inboxOpen, open, scenario, setReadOnly, writable } from "./next-helpers";
+import { inboxOpen, open, scenario } from "./next-helpers";
 
 const card = (page: Page, id: string) => page.getByTestId("pane-inbox").locator(`[data-id="${id}"]`);
 
@@ -10,14 +10,12 @@ const card = (page: Page, id: string) => page.getByTestId("pane-inbox").locator(
 test.describe("destructive merge gate", () => {
   test.beforeEach(async ({ page }) => {
     await open(page);
-    await setReadOnly(page, true);
   });
   test("the destructive merge gate asks for the same press twice, then the run goes on", async ({ page, request }) => {
     const sc = await scenario(request);
     const ask = sc.asks.find((x) => x.runId && !x.resolution && (x.destructive || x.options.some((o) => o.danger)))!;
     expect(ask, "the Cofactr scenario has a destructive merge gate").toBeTruthy();
     const opt = ask.options.find((o) => o.danger) ?? ask.options[0];
-    await writable(page);
     await inboxOpen(page);
     const c = card(page, ask.id);
     await c.scrollIntoViewIfNeeded();

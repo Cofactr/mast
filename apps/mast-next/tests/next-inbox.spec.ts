@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { busiest, counts, fixture, open, openAsks, setReadOnly, writable } from "./next-helpers";
+import { busiest, counts, fixture, open, openAsks } from "./next-helpers";
 
 /** The Inbox on the real-shaped fixture: counts, grouping and answering an ask on the bridge's own store. */
 const card = (page: Page, id: string) => page.getByTestId("pane-inbox").locator(`[data-id="${id}"]`);
@@ -10,11 +10,6 @@ async function expandAll(page: Page) {
 }
 
 test.describe("inbox", () => {
-  // the bridge keeps Read-only across page loads, so each test starts from the default and leaves it there
-  test.beforeEach(async ({ page }) => {
-    await open(page);
-    await setReadOnly(page, true);
-  });
   test("the badge counts every open ask in the store", async ({ page, request }) => {
     const n = (await counts(request)).total;
     const w = await open(page);
@@ -29,15 +24,9 @@ test.describe("inbox", () => {
     const group = page.getByTestId("pane-inbox").locator('[data-testid^="ix-group-toggle-"]', { hasText: busiest.name });
     await expect(group.first()).toContainText(String(n));
   });
-  test("read-only: a decision is a link into Mast, with no option buttons", async ({ page }) => {
-    await open(page);
-    await expandAll(page);
-    await expect(page.locator("[data-testid^=option-]")).toHaveCount(0);
-  });
-  test("with Read-only off, an option answers the ask and the card leaves the open list", async ({ page, request }) => {
+  test("an option answers the ask and the card leaves the open list", async ({ page, request }) => {
     const before = (await counts(request)).total;
     await open(page);
-    await writable(page);
     await expandAll(page);
     // from a project other than the busiest, so the counts the other specs check stay as they are
     const ask = openAsks.find(

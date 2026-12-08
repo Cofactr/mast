@@ -1,7 +1,7 @@
 import { bridge, resolvedLocal } from "./api/bridge";
 import { domainNow } from "./api/domain";
 
-/** Mast Next is read-only in v1: a decision is made in Mast itself. This builds the deep link for an ask. */
+/** Decisions that live in Mast.app are made there. This builds the deep link for an ask. */
 export function chatIdForAsk(askId: string): string | undefined {
   const w = domainNow();
   const a = w.standIn.decisions.find((x) => x.id === askId);
@@ -35,7 +35,7 @@ export function verbFor(askId: string): string {
 /** The deep link for a chat tab. */
 export const mastChatLink = (chatId: string) => `mast://open/chat/${chatId}`;
 
-/** The one decision button of the read-only app: a link into Mast. */
+/** The decision button for an ask that lives in Mast.app: a link into Mast. */
 export function DecideLink({
   askId,
   label,

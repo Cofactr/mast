@@ -1,10 +1,10 @@
 import { useActions } from "../api/actions";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import "./act.css";
 
 /** A turn that ended in an error: what went wrong, and Retry on the latest one. Mast says so when the turn can no longer be retried. */
 export function TurnError({ chatId, entryId, message, latest }: { chatId?: string; entryId?: string; message: string; latest: boolean }) {
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const run = useRun(4000);
   const canAsk = latest && chatId && entryId;
   return (
@@ -13,8 +13,8 @@ export function TurnError({ chatId, entryId, message, latest }: { chatId?: strin
       {/* kept outside the button so the answer stays after a retry makes this no longer the latest turn */}
       <RunLine run={run.run} testid="retry-status" sending="Retrying…" />
       {canAsk &&
-        (readOnly || !api ? (
-          <ReadOnlyHint verb="retry" />
+        (!api ? (
+          <ActionUnavailable verb="retry" />
         ) : (
           <div className="mn-composer-row">
             <button

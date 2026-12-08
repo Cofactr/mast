@@ -16,7 +16,7 @@ test.describe("review and evidence", () => {
     await expect(page.getByTestId("ev-tests")).toBeVisible();
     w.clean();
   });
-  test("the merge gate shows its diff and CI, and with Read-only on is a link into Mast", async ({ page, request }) => {
+  test("the merge gate shows its diff and CI, and a link into Mast", async ({ page, request }) => {
     const sc = await scenario(request);
     const merge = sc.asks.find((a) => a.kind === "readyToMerge" && a.runId && !a.resolution)!;
     await open(page);

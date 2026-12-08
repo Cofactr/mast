@@ -179,10 +179,9 @@ impl Bridge {
     pub async fn artifact_action(&self, action:ArtifactAction)->Result<Value,Value> {
         if action.space_id.is_empty() || action.artifact_id.is_empty() || action.operation_id.is_empty() || action.operation_id.len()>64 {return Err(failure("failed","Invalid artifact action."))}
         let mut policy=self.policy.lock().await;
-        let directory=match policy.directory() {Some(directory)=>directory.to_owned(),None=>return Err(failure("readOnly","Mast Next is read-only."))};
+        let directory=match policy.directory() {Some(directory)=>directory.to_owned(),None=>return Err(failure("failed","Write policy storage is unavailable."))};
         let lock=tokio::task::spawn_blocking(move || super::actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|failure("failed",e))?.map_err(|e|failure("failed",e))?;
         policy.audit(&json!({"event":"artifactActionAttempt","operationId":action.operation_id,"artifactId":action.artifact_id,"revision":action.revision})).map_err(|e|failure("failed",e))?;
-        policy.require_writable().map_err(|e|failure("readOnly",e))?;
         let mut client=self.client.read().await.clone();
         let before=artifact_view(&client,&action.space_id,&action.artifact_id).await?;
         if before.current_revision!=action.revision {return Err(stale())}
@@ -312,7 +311,7 @@ mod write_tests {
     ]}
     async fn bridge(engine:Arc<Engine>,directory:&std::path::Path)->Arc<Bridge> {
         let bridge=Bridge::start_with_directory(Arc::new(mast_rpc::memory_client(engine)),"ws://127.0.0.1:1".into(),directory.into()).await.unwrap();
-        bridge.set_read_only(false).await.unwrap();
+        
         let chat:mast_proto::Chat=serde_json::from_value(json!({"id":"chat","deviceId":"device","title":"Example","archived":false,"createdAt":"2026-01-01T00:00:00Z"})).unwrap();
         {let mut state=bridge.state.write().await;state.chats=vec![chat];state.chats_loaded=true;state.sessions_loaded=true;}
         bridge
@@ -362,13 +361,5 @@ mod write_tests {
             assert_eq!(bridge.artifact_action(action(mutation)).await.unwrap_err()["code"],"stale");
             assert_eq!(engine.writes.load(Ordering::SeqCst),0);
         }
-    }
-    #[tokio::test]
-    async fn read_only_refuses_without_writing() {
-        let engine=Arc::new(Engine::new("landed"));let dir=tempfile::tempdir().unwrap();
-        let bridge=Bridge::start_with_directory(Arc::new(mast_rpc::memory_client(engine.clone())),"ws://127.0.0.1:1".into(),dir.path().into()).await.unwrap();
-        assert_eq!(bridge.artifact_action(action(batch())).await.unwrap_err()["code"],"readOnly");assert_eq!(engine.writes.load(Ordering::SeqCst),0);
-        let audit=std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap();
-        assert!(audit.contains("artifactActionAttempt"));
     }
 }

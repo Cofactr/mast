@@ -53,24 +53,22 @@ impl RpcService for FakeEngine {
     }
 }
 #[tokio::test]
-async fn attachment_staging_refuses_read_only_and_matches_composer() {
+async fn attachment_staging_matches_composer() {
     let dir=tempfile::tempdir().unwrap();let mut policy=actions::WritePolicy::load(dir.path().to_owned());
     let engine=Arc::new(FakeEngine::new(false));let client=mast_rpc::memory_client(engine.clone());
     let attachment=actions::ComposerAttachment {upload_id:"upload-a".into(),file_name:"image.png".into(),data:"YWJj".into()};
-    assert!(actions::upload_composer_attachment(&client,&mut policy,&attachment,Some("device-a")).await.unwrap_err().contains("read-only"));
     assert!(engine.writes.lock().unwrap().is_empty());
-    policy.set_read_only(false).unwrap();
+    
     assert_eq!(actions::upload_composer_attachment(&client,&mut policy,&attachment,Some("device-a")).await.unwrap(),"/example/image.png");
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::UPLOAD_CHUNK.into(),json!({"uploadId":"upload-a","seq":0,"data":"YWJj","targetDeviceId":"device-a"})),(methods::UPLOAD_COMMIT.into(),json!({"uploadId":"upload-a","fileName":"image.png","targetDeviceId":"device-a"}))]);
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("attachmentUploaded"));
 }
 #[tokio::test]
-async fn composer_dispatch_refuses_read_only_and_matches_gpui() {
+async fn composer_dispatch_matches_gpui() {
     let dir=tempfile::tempdir().unwrap();let mut policy=actions::WritePolicy::load(dir.path().to_owned());
     let engine=Arc::new(FakeEngine::new(false));let client=mast_rpc::memory_client(engine.clone());
     let send=|busy| actions::ComposerSend {chat_id:"c".into(),message_id:"message-a".into(),text:"Hello".into(),attachments:vec![],transfers:vec![],busy,clean_queue_attachment_text:true,request:mast_proto::RunRequest {prompt:"Hello".into(),harness:Some(mast_proto::HarnessId::Codex),model:Some("model-a".into()),reasoning:None,model_options:Default::default(),cwd:"/example".into(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false,resume:None,attachments:vec![],worktree:None,instructions:None}};
-    assert!(actions::dispatch_composer_send(&client,&mut policy,send(false)).await.unwrap_err().contains("read-only"));
-    assert!(engine.writes.lock().unwrap().is_empty());policy.set_read_only(false).unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(actions::dispatch_composer_send(&client,&mut policy,send(false)).await.unwrap(),"sent");
     assert_eq!(actions::dispatch_composer_send(&client,&mut policy,send(true)).await.unwrap(),"queued");
     let writes=engine.writes.lock().unwrap();
@@ -81,8 +79,7 @@ async fn composer_dispatch_refuses_read_only_and_matches_gpui() {
 async fn send_message_uses_composer_envelopes() {
     for busy in [false,true] {
         let (_dir,engine,bridge)=setup(busy).await;
-        assert!(bridge.send_message("c","Hello","message-a",vec![]).await.unwrap_err().contains("read-only"));
-        assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+        assert!(engine.writes.lock().unwrap().is_empty());
         assert_eq!(bridge.send_message("c","Hello","message-a",vec![]).await.unwrap()["status"],if busy {"queued"} else {"sent"});
         let writes=engine.writes.lock().unwrap();
         let expected=if busy {json!({"chatId":"c","messageId":"message-a","text":"Hello","attachments":[],"holdForTurnEnd":true})} else {json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})};
@@ -94,8 +91,7 @@ async fn send_message_stages_images_before_composer_dispatch() {
     for busy in [false,true] {
         let (_dir,engine,bridge)=setup(busy).await;
         let image=||actions::ComposerAttachment {upload_id:"upload-a".into(),file_name:"image.png".into(),data:"YWJj".into()};
-        assert!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap_err().contains("read-only"));
-        assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+        assert!(engine.writes.lock().unwrap().is_empty());
         assert!(bridge.send_message("c","Look","",vec![image()]).await.unwrap_err().contains("message ID"));
         assert!(engine.writes.lock().unwrap().is_empty());
         assert_eq!(bridge.send_message("c"," Look ","message-a",vec![image()]).await.unwrap()["status"],if busy {"queued"} else {"sent"});
@@ -114,14 +110,13 @@ async fn configless_chat_uses_remembered_offered_harness() {
     let client=Arc::new(mast_rpc::memory_client(engine.clone()));
     let bridge=Bridge::start_with_directories(client,"ws://127.0.0.1:0".into(),dir.path().to_owned(),Some(defaults.path().to_owned())).await.unwrap();
     let mut updates=bridge.updates();tokio::time::timeout(std::time::Duration::from_secs(3),async {loop {if bridge.snapshot().await["ready"]==true {break}updates.recv().await.unwrap();}}).await.unwrap();
-    bridge.set_read_only(false).await.unwrap();bridge.send_message("c","Hello","message-a",vec![]).await.unwrap();
+    bridge.send_message("c","Hello","message-a",vec![]).await.unwrap();
     assert_eq!(engine.writes.lock().unwrap()[0],(methods::QUEUE_COMMAND.into(),json!({"chatId":"c","commandId":"message-a","command":{"kind":"run","messageId":"message-a","request":{"prompt":"Hello","harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"cwd":"/example","sandbox":"workspace-write","autoApprove":false,"resume":null}}})));
 }
 #[tokio::test]
 async fn interrupt_requires_confirmation_and_sends_gpui_payload_once() {
     let (dir,engine,bridge)=setup(true).await;
-    assert!(bridge.interrupt_chat("c").await.unwrap_err().contains("read-only"));
-    bridge.set_read_only(false).await.unwrap();
+    
     assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"confirmationRequired");
     assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(bridge.interrupt_chat("c").await.unwrap()["status"],"stopped");
@@ -133,8 +128,7 @@ async fn interrupt_requires_confirmation_and_sends_gpui_payload_once() {
 async fn input_answer_matches_wizard_and_refuses_stale_requests() {
     let (dir,engine,bridge)=setup(true).await;
     let answer=mast_proto::UserInputAnswer {question_id:"question-a".into(),labels:vec!["Yes".into()]};
-    assert!(bridge.respond_to_input("c","request-a",vec![answer.clone()]).await.unwrap_err().contains("read-only"));
-    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     assert!(bridge.respond_to_input("c","stale",vec![answer.clone()]).await.unwrap_err().contains("changed"));
     assert_eq!(bridge.respond_to_input("c","request-a",vec![answer.clone()]).await.unwrap()["status"],"sent");
     assert_eq!(bridge.respond_to_input("c","request-a",vec![answer]).await.unwrap()["status"],"sent");
@@ -144,8 +138,7 @@ async fn input_answer_matches_wizard_and_refuses_stale_requests() {
 #[tokio::test]
 async fn retry_errored_turn_matches_gpui_payload() {
     let mut fake=FakeEngine::new(false);fake.errored=true;let (dir,engine,bridge)=setup_engine(fake).await;
-    assert!(bridge.retry_errored_turn("c","failure-a").await.unwrap_err().contains("read-only"));
-    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     assert!(bridge.retry_errored_turn("c","stale").await.unwrap_err().contains("no longer retryable"));
     assert_eq!(bridge.retry_errored_turn("c","failure-a").await.unwrap(),json!({"retried":true}));
     assert_eq!(*engine.writes.lock().unwrap(),vec![(methods::RETRY_ERRORED_TURN.into(),json!({"chatId":"c","errorEntryId":"failure-a","targetDeviceId":"device"}))]);
@@ -155,8 +148,7 @@ async fn retry_errored_turn_matches_gpui_payload() {
 async fn interrupted_run_actions_match_gpui() {
     let (dir,engine,bridge)=setup(false).await;
     let list=bridge.interrupted_runs().await.unwrap();assert_eq!(list.len(),2);assert_eq!(list[0].chat_id,"c");
-    for resume in [true,false] {assert!(bridge.interrupted_run_action("c",resume).await.unwrap_err().contains("read-only"));}
-    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     assert!(bridge.interrupted_run_action("resumed-chat",true).await.unwrap_err().contains("already resumed"));
     assert_eq!(bridge.interrupted_run_action("c",true).await.unwrap(),json!({"resumed":true}));
     assert_eq!(bridge.interrupted_run_action("c",false).await.unwrap(),json!({}));
@@ -164,7 +156,7 @@ async fn interrupted_run_actions_match_gpui() {
     assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("interruptedRunResult"));
 }
 #[tokio::test]
-async fn queue_watch_uses_gpui_params_and_remains_available_read_only() {
+async fn queue_watch_uses_gpui_params() {
     let (_dir,engine,bridge)=setup(false).await;let mut stream=bridge.watch_queue("c".into());
     let value=tokio::time::timeout(std::time::Duration::from_secs(2),stream.next()).await.unwrap().unwrap();
     assert_eq!(value,json!({"chatId":"c","items":[{"id":"queue-a","text":"Next","issuedBy":"device","issuedAt":1}],"rejectedSends":[]}));
@@ -178,8 +170,7 @@ async fn queue_actions_match_gpui_routing_and_acknowledgements() {
     let remove=||QueueCommand::Remove {chat_id:"c".into(),id:"q".into()};
     let send=||QueueCommand::SendNow {chat_id:"c".into(),id:"q".into()};
     let steer=||QueueCommand::SteerNow {chat_id:"c".into(),id:"q".into()};
-    for command in [move_row(),remove(),send(),steer()] {assert!(bridge.queue_action(command).await.unwrap_err().contains("read-only"));}
-    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(bridge.queue_action(move_row()).await.unwrap(),json!({"status":"done","applied":true}));
     assert_eq!(bridge.queue_action(remove()).await.unwrap()["status"],"confirmationRequired");
     assert_eq!(bridge.queue_action(remove()).await.unwrap()["applied"],true);
@@ -193,8 +184,7 @@ async fn queue_actions_match_gpui_routing_and_acknowledgements() {
 async fn start_chat_matches_gpui_and_keeps_operation_id() {
     let (dir,engine,bridge)=setup(false).await;
     let config=mast_proto::ChatConfig {harness:mast_proto::HarnessId::Codex,model:Some("model-a".into()),reasoning:Some(mast_proto::ReasoningLevel::High),model_options:Default::default(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false};
-    assert!(bridge.start_chat("i"," Build ",config.clone(),None,"operation-a",None).await.unwrap_err().contains("read-only"));
-    assert!(engine.writes.lock().unwrap().is_empty());bridge.set_read_only(false).await.unwrap();
+    assert!(engine.writes.lock().unwrap().is_empty());
     let worktree=Some(mast_proto::WorktreeChoice::CreateNew {name:" feature ".into()});
     for _ in 0..2 {assert_eq!(bridge.start_chat("i"," Build ",config.clone(),worktree.clone(),"operation-a",None).await.unwrap()["chatId"],"chat-new");}
     let expected=json!({"workItemId":"i","initialPrompt":{"text":"Build"},"config":{"harness":"codex","model":"model-a","reasoning":"high","modelOptions":{},"sandbox":"workspace-write","autoApprove":false},"worktreeChoice":{"type":"createNew","name":"feature"},"operationId":"operation-a"});
@@ -203,7 +193,7 @@ async fn start_chat_matches_gpui_and_keeps_operation_id() {
 }
 #[tokio::test]
 async fn start_chat_does_not_retry_engine_failure() {
-    let (_dir,engine,bridge)=setup(false).await;bridge.set_read_only(false).await.unwrap();engine.fail_start.store(true,Ordering::SeqCst);
+    let (_dir,engine,bridge)=setup(false).await;engine.fail_start.store(true,Ordering::SeqCst);
     let config=mast_proto::ChatConfig {harness:mast_proto::HarnessId::Codex,model:Some("model-a".into()),reasoning:None,model_options:Default::default(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false};
     assert!(bridge.start_chat("i","Build",config,None,"operation-a",None).await.unwrap_err().contains("validation failed"));
     let writes=engine.writes.lock().unwrap();assert_eq!(writes.len(),1);
@@ -213,7 +203,6 @@ async fn item_commands_match_gpui_and_archive_confirms() {
     use actions::{ItemCommand,ItemStatus};
     let (dir,engine,bridge)=setup(false).await;
     let status=||ItemCommand::SetStatus {item_id:"i".into(),status:ItemStatus::Completed,operation_id:"op-status".into()};
-    assert!(bridge.item_action(status()).await.unwrap_err().contains("read-only"));bridge.set_read_only(false).await.unwrap();
     assert_eq!(bridge.item_action(status()).await.unwrap()["status"],"done");
     assert_eq!(bridge.item_action(ItemCommand::CreateChild {parent_id:"i".into(),title:" Child ".into(),operation_id:"op-child".into()}).await.unwrap()["itemId"],"child-a");
     assert_eq!(bridge.item_action(ItemCommand::Rename {item_id:"i".into(),title:" Renamed ".into(),operation_id:"op-rename".into()}).await.unwrap()["status"],"done");
@@ -231,7 +220,7 @@ async fn item_commands_match_gpui_and_archive_confirms() {
 async fn completing_with_open_requests_confirms_resolution() {
     use actions::{ItemCommand,ItemStatus};
     let fake=FakeEngine::new(false);fake.outline.lock().unwrap()["items"][0]["rollup"]=json!({"unresolvedUserActionCount":1});
-    let (_dir,engine,bridge)=setup_engine(fake).await;bridge.set_read_only(false).await.unwrap();
+    let (_dir,engine,bridge)=setup_engine(fake).await;
     let command=||ItemCommand::SetStatus {item_id:"i".into(),status:ItemStatus::Completed,operation_id:"op-complete".into()};
     assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"confirmationRequired");assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"done");
@@ -240,7 +229,7 @@ async fn completing_with_open_requests_confirms_resolution() {
 #[tokio::test]
 async fn completion_race_asks_before_resolving_requests() {
     use actions::{ItemCommand,ItemStatus};
-    let (_dir,engine,bridge)=setup(false).await;bridge.set_read_only(false).await.unwrap();engine.open_on_complete.store(true,Ordering::SeqCst);
+    let (_dir,engine,bridge)=setup(false).await;engine.open_on_complete.store(true,Ordering::SeqCst);
     let command=||ItemCommand::SetStatus {item_id:"i".into(),status:ItemStatus::Completed,operation_id:"op-complete".into()};
     assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"confirmationRequired");
     assert_eq!(bridge.item_action(command()).await.unwrap()["status"],"done");
@@ -260,11 +249,10 @@ async fn setup_engine(engine:FakeEngine)->(tempfile::TempDir,Arc<FakeEngine>,Arc
     (dir,engine,bridge)
 }
 #[tokio::test]
-async fn read_only_stale_allow_and_idempotent_retry() {
+async fn stale_allow_and_idempotent_retry() {
     let (_dir,engine,bridge)=setup(false).await;let revision=engine.revision();
-    assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("read-only"));
     assert!(engine.writes.lock().unwrap().is_empty());
-    bridge.set_read_only(false).await.unwrap();
+    
     assert!(bridge.resolve_decision("r","approved",None,"stale").await.unwrap_err().contains("changed"));
     assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap()["status"],"resolved");
@@ -285,7 +273,7 @@ async fn capabilities_gate_wire_fields_and_revision_conflicts() {
         engine.outline.lock().unwrap()["userActionRequests"][0]["revision"]=json!(281474976710655_u64);
         let (_dir,engine,bridge)=setup_engine(engine).await;
         let revision=bridge.snapshot().await["decisions"][0]["revision"].as_str().unwrap().to_owned();
-        bridge.set_read_only(false).await.unwrap();
+        
         if revision_capability {engine.conflict.store(true,Ordering::SeqCst);assert_eq!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err(),"This request changed. Look again in Mast.");}
         assert_eq!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap()["status"],"resolved");
         let writes=engine.writes.lock().unwrap();let params=&writes.last().unwrap().1;
@@ -301,14 +289,14 @@ async fn revision_only_change_is_refused_before_reply() {
     engine.outline.lock().unwrap()["userActionRequests"][0]["revision"]=json!(7);
     let (_dir,engine,bridge)=setup_engine(engine).await;
     let revision=bridge.snapshot().await["decisions"][0]["revision"].as_str().unwrap().to_owned();
-    bridge.set_read_only(false).await.unwrap();
+    
     engine.outline.lock().unwrap()["userActionRequests"][0]["revision"]=json!(8);
     assert_eq!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err(),"This request changed. Look again in Mast.");
     assert!(engine.writes.lock().unwrap().is_empty());
 }
 #[tokio::test]
 async fn destructive_action_requires_two_presses_and_queues_once() {
-    let (_dir,engine,bridge)=setup(true).await;let revision=engine.revision();bridge.set_read_only(false).await.unwrap();
+    let (_dir,engine,bridge)=setup(true).await;let revision=engine.revision();
     assert_eq!(bridge.resolve_decision("r","declined",None,&revision).await.unwrap()["status"],"confirmationRequired");
     assert!(engine.writes.lock().unwrap().is_empty());
     assert_eq!(bridge.resolve_decision("r","declined",None,&revision).await.unwrap()["status"],"resolved");
@@ -316,7 +304,7 @@ async fn destructive_action_requires_two_presses_and_queues_once() {
 }
 #[tokio::test]
 async fn failed_resolution_retries_without_sending_reply_again() {
-    let (_dir,engine,bridge)=setup(false).await;let revision=engine.revision();bridge.set_read_only(false).await.unwrap();engine.fail_resolve.store(true,Ordering::SeqCst);
+    let (_dir,engine,bridge)=setup(false).await;let revision=engine.revision();engine.fail_resolve.store(true,Ordering::SeqCst);
     assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("could not be resolved"));
     assert!(bridge.resolve_decision("r","declined",None,&revision).await.unwrap_err().contains("previous decision"));
     assert_eq!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap()["status"],"resolved");
@@ -324,7 +312,7 @@ async fn failed_resolution_retries_without_sending_reply_again() {
 }
 #[tokio::test]
 async fn changed_request_and_invalid_option_are_refused_before_reply() {
-    let (_dir,engine,bridge)=setup(false).await;let revision=engine.revision();bridge.set_read_only(false).await.unwrap();
+    let (_dir,engine,bridge)=setup(false).await;let revision=engine.revision();
     assert!(bridge.resolve_decision("r","invalid",None,&revision).await.is_err());
     engine.outline.lock().unwrap()["userActionRequests"][0]["text"]=json!("Different question");
     assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("changed"));
@@ -332,34 +320,18 @@ async fn changed_request_and_invalid_option_are_refused_before_reply() {
 }
 #[tokio::test]
 async fn ambiguous_queue_send_is_not_repeated() {
-    let (_dir,engine,bridge)=setup(true).await;let revision=engine.revision();bridge.set_read_only(false).await.unwrap();engine.fail_queue.store(true,Ordering::SeqCst);
+    let (_dir,engine,bridge)=setup(true).await;let revision=engine.revision();engine.fail_queue.store(true,Ordering::SeqCst);
     assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("not confirmed"));
     assert!(bridge.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("previous queue send"));
     assert_eq!(engine.writes.lock().unwrap().len(),1);
-}
-#[tokio::test]
-async fn switching_to_read_only_waits_for_other_bridges_action() {
-    let (dir,engine,first)=setup(false).await;let revision=engine.revision();first.set_read_only(false).await.unwrap();
-    let client=Arc::new(mast_rpc::memory_client(engine.clone()));
-    let second=Bridge::start_with_directory(client,"ws://127.0.0.1:0".into(),dir.path().to_owned()).await.unwrap();
-    engine.pause_reply.store(true,Ordering::SeqCst);
-    let action={let bridge=first.clone();let revision=revision.clone();tokio::spawn(async move {bridge.resolve_decision("r","approved",None,&revision).await})};
-    tokio::time::timeout(std::time::Duration::from_secs(2),engine.reply_started.notified()).await.unwrap();
-    let mut switch={let bridge=second.clone();tokio::spawn(async move {bridge.set_read_only(true).await})};
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(100),&mut switch).await.is_err());
-    engine.reply_release.notify_one();
-    assert!(action.await.unwrap().is_ok());
-    assert!(switch.await.unwrap().is_ok());
-    assert!(first.resolve_decision("r","approved",None,&revision).await.unwrap_err().contains("read-only"));
 }
 
 #[tokio::test]
 async fn queue_edit_uses_host_lease_and_preserves_images() {
     let (dir,engine,bridge)=setup(false).await;
     let begin=||actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()};
-    assert!(bridge.queue_action(begin()).await.unwrap_err().contains("read-only"));
     assert!(engine.writes.lock().unwrap().is_empty());
-    bridge.set_read_only(false).await.unwrap();
+    
     assert_eq!(bridge.queue_action(begin()).await.unwrap(),json!({"outcome":"acquired","leaseId":"lease-a","text":"Look","expiresAtMs":999}));
     assert_eq!(bridge.queue_action(actions::QueueCommand::RenewEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into()}).await.unwrap()["outcome"],"renewed");
     assert_eq!(bridge.queue_action(actions::QueueCommand::FinishEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into(),action:actions::QueueEditAction::Commit,text:Some(" Revised ".into())}).await.unwrap()["outcome"],"committed");
@@ -374,7 +346,7 @@ async fn queue_edit_uses_host_lease_and_preserves_images() {
 }
 #[tokio::test]
 async fn queue_edit_discard_requires_confirmation() {
-    let (_,engine,bridge)=setup(false).await;bridge.set_read_only(false).await.unwrap();
+    let (_,engine,bridge)=setup(false).await;
     bridge.queue_action(actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()}).await.unwrap();
     let discard=||actions::QueueCommand::FinishEdit{chat_id:"c".into(),id:"queue-a".into(),lease_id:"lease-a".into(),action:actions::QueueEditAction::Discard,text:None};
     assert_eq!(bridge.queue_action(discard()).await.unwrap()["outcome"],"confirmationRequired");
@@ -385,7 +357,7 @@ async fn queue_edit_discard_requires_confirmation() {
 #[tokio::test]
 async fn queue_edit_releases_unsupported_appshot_context() {
     let mut fake=FakeEngine::new(false);fake.queue_appshot=true;
-    let (_,engine,bridge)=setup_engine(fake).await;bridge.set_read_only(false).await.unwrap();
+    let (_,engine,bridge)=setup_engine(fake).await;
     let error=bridge.queue_action(actions::QueueCommand::BeginEdit{chat_id:"c".into(),id:"queue-a".into(),editor_instance_id:"editor-a".into()}).await.unwrap_err();
     assert!(error.contains("Appshot"));
     assert_eq!(engine.writes.lock().unwrap().last().unwrap(),&(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"c","id":"queue-a","leaseId":"lease-a","action":"cancel","targetDeviceId":"device"})));

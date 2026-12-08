@@ -63,7 +63,7 @@ pub fn patch(seq:u64, previous:&Value, current:&Value)->Value {
         let removed:Vec<_>=previous[entity].as_array().into_iter().flatten().filter_map(|v|v["id"].as_str()).filter(|id|!new.contains_key(id)).collect();
         upserts.insert(entity.into(),json!(changed));removes.insert(entity.into(),json!(removed));
     }
-    json!({"contractVersion":CONTRACT_VERSION,"type":"patch","seq":seq,"upserts":upserts,"removes":removes,"metadata":{"connection":current["connection"],"ready":current["ready"],"readOnly":current["readOnly"],"loading":current["loading"],"spaces":current["spaces"]}})
+    json!({"contractVersion":CONTRACT_VERSION,"type":"patch","seq":seq,"upserts":upserts,"removes":removes,"metadata":{"connection":current["connection"],"ready":current["ready"],"loading":current["loading"],"spaces":current["spaces"]}})
 }
 
 #[cfg(test)]
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn patches_upsert_and_remove_entities_by_id() {
         let previous=json!({"projects":[{"id":"a","name":"Old"},{"id":"b","name":"Remove"}],"items":[],"decisions":[],"chats":[],"accounts":[]});
-        let current=json!({"projects":[{"id":"a","name":"New"},{"id":"c","name":"Add"}],"items":[],"decisions":[],"chats":[],"accounts":[],"connection":"connected","ready":true,"readOnly":true,"loading":[],"spaces":[]});
+        let current=json!({"projects":[{"id":"a","name":"New"},{"id":"c","name":"Add"}],"items":[],"decisions":[],"chats":[],"accounts":[],"connection":"connected","ready":true,"loading":[],"spaces":[]});
         let event=patch(8,&previous,&current);
         assert_eq!(event["seq"],8);assert_eq!(event["upserts"]["projects"].as_array().unwrap().len(),2);
         assert_eq!(event["removes"]["projects"],json!(["b"]));

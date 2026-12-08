@@ -33,12 +33,12 @@ record!(RecentEntry { id:String, at:i64, kind:String, title:String, project_id:O
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionStatus { Connected, Reconnecting, Offline }
-record!(Snapshot { connection:ConnectionStatus, ready:bool, loading:Vec<String>, read_only:bool, spaces:Vec<Space>, projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account>, recent:Vec<RecentEntry> });
+record!(Snapshot { connection:ConnectionStatus, ready:bool, loading:Vec<String>, spaces:Vec<Space>, projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account>, recent:Vec<RecentEntry> });
 record!(SnapshotDelta { snapshot:Snapshot });
 record!(SnapshotMessage { contract_version:u32, r#type:String, seq:u64, snapshot:Snapshot });
 record!(EntityUpserts { projects:Vec<Project>, items:Vec<Item>, decisions:Vec<Decision>, chats:Vec<Chat>, accounts:Vec<Account>, recent:Vec<RecentEntry> });
 record!(EntityRemoves { projects:Vec<String>, items:Vec<String>, decisions:Vec<String>, chats:Vec<String>, accounts:Vec<String>, recent:Vec<String> });
-record!(SnapshotMetadata { connection:ConnectionStatus, ready:bool, read_only:bool, loading:Vec<String>, spaces:Vec<Space> });
+record!(SnapshotMetadata { connection:ConnectionStatus, ready:bool, loading:Vec<String>, spaces:Vec<Space> });
 record!(PatchMessage { contract_version:u32, r#type:String, seq:u64, upserts:EntityUpserts, removes:EntityRemoves, metadata:SnapshotMetadata });
 record!(Transcript { chat_id:String, messages:Vec<Value>, history_pending:bool });
 record!(Vitals { working:usize, waiting:usize, idle:usize, cpu_percent:Option<f32>, memory_used_bytes:Option<u64>, memory_total_bytes:Option<u64>, disk_free_bytes:Option<u64>, accounts:Vec<Account> });

@@ -1,6 +1,6 @@
 # Mast Next
 
-Mast Next is an experimental web and desktop interface for Mast. It starts in read-only mode. The Read-only switch persists on this computer; while it is on, Mast Next refuses decision writes before they reach the engine. Turning it off enables supported decisions and records a local audit log.
+Mast Next is an experimental web and desktop interface for Mast. It owns its own data, so writes are always allowed. Destructive actions ask for the same press twice, and every write is recorded in a local audit log (`actions.jsonl`). A `write-policy.json` left by older builds is ignored.
 
 ## Run with real data
 

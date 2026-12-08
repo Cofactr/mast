@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useActions } from "../api/actions";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import type { InputQuestion, OpenInput } from "./transcript";
 import "./act.css";
 
-/** The agent's open prompt, at the end of the transcript: its questions with their options, and Answer. Read-only says why it can't. */
+/** The agent's open prompt, at the end of the transcript: its questions with their options, and Answer. */
 export function AnswerInput({ chatId, input, onSent }: { chatId: string; input: OpenInput; onSent?: () => void }) {
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const run = useRun(3000);
@@ -67,8 +67,8 @@ export function AnswerInput({ chatId, input, onSent }: { chatId: string; input: 
         </fieldset>
       ))}
       <div className="mn-composer-row">
-        {readOnly || !api ? (
-          <ReadOnlyHint verb="answer" />
+        {!api ? (
+          <ActionUnavailable verb="answer" />
         ) : (
           <button className="btn sm primary" data-testid="answer-submit" disabled={!ready || run.run.t === "sending"}>
             Answer

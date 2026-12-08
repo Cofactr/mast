@@ -1,50 +1,12 @@
 use std::{collections::HashMap, fs::{self, OpenOptions}, io::{self, Write}, path::{Path,PathBuf}, time::{Duration,Instant}};
 use serde_json::json;
 
-pub struct WritePolicy { directory: Option<PathBuf>, read_only: bool, observed:Option<String>, confirmations:HashMap<String,(String,Instant)> }
+pub struct WritePolicy { directory: Option<PathBuf>, confirmations:HashMap<String,(String,Instant)> }
 
 impl WritePolicy {
-    /// Missing, unreadable, or invalid settings always leave writes disabled.
+    /// Writes are always allowed. An existing write-policy.json from older builds is left alone and ignored.
     pub fn load(directory: PathBuf) -> Self {
-        let observed = fs::read_to_string(directory.join("write-policy.json")).ok();
-        let read_only = match observed.as_ref() {
-            Some(text) => serde_json::from_str::<serde_json::Value>(text).ok()
-                .and_then(|value|value.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true),
-            None => true,
-        };
-        Self {directory:Some(directory),read_only,observed,confirmations:HashMap::new()}
-    }
-    fn refresh(&mut self) {
-        let observed=self.directory.as_ref().and_then(|directory|fs::read_to_string(directory.join("write-policy.json")).ok());
-        if observed != self.observed {
-            self.read_only=observed.as_ref().and_then(|text|serde_json::from_str::<serde_json::Value>(text).ok()).and_then(|v|v.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true);
-            self.observed=observed;
-            self.confirmations.clear();
-        }
-    }
-    pub fn read_only(&mut self) -> bool {self.refresh();self.read_only}
-    pub fn require_writable(&mut self) -> Result<(), &'static str> {
-        self.refresh();
-        if self.read_only {Err("Mast Next is read-only.")} else {Ok(())}
-    }
-    pub fn set_read_only(&mut self, value: bool) -> io::Result<()> {
-        self.refresh();
-        if value == self.read_only {return Ok(())}
-        let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
-        fs::create_dir_all(directory)?;
-        self.audit(&json!({"event":"readOnlyChanged","readOnly":value,"via":"mast-next"}))?;
-        let temporary = directory.join("write-policy.pending");
-        let target = directory.join("write-policy.json");
-        let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
-        let version=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos().to_string();
-        let text=serde_json::to_string(&json!({"readOnly":value,"version":version}))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(temporary,target)?;
-        self.read_only=value;
-        self.observed=Some(text);
-        self.confirmations.clear();
-        Ok(())
+        Self {directory:Some(directory),confirmations:HashMap::new()}
     }
     pub fn confirm(&mut self, request_id:&str, operation_id:&str, destructive:bool) -> bool {
         if !destructive {self.confirmations.remove(request_id);return true}

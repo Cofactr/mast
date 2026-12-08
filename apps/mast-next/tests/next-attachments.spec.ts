@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, scenario, setReadOnly } from "./next-helpers";
+import { open, scenario } from "./next-helpers";
 
 async function requireAttachments(request: import("@playwright/test").APIRequestContext) {
   const bridge = process.env.VITE_MAST_NEXT_BRIDGE ?? "http://127.0.0.1:5185";
@@ -16,7 +16,6 @@ test("send images from the picker, paste and drop through the real fixture bridg
   const sc = await scenario(request);
   const chat = sc.chats.find((entry) => entry.role === "reviewer")!;
   const watch = await open(page);
-  await setReadOnly(page, false);
   await page.getByTestId("next-app").focus();
   await page.keyboard.press("Control+k");
   await page.getByTestId("palette-input").fill(chat.name);
@@ -43,7 +42,6 @@ test("send images from the picker, paste and drop through the real fixture bridg
   expect(new Set(command.input.attachments.map((file: { uploadId: string }) => file.uploadId)).size).toBe(3);
   await expect(files).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toHaveValue("");
-  await setReadOnly(page, true);
   watch.clean();
 });
 
@@ -51,7 +49,6 @@ test("an image above 24 MB is refused before sending", async ({ page, request })
   const sc = await scenario(request);
   const chat = sc.chats.find((entry) => entry.role === "reviewer")!;
   await open(page);
-  await setReadOnly(page, false);
   await page.getByTestId("next-app").focus();
   await page.keyboard.press("Control+k");
   await page.getByTestId("palette-input").fill(chat.name);
@@ -59,5 +56,4 @@ test("an image above 24 MB is refused before sending", async ({ page, request })
   await page.getByTestId("composer-file").setInputFiles({ name: "large.png", mimeType: "image/png", buffer: Buffer.alloc(24 * 1024 * 1024 + 1) });
   await expect(page.getByText("That image is over 24 MB.")).toBeVisible();
   await expect(page.getByTestId("composer-files")).toHaveCount(0);
-  await setReadOnly(page, true);
 });

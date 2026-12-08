@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDomain } from "../../../api/domain";
-import { FailLine, ReadOnlyNotice } from "../../../acting/act";
+import { FailLine } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
 import { wf, workflowRepository } from "../wf/store";
 import { tabs } from "../tabs";
@@ -52,7 +52,7 @@ export function StoreLibraryPage() {
           <td>{projects.filter((project) => project.project.workflowId === workflow.id).map((project) => <button key={project.project.id} onClick={() => tabs.open(`project:${project.project.id}`)}>{project.project.name}</button>)}</td>
         </tr>)}
       </tbody></table>}
-      <section className="mn-libs"><h4>Attach or upgrade a project</h4><ReadOnlyNotice doing="attach a workflow" />
+      <section className="mn-libs"><h4>Attach or upgrade a project</h4>
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
         <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{library.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId} · {version.id}</option>)}</select></label>{" "}
         <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>

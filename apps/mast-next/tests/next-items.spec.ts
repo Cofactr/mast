@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { busiest, open, openProject, writable } from "./next-helpers";
+import { busiest, open, openProject } from "./next-helpers";
 
 const origin = { Origin: "http://127.0.0.1:5180" };
 const fixtureBridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
@@ -14,7 +14,6 @@ test.describe.serial("item menu on the fixture store", () => {
     const title = `Item menu ${Date.now()}`;
     const renamed = `${title} renamed`;
     await open(page);
-    await writable(page);
     await openProject(page, busiest.id);
     await page.getByTestId(`actions-btn-${busiest.id}`).click();
     await page.getByTestId("act-child").click();
@@ -59,7 +58,6 @@ test.describe.serial("item menu on the fixture store", () => {
     const chat = (await readChats()).find((c) => c.role === "reviewer");
     expect(chat).toBeTruthy();
     await open(page);
-    await writable(page);
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill(chat!.name);

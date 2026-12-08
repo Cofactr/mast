@@ -93,8 +93,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap(); seed(directory.path());
         let bridge = NextBridge::open(directory.path(), Arc::new(UnavailableRuntime)).unwrap();
         let rename = || ItemCommand::RenameTicket { ticket_id:"t".into(), title:"Renamed".into(), operation_id:"rename".into() };
-        assert_eq!(execute(&bridge, rename()).await.unwrap_err().code, "readOnly");
-        bridge.set_read_only(false).await.unwrap();
         assert_eq!(execute(&bridge, rename()).await.unwrap()["status"], "done");
         assert_eq!(execute(&bridge, rename()).await.unwrap()["status"], "done");
         assert_eq!(bridge.project("p").unwrap().tickets[0].title, "Renamed");

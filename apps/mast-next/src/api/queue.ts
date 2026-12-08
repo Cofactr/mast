@@ -35,7 +35,7 @@ export interface QueueApi {
   canWrite?: boolean;
   /** False while the bridge has no edit lease: Edit says "Use Mast" and the rest works. */
   canEdit?: boolean;
-  /** Calls back with the whole queue now and whenever it changes; works with Read-only on. Returns a function that stops. */
+  /** Calls back with the whole queue now and whenever it changes. Returns a function that stops. */
   watch(chatId: string, callback: (state: QueueState) => void): () => void;
   /** Take the edit lease on a row. The row will not be sent while it is held. */
   beginEdit(chatId: string, id: string): Promise<{ leaseId: string; text: string }>;

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { open, setReadOnly } from "./next-helpers";
+import { open } from "./next-helpers";
 
 test("groups candidates by Space, sorts by open tickets and hides empty candidates", async ({ page }) => {
   const directory = process.env.MAST_NEXT_IMPORT_SOURCE;
@@ -51,7 +51,6 @@ test("previews a project before importing and can undo it", async ({ page }) => 
   writeFileSync(registry, JSON.stringify({ v: 1, rows }));
   execFileSync("sqlite3", [backup, `CREATE TABLE IF NOT EXISTS snapshots (doc_id TEXT, bytes BLOB); DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
   await open(page);
-  await setReadOnly(page, true);
   await page.keyboard.press("Meta+k");
   await page.getByPlaceholder("Type a command…").fill("Import a project");
   await page.getByText("Import a project", { exact: true }).first().click();
@@ -59,16 +58,8 @@ test("previews a project before importing and can undo it", async ({ page }) => 
   await dialog.getByRole("button", { name: "Read from Mast" }).click();
   await dialog.getByLabel("Project").selectOption(`space:${project.id}`);
   await dialog.getByRole("button", { name: "Preview" }).click();
-  await expect(dialog.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Import", exact: true })).toBeEnabled();
   await expect(dialog.getByText("Chat history remains in Mast.app.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Close" }).click();
-  await setReadOnly(page, false);
-  await page.keyboard.press("Meta+k");
-  await page.getByPlaceholder("Type a command…").fill("Import a project");
-  await page.getByText("Import a project", { exact: true }).first().click();
-  await dialog.getByRole("button", { name: "Read from Mast" }).click();
-  await dialog.getByLabel("Project").selectOption(`space:${project.id}`);
-  await dialog.getByRole("button", { name: "Preview" }).click();
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(dialog.getByText("Project imported.")).toBeVisible();
   await dialog.getByRole("button", { name: "Undo import" }).click();

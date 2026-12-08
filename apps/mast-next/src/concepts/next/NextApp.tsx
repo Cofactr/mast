@@ -1,5 +1,4 @@
 import { useEscapeLayer } from "../../escape";
-import { useTurnOffReadOnly } from "../../acting/act";
 import { transport, useBridge } from "../../api/bridge";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
@@ -54,72 +53,6 @@ function EventTail({ w }: { w: Domain }) {
   );
 }
 
-/** The top bar's state: while Read-only is on it is a button that turns it off in one click. */
-function ReadOnlyChip() {
-  const { snapshot } = useBridge();
-  const { off, pending, failed } = useTurnOffReadOnly();
-  if (!snapshot.readOnly || !transport.api?.setReadOnly)
-    return (
-      <span
-        className="mn-syn"
-        title={snapshot.readOnly ? "Decisions and edits are made in Mast. This window only shows them." : "Decisions can be made here."}
-      >
-        {snapshot.readOnly ? "Read-only" : "Can decide here"}
-      </span>
-    );
-  return (
-    <button
-      className="mn-syn mn-syn-btn"
-      data-testid="read-only-chip"
-      disabled={pending}
-      title={failed ? "Couldn’t change it. Try again." : "Mast Next can’t change anything while this is on. Press to turn it off."}
-      onClick={off}
-    >
-      {pending ? "Turning off…" : failed ? "Read-only · retry" : "Read-only · turn off"}
-    </button>
-  );
-}
-
-/** Read-only: Mast Next can't change anything. On by default; pending until Mast accepts the change. */
-function ReadOnlySwitch() {
-  const { snapshot } = useBridge();
-  const [pending, setPending] = useState<boolean | null>(null);
-  const [failed, setFailed] = useState(false);
-  const api = transport.api;
-  if (!api?.setReadOnly) return null;
-  const on = snapshot.readOnly;
-  const flip = () => {
-    const next = !on;
-    setPending(next);
-    setFailed(false);
-    api.setReadOnly!(next).then(
-      () => setPending(null),
-      () => {
-        setPending(null);
-        setFailed(true);
-      },
-    );
-  };
-  return (
-    <>
-      <button
-        role="menuitemcheckbox"
-        aria-checked={pending ?? on}
-        aria-busy={pending !== null}
-        disabled={pending !== null}
-        className={(pending ?? on) ? "on" : ""}
-        data-testid="read-only-switch"
-        onClick={flip}
-      >
-        <span className="box">{(pending ?? on) && <Icon n="check" />}</span>
-        <span className="tx">
-          <b>Read-only</b>
-          <small>{pending !== null ? "Waiting for Mast…" : failed ? "Couldn’t change it." : "Mast Next can’t change anything."}</small>
-        </span>
-      </button>
-    </>
-  );
-}
 function LayersMenu({ onClose }: { onClose: () => void }) {
   const L = layers.use();
   const S = settings.use();
@@ -143,7 +76,6 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
           </span>
         </button>
       ))}
-      <ReadOnlySwitch />
       <h5>Open decisions in</h5>
       <div className="seg" role="radiogroup" aria-label="Open decisions in">
         {(["panel", "tab"] as const).map((k) => (
@@ -460,7 +392,6 @@ export default function NextApp() {
           <span className="mn-name" data-testid="concept-name">
             Next
           </span>
-          <ReadOnlyChip />
           <ConnectionNote />
           <span className="mn-sr" data-testid="concept-pitch">
             {PITCH}
@@ -628,7 +559,7 @@ export default function NextApp() {
           }}
         />
       )}
-      {importOpen && <ImportProject api={importProjectApi} readOnly={snapshot.readOnly} onClose={() => setImportOpen(false)} />}
+      {importOpen && <ImportProject api={importProjectApi} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette
           key={pal}

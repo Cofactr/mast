@@ -66,7 +66,7 @@ pub(super) struct QueueEditLease { lease_id:String, base_text_hash:String, host:
 /// policy's cross-process lock throughout staging and dispatch.
 pub async fn upload_composer_attachment(client:&mast_rpc::RpcClient, policy:&mut WritePolicy, attachment:&ComposerAttachment, target:Option<&str>) -> Result<String,String> {
     use futures::{stream,TryStreamExt};
-    policy.require_writable().map_err(str::to_owned)?;
+    
     let (chunks,commit)=attachment_upload_payloads(&attachment.upload_id,&attachment.file_name,&attachment.data,target)?;
     policy.audit(&json!({"event":"attachmentUploadAttempt","uploadId":attachment.upload_id,"fileName":attachment.file_name})).map_err(|e|e.to_string())?;
     let deadline=Duration::from_secs((120+15*chunks.len() as u64).min(900));
@@ -240,7 +240,7 @@ pub fn composer_run_request(text:&str,chat:&mast_proto::Chat,models:Option<&[mas
 }
 
 pub async fn dispatch_composer_send(client:&mast_rpc::RpcClient,policy:&mut WritePolicy,send:ComposerSend) -> Result<&'static str,String> {
-    policy.require_writable().map_err(str::to_owned)?;
+    
     if send.chat_id.is_empty() || send.message_id.is_empty() {return Err("Invalid chat or message ID.".into())}
     let (method,params)=composer_payload(&send.chat_id,&send.message_id,&send.text,&send.attachments,send.request,send.transfers,send.busy,send.clean_queue_attachment_text).map_err(|e|e.to_string())?;
     policy.audit(&json!({"event":"messageSendAttempt","chatId":send.chat_id,"messageId":send.message_id,"queued":send.busy})).map_err(|e|e.to_string())?;
@@ -286,10 +286,10 @@ impl super::Bridge {
     /// `move_queued`, and `remove_queued` in crates/ui/src/queue.rs.
     pub async fn queue_action(&self,command:QueueCommand) -> Result<serde_json::Value,String> {
         if matches!(command,QueueCommand::BeginEdit {..}|QueueCommand::RenewEdit {..}|QueueCommand::FinishEdit {..}) {return self.queue_edit(command).await;}
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let (chat_id,id,operation,mut params,host_required,confirm,ack)=match command {
             QueueCommand::Move {chat_id,id,to_index}=>{let params=json!({"chatId":chat_id,"id":id,"toIndex":to_index});(chat_id,id,WriteOperation::MoveQueuedMessage,params,false,false,"changed")},
             QueueCommand::Remove {chat_id,id}=>{let params=json!({"chatId":chat_id,"id":id});(chat_id,id,WriteOperation::RemoveQueuedMessage,params,true,true,"removed")},
@@ -375,53 +375,15 @@ pub fn validate_resolve(mutation:&WorkOutlineMutation) -> Result<(),String> {
     Ok(())
 }
 
-pub struct WritePolicy { directory: Option<PathBuf>, read_only: bool, observed:Option<String>, confirmations:HashMap<String,(String,Instant)> }
+pub struct WritePolicy { directory: Option<PathBuf>, confirmations:HashMap<String,(String,Instant)> }
 
 impl WritePolicy {
-    /// Missing, unreadable, or invalid settings always leave writes disabled.
+    /// Writes are always allowed. An existing write-policy.json from older builds is left alone and ignored.
     pub fn load(directory: PathBuf) -> Self {
-        let observed = fs::read_to_string(directory.join("write-policy.json")).ok();
-        let read_only = match observed.as_ref() {
-            Some(text) => serde_json::from_str::<serde_json::Value>(text).ok()
-                .and_then(|value|value.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true),
-            None => true,
-        };
-        Self {directory:Some(directory),read_only,observed,confirmations:HashMap::new()}
+        Self {directory:Some(directory),confirmations:HashMap::new()}
     }
-    /// Tests and unconfigured hosts stay read-only and cannot enable writes.
-    pub fn disabled() -> Self { Self {directory:None,read_only:true,observed:None,confirmations:HashMap::new()} }
-    fn refresh(&mut self) {
-        let observed=self.directory.as_ref().and_then(|directory|fs::read_to_string(directory.join("write-policy.json")).ok());
-        if observed != self.observed {
-            self.read_only=observed.as_ref().and_then(|text|serde_json::from_str::<serde_json::Value>(text).ok()).and_then(|v|v.get("readOnly").and_then(|v|v.as_bool())).unwrap_or(true);
-            self.observed=observed;
-            self.confirmations.clear();
-        }
-    }
-    pub fn read_only(&mut self) -> bool {self.refresh();self.read_only}
-    pub fn require_writable(&mut self) -> Result<(), &'static str> {
-        self.refresh();
-        if self.read_only {Err("Mast Next is read-only.")} else {Ok(())}
-    }
-    pub fn set_read_only(&mut self, value: bool) -> io::Result<()> {
-        self.refresh();
-        if value == self.read_only {return Ok(())}
-        let directory = self.directory.as_ref().ok_or_else(||io::Error::other("Write policy storage is unavailable"))?;
-        fs::create_dir_all(directory)?;
-        self.audit(&json!({"event":"readOnlyChanged","readOnly":value,"via":"mast-next"}))?;
-        let temporary = directory.join("write-policy.pending");
-        let target = directory.join("write-policy.json");
-        let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
-        let version=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos().to_string();
-        let text=serde_json::to_string(&json!({"readOnly":value,"version":version}))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(temporary,target)?;
-        self.read_only=value;
-        self.observed=Some(text);
-        self.confirmations.clear();
-        Ok(())
-    }
+    /// Tests and unconfigured hosts have no storage, so nothing that needs the lock or the audit log can run.
+    pub fn disabled() -> Self { Self {directory:None,confirmations:HashMap::new()} }
     pub fn confirm(&mut self, request_id:&str, operation_id:&str, destructive:bool) -> bool {
         if !destructive {self.confirmations.remove(request_id);return true}
         let accepted=self.confirmations.get(request_id).is_some_and(|(id,at)|id==operation_id && at.elapsed()<=Duration::from_secs(60));
@@ -566,23 +528,6 @@ mod tests {
         let request=composer_run_request("Hello",&chat,None,None).unwrap();assert!(!request.model_options.contains_key("contextWindow"));
     }
     #[test]
-    fn defaults_to_read_only_and_persists_changes() {
-        let dir=tempfile::tempdir().unwrap();
-        let mut policy=WritePolicy::load(dir.path().to_owned());
-        assert!(policy.require_writable().is_err());
-        policy.set_read_only(false).unwrap();
-        assert!(WritePolicy::load(dir.path().to_owned()).require_writable().is_ok());
-        policy.set_read_only(true).unwrap();
-        assert!(WritePolicy::load(dir.path().to_owned()).read_only());
-        assert_eq!(fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().lines().count(),2);
-    }
-    #[test]
-    fn invalid_settings_fail_closed() {
-        let dir=tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("write-policy.json"),"invalid").unwrap();
-        assert!(WritePolicy::load(dir.path().to_owned()).read_only());
-    }
-    #[test]
     fn decision_payloads_and_messages_match_gpui() {
         for (kind,action,note,outcome,label,destructive) in [
             ("approve","approved","","approved","Approved",false),
@@ -624,15 +569,6 @@ mod tests {
         assert!(policy.confirm("r","second",true));
         assert!(!policy.confirm("r","second",true));
     }
-    #[test]
-    fn switch_changes_in_another_process_invalidate_confirmation() {
-        let dir=tempfile::tempdir().unwrap();let mut first=WritePolicy::load(dir.path().into());let mut second=WritePolicy::load(dir.path().into());
-        first.set_read_only(false).unwrap();assert!(second.require_writable().is_ok());
-        assert!(!second.confirm("r","op",true));
-        first.set_read_only(true).unwrap();assert!(second.require_writable().is_err());
-        first.set_read_only(false).unwrap();assert!(second.require_writable().is_ok());
-        assert!(!second.confirm("r","op",true));
-    }
 }
 
 impl super::Bridge {
@@ -640,10 +576,10 @@ impl super::Bridge {
     /// `begin_queue_edit`, `start_queue_edit_renewal`, and `finish_queue_edit`.
     pub async fn queue_edit(&self, command:QueueCommand) -> Result<serde_json::Value,String> {
         let mut policy=self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let (chat_id,id)=match &command {
             QueueCommand::BeginEdit{chat_id,id,..}|QueueCommand::RenewEdit{chat_id,id,..}|QueueCommand::FinishEdit{chat_id,id,..}=>(chat_id.clone(),id.clone()),
             _=>return Err("Invalid queue edit command.".into()),
@@ -733,5 +669,14 @@ impl super::Bridge {
         }
         if (operation==WriteOperation::FinishQueuedMessageEdit && ["committed","cancelled","discarded","released","lost","missing"].contains(&outcome)) || (operation==WriteOperation::RenewQueuedMessageEdit && ["lost","missing"].contains(&outcome)) {self.state.write().await.queue_edit_leases.remove(&key);}
         Ok(reply)
+    }
+    #[test]
+    fn an_old_write_policy_file_is_ignored_and_left_alone() {
+        let dir=tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("write-policy.json"),"{\"readOnly\":true}").unwrap();
+        let mut policy=WritePolicy::load(dir.path().to_owned());
+        assert!(!policy.confirm("r","op",true));
+        assert!(policy.confirm("r","op",true));
+        assert_eq!(fs::read_to_string(dir.path().join("write-policy.json")).unwrap(),"{\"readOnly\":true}");
     }
 }

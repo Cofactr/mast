@@ -81,7 +81,7 @@ impl Bridge {
 #[derive(Debug,Clone,Deserialize)]
 #[serde(rename_all="camelCase")]
 pub struct SelectCheckout {pub chat_id:String,pub action:mast_proto::SetChatDiffTargetAction,pub path:Option<String>,pub input:Option<String>,pub base_branch:Option<String>,pub repo_path:Option<String>,pub ref_id:Option<String>,pub operation_id:String}
-fn write_failure(message:impl ToString)->Value {let message=message.to_string();json!({"code":if message=="Mast Next is read-only." {"readOnly"} else {"failed"},"message":message})}
+fn write_failure(message:impl ToString)->Value {json!({"code":"failed","message":message.to_string()})}
 fn validate_closeout(plan:&Value,cwd:&str)->Result<(),String> {
     let flag=|key:&str|plan.get(key).and_then(Value::as_bool).ok_or_else(||format!("Closeout plan missing {key}"));
     if !flag("isWorktree")? {return Err("This checkout is not a removable worktree.".into())}
@@ -106,10 +106,10 @@ impl Bridge {
             Action::BindRef if input.input.as_deref().is_none_or(str::is_empty)=>return Err(write_failure("A branch or pull request is required.")),
             _=>{},
         }
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(write_failure)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or_else(||write_failure("Write policy storage is unavailable."))?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || super::actions::WritePolicy::lock_directory(&directory)).await.map_err(write_failure)?.map_err(write_failure)?;
-        policy.require_writable().map_err(write_failure)?;
+        
         let params=mast_proto::SetChatDiffTargetParams {chat_id:input.chat_id.clone(),action:input.action,path:input.path,input:input.input,base_branch:input.base_branch,repo_path:input.repo_path,ref_id:input.ref_id};
         let client=self.client.read().await.clone();
         policy.audit(&json!({"event":"checkoutSelectionAttempt","chatId":input.chat_id,"operationId":input.operation_id,"action":input.action})).map_err(write_failure)?;
@@ -122,10 +122,10 @@ impl Bridge {
         if operation_id.is_empty() || operation_id.len()>64 {return Err(write_failure("Invalid operation ID."))}
         let chat=self.checkout_chat(chat_id).await.map_err(write_failure)?;
         let cwd=chat.cwd.ok_or_else(||write_failure("No checkout available."))?;
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(write_failure)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or_else(||write_failure("Write policy storage is unavailable."))?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || super::actions::WritePolicy::lock_directory(&directory)).await.map_err(write_failure)?.map_err(write_failure)?;
-        policy.require_writable().map_err(write_failure)?;
+        
         let client=self.client.read().await.clone();
         let info:mast_proto::EngineInfo=serde_json::from_value(call(&client,methods::ENGINE_INFO,json!({})).await.map_err(write_failure)?).map_err(write_failure)?;
         if info.device_id!=chat.device_id {return Err(write_failure("Closeout is unavailable on a remote device."))}
@@ -134,7 +134,7 @@ impl Bridge {
         let key=mast_proto::derive_id(&format!("{}:{}:{}",chat_id,operation_id,plan),"checkout-close-confirm");
         policy.audit(&json!({"event":"closeCheckoutAttempt","chatId":chat_id,"operationId":operation_id})).map_err(write_failure)?;
         if !policy.confirm(&format!("close-checkout:{chat_id}"),&key,true) {return Ok(json!({"status":"confirmationRequired","plan":plan}))}
-        policy.require_writable().map_err(write_failure)?;
+        
         let reply=tokio::time::timeout(std::time::Duration::from_secs(60),client.call(methods::CLOSE_CHAT_WORKTREE,json!({"chatId":chat_id,"cwd":cwd,"force":false}))).await.map_err(|_|write_failure("Closeout timed out; check the worktree before trying again."))?.map_err(write_failure)?;
         let _=policy.audit(&json!({"event":"closeCheckoutSent","chatId":chat_id,"operationId":operation_id}));
         Ok(json!({"status":"done","result":reply}))
@@ -209,17 +209,16 @@ mod tests {
     }
     fn select()->SelectCheckout {SelectCheckout {chat_id:"chat".into(),action:mast_proto::SetChatDiffTargetAction::Select,path:Some("/example/selected".into()),input:None,base_branch:None,repo_path:None,ref_id:None,operation_id:"operation".into()}}
     #[tokio::test]
-    async fn selection_respects_read_only_and_audits_the_write() {
+    async fn selection_audits_the_write() {
         let (dir,engine,bridge)=setup().await;
-        assert_eq!(bridge.set_chat_checkout(select()).await.unwrap_err()["code"],"readOnly");
-        bridge.set_read_only(false).await.unwrap();bridge.set_chat_checkout(select()).await.unwrap();
+        bridge.set_chat_checkout(select()).await.unwrap();
         let calls=engine.calls.lock().unwrap();let params=&calls.iter().find(|(m,_)|m==methods::SET_CHAT_DIFF_TARGET).unwrap().1;
         assert_eq!(*params,json!({"chatId":"chat","action":"select","path":"/example/selected"}));
         assert!(std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap().contains("checkoutSelectionAttempt"));
     }
     #[tokio::test]
     async fn close_requires_a_fresh_matching_clean_plan_and_confirmation() {
-        let (_dir,engine,bridge)=setup().await;bridge.set_read_only(false).await.unwrap();
+        let (_dir,engine,bridge)=setup().await;
         assert_eq!(bridge.close_chat_checkout("chat","op").await.unwrap()["status"],"confirmationRequired");
         engine.plan.lock().unwrap()["branch"]=json!("other");
         assert_eq!(bridge.close_chat_checkout("chat","op").await.unwrap()["status"],"confirmationRequired");
@@ -230,7 +229,7 @@ mod tests {
     #[tokio::test]
     async fn unsafe_or_unverifiable_closeout_is_refused() {
         for (key,value) in [("dirty",json!(true)),("unmergedCommits",json!(1)),("chatLive",json!(true)),("isWorktree",json!(false)),("dirtyInspectionError",json!("unavailable")),("mergeInspectionError",json!("unavailable")),("sharedChats",json!([{"id":"other"}])),("defaultBranch",Value::Null)] {
-            let (_dir,engine,bridge)=setup().await;bridge.set_read_only(false).await.unwrap();engine.plan.lock().unwrap()[key]=value;
+            let (_dir,engine,bridge)=setup().await;engine.plan.lock().unwrap()[key]=value;
             assert!(bridge.close_chat_checkout("chat","op").await.is_err(),"{key}");
             assert!(!engine.calls.lock().unwrap().iter().any(|(m,_)|m==methods::CLOSE_CHAT_WORKTREE));
         }

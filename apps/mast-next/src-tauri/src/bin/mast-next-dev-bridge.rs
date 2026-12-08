@@ -21,11 +21,6 @@ async fn queue_events(State(bridge):State<Arc<NextBridge>>,Path(chat_id):Path<St
     let mut reply=Sse::new(values).keep_alive(KeepAlive::default()).into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply
 }
 async fn command(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap,Json(command):Json<Command>)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.execute(command).await{Ok(value)=>response(&headers,value),Err(error)=>{let mut reply=response(&headers,serde_json::json!(error));*reply.status_mut()=StatusCode::CONFLICT;reply}}}
-#[derive(serde::Deserialize)]
-#[serde(rename_all="camelCase",deny_unknown_fields)]
-struct ReadOnly {read_only:bool}
-async fn set_read_only(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap,Json(input):Json<ReadOnly>)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.set_read_only(input.read_only).await{Ok(())=>response(&headers,serde_json::json!({"readOnly":input.read_only})),Err(error)=>failure(&headers,error)}}
-async fn read_only(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response {response(&headers,serde_json::json!({"readOnly":bridge.read_only().await}))}
 async fn vitals(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}response(&headers,bridge.vitals().await)}
 fn events(headers:&HeaderMap,receiver:std::sync::mpsc::Receiver<Change>)->axum::response::Response {
     let Some(origin)=origin(headers) else{return StatusCode::FORBIDDEN.into_response()};
@@ -56,7 +51,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     let bridge=Arc::new(if matches!(scenario.as_deref(),Some("cofactr"|"workflow")) {NextBridge::start_embedded_fixture(directory).await?} else {NextBridge::start_embedded(directory).await?});
     if scenario.is_some() {eprintln!("fixture phase: runtime={}ms",runtime_started.elapsed().as_millis());}
     if run_scenario {let started=std::time::Instant::now();let summary=bridge.run_fixture_scenario().await?;eprintln!("fixture phase: scenario={}ms (includes mock transcript events)",started.elapsed().as_millis());eprintln!("fixture scenario: {}",serde_json::to_string(&summary)?);}
-    let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight).layer(mast_next_shell::extensions::attachment_body_limit())).route("/next/read-only",get(read_only).post(set_read_only).options(preflight)).route("/vitals",get(vitals)).merge(mast_next_shell::extensions::routes()).with_state(bridge);
+    let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight).layer(mast_next_shell::extensions::attachment_body_limit())).route("/vitals",get(vitals)).merge(mast_next_shell::extensions::routes()).with_state(bridge);
     let port=bridge_port(std::env::var("MAST_NEXT_BRIDGE_PORT").ok().as_deref())?;
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;if scenario.is_some() {eprintln!("fixture phase: ready={}ms",startup_started.elapsed().as_millis());}axum::serve(listener,app).await?;Ok(())
 }

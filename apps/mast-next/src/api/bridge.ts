@@ -15,7 +15,6 @@ const empty: Bridge = {
   snapshot: {
     connection: "reconnecting",
     ready: false,
-    readOnly: true,
     loading: [],
     recent: [],
     spaces: [],

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { busiest, fixture, open, scenario, setReadOnly } from "./next-helpers";
+import { busiest, fixture, open, scenario } from "./next-helpers";
 
 /**
  * Acting on the fixture bridge. The commands are real requests from the page; where a run, a restart or a queue would be needed to make
@@ -80,7 +80,6 @@ test.describe("start a chat", () => {
   test("the dialog lists the store's projects and only the installed agents; the model list follows the agent", async ({ page }) => {
     await catalogue(page);
     await open(page);
-    await setReadOnly(page, false);
     const dialog = await openStart(page);
     await expect(dialog.getByTestId("start-project").locator("option")).toHaveCount(fixture.projects.length);
     const harness = dialog.getByTestId("start-harness");
@@ -105,7 +104,6 @@ test.describe("start a chat", () => {
     });
     cmd.watch();
     await open(page);
-    await setReadOnly(page, false);
     const dialog = await openStart(page);
     if (await dialog.getByText("Set the project folder before starting a run.").isVisible()) {
       await dialog.getByLabel("Project folder").fill(process.cwd());
@@ -145,7 +143,6 @@ test.describe("interrupted runs", () => {
     });
     cmd.watch();
     await open(page);
-    await setReadOnly(page, false);
     await page.getByTestId("next-app").focus();
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill(chat.name);
@@ -192,7 +189,6 @@ test.describe("retry", () => {
     });
     cmd.watch();
     await open(page);
-    await setReadOnly(page, false);
     await openChat(page, chat);
     await expect(page.getByTestId("turn-error")).toContainText("rate limited");
     await page.getByTestId("retry-turn").click();
@@ -246,7 +242,6 @@ test.describe("queue", () => {
     });
     cmd.watch();
     await open(page);
-    await setReadOnly(page, false);
     await openChat(page, chat);
     await expect(page.getByTestId("queued-text-q1")).toHaveText("first queued");
     const remove = page.getByTestId("queue-remove-q1");

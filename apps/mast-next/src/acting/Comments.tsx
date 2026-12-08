@@ -3,7 +3,7 @@ import type { ArtifactComment, ArtifactsApi } from "../api/artifacts";
 import { RunLine, useRun } from "./act";
 import "./artifacts.css";
 
-/** The comments on one row, section or question, with Resolve and Reopen, and a box to add one. Writing needs Read-only off. */
+/** The comments on one row, section or question, with Resolve and Reopen, and a box to add one. */
 export function Comments({
   api,
   artifactId,

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { FolderInput, rememberFolder } from "./FolderInput";
 import { nextApi } from "../api/engine";
 import type { WorkflowLibrary } from "../api/generated/bridge/workflows";
-import { FailLine, ReadOnlyNotice } from "./act";
+import { FailLine } from "./act";
 
 export function CreateProject({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState("");
@@ -27,7 +27,6 @@ export function CreateProject({ onClose, onCreated }: { onClose: () => void; onC
   return <div className="nw-back" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="nw" role="dialog" aria-label="New project">
       <header><b>New project</b><span className="grow"/><button aria-label="Close" onClick={onClose}>×</button></header>
-      <ReadOnlyNotice doing="create a project" />
       <label>Name <input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
       <FolderInput value={folder} onChange={setFolder} />
       {native && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((path) => { if (path) setFolder(path); }, (reason: unknown) => setError(String(reason)))}>Choose folder</button>}

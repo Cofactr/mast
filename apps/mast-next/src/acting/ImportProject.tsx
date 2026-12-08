@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FailLine, ReadOnlyNotice } from "./act";
+import { FailLine } from "./act";
 import type { ImportPlan } from "../api/generated/ImportPlan";
 import { useEscapeLayer } from "../escape";
 import { nextApi } from "../api/engine";
@@ -30,7 +30,7 @@ export const importProjectApi: ImportProjectApi = {
   undo: nextApi.importUndo,
 };
 
-export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectApi; readOnly: boolean; onClose(): void }) {
+export function ImportProject({ api, onClose }: { api: ImportProjectApi; onClose(): void }) {
   const [backup, setBackup] = useState("");
   const [projects, setProjects] = useState<ImportCandidate[]>([]);
   const [selected, setSelected] = useState("");
@@ -60,7 +60,6 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
   return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Import a project" data-testid="import-project">
       <h3>Import a project</h3>
-      <ReadOnlyNotice doing="import a project" />
       <button disabled={busy} onClick={() => void run(async () => { setBackup(""); setProjects(await api.list("")); setSelected(""); setPreview(null); })}>Read from Mast</button>
       <details><summary>Use a backup</summary><label>Path to Mast backup<input disabled={busy} value={backup} onChange={(event) => { setBackup(event.target.value); setProjects([]); setPreview(null); }} /></label>
       <button disabled={busy || !backup.trim()} onClick={() => void run(async () => { setProjects(await api.list(backup)); setSelected(""); setPreview(null); })}>Find projects</button></details>
@@ -72,8 +71,8 @@ export function ImportProject({ api, readOnly, onClose }: { api: ImportProjectAp
       {preview && <><h4>Preview: {preview.plan.project.name}</h4><table><thead><tr><th>Work item → ticket</th><th>Status</th><th>Depends on</th><th>Links</th></tr></thead><tbody>
         {preview.plan.tickets.map((ticket) => <tr key={ticket.id}><td>{ticket.title}</td><td>{ticket.status}</td><td>{preview.plan.dependencies.filter((dependency) => dependency.ticketId === ticket.id).map((dependency) => preview.plan.tickets.find((candidate) => candidate.id === dependency.dependsOnTicketId)?.title ?? "Unavailable").join(", ") || "—"}</td><td>{[ticket.linear && "Linear", ticket.pullRequest && "Pull request"].filter(Boolean).join(", ") || "—"}</td></tr>)}
       </tbody></table><h4>Dropped or ambiguous</h4><ul>{preview.dropped.map((item, index) => <li key={index}>{item}</li>)}</ul>
-      {!result && <button disabled={busy || readOnly} onClick={() => void run(async () => { await api.apply(preview.plan, operationId); setResult("Project imported."); })}>Import</button>}
-      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy || readOnly} onClick={() => void run(async () => { const response = await api.undo(preview.plan.project.id, undoOperationId); if (response.status === "confirmationRequired") { setConfirmUndo(true); return; } setResult("Import undone."); })}>{confirmUndo ? "Confirm undo" : "Undo import"}</button>}</>}
+      {!result && <button disabled={busy} onClick={() => void run(async () => { await api.apply(preview.plan, operationId); setResult("Project imported."); })}>Import</button>}
+      {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy} onClick={() => void run(async () => { const response = await api.undo(preview.plan.project.id, undoOperationId); if (response.status === "confirmationRequired") { setConfirmUndo(true); return; } setResult("Import undone."); })}>{confirmUndo ? "Confirm undo" : "Undo import"}</button>}</>}
       </>}
       <FailLine error={error} />
       <button onClick={onClose}>Close</button>

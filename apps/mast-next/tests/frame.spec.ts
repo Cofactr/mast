@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 import { open, palette, watch } from "./helpers";
 
 test.describe("frame, tabs and vitals", () => {
-  test("opens on the map with the vitals line, a quiet Read-only note and no console errors", async ({ page }) => {
+  test("opens on the map with the vitals line and no console errors", async ({ page }) => {
     const w = watch(page);
     await open(page);
     await expect(page.getByTestId("v-disk")).toContainText("139 GB");
     await expect(page.getByTestId("vital-agents")).toContainText("working");
-    await expect(page.locator(".mn-syn")).toHaveText("Read-only");
+    await expect(page.locator(".mn-syn")).toHaveCount(0);
     await expect(page.getByText("Synthetic data")).toHaveCount(0);
     await expect(page.getByTestId("demo-toggle")).toHaveCount(0);
     w.clean();

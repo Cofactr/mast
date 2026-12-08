@@ -178,7 +178,6 @@ impl Bridge {
     }
 
     pub async fn snapshot(&self) -> Value {
-        let read_only = self.policy.lock().await.read_only();
         let state = self.state.read().await;
         let mut snapshot = mapping::map_snapshot(&state.spaces, &state.outlines.values().cloned().collect::<Vec<_>>(), &state.chats, &state.sessions, &state.accounts, &state.managed, state.locator.as_deref());
         workflow::apply_workflows(&mut snapshot, &state.workflow_frames);
@@ -198,7 +197,6 @@ impl Bridge {
         outlines.sort(); loading.extend(outlines);
         snapshot["ready"] = serde_json::json!(loading.is_empty());
         snapshot["loading"] = serde_json::json!(loading);
-        snapshot["readOnly"] = serde_json::json!(read_only);
         snapshot["recent"] = serde_json::json!(recent::snapshot(&state.outlines.values().cloned().collect::<Vec<_>>(),&state.recent,recent::now(),state.locator.as_deref()));
         // Validate the wire shape at the bridge boundary.
         let typed: contract::Snapshot = serde_json::from_value(snapshot).expect("mapped snapshot matches bridge contract");
@@ -207,25 +205,14 @@ impl Bridge {
 
     pub fn updates(&self) -> broadcast::Receiver<Value> { self.updates.subscribe() }
 
-    pub async fn set_read_only(&self, value:bool) -> Result<(),String> {
-        let mut policy=self.policy.lock().await;
-        let directory=policy.directory().map(std::path::Path::to_owned);
-        let _lock=match directory {Some(directory)=>Some(tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?),None=>None};
-        policy.set_read_only(value).map_err(|e|e.to_string())?;
-        drop(policy);
-        drop(_lock);
-        self.publish().await;
-        Ok(())
-    }
-
     /// Attachment staging and dispatch mirror `stage_send_attachments` and
     /// `queue_send` in crates/ui/src/composer/send.rs.
     pub async fn send_message(&self,chat_id:&str,text:&str,message_id:&str,attachments:Vec<actions::ComposerAttachment>) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let text=text.trim();
         if chat_id.is_empty() || message_id.is_empty() {return Err("Invalid chat or message ID.".into())}
         if text.is_empty() && attachments.is_empty() {return Err("Enter a message.".into())}
@@ -286,10 +273,10 @@ impl Bridge {
     /// crates/ui/src/composer.rs send a QueueCommand without a command ID.
     pub async fn interrupt_chat(&self,chat_id:&str) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let intent={let state=self.state.read().await;
             if state.interrupting.contains(chat_id) {return Ok(serde_json::json!({"status":"stopped"}))}
             let session=state.sessions.iter().find(|s|s.chat_id==chat_id && matches!(s.status,mast_proto::SessionStatus::Working|mast_proto::SessionStatus::AwaitingInput)).ok_or("The chat is not running.")?;
@@ -307,10 +294,10 @@ impl Bridge {
     /// GPUI exposes retry for the latest eligible error and dispatches this
     /// payload in crates/ui/src/shell/right_surfaces.rs `on_transcript_event`.
     pub async fn retry_errored_turn(&self,chat_id:&str,error_entry_id:&str) -> Result<Value,String> {
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let device={let state=self.state.read().await;
             if !state.sessions.iter().any(|session|session.chat_id==chat_id && session.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
             state.chats.iter().find(|chat|chat.id==chat_id && !chat.archived).map(|chat|chat.device_id.clone()).ok_or("Chat is unavailable.")?
@@ -338,10 +325,10 @@ impl Bridge {
     /// The running-chats controls call these one chat at a time, as in
     /// crates/ui/src/shell/running_ui.rs `handle_interrupted`.
     pub async fn interrupted_run_action(&self,chat_id:&str,resume:bool) -> Result<Value,String> {
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let runs=self.interrupted_runs().await?;
         let run=runs.iter().find(|run|run.chat_id==chat_id).ok_or("The interrupted run is unavailable.")?;
         if resume && run.outcome==mast_proto::InterruptedOutcome::Resumed {return Err("This run has already resumed.".into())}
@@ -358,10 +345,10 @@ impl Bridge {
     /// crates/ui/src/composer/question_wizard.rs `wizard_finish`.
     pub async fn respond_to_input(&self,chat_id:&str,request_id:&str,answers:Vec<mast_proto::UserInputAnswer>) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let key=format!("{chat_id}\0{request_id}");
         {let state=self.state.read().await;
             if !state.chats.iter().any(|c|c.id==chat_id && !c.archived) {return Err("Chat is unavailable.".into())}
@@ -394,10 +381,10 @@ impl Bridge {
     /// GPUI validates, then constructs this exact launch in
     /// crates/ui/src/shell/start_chat_ui.rs `submit_start_chat`.
     pub async fn start_chat(&self,item_id:&str,prompt:&str,config:mast_proto::ChatConfig,worktree:Option<mast_proto::WorktreeChoice>,operation_id:&str,account_id:Option<String>) -> Result<Value,String> {
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let prompt=prompt.trim();if prompt.is_empty() {return Err("Write what the agent should do".into())}
         if config.sandbox!=mast_proto::SandboxLevel::WorkspaceWrite {return Err("Invalid chat sandbox.".into())}
         if operation_id.is_empty() || operation_id.len()>64 {return Err("Invalid operation ID.".into())}
@@ -420,10 +407,10 @@ impl Bridge {
     /// crates/ui/src/shell.rs `set_chat_archived`.
     pub async fn item_action(&self,command:actions::ItemCommand) -> Result<Value,String> {
         use actions::ItemCommand;
-        let mut policy=self.policy.lock().await;policy.require_writable().map_err(str::to_owned)?;
+        let mut policy=self.policy.lock().await;
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let client=self.client.read().await.clone();
         if let ItemCommand::ArchiveChat {chat_id}=&command {
             if !self.state.read().await.chats.iter().any(|c|c.id==*chat_id && !c.archived) {return Err("Chat is unavailable.".into())}
@@ -473,10 +460,10 @@ impl Bridge {
     /// Two narrowly typed writes: deliver the user's decision, then resolve its request.
     pub async fn resolve_decision(&self, decision_id:&str, option_id:&str, note:Option<&str>, revision:&str) -> Result<Value,String> {
         let mut policy=self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory=policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock=tokio::task::spawn_blocking(move || actions::WritePolicy::lock_directory(&directory)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let operation=actions::decision_operation_id(decision_id,revision,option_id,note).map_err(|e|e.to_string())?;
         if policy.has_event("decisionResolved",&operation).map_err(|e|e.to_string())? {return Ok(serde_json::json!({"status":"resolved"}))}
         if policy.pending_reply(decision_id).map_err(|e|e.to_string())?.is_some_and(|pending|pending!=operation) {return Err("A previous decision reply was sent or may have been sent. Retry that decision or check the chat in Mast.".into())}
@@ -511,13 +498,13 @@ impl Bridge {
             // An older engine may ignore messageId. Persist the uncertain state before
             // sending so a lost acknowledgement cannot cause a duplicate reply.
             if busy {policy.audit(&serde_json::json!({"event":"queueSending","operationId":operation,"requestId":decision_id})).map_err(|e|e.to_string())?;}
-            policy.require_writable().map_err(str::to_owned)?;
+            
             let mut result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;
             if busy {
                 let expected=mast_proto::derive_id(&operation,"message");
                 if result.get("id").and_then(Value::as_str)!=Some(expected.as_str()) {return Err("Reply queue did not confirm the message ID.".into())}
             } else {
-                for _ in 0..6 {if result["state"]!="queued" {break} tokio::time::sleep(std::time::Duration::from_millis(500)).await;policy.require_writable().map_err(str::to_owned)?;result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;}
+                for _ in 0..6 {if result["state"]!="queued" {break} tokio::time::sleep(std::time::Duration::from_millis(500)).await;result=client.call(method,params.clone()).await.map_err(|e|format!("Reply not confirmed: {e}"))?;}
                 if result["state"]=="rejected" {return Err("The chat rejected the reply.".into())}
                 if !matches!(result["state"].as_str(),Some("queued"|"started")) {return Err("The chat did not confirm the reply.".into())}
             }
@@ -528,7 +515,7 @@ impl Bridge {
         let mut params=serde_json::to_value(&intent.mutation).map_err(|e|e.to_string())?;
         if supports_via {params["via"]=serde_json::json!("mast-next");}
         if supports_revision {params["expectedRevision"]=serde_json::json!(engine_revision.expect("revision checked before reply"));}
-        policy.require_writable().map_err(str::to_owned)?;
+        
         client.call(actions::write_method(actions::WriteOperation::ResolveRequest,false),params).await.map_err(|e|match &e {
             RpcError::Failed(message) if message.starts_with("work-outline/revisionConflict:")=>STALE_REQUEST.to_owned(),
             _=>format!("Reply may have been sent, but the request could not be resolved: {e}"),

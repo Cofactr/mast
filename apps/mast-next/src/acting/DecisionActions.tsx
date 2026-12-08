@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useBridge } from "../api/bridge";
 import { domainActions, useDomain } from "../api/domain";
 import { DecideLink, mastLink, verbFor } from "../decide";
 import "./live.css";
@@ -8,7 +7,7 @@ type Phase = { t: "idle" } | { t: "sending" } | { t: "confirm"; option: string }
 const CONFIRM_MS = 5000;
 
 /**
- * With read-only on: "Decide in Mast". With it off: the ask's options as buttons, the first solid, with Decide in Mast as a secondary
+ * On the store: the ask's options as buttons, the first solid, with Decide in Mast as a secondary
  * link. The first press of a destructive ask asks for the same press again; failures show inline. The ask is the domain's.
  */
 export function DecisionActions({
@@ -23,7 +22,6 @@ export function DecisionActions({
   /** Only the focused card shows its primary action in black. */
   focused?: boolean;
 }) {
-  const { snapshot } = useBridge();
   const dom = useDomain();
   const own = dom.standIn.decisions.find((x) => x.id === askId);
   const d = own && { id: own.id, options: own.options.map((o) => ({ id: o.key, label: o.label, detail: null as string | null })) };
@@ -31,7 +29,7 @@ export function DecisionActions({
   const [note, setNote] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-  if (snapshot.readOnly || !d || d.options.length === 0)
+  if (dom.source !== "next" || !d || d.options.length === 0)
     return <DecideLink askId={askId} className={linkClass} testid={linkTestId} full={linkClass.includes("primary")} />;
   const withNote = d.options.some((o) => o.id === "answered");
   const press = async (optionId: string) => {

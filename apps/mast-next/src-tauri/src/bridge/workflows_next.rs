@@ -139,38 +139,6 @@ mod tests {
             Ok(())
         }
     }
-    #[tokio::test]
-    async fn workflow_writes_obey_read_only_policy() {
-        let directory = tempfile::tempdir().unwrap();
-        let bridge = crate::next_bridge::NextBridge::open(
-            directory.path(),
-            std::sync::Arc::new(crate::next_bridge::UnavailableRuntime),
-        )
-        .unwrap();
-        let command: WorkflowCommand = serde_json::from_value(serde_json::json!({"type":"saveVersion","operationId":"op","version":{"id":"v","workflowId":"w","definition":{"version":1,"name":"example","title":"Example","trigger":{"kind":"manual"},"start":"end","nodes":{"end":{"kind":"end","title":"Done"}},"edges":[]},"layout":null}})).unwrap();
-        assert_eq!(
-            execute(&bridge, command).await.unwrap_err().code,
-            "readOnly"
-        );
-    }
-    #[tokio::test]
-    async fn project_folder_write_is_refused_in_read_only_mode() {
-        let directory = tempfile::tempdir().unwrap();
-        let bridge = crate::next_bridge::NextBridge::open(
-            directory.path(),
-            std::sync::Arc::new(crate::next_bridge::UnavailableRuntime),
-        )
-        .unwrap();
-        let input = ProjectFolderRequest {
-            project_id: "project".into(),
-            path: directory.path().to_string_lossy().into_owned(),
-            operation_id: "folder-op".into(),
-        };
-        assert_eq!(
-            set_project_folder(&bridge, input).await.unwrap_err().code,
-            "readOnly"
-        );
-    }
     #[test]
     fn preset_is_valid_and_is_given_to_store() {
         let mut store = RecordingStore::default();

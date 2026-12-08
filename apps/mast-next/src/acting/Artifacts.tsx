@@ -9,20 +9,19 @@ import {
   type SheetDraft,
   type SheetRow,
 } from "../api/artifacts";
-import { READ_ONLY_HINT } from "../api/actions";
 import { Markdown } from "./Markdown";
 import { Comments } from "./Comments";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import "./artifacts.css";
 
-/** Why nothing can be changed: Read-only is on, or the bridge has no write function for it yet. */
+/** Why nothing can be changed: the bridge has no write function for it yet, or this view has no actions. */
 const WriteHint = ({ verb, blocked }: { verb: string; blocked: boolean }) =>
   blocked ? (
     <span className="mut mn-hint" data-testid="use-mast-hint">
       Use Mast to {verb} this.
     </span>
   ) : (
-    <ReadOnlyHint verb={verb} />
+    <ActionUnavailable verb={verb} />
   );
 /** What a row can be set to: the recommendation, one of its options, or reject. */
 type Choice = { outcome: SheetDraft["outcome"]; optionId?: string; label: string; override: boolean };
@@ -426,8 +425,8 @@ export function ArtifactView({ id, label, api, spaceId }: { id: string; label: s
   const { snapshot } = useBridge();
   const { art, error, reload } = useArtifact(id, api, spaceId);
   // a bridge without write functions shows content and comments, and says Use Mast for the rest
-  const writable = !snapshot.readOnly && api.canWrite !== false;
-  const blocked = !snapshot.readOnly && api.canWrite === false;
+  const writable = api.canWrite !== false;
+  const blocked = api.canWrite === false;
   return (
     <section className="mn-evs mn-artifact" data-testid="linked-artifact" data-kind={art?.kind}>
       <h3>{art?.title ?? label}</h3>
@@ -451,4 +450,3 @@ export function ArtifactView({ id, label, api, spaceId }: { id: string; label: s
     </section>
   );
 }
-export { READ_ONLY_HINT };

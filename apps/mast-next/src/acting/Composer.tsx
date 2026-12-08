@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Chat } from "../api/contract";
 import { useActions, type Attachment } from "../api/actions";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import "./act.css";
 
 /** `/` asks the agent for one of its cards. Picking one fills the message; sending it asks. */
@@ -25,9 +25,9 @@ const toBase64 = (f: File) =>
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `u-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const busy = (c: Chat) => /work|run/i.test(c.status);
 
-/** The message box at the foot of a chat. Read-only shows why it can't send; otherwise Enter sends, and the agent queues it when busy. */
+/** The message box at the foot of a chat. Enter sends, and the agent queues it when busy. */
 export function Composer({ chat }: { chat: Chat }) {
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const [text, setText] = useState(() => drafts.get(chat.id) ?? "");
   const [pick, setPick] = useState(0);
   const [menuOff, setMenuOff] = useState(false);
@@ -82,11 +82,11 @@ export function Composer({ chat }: { chat: Chat }) {
       if (activeChat.current === targetChat) setFileError("The image could not be read.");
     }
   };
-  if (readOnly || !api)
+  if (!api)
     return (
       <div className="mn-composer ro" data-testid="composer">
         <textarea disabled rows={1} aria-label="Message" placeholder="Message this chat" data-testid="composer-input" />
-        <ReadOnlyHint />
+        <ActionUnavailable />
       </div>
     );
   return (

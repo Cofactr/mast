@@ -148,11 +148,6 @@ mod tests {
             operation_id: "operation".into(),
         };
         assert_eq!(
-            execute(&bridge, request.clone()).await.unwrap_err().code,
-            "readOnly"
-        );
-        bridge.set_read_only(false).await.unwrap();
-        assert_eq!(
             execute(&bridge, request.clone()).await.unwrap()["status"],
             "done"
         );

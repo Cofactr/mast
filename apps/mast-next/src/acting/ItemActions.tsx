@@ -5,7 +5,7 @@ import { useDomain } from "../api/domain";
 import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
 import type { ActionResult } from "../api/actions";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import { startChat } from "./StartChat";
 import "./act.css";
 
@@ -45,7 +45,7 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Mat
 
 /**
  * The actions menu of an item, a project or a chat: start a chat, mark done or active, add a child, rename, archive the chat. It opens
- * in read-only too, with one line saying why nothing can be changed. Destructive actions take two presses.
+ * with one line saying why nothing can be changed when the view has no actions. Destructive actions take two presses.
  */
 export function ItemActions({
   itemId,
@@ -62,7 +62,7 @@ export function ItemActions({
 }) {
   const { snapshot } = useBridge();
   const domain = useDomain();
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const walkthrough = import.meta.env.VITE_MAST_API === "mock";
   const storedChat = chatId ? domain.core.global.chats.find((c) => c.id === chatId) : undefined;
   const chat = storedChat
@@ -138,8 +138,8 @@ export function ItemActions({
       </button>
       {shown && (
         <div className="mn-imenu" role="menu" data-testid="item-menu" aria-label="Actions">
-          {readOnly || !api ? (
-            <ReadOnlyHint />
+          {!api ? (
+            <ActionUnavailable />
           ) : mode === "menu" ? (
             <>
               {target && (

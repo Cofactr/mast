@@ -78,10 +78,10 @@ impl Bridge {
             return Err("A line, side and comment of at most 10000 characters are required.".into());
         }
         let mut policy = self.policy.lock().await;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let directory = policy.directory().ok_or("Write policy storage is unavailable.")?.to_owned();
         let _lock = tokio::task::spawn_blocking(move || super::actions::WritePolicy::lock_directory(&directory)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         let client = self.client.read().await.clone();
         let target = target(&client, chat_id, reference).await.map_err(|e| e.to_string())?;
         let pr = target.pr_url.as_deref().and_then(pr_reference).ok_or("Draft comments require a bound pull request.")?;
@@ -96,7 +96,7 @@ impl Bridge {
         if drafts.iter().any(|draft| draft["id"] == operation) { return Ok(json!({"status":"saved"})); }
         drafts.push(json!({"id":operation,"target":key,"anchor":{"file":path,"side":side,"startLine":line,"endLine":line},"body":body.trim(),"source":"user","createdAt":super::recent::now()}));
         policy.audit(&json!({"event":"reviewDraftAttempt","operationId":operation,"target":key})).map_err(|e|e.to_string())?;
-        policy.require_writable().map_err(str::to_owned)?;
+        
         client.call(methods::SET_REVIEW_DRAFTS, json!({"target":key,"before":before,"drafts":drafts})).await.map_err(|e|e.to_string())?;
         let saved = call(&client, methods::GET_REVIEW_DRAFTS, json!({"target":key})).await.map_err(|e|format!("Draft may have been saved, but could not be verified: {e}"))?;
         if !saved.as_array().is_some_and(|drafts| drafts.iter().any(|draft| draft["id"] == operation)) { return Err("The engine did not confirm the draft. Refresh and try again.".into()); }
@@ -178,14 +178,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn draft_write_obeys_read_only_policy() {
+    async fn draft_write_is_idempotent() {
         let fake = Arc::new(DraftEngine { writes: std::sync::atomic::AtomicUsize::new(0), drafts: std::sync::Mutex::new(json!([])) });
         let directory = tempfile::tempdir().unwrap();
         let bridge = Bridge::start_with_directory(Arc::new(mast_rpc::memory_client(fake.clone())), "ws://127.0.0.1:1".into(), directory.path().to_owned()).await.unwrap();
         let reference = "https://github.com/example/repo/pull/1";
-        assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_err());
-        assert_eq!(fake.writes.load(std::sync::atomic::Ordering::SeqCst), 0);
-        bridge.set_read_only(false).await.unwrap();
         assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_ok());
         assert_eq!(fake.writes.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert!(bridge.add_review_draft("chat-example",reference,"file.rs","checksum",1,"right","Comment").await.is_ok());

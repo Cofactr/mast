@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { transport, useBridge } from "../api/bridge";
 import type { QueuedMessage, QueueState } from "../api/queue";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import { ago } from "./time";
 import "./act.css";
 
@@ -186,14 +186,14 @@ function Row({
   );
 }
 
-/** The messages waiting behind a busy agent: edit under a lease, reorder, remove, send now, steer. Read-only lists them with the reason. */
+/** The messages waiting behind a busy agent: edit under a lease, reorder, remove, send now, steer. */
 export function QueuePanel({ chatId }: { chatId: string }) {
   const { snapshot } = useBridge();
   const { rows, rejected } = useQueue(chatId);
   const q = transport.api?.queue;
   if (!q || (rows.length === 0 && rejected.length === 0)) return null;
-  const writable = !snapshot.readOnly && q.canWrite !== false;
-  const blocked = !snapshot.readOnly && q.canWrite === false;
+  const writable = q.canWrite !== false;
+  const blocked = q.canWrite === false;
   return (
     <section className="mn-queue" data-testid="queue-panel" aria-label="Queued messages">
       {rows.length > 0 && (
@@ -201,7 +201,6 @@ export function QueuePanel({ chatId }: { chatId: string }) {
           <h4>
             Queued <small>{rows.length}</small>
           </h4>
-          {snapshot.readOnly && <ReadOnlyHint verb="change the queue" />}
           {blocked && (
             <span className="mut mn-hint" data-testid="use-mast-hint">
               Changing the queue is not available in Mast Next yet.

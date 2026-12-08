@@ -9,7 +9,6 @@ async fn run(bridge:&NextBridge,calls:&AtomicUsize)->Result<serde_json::Value,cr
 async fn extension_commands_are_guarded_and_deduplicated_across_restarts() {
     let directory=tempfile::tempdir().unwrap();let calls=Arc::new(AtomicUsize::new(0));
     let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
-    assert_eq!(run(&bridge,&calls).await.unwrap_err().code,"readOnly");bridge.set_read_only(false).await.unwrap();
     assert_eq!(run(&bridge,&calls).await.unwrap()["status"],"confirmationRequired");assert_eq!(calls.load(Ordering::SeqCst),0);
     assert_eq!(run(&bridge,&calls).await.unwrap()["value"],1);assert_eq!(run(&bridge,&calls).await.unwrap()["value"],1);
     drop(bridge);let reopened=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
@@ -28,7 +27,7 @@ async fn extension_commands_are_guarded_and_deduplicated_across_restarts() {
 
 #[tokio::test]
 async fn store_commands_delegate_replay_to_store() {
-    let directory=tempfile::tempdir().unwrap();let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();bridge.set_read_only(false).await.unwrap();
+    let directory=tempfile::tempdir().unwrap();let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
     let calls=AtomicUsize::new(0);
     for _ in 0..2 {
         bridge.guarded_store("space:create","space-op",false,|context|Box::pin(async {
@@ -43,7 +42,7 @@ async fn store_commands_delegate_replay_to_store() {
 
 #[tokio::test]
 async fn concurrent_store_confirmations_do_not_replace_each_other() {
-    let directory=tempfile::tempdir().unwrap();let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();bridge.set_read_only(false).await.unwrap();
+    let directory=tempfile::tempdir().unwrap();let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
     for (operation,expected) in [("undo-a","confirmationRequired"),("undo-b","confirmationRequired"),("undo-a","done"),("undo-b","done")] {
         let reply=bridge.guarded_store("undoProjectImport",operation,true,|_|Box::pin(async {Ok(json!({"status":"done"}))})).await.unwrap();
         assert_eq!(reply["status"],expected);

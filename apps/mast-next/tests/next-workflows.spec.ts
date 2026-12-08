@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, setReadOnly } from "./next-helpers";
+import { open } from "./next-helpers";
 import { prepareImportFixture } from "./import-fixture";
 
 const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
@@ -13,7 +13,6 @@ test("imported project can attach the preset and start a run", async ({ page, re
   const library = await (await request.get(`${bridge}/next/workflows`, { headers })).json();
   expect(library.workflows.some((workflow: { name: string }) => workflow.name === "Cofactr project")).toBeTruthy();
   await open(page);
-  await setReadOnly(page, false);
   await page.keyboard.press("Meta+k");
   await page.getByPlaceholder("Type a command…").fill("Import a project");
   await page.getByText("Import a project", { exact: true }).first().click();

@@ -44,19 +44,6 @@ export async function open(page: Page, path = "/") {
   await expect(page.getByTestId("next-app"), errors.join("\n")).toBeVisible();
   return { clean: () => expect(errors, errors.join("\n")).toEqual([]) };
 }
-/** Turn Read-only off through the Layers menu. The bridge store is a temp directory, so writes are safe. */
-export async function writable(page: Page) {
-  await setReadOnly(page, false);
-}
-/** Put Read-only on or off through the Layers menu, from whichever state the bridge is in. */
-export async function setReadOnly(page: Page, on: boolean) {
-  await page.getByRole("button", { name: "Layers" }).click();
-  const sw = page.getByTestId("read-only-switch");
-  if ((await sw.getAttribute("aria-checked")) !== String(on)) await sw.click();
-  await expect(sw).toHaveAttribute("aria-checked", String(on));
-  await expect(sw).toHaveAttribute("aria-busy", "false");
-  await page.keyboard.press("Escape");
-}
 /** Open a project from the Map. With eight projects the whole map is small, so the title is pressed in place rather than scrolled to. */
 export async function openProject(page: Page, id: string) {
   await page.getByTestId(`region-title-${id}`).dispatchEvent("click");

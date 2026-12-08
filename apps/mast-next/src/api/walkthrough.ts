@@ -28,7 +28,7 @@ export function startWalkthrough(): void {
   const b = bridge.get();
   bridge.set({
     ...b,
-    snapshot: { ...b.snapshot, connection: "connected", ready: true, readOnly: true },
+    snapshot: { ...b.snapshot, connection: "connected", ready: true },
     vitals: { ...b.vitals, cpuPercent: 60, memoryUsedBytes: 13e9, memoryTotalBytes: 32e9, diskFreeBytes: 139e9 },
     hasWorkflows: true,
   });

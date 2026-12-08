@@ -9,7 +9,7 @@ import { ToolLog } from "../../acting/ToolLog";
 import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
 
-/** Chats in Mast Next are read-only transcripts: cards first, one line of prose at most. Continuing a chat happens in Mast. */
+/** A chat transcript: cards first, one line of prose at most. */
 export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; empty: string; tail?: React.ReactNode; chatId?: string }) {
   const w = useDomain();
   // a long conversation shows its latest messages; earlier ones are one click away
@@ -63,7 +63,7 @@ export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; em
   );
 }
 
-/** The footer of a read-only chat: a link into the same chat in Mast. */
+/** The footer of a walkthrough chat: a link into the same chat in Mast. */
 function ContinueInMast({ chatId }: { chatId: string }) {
   const chat = bridge.get().snapshot.chats.find((c) => c.id === chatId);
   const href = chat ? chat.deepLink : mastChatLink(chatId);

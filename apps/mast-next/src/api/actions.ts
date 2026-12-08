@@ -61,7 +61,7 @@ export interface ActionResult {
 }
 /**
  * What Mast Next can ask Mast to do. Defined here, not in the contract: the bridge's write functions are adapted to this interface in one
- * place, so the views do not change when they land. Every call happens only with Read-only off. A rejected promise carries a message in
+ * place, so the views do not change when they land. A rejected promise carries a message in
  * plain words that the views show as is.
  */
 export interface ActionsApi {
@@ -70,7 +70,7 @@ export interface ActionsApi {
   /** The first call answers confirmationRequired; the same call again within a few seconds stops the chat. */
   /** Answer the agent's open prompt. A prompt that changed since it was shown is refused. */
   answerInput(chatId: string, requestId: string, answers: InputAnswer[]): Promise<{ status: "sent" }>;
-  /** Listing is a read and works with Read-only on; resuming and dismissing are writes. */
+  /** Listing is a read; resuming and dismissing are writes. */
   interruptedRuns(): Promise<InterruptedRun[]>;
   resumeRun(chatId: string): Promise<{ resumed: boolean }>;
   dismissRun(chatId: string): Promise<void>;
@@ -88,14 +88,10 @@ export interface ActionsApi {
   archiveChat(chatId: string): Promise<ActionResult>;
 }
 
-/** The text shown wherever an action waits for Read-only to go off. */
-export const READ_ONLY_HINT = "Read-only: turn off in Layers to act here";
-
-/** Whether this window can act now, and the actions to do it with. `api` is null in read-only mode or when the bridge has none. */
-/** The actions even with Read-only on, for reads that are not writes. */
+/** The actions, for reads and writes alike. Null when the bridge has none. */
 export const readActions = () => transport.api?.actions ?? null;
-export function useActions(): { api: ActionsApi | null; readOnly: boolean; available: boolean } {
-  const { snapshot } = useBridge();
+export function useActions(): { api: ActionsApi | null; available: boolean } {
+  useBridge();
   const api = transport.api?.actions ?? null;
-  return { api: snapshot.readOnly ? null : api, readOnly: snapshot.readOnly, available: !!api };
+  return { api, available: !!api };
 }

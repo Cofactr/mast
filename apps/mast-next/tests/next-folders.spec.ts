@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, writable } from "./next-helpers";
+import { open } from "./next-helpers";
 
 const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
 const origin = { Origin: "http://127.0.0.1:5180" };
@@ -29,7 +29,6 @@ test("folder search handles paths, fuzzy names, hidden entries and loops", async
 
 test("folder field completes with keyboard and allows a custom path", async ({ page }) => {
   await open(page);
-  await writable(page);
   await page.getByRole("button", { name: "New project", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   const input = dialog.getByRole("combobox", { name: "Project folder" });

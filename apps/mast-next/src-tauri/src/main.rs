@@ -60,10 +60,6 @@ async fn next_watch_queue<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state
 #[tauri::command]
 async fn next_command(state:State<'_,BridgeState>,command:Command)->Result<Value,CommandError>{state.bridge.execute(command).await}
 #[tauri::command]
-async fn next_set_read_only(state:State<'_,BridgeState>,read_only:bool)->Result<(),String>{state.bridge.set_read_only(read_only).await}
-#[tauri::command]
-async fn next_read_only(state:State<'_,BridgeState>)->Result<bool,String> {Ok(state.bridge.read_only().await)}
-#[tauri::command]
 async fn next_watch<R:tauri::Runtime>(window:tauri::WebviewWindow<R>,state:State<'_,BridgeState>,project_id:Option<String>)->Result<u64,String>{
     let receiver=match project_id {Some(id)=>state.bridge.watch_project(&id)?,None=>state.bridge.watch_global()?};
     let id=state.next_watch.fetch_add(1,Ordering::Relaxed);
@@ -79,7 +75,7 @@ async fn next_stop_watch(state:State<'_,BridgeState>,watch_id:u64)->Result<(),St
 #[tauri::command]
 async fn next_vitals(state:State<'_,BridgeState>)->Result<Value,String> {Ok(state.bridge.vitals().await)}
 fn main() {
-    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_set_read_only,next_read_only,next_watch,next_stop_watch,next_vitals]);
+    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_watch,next_stop_watch,next_vitals]);
     let result=tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
         .plugin(tauri_plugin_window_state::Builder::default().build())

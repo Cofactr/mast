@@ -1,80 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { READ_ONLY_HINT } from "../api/actions";
-import { transport, useBridge } from "../api/bridge";
 
-/** Turn Read-only off from wherever it is in the way. The same switch as the Layers menu; Mast Next answers when it accepts. */
-export function useTurnOffReadOnly() {
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const off = useCallback(() => {
-    const set = transport.api?.setReadOnly;
-    if (!set) return;
-    setPending(true);
-    setFailed(false);
-    set(false).then(
-      () => setPending(false),
-      () => {
-        setPending(false);
-        setFailed(true);
-      },
-    );
-  }, []);
-  return { off, pending, failed };
-}
-/** "Turn off read-only", inline, where an action is blocked by it. */
-export function TurnOffReadOnly({ testid = "turn-off-read-only" }: { testid?: string }) {
-  const { off, pending, failed } = useTurnOffReadOnly();
-  if (!transport.api?.setReadOnly) return null;
+/** The line shown in place of an action this view has no way to do. */
+export function ActionUnavailable({ verb = "act" }: { verb?: string }) {
   return (
-    <>
-      <button type="button" className="btn sm mn-ro-off" data-testid={testid} disabled={pending} onClick={off}>
-        {pending ? "Turning off…" : "Turn off read-only"}
-      </button>
-      {failed && (
-        <span className="mut mn-hint" role="alert">
-          {" "}
-          Couldn’t change it.
-        </span>
-      )}
-    </>
-  );
-}
-export const useReadOnlyState = () => useBridge().snapshot.readOnly;
-/** True when a failed write was refused because Read-only is on. */
-export const isReadOnlyError = (e: unknown) => (e as { code?: unknown } | null)?.code === "readOnly";
-export const READ_ONLY_FAILED = "Mast Next is read-only.";
-
-/** The line shown in place of an action while Read-only is on, with the switch beside it. */
-export function ReadOnlyHint({ verb = "act" }: { verb?: string }) {
-  return (
-    <span className="mut mn-hint" data-testid="read-only-hint">
-      {verb === "act" ? READ_ONLY_HINT : READ_ONLY_HINT.replace("act here", `${verb} here`)} <TurnOffReadOnly />
+    <span className="mut mn-hint" data-testid="action-unavailable">
+      {verb === "act" ? "Not available here." : `Can’t ${verb} from here.`}
     </span>
   );
 }
-/** Shown at the top of a form that writes, before anything is submitted. */
-export function ReadOnlyNotice({ doing }: { doing: string }) {
-  const on = useReadOnlyState();
-  if (!on) return null;
-  return (
-    <p className="mn-ro-notice" role="status" data-testid="read-only-notice">
-      Mast Next is read-only, so it can’t {doing}. <TurnOffReadOnly />
-    </p>
-  );
-}
-/** A failed write: the plain line, and the switch when the cause was Read-only. */
+/** A failed write, in plain words. */
 export function FailLine({ error }: { error: unknown }) {
   if (!error) return null;
-  if (isReadOnlyError(error))
-    return (
-      <p role="alert" data-testid="read-only-failed">
-        {READ_ONLY_FAILED} <TurnOffReadOnly testid="turn-off-read-only-failed" />
-      </p>
-    );
   return <p role="alert">{(error as { message?: string })?.message || String(error)}</p>;
 }
 
-export type Run = { t: "idle" } | { t: "sending" } | { t: "done"; text: string } | { t: "failed"; text: string; readOnly?: boolean };
+export type Run = { t: "idle" } | { t: "sending" } | { t: "done"; text: string } | { t: "failed"; text: string };
 /** One action's feedback, inline: sending, then done or failed in plain words. Done fades back to idle. */
 export function useRun(doneMs = 4000) {
   const [run, setRun] = useState<Run>({ t: "idle" });
@@ -93,14 +33,12 @@ export function useRun(doneMs = 4000) {
         // the bridge rejects with { code, message } as well as Error
         const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
         const text =
-          code === "readOnly"
-            ? READ_ONLY_FAILED
-            : code === "unknown"
+          code === "unknown"
               ? "Mast couldn’t confirm this saved. Check and try again."
               : typeof message === "string" && message
                 ? message
                 : "Mast could not do that. Try again.";
-        setRun({ t: "failed", text, readOnly: code === "readOnly" });
+        setRun({ t: "failed", text });
         return { ok: false };
       }
     },
@@ -115,12 +53,6 @@ export function RunLine({ run, sending = "Sending…", testid }: { run: Run; sen
   return (
     <span className={`mn-runline ${run.t}`} role={run.t === "failed" ? "alert" : "status"} data-testid={testid} data-state={run.t}>
       {run.t === "sending" ? sending : run.text}
-      {run.t === "failed" && run.readOnly && (
-        <>
-          {" "}
-          <TurnOffReadOnly testid={`${testid}-turn-off-read-only`} />
-        </>
-      )}
     </span>
   );
 }

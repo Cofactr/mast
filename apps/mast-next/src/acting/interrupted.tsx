@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { readActions, useActions, type InterruptedRun } from "../api/actions";
 import { useBridge } from "../api/bridge";
 import { tabs } from "../concepts/next/tabs";
-import { ReadOnlyHint, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import { ago } from "./time";
 import "./act.css";
 
@@ -40,11 +40,11 @@ const WHY: Record<InterruptedRun["outcome"], string> = {
   stale: "A restart cut this run off a while ago.",
 };
 
-/** Resume and Dismiss for one interrupted run. Read-only says why they are not there. */
+/** Resume and Dismiss for one interrupted run. */
 export function RunActions({ run }: { run: InterruptedRun }) {
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const res = useRun(4000);
-  if (readOnly || !api) return <ReadOnlyHint verb="resume" />;
+  if (!api) return <ActionUnavailable verb="resume" />;
   return (
     <span className="mn-composer-row">
       {run.outcome !== "resumed" && (

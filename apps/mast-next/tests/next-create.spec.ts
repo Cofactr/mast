@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, writable } from "./next-helpers";
+import { open } from "./next-helpers";
 
 const bridge = process.env.MAST_NEXT_TEST_BRIDGE ?? "http://127.0.0.1:5185";
 const origin = { Origin: "http://127.0.0.1:5180" };
@@ -10,7 +10,6 @@ test("creates a project, creates a workflow, and attaches it", async ({ page, re
   const name = `Project ${Date.now()}`;
   const workflow = `Workflow ${Date.now()}`;
   await open(page);
-  await writable(page);
   await page.getByRole("button", { name: "New project", exact: true }).click();
   const projectDialog = page.getByRole("dialog", { name: "New project" });
   await projectDialog.getByLabel("Name", { exact: true }).fill(name);

@@ -15,7 +15,7 @@ import { ProjectFolder, UseWorkflow } from "../concepts/next/wf/Dialogs";
 import { useDomain } from "../api/domain";
 import { nextApi } from "../api/engine";
 import { useEscapeLayer } from "../escape";
-import { ReadOnlyHint, ReadOnlyNotice, RunLine, useRun } from "./act";
+import { ActionUnavailable, RunLine, useRun } from "./act";
 import { loadConfig, saveConfig } from "./lastConfig";
 import "./act.css";
 
@@ -48,7 +48,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const domain = useDomain();
   // the store's own projects: the bridge snapshot has none on Mast Next
   const projects = domain.standIn.projectMeta;
-  const { api, readOnly } = useActions();
+  const { api } = useActions();
   const [target, setTarget] = useState<WorkTarget | null>(
     initial ?? (projects[0] ? { kind: "project", id: projects[0].id } : null),
   );
@@ -143,7 +143,6 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
       <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Start a chat" data-testid="start-chat">
         <form onSubmit={submit}>
           <h3>Start a chat{name ? ` on ${name}` : ""}</h3>
-          <ReadOnlyNotice doing="start a chat" />
           {!initial && (
             <label>
               Project
@@ -228,8 +227,8 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
           {workflowState === "error" && <p role="alert">Could not load the project workflow.</p>}
           {choosingWorkflow && projectId && <UseWorkflow projectId={projectId} onAttached={() => { setWorkflowState("attached"); setChoosingWorkflow(false); }} />}
           <div className="mn-dialog-foot">
-            {readOnly || !api ? (
-              <ReadOnlyHint />
+            {!api ? (
+              <ActionUnavailable />
             ) : (
               <button
                 className="btn primary"
