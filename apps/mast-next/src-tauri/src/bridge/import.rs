@@ -109,6 +109,11 @@ fn read_source(backup: &str) -> Result<import::Registry, String> {
     import::read_mast_registry(&profile).map_err(|error| error.to_string())
 }
 
+pub(crate) fn folder_paths() -> Result<Vec<String>, String> {
+    let registry = read_source("")?;
+    Ok(registry.rows.into_iter().filter(|row| !row.deleted && row.kind == "spaces").filter_map(|row| row.fields.get("path").and_then(|v| v.as_str()).map(str::to_owned)).collect())
+}
+
 pub fn preview_project(selection: &ImportSelection) -> Result<ImportPreview, String> {
     let registry = read_source(&selection.backup)?;
     let preview = import::preview_project(&registry, selection.kind.clone(), &selection.id)

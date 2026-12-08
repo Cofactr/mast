@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { FolderInput, rememberFolder } from "../../../acting/FolderInput";
 import { nextApi } from "../../../api/engine";
 import { useEscapeLayer } from "../../../escape";
 import { Icon } from "../../../ui";
@@ -364,11 +365,12 @@ export function ProjectFolder({ projectId, initialPath, onSaved }: { projectId: 
     try {
       const result = await nextApi.setProjectFolder(projectId, path.trim(), crypto.randomUUID());
       if (result.status !== "done") throw new Error("The project folder was not saved.");
+      rememberFolder(path.trim());
       onSaved?.(path.trim());
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
   return <div data-testid="project-folder">
-    <label>Project folder <input value={path} onChange={(event) => setPath(event.target.value)} /></label>{" "}
+    <FolderInput value={path} onChange={setPath} />{" "}
     {nextApi.hasNativeFolderPicker() && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((chosen) => { if (chosen) setPath(chosen); })}>Choose folder</button>}{" "}
     <button type="button" disabled={busy || !path.trim() || path.trim() === initialPath} onClick={() => void save()}>Save folder</button>
     {error && <p role="alert">{error}</p>}

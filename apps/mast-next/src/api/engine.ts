@@ -58,7 +58,16 @@ async function importRequest<T>(command: string, path: string, input: Record<str
   if (!response.ok) throw actionError(value, "Import request failed");
   return value as T;
 }
+export type FolderSuggestion = { path: string; name: string; displayPath: string; git: boolean };
+export type FolderResults = { suggestions: FolderSuggestion[]; exists: boolean | null };
 export const nextApi = {
+  async searchFolders(query: string, recent: string[]): Promise<FolderResults> {
+    const native = tauri();
+    if (native) return native.core.invoke("next_search_folders", { input: { query, recent } });
+    const response = await fetch(nextBase + "/next/folders/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, recent }) });
+    if (!response.ok) throw new Error("Folder search unavailable");
+    return response.json() as Promise<FolderResults>;
+  },
   async createProject(request: import("./generated/bridge/CreateProject").CreateProject): Promise<NextCommandResult & { projectId: string }> {
     const native = tauri();
     if (native) { try { return await native.core.invoke("next_create_project", { request }); } catch (error) { throw actionError(error, "Project creation failed"); } }

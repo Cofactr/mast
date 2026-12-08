@@ -129,7 +129,14 @@ pub fn data_dir() -> Result<PathBuf> {
         .ok_or_else(|| Error::Invalid("HOME is not set; set MAST_NEXT_DATA_DIR".into()))
 }
 fn validate_project_folder(path: &str, directory: &Path) -> Result<String> {
-    let requested = Path::new(path);
+    let home = std::env::var_os("HOME").ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
+    let requested = if path == "~" {
+        PathBuf::from(&home)
+    } else if let Some(rest) = path.strip_prefix("~/") {
+        PathBuf::from(&home).join(rest)
+    } else {
+        PathBuf::from(path)
+    };
     if !requested.is_absolute() {
         return Err(Error::Invalid(
             "Project folder must be an absolute path.".into(),
@@ -142,7 +149,6 @@ fn validate_project_folder(path: &str, directory: &Path) -> Result<String> {
             "Project folder must be an existing directory.".into(),
         ));
     }
-    let home = std::env::var_os("HOME").ok_or_else(|| Error::Invalid("HOME is not set.".into()))?;
     let protected = [
         PathBuf::from(home).join(".zeron"),
         data_dir()?,

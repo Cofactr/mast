@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FolderInput, rememberFolder } from "./FolderInput";
 import { nextApi } from "../api/engine";
 import type { WorkflowLibrary } from "../api/generated/bridge/workflows";
 
@@ -18,6 +19,7 @@ export function CreateProject({ onClose, onCreated }: { onClose: () => void; onC
     try {
       const result = await nextApi.createProject({ projectId, name, executionRoot: folder, workflowVersionId: versionId || null, operationId: requestId });
       if (result.status !== "done") throw new Error("Project creation was not completed.");
+      rememberFolder(folder);
       onCreated(result.projectId);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   };
@@ -25,7 +27,7 @@ export function CreateProject({ onClose, onCreated }: { onClose: () => void; onC
     <div className="nw" role="dialog" aria-label="New project">
       <header><b>New project</b><span className="grow"/><button aria-label="Close" onClick={onClose}>×</button></header>
       <label>Name <input autoFocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label>Project folder <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="/path/to/project" /></label>
+      <FolderInput value={folder} onChange={setFolder} />
       {native && <button type="button" onClick={() => void nextApi.chooseProjectFolder().then((path) => { if (path) setFolder(path); }, (reason: unknown) => setError(String(reason)))}>Choose folder</button>}
       <label>Use workflow <select value={versionId} onChange={(event) => setVersionId(event.target.value)}><option value="">Choose later</option>{library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}</select></label>
       {error && <p role="alert">{error}</p>}
