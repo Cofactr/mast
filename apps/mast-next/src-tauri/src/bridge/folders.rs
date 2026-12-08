@@ -155,7 +155,8 @@ fn find_folders(
     for (priority, paths) in [(0, project_paths), (0, space_paths), (1, recent)] {
         for path in paths.into_iter().take(200) {
             if let Some(item) = suggestion(&expand(&path, &home), &home) {
-                if fuzzy(query, &format!("{} {}", item.name, item.display_path))
+                if !item.name.starts_with('.')
+                    && fuzzy(query, &format!("{} {}", item.name, item.display_path))
                     && seen.insert(item.path.clone())
                 {
                     results.push((if item.git { 0 } else { priority }, item));
@@ -381,6 +382,15 @@ mod tests {
             .iter()
             .any(|item| item.name == "mast-repo" && item.git));
         assert!(!folder.suggestions.iter().any(|item| item.name == ".secret"));
+        let hidden_project = projects.join(".secret");
+        let hidden_search = find_folders(
+            "secret",
+            home.path(),
+            vec![hidden_project.to_string_lossy().into()],
+            vec![],
+            vec![],
+        );
+        assert!(hidden_search.suggestions.is_empty());
         let hidden = find_folders("~/Projects/.", home.path(), vec![], vec![], vec![]);
         assert!(hidden.suggestions.iter().any(|item| item.name == ".secret"));
         let fuzzy = find_folders(
