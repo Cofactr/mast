@@ -98,6 +98,29 @@ fn fixture_loads_into_store() {
                 .count()
         );
     }
+    let ticket = fixture.tickets.first().unwrap();
+    let run: mast_next_core::Run = serde_json::from_value(serde_json::json!({
+        "id":"fixture-plan-run", "projectId":ticket.project_id, "ticketId":ticket.id,
+        "workflowVersionId":format!("version-{}", ticket.project_id), "title":"Fixture run",
+        "state":"queued", "currentNode":null
+    })).unwrap();
+    store.start_run("fixture-plan-start", run).unwrap();
+    store.hold_ticket("fixture-hold", &ticket.id, "Waiting for planner").unwrap();
+    store.file_plan_change("fixture-file", mast_next_core::PlanChange {
+        id: "fixture-change".into(), project_id: ticket.project_id.clone(), ticket_id: ticket.id.clone(),
+        run_id: "fixture-plan-run".into(), summary: "Fixture plan change".into(), details: "Review the API".into(),
+        state: mast_next_core::PlanChangeState::Filed, planner_response: None,
+    }).unwrap();
+    let snapshot = store.project_snapshot(&ticket.project_id).unwrap();
+    assert!(snapshot.board.columns.iter().flat_map(|column| &column.tickets).any(|item| item.id == ticket.id && item.hold.as_ref().is_some_and(|hold| hold.reason == "Waiting for planner")));
+    assert_eq!(snapshot.board.open_plan_change_count, 1);
+    assert_eq!(snapshot.board.plan_change_counts.get(&ticket.id), Some(&1));
+    let global = store.global_snapshot().unwrap();
+    assert_eq!(global.map.projects.iter().find(|item| item.project.id == ticket.project_id).unwrap().open_plan_change_count, 1);
+    let inbox = global.inbox.groups.iter().find(|group| group.project_id == ticket.project_id).unwrap();
+    assert_eq!(inbox.open_plan_change_count, 1);
+    assert_eq!(inbox.plan_change_counts.get(&ticket.id), Some(&1));
+    assert!(inbox.held_tickets.iter().any(|item| item.id == ticket.id));
 }
 
 #[test]
