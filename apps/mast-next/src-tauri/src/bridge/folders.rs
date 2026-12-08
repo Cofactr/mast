@@ -54,6 +54,24 @@ fn fuzzy(query: &str, text: &str) -> bool {
             .all(|wanted| chars.any(|actual| actual == wanted))
     })
 }
+fn match_rank(query: &str, item: &FolderSuggestion) -> u8 {
+    let words: Vec<_> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let name = item.name.to_lowercase();
+    let path = item.display_path.to_lowercase();
+    if words.iter().all(|word| name.contains(word)) {
+        0
+    } else if fuzzy(query, &name) {
+        1
+    } else if words.iter().all(|word| path.contains(word)) {
+        2
+    } else {
+        3
+    }
+}
 fn suggestion(path: &Path, home: &Path) -> Option<FolderSuggestion> {
     let path = std::fs::canonicalize(path).ok()?;
     if !path.is_dir() {
@@ -172,7 +190,10 @@ fn find_folders(
                 continue;
             }
             let path = entry.path();
-            if fuzzy(query, &path.to_string_lossy()) {
+            if fuzzy(
+                query,
+                &path.strip_prefix(&home).unwrap_or(&path).to_string_lossy(),
+            ) {
                 if let Some(item) = suggestion(&path, &home) {
                     if seen.insert(item.path.clone()) {
                         results.push((if item.git { 0 } else { 2 }, item));
@@ -186,6 +207,7 @@ fn find_folders(
     }
     results.sort_by(|(pa, a), (pb, b)| {
         pa.cmp(pb)
+            .then_with(|| match_rank(query, a).cmp(&match_rank(query, b)))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             .then_with(|| a.path.cmp(&b.path))
     });
