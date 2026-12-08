@@ -2110,6 +2110,8 @@ mod tests {
     struct MeteredStore {
         inner: Arc<CoreStore>,
         snapshots: std::sync::atomic::AtomicUsize,
+        transition_total_ns: std::sync::atomic::AtomicU64,
+        transition_samples: Mutex<Vec<u64>>,
     }
     #[async_trait]
     impl RunnerStore for MeteredStore {
@@ -2148,7 +2150,13 @@ mod tests {
             generation: u64,
             transition: RunnerTransition,
         ) -> Result<TransitionResult, String> {
-            self.inner.transition(op, generation, transition).await
+            let start = std::time::Instant::now();
+            let result = self.inner.transition(op, generation, transition).await;
+            let elapsed = start.elapsed().as_nanos() as u64;
+            self.transition_total_ns
+                .fetch_add(elapsed, std::sync::atomic::Ordering::Relaxed);
+            self.transition_samples.lock().unwrap().push(elapsed);
+            result
         }
         async fn expire_ask(
             &self,
@@ -2214,6 +2222,8 @@ mod tests {
         let meter = Arc::new(MeteredStore {
             inner: core.clone(),
             snapshots: std::sync::atomic::AtomicUsize::new(0),
+            transition_total_ns: std::sync::atomic::AtomicU64::new(0),
+            transition_samples: Mutex::new(Vec::new()),
         });
         let runner = Runner::new(meter.clone(), Arc::new(FakeRuntime::default()));
         runner.resume_all().await.unwrap();
@@ -2315,6 +2325,7 @@ mod tests {
         chats: Mutex<HashMap<String, Chat>>,
         chat_watchers: Mutex<Vec<mpsc::Sender<Vec<Chat>>>>,
         dispatches: Mutex<Vec<(String, String, bool)>>,
+        command_total_ns: std::sync::atomic::AtomicU64,
         requests: Mutex<HashMap<String, serde_json::Value>>,
         retries: std::sync::atomic::AtomicUsize,
         command_status_override: std::sync::atomic::AtomicU8,
@@ -2383,6 +2394,7 @@ mod tests {
             operation_id: &str,
             command: mast_doc::SessionCommandPayload,
         ) -> Result<String, RuntimeError> {
+            let command_started = std::time::Instant::now();
             if let mast_doc::SessionCommandPayload::Run {
                 request,
                 message_id,
@@ -2522,6 +2534,10 @@ mod tests {
                     }
                 }
             }
+            self.command_total_ns.fetch_add(
+                command_started.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             if self
                 .lost_send_reply
                 .load(std::sync::atomic::Ordering::SeqCst)
@@ -4331,12 +4347,57 @@ mod tests {
         }
         let setup_elapsed = started.elapsed();
         let store = Arc::new(CoreStore::new(store));
+        let meter = Arc::new(MeteredStore {
+            inner: store.clone(),
+            snapshots: std::sync::atomic::AtomicUsize::new(0),
+            transition_total_ns: std::sync::atomic::AtomicU64::new(0),
+            transition_samples: Mutex::new(Vec::new()),
+        });
         let runtime = Arc::new(FakeRuntime::default());
-        let runner = Runner::new(store.clone(), runtime.clone());
+        let runner = Runner::new(meter.clone(), runtime.clone());
         let execute_started = std::time::Instant::now();
+        let mut overhead_samples = Vec::new();
+        let mut advance_total_ns = 0_u64;
+        let mut resume_measurement = None;
         for _ in 0..500 {
-            for run in store.resumable_runs().await.unwrap() {
+            let resumable = store.resumable_runs().await.unwrap();
+            if resume_measurement.is_none() && resumable.len() >= 24 {
+                let store = store.clone();
+                let runtime = runtime.clone();
+                resume_measurement = Some(
+                    std::thread::spawn(move || {
+                        let executor = tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                            .unwrap();
+                        executor.block_on(async move {
+                            let expected = store.resumable_runs().await.unwrap().len();
+                            let runner = Runner::new(store, runtime);
+                            let start = std::time::Instant::now();
+                            runner.resume_all().await.unwrap();
+                            let elapsed = start.elapsed();
+                            assert_eq!(runner.active.lock().unwrap().len(), expected);
+                            (expected, elapsed)
+                        })
+                    })
+                    .join()
+                    .unwrap(),
+                );
+            }
+            for run in resumable {
+                use std::sync::atomic::Ordering;
+                let before_count = meter.transition_samples.lock().unwrap().len();
+                let before_store = meter.transition_total_ns.load(Ordering::Relaxed);
+                let before_command = runtime.command_total_ns.load(Ordering::Relaxed);
+                let step = std::time::Instant::now();
                 runner.advance(&run.id).await.unwrap();
+                let elapsed = step.elapsed().as_nanos() as u64;
+                advance_total_ns = advance_total_ns.saturating_add(elapsed);
+                if meter.transition_samples.lock().unwrap().len() > before_count {
+                    let writes = meter.transition_total_ns.load(Ordering::Relaxed) - before_store;
+                    let agent = runtime.command_total_ns.load(Ordering::Relaxed) - before_command;
+                    overhead_samples.push(elapsed.saturating_sub(writes).saturating_sub(agent));
+                }
             }
             for project in projects {
                 let project_id = project["id"].as_str().unwrap();
@@ -4394,6 +4455,37 @@ mod tests {
                 .count(),
             projects.len()
         );
+        fn percentile(samples: &mut [u64], pct: usize) -> f64 {
+            samples.sort_unstable();
+            samples[(samples.len() - 1) * pct / 100] as f64 / 1_000_000.0
+        }
+        let mut writes = meter.transition_samples.lock().unwrap().clone();
+        let (resume_count, resume_time) =
+            resume_measurement.expect("measured restart with active children");
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        assert_eq!(
+            unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) },
+            0
+        );
+        let peak_rss = unsafe { usage.assume_init() }.ru_maxrss;
+        println!(
+            "scale metrics: runner overhead p50={:.3}ms p95={:.3}ms; store transition write p50={:.3}ms p95={:.3}ms; resumed {resume_count} runs in {resume_time:?}; peak RSS {peak_rss} bytes; all advance calls {:?}, store transitions {:?}, mock command work {:?} (no built-in delay)",
+            percentile(&mut overhead_samples, 50),
+            percentile(&mut overhead_samples, 95),
+            percentile(&mut writes, 50),
+            percentile(&mut writes, 95),
+            Duration::from_nanos(advance_total_ns),
+            Duration::from_nanos(
+                meter
+                    .transition_total_ns
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            Duration::from_nanos(
+                runtime
+                    .command_total_ns
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            )
+        );
         assert_eq!(
             sessions
                 .iter()
@@ -4401,8 +4493,10 @@ mod tests {
                 .count(),
             ticket_total
         );
+        let reviewer_count = runtime.chats.lock().unwrap().len() - sessions.len();
+        assert_eq!(reviewer_count, ticket_total);
         println!(
-            "fixture scale: {} projects, {ticket_total} tickets, {} planner sessions, {} ticket sessions, {} total chats, setup {:?}, execution {:?}, mock commands {}",
+            "fixture scale: {} projects, {ticket_total} tickets, {} planner sessions, {} ticket sessions, {reviewer_count} reviewer chats, {} total chats, setup {:?}, execution {:?}, mock commands {}",
             projects.len(),
             projects.len(),
             ticket_total,
