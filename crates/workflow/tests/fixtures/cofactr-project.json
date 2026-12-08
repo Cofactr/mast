@@ -78,7 +78,7 @@
       "as": "ticket",
       "concurrency": 4,
       "body": {
-        "entry": "implement",
+        "entry": "design",
         "scope": "ticket"
       },
       "outcomes": [
@@ -275,19 +275,53 @@
       "short": "All tickets merged",
       "result": "success"
     },
-    "ticket-design": {
+    "design": {
       "kind": "agent",
-      "title": "Finish ticket design details",
+      "title": "Design remaining ticket details",
       "short": "Design details",
       "harness": "codex",
       "model": "terra",
       "perm": "auto",
       "workspace": "worktree",
-      "prompt": "Continue the ticket chat. Resolve any UI design details left open by the project design; if none remain, continue to the PR approval.",
+      "prompt": "Continue the ticket chat. Design the UI details left open by project planning, then ask Michael to choose a design before building.",
       "outcomes": [
-        "ready"
+        "designed",
+        "no_ui"
       ],
-      "chatKey": "ticket"
+      "chatKey": "ticket",
+      "when": {
+        "flag": "ui",
+        "text": "Tickets with UI details left open by planning"
+      }
+    },
+    "ticket-choose-design": {
+      "kind": "gate",
+      "title": "Choose a design",
+      "short": "Choose design",
+      "tp": "choose",
+      "inputs": [
+        "options"
+      ],
+      "ask": {
+        "kind": "choose",
+        "text": "Choose the ticket design.",
+        "options": [
+          {
+            "id": "a",
+            "label": "Mock A"
+          },
+          {
+            "id": "b",
+            "label": "Mock B"
+          }
+        ]
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "chosen"
+      ]
     }
   },
   "edges": [
@@ -335,11 +369,6 @@
     {
       "from": "implement",
       "on": "pushed",
-      "to": "ticket-design"
-    },
-    {
-      "from": "ticket-design",
-      "on": "ready",
       "to": "ask-pr"
     },
     {
@@ -382,6 +411,21 @@
       "from": "ready",
       "on": "merged",
       "to": "ticket-done"
+    },
+    {
+      "from": "design",
+      "on": "designed",
+      "to": "ticket-choose-design"
+    },
+    {
+      "from": "design",
+      "on": "no_ui",
+      "to": "implement"
+    },
+    {
+      "from": "ticket-choose-design",
+      "on": "chosen",
+      "to": "implement"
     }
   ],
   "docs": [

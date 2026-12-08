@@ -57,10 +57,13 @@ fn preset_has_planner_ticket_chat_human_gates_and_prose() {
         d.nodes["planning"].chat_lifetime.as_deref(),
         Some("project")
     );
-    assert_eq!(d.nodes["tickets"].body.as_ref().unwrap().entry, "implement");
-    assert!(!d.nodes.contains_key("design"));
+    assert_eq!(d.nodes["tickets"].body.as_ref().unwrap().entry, "design");
+    assert_eq!(d.nodes["design"].when.as_ref().unwrap().flag, "ui");
+    for (from, on, to) in [("design", "no_ui", "implement"), ("design", "designed", "ticket-choose-design"), ("ticket-choose-design", "chosen", "implement"), ("implement", "pushed", "ask-pr")] {
+        assert!(d.edges.iter().any(|e| e.from == from && e.on == on && e.to == to));
+    }
     assert_eq!(d.nodes["planning"].chat_key.as_deref(), Some("planner"));
-    for node in ["implement", "ticket-design", "open-pr"] {
+    for node in ["implement", "design", "open-pr"] {
         assert_eq!(d.nodes[node].chat_key.as_deref(), Some("ticket"));
     }
     assert_eq!(
