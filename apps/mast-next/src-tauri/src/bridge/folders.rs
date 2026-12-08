@@ -158,7 +158,7 @@ fn find_folders(
                 if fuzzy(query, &format!("{} {}", item.name, item.display_path))
                     && seen.insert(item.path.clone())
                 {
-                    results.push((priority, item));
+                    results.push((if item.git { 0 } else { priority }, item));
                 }
             }
         }
