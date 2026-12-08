@@ -1,11 +1,11 @@
 //! Read-only folder completion for local project workspaces.
 use crate::next_bridge::NextBridge;
 use axum::{
+    Json, Router,
     extract::State,
-    http::{header, HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::post,
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -90,9 +90,24 @@ fn match_rank(query: &str, item: &FolderSuggestion) -> u8 {
         5
     }
 }
+fn is_bundle_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        Path::new(component.as_os_str())
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|extension| {
+                ["app", "bundle", "framework"]
+                    .iter()
+                    .any(|kind| extension.eq_ignore_ascii_case(kind))
+            })
+    })
+}
 fn suggestion(path: &Path, home: &Path) -> Option<FolderSuggestion> {
+    if is_bundle_path(path) {
+        return None;
+    }
     let path = std::fs::canonicalize(path).ok()?;
-    if !path.is_dir() {
+    if is_bundle_path(&path) || !path.is_dir() {
         return None;
     }
     let name = path
@@ -140,7 +155,11 @@ fn find_folders(
             (home.clone(), query.to_owned())
         };
         let mut items = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(parent) {
+        if !is_bundle_path(&parent)
+            && let Ok(canonical_parent) = std::fs::canonicalize(&parent)
+            && !is_bundle_path(&canonical_parent)
+            && let Ok(entries) = std::fs::read_dir(canonical_parent)
+        {
             for entry in entries.flatten().take(3000) {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if (!prefix.starts_with('.') && name.starts_with('.'))
@@ -199,6 +218,7 @@ fn find_folders(
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.')
+                || is_bundle_path(Path::new(&name))
                 || matches!(name.as_str(), "node_modules" | "target" | "Library")
             {
                 continue;
@@ -351,6 +371,35 @@ pub fn routes() -> Router<Arc<NextBridge>> {
 mod tests {
     use super::*;
     #[test]
+    fn excludes_bundles_from_all_sources_and_never_scans_inside_them() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = home.path().join("Projects");
+        for name in ["Mast.app", "Mast.bundle", "Mast.framework", "Mixed.APP"] {
+            std::fs::create_dir_all(projects.join(name).join("MastNested/.git")).unwrap();
+        }
+        let app = projects.join("Mast.app");
+        std::os::unix::fs::symlink(&app, projects.join("Alias")).unwrap();
+        let alias = find_folders("~/Projects/Alias/", home.path(), vec![], vec![], vec![]);
+        assert!(alias.suggestions.is_empty());
+        let direct = find_folders("~/Projects/Mast", home.path(), vec![], vec![], vec![]);
+        assert!(direct.suggestions.is_empty());
+        let nested = find_folders("~/Projects/Mast.app/", home.path(), vec![], vec![], vec![]);
+        assert!(nested.suggestions.is_empty());
+        let search = find_folders(
+            "mast",
+            home.path(),
+            vec![app.to_string_lossy().into()],
+            vec![app.to_string_lossy().into()],
+            vec![app.to_string_lossy().into()],
+        );
+        assert!(search.suggestions.is_empty());
+        assert!(
+            find_folders("mixed", home.path(), vec![], vec![], vec![])
+                .suggestions
+                .is_empty()
+        );
+    }
+    #[test]
     fn ranks_name_matches_and_finds_historical_mast_checkout() {
         let home = tempfile::tempdir().unwrap();
         let mast = home.path().join("Projects/agent-mode-tools/zeron");
@@ -384,11 +433,13 @@ mod tests {
                     .unwrap()
         );
         let cofactr_results = find_folders("cofactr", home.path(), vec![], vec![], vec![]);
-        assert!(cofactr_results
-            .suggestions
-            .iter()
-            .take(5)
-            .any(|item| item.name == "workspace"));
+        assert!(
+            cofactr_results
+                .suggestions
+                .iter()
+                .take(5)
+                .any(|item| item.name == "workspace")
+        );
     }
     #[test]
     fn ranks_space_and_project_folders_before_recent_and_other_folders() {
@@ -435,10 +486,12 @@ mod tests {
         symlink(home.path(), repository.join("loop")).unwrap();
         let folder = find_folders("~/Projects/", home.path(), vec![], vec![], vec![]);
         assert!(folder.exists.unwrap());
-        assert!(folder
-            .suggestions
-            .iter()
-            .any(|item| item.name == "mast-repo" && item.git));
+        assert!(
+            folder
+                .suggestions
+                .iter()
+                .any(|item| item.name == "mast-repo" && item.git)
+        );
         assert!(!folder.suggestions.iter().any(|item| item.name == ".secret"));
         let hidden_project = projects.join(".secret");
         let hidden_search = find_folders(
@@ -459,10 +512,12 @@ mod tests {
             vec![],
         );
         assert_eq!(fuzzy.suggestions[0].name, "mast-repo");
-        assert!(!fuzzy
-            .suggestions
-            .iter()
-            .any(|item| item.path.contains("node_modules")));
+        assert!(
+            !fuzzy
+                .suggestions
+                .iter()
+                .any(|item| item.path.contains("node_modules"))
+        );
         assert!(fuzzy.suggestions.len() <= 40);
     }
 }

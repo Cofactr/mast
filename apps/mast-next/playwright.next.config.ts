@@ -19,7 +19,7 @@ process.env.MAST_NEXT_IMPORT_SOURCE = importSource;
 
 // Dedicated directory tree for folder completion; contains no user data.
 const folderHome = mkdtempSync("/tmp/mast-next-folders-");
-for (const folder of ["Projects/mast-app/.git", "Projects/cofactr/ui/.git", "Projects/.hidden", "Projects/mast-app/nested", "Projects/node_modules/ignored/.git"]) mkdirSync(join(folderHome, folder), { recursive: true });
+for (const folder of ["Projects/mast-app/.git", "Projects/cofactr/ui/.git", "Projects/.hidden", "Projects/mast-app/nested", "Projects/node_modules/ignored/.git", "Projects/Mast.app/MastNested/.git", "Projects/Mast.bundle", "Projects/Mast.framework"]) mkdirSync(join(folderHome, folder), { recursive: true });
 symlinkSync(folderHome, join(folderHome, "Projects/mast-app/loop"));
 process.env.MAST_NEXT_FOLDER_HOME = folderHome;
 
