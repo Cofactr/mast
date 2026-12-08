@@ -4075,6 +4075,130 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn process_restart_recovers_shared_turn_completed_while_runner_stopped() {
+        let phase = std::env::var("MAST_NEXT_RESTART_PHASE").ok();
+        if phase.is_none() {
+            let directory = tempfile::tempdir().unwrap();
+            for phase in ["write", "recover"] {
+                let status = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "runner::tests::process_restart_recovers_shared_turn_completed_while_runner_stopped", "--nocapture"])
+                    .env("MAST_NEXT_RESTART_PHASE", phase)
+                    .env("MAST_NEXT_RESTART_PROFILE", directory.path())
+                    .env("MAST_MOCK_DELAY_MS", "150")
+                    .status().unwrap();
+                assert!(status.success(), "restart phase {phase} failed");
+            }
+            return;
+        }
+        let root = PathBuf::from(std::env::var_os("MAST_NEXT_RESTART_PROFILE").unwrap())
+            .canonicalize()
+            .unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let runtime = Arc::new(
+            mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(root.join("engine"), port)
+                .await
+                .unwrap(),
+        );
+        let store = if phase.as_deref() == Some("write") {
+            let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"first","nodes":{"first":{"kind":"agent","title":"First","harness":"mock","prompt":"First","outcomes":["ready"],"chatKey":"planner"},"second":{"kind":"agent","title":"Second","harness":"mock","prompt":"Second","outcomes":["ready"],"chatKey":"planner"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"ready","to":"done"}]}"#).unwrap();
+            setup_workflow(&root.join("store"), workflow)
+        } else {
+            Arc::new(CoreStore::new(Store::open(&root.join("store")).unwrap()))
+        };
+        if phase.as_deref() == Some("write") {
+            for _ in 0..200 {
+                let runner = Runner::new(store.clone(), runtime.clone());
+                runner.advance("run").await.unwrap();
+                let snapshot = store.snapshot("run").await.unwrap();
+                if let Some(execution) = snapshot.executions.iter().find(|entry| {
+                    entry.node_id == "second"
+                        && entry.state == NodeState::Running
+                        && entry.deadline_ms.is_none()
+                }) {
+                    let chat = ChatId(execution.chat.as_ref().unwrap().chat_id.clone());
+                    let message = stable_id(&[
+                        "message",
+                        &execution.id,
+                        execution.command_id.as_ref().unwrap(),
+                    ]);
+                    let mut watch = runtime.watch_transcript(&chat).await.unwrap();
+                    let frame = tokio::time::timeout(Duration::from_secs(1), watch.recv())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    let update: mast_doc::TranscriptUpdate = serde_json::from_value(frame).unwrap();
+                    let mut entries = Vec::new();
+                    mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+                    assert!(
+                        completed_turn(&entries, &message).is_none(),
+                        "second turn must still be active when the runner stops"
+                    );
+                    drop(runner);
+                    let mut complete = false;
+                    for _ in 0..100 {
+                        let mut watch = runtime.watch_transcript(&chat).await.unwrap();
+                        let frame = tokio::time::timeout(Duration::from_secs(1), watch.recv())
+                            .await
+                            .unwrap()
+                            .unwrap();
+                        let update: mast_doc::TranscriptUpdate =
+                            serde_json::from_value(frame).unwrap();
+                        let mut entries = Vec::new();
+                        mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+                        if let Some((assistant, _)) = completed_turn(&entries, &message) {
+                            if runtime.last_completed_turn(&chat).await.unwrap().as_deref()
+                                == Some(&assistant)
+                            {
+                                complete = true;
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    assert!(complete);
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    // Simulate process loss: do not run destructors or shut the engine down.
+                    std::process::exit(0);
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("second turn was not dispatched");
+        }
+        for _ in 0..150 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+            if store.snapshot("run").await.unwrap().run.state == RunState::Completed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert_eq!(snapshot.chat_sessions.len(), 1);
+        let chat = ChatId(snapshot.chat_sessions[0].chat_id.clone());
+        let mut watch = runtime.watch_transcript(&chat).await.unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(2), watch.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let update: mast_doc::TranscriptUpdate = serde_json::from_value(frame).unwrap();
+        let mut entries = Vec::new();
+        mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.role == mast_doc::MessageRole::User)
+                .count(),
+            2
+        );
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn restart_after_each_step_preserves_agent_and_gate() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(directory.path()).unwrap();
