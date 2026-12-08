@@ -26,6 +26,34 @@ pub struct Definition {
     pub state: Option<BTreeMap<String, StateField>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<BTreeMap<String, u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<BTreeMap<String, Parameter>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signals: Option<Vec<SignalEdge>>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+pub struct Parameter {
+    pub choices: Vec<String>,
+    pub default: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalEdge {
+    pub from: String,
+    pub to: String,
+    pub payload: SignalPayload,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalPayload {
+    #[serde(rename = "type")]
+    pub kind: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -120,6 +148,10 @@ pub struct Node {
     pub workspace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stay_open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_lifetime: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -243,6 +275,8 @@ pub struct Edge {
     pub to: String,
     #[serde(rename = "loop", default, skip_serializing_if = "Option::is_none")]
     pub loop_rule: Option<LoopRule>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -293,6 +327,22 @@ pub fn parse_definition(text: &str) -> Result<Definition, Problem> {
         }
     })
 }
+/// Upgrade version 1 without changing its meaning or discarding extensions.
+pub fn migrate_definition(mut definition: Definition) -> Result<Definition, Problem> {
+    match definition.version {
+        1 => definition.version = 2,
+        2 => {}
+        version => {
+            return Err(problem(
+                "version",
+                None,
+                format!("Unsupported workflow version {version}."),
+            ));
+        }
+    }
+    Ok(definition)
+}
+
 fn outcomes(node: &Node) -> Vec<&str> {
     if let Some(v) = &node.outcomes {
         return v.iter().map(String::as_str).collect();

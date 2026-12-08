@@ -64,6 +64,7 @@ fn validation_reports_graph_problems() {
         on: "again".into(),
         to: "build".into(),
         loop_rule: None,
+        extra: Default::default(),
     });
     let codes: Vec<_> = validate(&d).into_iter().map(|p| p.code).collect();
     assert!(codes.contains(&"unknown_kind".into()));

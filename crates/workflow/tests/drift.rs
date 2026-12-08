@@ -34,6 +34,7 @@ fn cases() -> Vec<(&'static str, Definition)> {
         on: "again".into(),
         to: "build".into(),
         loop_rule: None,
+        extra: Default::default(),
     });
     out.push(("project-broken", d));
     let mut d = fixture("issues");
