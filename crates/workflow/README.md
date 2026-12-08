@@ -18,6 +18,6 @@ An agent's optional `chatKey` names a chat within its scope. Steps with the same
 
 `signals` is a separate list of signal edges, each with `from`, `to` and `payload: {"type":"planChange"}`. The source must be an agent inside a ticket scope (a fan-out with `body.scope: "ticket"` or `over: "tickets"`); the target must be a stay-open project agent upstream of the containing fan-out. A `PlanChangePayload` carries ticket ID, run ID, summary and proposed change. Signals do not change ordinary outcome routing or graph reachability. This crate only defines and validates them; delivery and execution belong to the runner.
 
-`parameters` maps names to string `choices` and a `default` contained in those choices. A node's harness or model may refer to a declared parameter as `${name}`. Choices must be distinct and nonempty. Resolution belongs to the runner.
+`parameters` maps names to string `choices` and a `default` contained in those choices. A node's harness or model may refer to a declared parameter as `${name}`. Choices must be distinct and nonempty. Resolution belongs to the runner. The Cofactr preset uses literal defaults until runner support lands; its declared parameters are not yet bound to steps.
 
 Open loops are valid only when every route around the cycle passes a human step. An automatically approved gate and an agent-only review do not count as human. Otherwise the loop needs a positive cap and a cap-reached target.

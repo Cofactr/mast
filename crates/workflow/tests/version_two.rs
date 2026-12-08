@@ -139,6 +139,9 @@ fn stay_open_is_unique_with_explicit_project_lifetime() {
 #[test]
 fn parameters_require_unique_choices_and_valid_default() {
     let mut d = preset();
+    d.nodes.get_mut("planning").unwrap().model = Some("${plannerModel}".into());
+    assert!(!has(&d, "unknown_parameter"));
+    let mut d = preset();
     d.parameters
         .as_mut()
         .unwrap()
