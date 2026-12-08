@@ -21,8 +21,12 @@ The step is ‘Build the ticket’.
 This step uses the shared chat ‘ticket’ in its scope.
 Build the ticket in this chat. Leave UI details open for the chosen design. You may start sub-agents. Send a plan-change signal to the planner when the plan needs to change. Commit and push; ask Michael before opening a PR.
 Plan changes are sent to ‘Planning’ as a planChange signal.
-After ‘Build the ticket’ ends with ‘pushed’, go to ‘Open PR: <ID>?’.
+After ‘Build the ticket’ ends with ‘pushed’, go to ‘Finish ticket design details’.
 After ‘Build the ticket’ ends with ‘needs_row’, go to ‘Answer a row ask’.
+The step is ‘Finish ticket design details’.
+This step uses the shared chat ‘ticket’ in its scope.
+Continue the ticket chat. Resolve any UI design details left open by the project design; if none remain, continue to the PR approval.
+After ‘Finish ticket design details’ ends with ‘ready’, go to ‘Open PR: <ID>?’.
 The step is ‘Open PR: <ID>?’.
 Open PR: <ID>?
 After ‘Open PR: <ID>?’ ends with ‘approved’, go to ‘Open a draft PR in the ticket chat’.

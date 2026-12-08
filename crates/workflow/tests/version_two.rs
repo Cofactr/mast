@@ -59,7 +59,10 @@ fn preset_has_planner_ticket_chat_human_gates_and_prose() {
     );
     assert_eq!(d.nodes["tickets"].body.as_ref().unwrap().entry, "implement");
     assert!(!d.nodes.contains_key("design"));
-    assert_eq!(d.nodes["implement"].chat_key, d.nodes["open-pr"].chat_key);
+    assert_eq!(d.nodes["planning"].chat_key.as_deref(), Some("planner"));
+    for node in ["implement", "ticket-design", "open-pr"] {
+        assert_eq!(d.nodes[node].chat_key.as_deref(), Some("ticket"));
+    }
     assert_eq!(
         d.nodes["review"].reviewer.as_ref().unwrap().kind,
         "agent-then-human"

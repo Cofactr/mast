@@ -274,6 +274,20 @@
       "title": "All tickets merged",
       "short": "All tickets merged",
       "result": "success"
+    },
+    "ticket-design": {
+      "kind": "agent",
+      "title": "Finish ticket design details",
+      "short": "Design details",
+      "harness": "codex",
+      "model": "terra",
+      "perm": "auto",
+      "workspace": "worktree",
+      "prompt": "Continue the ticket chat. Resolve any UI design details left open by the project design; if none remain, continue to the PR approval.",
+      "outcomes": [
+        "ready"
+      ],
+      "chatKey": "ticket"
     }
   },
   "edges": [
@@ -321,6 +335,11 @@
     {
       "from": "implement",
       "on": "pushed",
+      "to": "ticket-design"
+    },
+    {
+      "from": "ticket-design",
+      "on": "ready",
       "to": "ask-pr"
     },
     {
