@@ -11,6 +11,8 @@ export interface NodeF {
   prompt?: string;
   perm?: "safe" | "auto" | "manual";
   stayOpen?: boolean;
+  chatKey?: string;
+  chatLifetime?: "project";
   workspace?: string;
   ask?: { kind: string; text: string; options?: { id: string; label: string }[]; priority?: string };
   /** Proposed extension: who may approve a gate, and whether it is destructive (two presses). */
@@ -26,7 +28,7 @@ export interface NodeF {
   over?: string;
   as?: string;
   concurrency?: number;
-  body?: { entry: string };
+  body?: { entry: string; scope?: string };
   join?: unknown;
   until?: unknown;
   result?: string;
@@ -90,12 +92,14 @@ export interface WfFile {
     mode: "read" | "write" | "both";
     art?: boolean;
   }[];
-  version: 1;
+  version: 1 | 2;
   name: string;
   title: string;
   trigger: TriggerF;
   state?: Record<string, { type: string; merge: string; scope?: string }>;
   limits?: Record<string, number>;
+  parameters?: Record<string, { choices: string[]; default: string }>;
+  signals?: { from: string; to: string; payload: { type: "planChange" } }[];
   start: string;
   nodes: Record<string, NodeF>;
   edges: EdgeF[];

@@ -78,7 +78,8 @@
       "as": "ticket",
       "concurrency": 4,
       "body": {
-        "entry": "implement"
+        "entry": "implement",
+        "scope": "ticket"
       },
       "outcomes": [
         "all_merged"

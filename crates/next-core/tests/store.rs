@@ -592,6 +592,7 @@ fn runner_timeout_uses_declared_outcome_and_replays() {
     definition.nodes.get_mut("ask-pr").unwrap().timeout = Some(mast_workflow::Timeout {
         after: "1h".into(),
         outcome: "expired".into(),
+        extra: Default::default(),
     });
     store
         .add_workflow_version(

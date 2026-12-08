@@ -46,7 +46,7 @@ function reachable(d: Definition, start: string, includeLoops: boolean): Set<str
 /** The same checks, codes and wording as `validate` in crates/workflow, so the Problems panel matches what Mast would say. */
 export function validate(d: Definition): Problem[] {
   const out: Problem[] = [];
-  if (d.version !== 1) out.push(problem("version", null, "The workflow version must be 1."));
+  if (d.version !== 1 && d.version !== 2) out.push(problem("version", null, "The workflow version must be 1 or 2."));
   if (!TRIGGERS.includes(d.trigger.kind))
     out.push(problem("unknown_trigger_kind", null, `The trigger kind ‘${d.trigger.kind}’ is unknown.`));
   if ("canvas" in d || "layout" in d) out.push(problem("layout_in_definition", null, "Keep the drawing in a separate layout file."));

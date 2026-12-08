@@ -6,7 +6,7 @@ export interface Node {
   title: string;
   outcomes?: string[];
   tp?: GateType;
-  body?: { entry: string };
+  body?: { entry: string; scope?: string };
   board?: { col: string; group?: string; done?: string; need?: string; work?: string };
   makes?: string;
   inputs?: Input[];
@@ -18,6 +18,8 @@ export interface Node {
   perm?: "safe" | "auto" | "manual";
   workspace?: string;
   stayOpen?: boolean;
+  chatKey?: string;
+  chatLifetime?: "project";
   ask?: { kind: string; text: string; options?: { id: string; label: string }[]; priority?: string };
   approve?: { by: string; destructive?: boolean };
   when?: { flag: string; text: string };
@@ -49,7 +51,7 @@ export interface Edge {
   loop?: { cap?: number; onCap?: string; open?: boolean };
 }
 export interface Definition {
-  version: 1;
+  version: 1 | 2;
   name: string;
   title: string;
   trigger: {
@@ -68,6 +70,8 @@ export interface Definition {
   template?: string;
   orchestrator?: string;
   limits?: Record<string, number>;
+  parameters?: Record<string, { choices: string[]; default: string }>;
+  signals?: { from: string; to: string; payload: { type: "planChange" } }[];
   state?: Record<string, { type: string; merge: string; scope?: string }>;
   docs?: { id: string; title: string; note: string; step: string; mode: "read" | "write" | "both"; art?: boolean }[];
 }
@@ -138,6 +142,10 @@ export function renderProse(d: Definition): string {
     const node = d.nodes[id];
     if (!node) return;
     lines.push(`The step is ‘${node.title.replace(/\.+$/, "")}’.`);
+    if (d.version === 2) {
+      if (node.chatKey !== undefined) lines.push(`This step uses the shared chat ‘${node.chatKey}’ in its scope.`);
+      if (node.stayOpen === true) lines.push("This chat stays open until the project ends.");
+    }
     const condition = (node.when as { text?: string } | undefined)?.text;
     if (condition !== undefined) lines.push(`This step applies to ${condition.replace(/\.+$/, "")}.`);
     const instruction =
@@ -152,6 +160,8 @@ export function renderProse(d: Definition): string {
       visit(node.body.entry);
       lines.push("The per-item steps are listed above.");
     }
+    if (d.version === 2) for (const signal of d.signals ?? []) if (signal.from === id)
+      lines.push(`Plan changes are sent to ‘${d.nodes[signal.to]?.title ?? signal.to}’ as a planChange signal.`);
     for (const e of d.edges)
       if (e.from === id) {
         lines.push(`After ‘${node.title}’ ends with ‘${e.on}’, go to ‘${d.nodes[e.to]?.title ?? e.to}’.`);
@@ -163,6 +173,8 @@ export function renderProse(d: Definition): string {
       }
     for (const e of d.edges) if (e.from === id && !e.loop) visit(e.to);
   }
+  if (d.version === 2) for (const [name, parameter] of Object.entries(d.parameters ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    lines.push(`Parameter ‘${name}’ defaults to ‘${parameter.default}’; choices: ${parameter.choices.join(", ")}.`);
   visit(d.start);
   return lines.join("\n") + "\n";
 }

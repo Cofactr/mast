@@ -79,6 +79,8 @@ pub struct Document {
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<bool>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct StateField {
@@ -87,6 +89,8 @@ pub struct StateField {
     pub merge: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 fn deserialize_nodes<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -220,16 +224,22 @@ pub struct Node {
 pub struct Timeout {
     pub after: String,
     pub outcome: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Assistant {
     pub harness: String,
     pub model: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Condition {
     pub flag: String,
     pub text: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[ts(rename = "WorkflowAsk")]
@@ -240,17 +250,23 @@ pub struct Ask {
     pub options: Option<Vec<Choice>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Choice {
     pub id: String,
     pub label: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Approval {
     pub by: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destructive: Option<bool>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Reviewer {
@@ -262,10 +278,16 @@ pub struct Reviewer {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Body {
     pub entry: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 pub struct Board {
@@ -294,9 +316,14 @@ pub struct Edge {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LoopRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cap: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_cap: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<bool>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, TS, PartialEq)]
 pub struct Layout {
@@ -354,6 +381,18 @@ pub fn migrate_definition(mut definition: Definition) -> Result<Definition, Prob
         }
     }
     Ok(definition)
+}
+
+/// Migrate JSON while retaining unknown fields at every nesting level.
+/// Duplicate node IDs are rejected before editing the document.
+pub fn migrate_document(text: &str) -> Result<String, Problem> {
+    let definition = parse_definition(text)?;
+    migrate_definition(definition)?;
+    let mut value: Value = serde_json::from_str(text)
+        .map_err(|error| problem("invalid_definition", None, error.to_string()))?;
+    value["version"] = Value::from(2);
+    serde_json::to_string(&value)
+        .map_err(|error| problem("invalid_definition", None, error.to_string()))
 }
 
 fn outcomes(node: &Node) -> Vec<&str> {

@@ -26,3 +26,8 @@ test("review position detects a branch that skips PR creation", async () => {
   d.edges.push({ from: "review", on: "skip", to: "item-end" });
   assert.equal(reviewPosition(d, "review"), "ambiguous");
 });
+
+test("version 2 preset prose matches the Rust renderer", async () => {
+  const d: Definition = JSON.parse(await readFile(new URL("cofactr-project.json", root), "utf8"));
+  assert.equal(renderProse(d), await readFile(new URL("cofactr-project.prose.txt", root), "utf8"));
+});

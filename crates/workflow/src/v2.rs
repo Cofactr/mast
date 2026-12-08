@@ -94,18 +94,41 @@ pub(crate) fn validate_v2(d: &Definition, problems: &mut Vec<Problem>) {
                 "Only agent steps can share a chat.".into(),
             ));
         }
+        for value in [node.harness.as_deref(), node.model.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if value.starts_with("${") {
+                let name = value
+                    .strip_prefix("${")
+                    .and_then(|rest| rest.strip_suffix('}'));
+                if name.is_none_or(|name| {
+                    d.parameters
+                        .as_ref()
+                        .is_none_or(|parameters| !parameters.contains_key(name))
+                }) {
+                    problems.push(problem(
+                        "unknown_parameter",
+                        Some(id),
+                        format!(
+                            "‘{}’ references an unknown parameter ‘{value}’.",
+                            node.title
+                        ),
+                    ));
+                }
+            }
+        }
         if node.stay_open == Some(true) {
             if node.kind != "agent"
                 || node
-                    .chat_key
-                    .as_ref()
-                    .is_none_or(|key| key.trim().is_empty())
-                || node.chat_lifetime.as_deref() != Some("project")
+                    .chat_lifetime
+                    .as_deref()
+                    .is_some_and(|lifetime| lifetime != "project")
             {
                 problems.push(problem(
                     "invalid_stay_open",
                     Some(id),
-                    "A stay-open agent needs a chat key and project lifetime.".into(),
+                    "A stay-open step must be an agent with project lifetime.".into(),
                 ));
             }
             if let Some(scope) = scopes.get(id) {
@@ -148,10 +171,17 @@ pub(crate) fn validate_v2(d: &Definition, problems: &mut Vec<Problem>) {
     for signal in d.signals.iter().flatten() {
         let mut owner = scopes.get(&signal.from).and_then(|scope| scope.clone());
         let mut ancestor = false;
+        let mut ticket_scope = false;
         let mut visited = HashSet::new();
         while let Some(fanout) = owner {
             if !visited.insert(fanout.clone()) {
                 break;
+            }
+            if let Some(node) = d.nodes.get(&fanout) {
+                ticket_scope |= node.kind == "fanout"
+                    && (node.over.as_deref() == Some("tickets")
+                        || node.body.as_ref().and_then(|body| body.scope.as_deref())
+                            == Some("ticket"));
             }
             let parent = scopes.get(&fanout).cloned().flatten();
             if parent.is_none()
@@ -168,10 +198,14 @@ pub(crate) fn validate_v2(d: &Definition, problems: &mut Vec<Problem>) {
             .get(&signal.from)
             .is_none_or(|node| node.kind != "agent")
             || !ancestor
+            || !ticket_scope
             || target.is_none_or(|node| {
                 node.kind != "agent"
                     || node.stay_open != Some(true)
-                    || node.chat_lifetime.as_deref() != Some("project")
+                    || node
+                        .chat_lifetime
+                        .as_deref()
+                        .is_some_and(|lifetime| lifetime != "project")
             })
         {
             problems.push(problem("invalid_signal_target", Some(&signal.from), "A plan-change signal must go from a per-ticket agent to its stay-open project ancestor.".into()));

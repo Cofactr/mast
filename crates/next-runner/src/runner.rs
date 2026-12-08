@@ -2592,6 +2592,7 @@ mod tests {
         gate.approve = Some(mast_workflow::Approval {
             by: "you".into(),
             destructive: Some(true),
+            extra: Default::default(),
         });
         let store = setup_workflow(directory.path(), definition.clone());
         let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));

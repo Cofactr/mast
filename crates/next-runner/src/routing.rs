@@ -131,6 +131,7 @@ mod tests {
             cap: Some(2),
             on_cap: Some("done".into()),
             open: None,
+            extra: Default::default(),
         });
         let mut counts = BTreeMap::new();
         assert_eq!(

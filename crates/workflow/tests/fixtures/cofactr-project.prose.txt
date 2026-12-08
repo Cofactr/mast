@@ -1,0 +1,56 @@
+This workflow is called ‘Cofactr project’.
+It starts from Linear.
+Parameter ‘plannerHarness’ defaults to ‘claude’; choices: claude, codex.
+Parameter ‘plannerModel’ defaults to ‘opus’; choices: opus, sonnet, terra.
+Parameter ‘ticketHarness’ defaults to ‘codex’; choices: codex, claude.
+Parameter ‘ticketModel’ defaults to ‘terra’; choices: terra, sonnet, opus.
+The step is ‘Planning’.
+This step uses the shared chat ‘planner’ in its scope.
+This chat stays open until the project ends.
+Read the Human Doc. Own the plan and decision sheet, orchestrate the project, and run the Storybook design loop during planning. Ask Michael to choose a design when needed. Incorporate answers and design decisions, revise the plan and sheet, and after plan approval create tickets from the chosen designs. Stay open to receive plan changes from ticket chats.
+After ‘Planning’ ends with ‘plan_ready’, go to ‘Approve plan and create tickets?’.
+After ‘Planning’ ends with ‘has_questions’, go to ‘Answer the Human Doc questions’.
+After ‘Planning’ ends with ‘design_ready’, go to ‘Choose a design’.
+The step is ‘Approve plan and create tickets?’.
+Approve plan and create tickets?
+After ‘Approve plan and create tickets?’ ends with ‘approved’, go to ‘Tickets’.
+The step is ‘Tickets’.
+One child item per Linear ticket, “<ID> <title>”. Tickets follow their dependencies; independent ones run in parallel.
+The following steps run for each item.
+The step is ‘Build the ticket’.
+This step uses the shared chat ‘ticket’ in its scope.
+Build the ticket in this chat. Leave UI details open for the chosen design. You may start sub-agents. Send a plan-change signal to the planner when the plan needs to change. Commit and push; ask Michael before opening a PR.
+Plan changes are sent to ‘Planning’ as a planChange signal.
+After ‘Build the ticket’ ends with ‘pushed’, go to ‘Open PR: <ID>?’.
+After ‘Build the ticket’ ends with ‘needs_row’, go to ‘Answer a row ask’.
+The step is ‘Open PR: <ID>?’.
+Open PR: <ID>?
+After ‘Open PR: <ID>?’ ends with ‘approved’, go to ‘Open a draft PR in the ticket chat’.
+The step is ‘Open a draft PR in the ticket chat’.
+This step uses the shared chat ‘ticket’ in its scope.
+Continue the ticket chat and open a draft PR after Michael approves. For UI PRs, attach headless screenshots of each UI state.
+After ‘Open a draft PR in the ticket chat’ ends with ‘opened’, go to ‘Ready for review: <PR>’.
+The step is ‘Ready for review: <PR>’.
+Ready for review: <PR>
+After ‘Ready for review: <PR>’ ends with ‘approved’, go to ‘Ready to merge: <PR>’.
+After ‘Ready for review: <PR>’ ends with ‘changes_requested’, go to ‘Build the ticket’.
+This loop has no limit.
+The step is ‘Ready to merge: <PR>’.
+Ready to merge: <PR>. Approved and CI is green. You merge; the worker never does.
+After ‘Ready to merge: <PR>’ ends with ‘merged’, go to ‘Ticket merged’.
+The step is ‘Ticket merged’.
+The step is ‘Answer a row ask’.
+A needed sheet row is undecided. Decide it.
+After ‘Answer a row ask’ ends with ‘answered’, go to ‘Build the ticket’.
+This loop has no limit.
+The per-item steps are listed above.
+After ‘Tickets’ ends with ‘all_merged’, go to ‘All tickets merged’.
+The step is ‘All tickets merged’.
+The step is ‘Answer the Human Doc questions’.
+Answer the “Open questions (planning agent)” block in the Human Doc, in Linear.
+After ‘Answer the Human Doc questions’ ends with ‘answered’, go to ‘Planning’.
+This loop has no limit.
+The step is ‘Choose a design’.
+Choose the project design.
+After ‘Choose a design’ ends with ‘chosen’, go to ‘Planning’.
+This loop has no limit.
