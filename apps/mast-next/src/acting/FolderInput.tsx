@@ -32,7 +32,7 @@ export function FolderInput({ value, onChange }: { value: string; onChange: (val
     setRevision((previous) => previous + 1);
   };
   return <div className="folder-input">
-    <label>Project folder <input role="combobox" aria-autocomplete="list" aria-expanded={open && results.suggestions.length > 0} aria-controls={listId} aria-activedescendant={open && results.suggestions[selected] ? `${listId}-${selected}` : undefined} value={value} placeholder="/path/to/project" onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)} onChange={(event) => { onChange(event.target.value); setOpen(true); }} onKeyDown={(event) => {
+    <label>Project folder <input role="combobox" aria-autocomplete="list" aria-expanded={open && results.suggestions.length > 0} aria-controls={listId} aria-activedescendant={open && results.suggestions[selected] ? `${listId}-${selected}` : undefined} value={value} placeholder="/path/to/project" onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)} onChange={(event) => { setResults({ suggestions: [], exists: null }); onChange(event.target.value); setOpen(true); }} onKeyDown={(event) => {
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
       else if (event.key === "ArrowDown" && results.suggestions.length) { event.preventDefault(); setOpen(true); setSelected((previous) => Math.min(previous + 1, results.suggestions.length - 1)); }
       else if (event.key === "ArrowUp" && results.suggestions.length) { event.preventDefault(); setOpen(true); setSelected((previous) => Math.max(previous - 1, 0)); }
