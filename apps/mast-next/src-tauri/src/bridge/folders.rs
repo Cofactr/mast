@@ -327,6 +327,43 @@ pub fn routes() -> Router<Arc<NextBridge>> {
 mod tests {
     use super::*;
     #[test]
+    fn ranks_space_and_project_folders_before_recent_and_other_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let project = root.path().join("mast-project");
+        let space = root.path().join("mast-space");
+        let recent = root.path().join("mast-recent");
+        let repository = root.path().join("mast-repository");
+        for path in [&home, &project, &space, &recent, &repository] {
+            std::fs::create_dir(path).unwrap();
+        }
+        std::fs::create_dir(repository.join(".git")).unwrap();
+        let results = find_folders(
+            "mast",
+            &home,
+            vec![project.to_string_lossy().into()],
+            vec![space.to_string_lossy().into()],
+            vec![
+                recent.to_string_lossy().into(),
+                repository.to_string_lossy().into(),
+            ],
+        );
+        let names: Vec<_> = results
+            .suggestions
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "mast-project",
+                "mast-repository",
+                "mast-space",
+                "mast-recent"
+            ]
+        );
+    }
+    #[test]
     fn search_is_bounded_and_lists_directories_without_following_loops() {
         use std::os::unix::fs::symlink;
         let home = tempfile::tempdir().unwrap();
