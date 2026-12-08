@@ -1558,3 +1558,122 @@ fn project_creation_is_atomic_and_accepts_an_optional_workflow() {
     assert!(store.create_project_record("invalid", "Invalid", data.to_str().unwrap(), None, "invalid").is_err());
     assert!(store.project_snapshot("invalid").is_err());
 }
+
+#[test]
+fn planner_records_notify_and_preserve_holds_across_ticket_updates() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("planner-ticket", ticket(), vec![]).unwrap();
+    let run: Run = serde_json::from_value(json!({"id":"planner-run","projectId":"p","ticketId":"ENG-1","workflowVersionId":"v1","title":"Build","state":"running","currentNode":null})).unwrap();
+    store.start_run("planner-start", run).unwrap();
+    let project = store.subscribe_project("p").unwrap();
+    let global = store.subscribe_global().unwrap();
+    let runs = store.subscribe_runs().unwrap();
+    project.recv().unwrap(); global.recv().unwrap();
+    store.hold_ticket("hold", "ENG-1", "Waiting for API decision").unwrap();
+    store.hold_ticket("hold", "ENG-1", "Waiting for API decision").unwrap();
+    let held = store.project_snapshot("p").unwrap();
+    assert_eq!(held.tickets[0].hold.as_ref().unwrap().reason, "Waiting for API decision");
+    assert_eq!(held.tickets[0].status, TicketStatus::Running);
+    assert_eq!(project.try_recv().unwrap(), Change::Project(held.clone()));
+    assert!(project.try_recv().is_err());
+    assert!(global.try_recv().is_ok());
+    assert_eq!(runs.try_recv().unwrap().run_ids, vec!["planner-run"]);
+    let mut stale = ticket(); stale.title = "Updated".into();
+    store.update_ticket("stale-update", stale).unwrap();
+    assert!(store.project_snapshot("p").unwrap().tickets[0].hold.is_some());
+    let mut advanced = store.runner_snapshot("planner-run").unwrap().run;
+    advanced.generation = 1;
+    let transition = RunnerTransition { run: advanced, executions: vec![], asks: vec![], child_runs: vec![], chats: vec![], tickets: vec![ticket()], reviews: vec![], evidence: vec![] };
+    assert_eq!(store.apply_runner_transition("held-transition", 0, transition).unwrap(), TransitionResult::Applied);
+    assert!(store.project_snapshot("p").unwrap().tickets[0].hold.is_some());
+    let change = PlanChange { id:"change".into(), project_id:"p".into(), ticket_id:"ENG-1".into(), run_id:"planner-run".into(), summary:"New API".into(), details:"Cases need an API".into(), state:PlanChangeState::Filed, planner_response:None };
+    store.file_plan_change("file", change.clone()).unwrap();
+    store.file_plan_change("file", change).unwrap();
+    store.route_plan_change("route", "change").unwrap();
+    let board = store.project_snapshot("p").unwrap().board;
+    assert_eq!(board.open_plan_change_count, 1);
+    assert_eq!(board.plan_change_counts.get("ENG-1"), Some(&1));
+    assert!(board.columns.iter().flat_map(|column| &column.tickets).any(|ticket| ticket.hold.as_ref().is_some_and(|hold| hold.reason == "Waiting for API decision")));
+    let inbox = store.global_snapshot().unwrap().inbox.groups.into_iter().find(|group| group.project_id == "p").unwrap();
+    assert_eq!(inbox.open_plan_change_count, 1);
+    assert_eq!(inbox.plan_change_counts.get("ENG-1"), Some(&1));
+    assert_eq!(inbox.held_tickets.len(), 1);
+    assert_eq!(inbox.plan_changes[0].state, PlanChangeState::Routed);
+    assert_eq!(store.runner_snapshot("planner-run").unwrap().plan_changes.len(), 1);
+    store.resolve_plan_change("resolve", "change", "Update the plan").unwrap();
+    let revision = store.global_snapshot().unwrap().revision;
+    store.resolve_plan_change("resolve-again", "change", "Different reply").unwrap();
+    assert_eq!(store.global_snapshot().unwrap().revision, revision);
+    let saved = store.project_snapshot("p").unwrap();
+    assert_eq!(saved.plan_changes[0].planner_response.as_deref(), Some("Update the plan"));
+    assert_eq!(saved.board.open_plan_change_count, 0);
+    store.resume_ticket("resume", "ENG-1").unwrap();
+    store.resume_ticket("resume-again", "ENG-1").unwrap();
+    assert!(store.project_snapshot("p").unwrap().tickets[0].hold.is_none());
+    drop(store);
+    let reopened = Store::open(dir.path()).unwrap();
+    assert_eq!(reopened.project_snapshot("p").unwrap().plan_changes[0].state, PlanChangeState::Resolved);
+}
+
+#[test]
+fn chat_sessions_are_scoped_to_the_run_and_key() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("session-ticket", ticket(), vec![]).unwrap();
+    let run: Run = serde_json::from_value(json!({"id":"session-run","projectId":"p","ticketId":"ENG-1","workflowVersionId":"v1","title":"Build","state":"running","currentNode":null})).unwrap();
+    store.start_run("session-start", run).unwrap();
+    let chat: Chat = serde_json::from_value(json!({"id":"chat","projectId":null,"ticketId":"ENG-1","role":null,"name":"Ticket chat","harness":null,"model":null,"state":"idle","startedAt":null,"waitingOnAskId":null})).unwrap();
+    store.put_chat("session-chat", chat).unwrap();
+    let session = ChatSession { run_id:"session-run".into(), chat_key:"ticket".into(), chat_id:"chat".into() };
+    store.put_chat_session("save-session", session.clone()).unwrap();
+    store.put_chat_session("save-session", session.clone()).unwrap();
+    let revision = store.global_snapshot().unwrap().revision;
+    store.put_chat_session("same-session", session.clone()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().revision, revision);
+    assert_eq!(store.runner_snapshot("session-run").unwrap().chat_sessions, vec![session.clone()]);
+    assert_eq!(store.project_snapshot("p").unwrap().chat_sessions, vec![session.clone()]);
+    let mut replacement: Chat = serde_json::from_value(json!({"id":"replacement","projectId":null,"ticketId":"ENG-1","role":null,"name":"Successor","harness":null,"model":null,"state":"idle","startedAt":null,"waitingOnAskId":null})).unwrap();
+    store.put_chat("replacement-chat", replacement.clone()).unwrap();
+    let successor = ChatSession { chat_id:"replacement".into(), ..session.clone() };
+    store.put_chat_session("replace-session", successor.clone()).unwrap();
+    assert_eq!(store.runner_snapshot("session-run").unwrap().chat_sessions, vec![successor]);
+    replacement.id = "other-project-chat".into(); replacement.ticket_id = None; replacement.project_id = Some("other".into());
+    assert!(store.put_chat("wrong-project-chat", replacement).is_err());
+    let missing = ChatSession { chat_id:"missing".into(), ..session };
+    assert!(store.put_chat_session("bad-session", missing).is_err());
+    drop(store);
+    assert_eq!(Store::open(dir.path()).unwrap().runner_snapshot("session-run").unwrap().chat_sessions.len(), 1);
+}
+
+#[test]
+fn version_one_store_migrates_without_losing_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("legacy-ticket", ticket(), vec![]).unwrap();
+    let revision = store.global_snapshot().unwrap().revision;
+    drop(store);
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let raw: String = db.query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0)).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    json.as_object_mut().unwrap().remove("plan_changes");
+    json.as_object_mut().unwrap().remove("chat_sessions");
+    json["tickets"]["ENG-1"].as_object_mut().unwrap().remove("hold");
+    db.execute("UPDATE state SET json=?1 WHERE id=1", [json.to_string()]).unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    drop(db);
+    for _ in 0..2 {
+        let store = Store::open(dir.path()).unwrap();
+        let snapshot = store.project_snapshot("p").unwrap();
+        assert_eq!(snapshot.revision, revision);
+        assert_eq!(snapshot.tickets[0].title, "Build dashboard");
+        assert!(snapshot.tickets[0].hold.is_none());
+        assert!(snapshot.plan_changes.is_empty());
+        drop(store);
+    }
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+    assert_eq!(version, 2);
+}
