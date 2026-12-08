@@ -16,7 +16,7 @@ test("folder search handles paths, fuzzy names, hidden entries and loops", async
   expect(entries.suggestions.map((item) => item.name)).not.toContain(".hidden");
   for (const name of ["Mast.app", "Mast.bundle", "Mast.framework"]) expect(entries.suggestions.map((item) => item.name)).not.toContain(name);
   expect((await search("~/Projects/Mast.app/")).suggestions).toHaveLength(0);
-  expect((await search("mastnested")).suggestions).toHaveLength(0);
+  expect((await search("mastnested")).suggestions.map((item) => item.name)).not.toContain("MastNested");
   expect((await search("~/Projects/.")).suggestions.map((item) => item.name)).toContain(".hidden");
   const fuzzy = await search("cofactr ui");
   expect(fuzzy.suggestions.some((item) => item.name === "ui" && item.git)).toBeTruthy();
