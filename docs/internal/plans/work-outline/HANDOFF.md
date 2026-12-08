@@ -1227,13 +1227,28 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
+## 2026-12-08 (coordinator c759b262)
+
+- **Installed 16:04: Mast Next from mast-next-v1 e53f23dba** (official suite 56/56 on the real-shaped fixture; src-tauri
+  cargo test 42/42; walkthrough 47/47 stand-in). Previous build is `.old`; bundles in `~/zeron-dev-app-backups/`.
+- **Read-only mode removed (Michael, 12-08: "get rid of read only").** It was left over from the overnight run that attached
+  Mast Next to Mast.app's engine. Mast Next always writes its own store now. Still in place: the two-press confirm for
+  destructive actions, the actions.jsonl audit log and the directory lock. The import still reads only a backup copy of
+  Mast data. Until 12-08 the installed app had never written anything: no write-policy.json existed, so every write was
+  refused. The 12-05 "Michael has imported" note was wrong; the real-data import check ran headlessly with writes on.
+- **Folder autocomplete** (7c9ea16a2): New project and the project-folder setting suggest folders as you type a path, and
+  fuzzy-search project folders, importable Space folders, recent picks and git repos under home (bounded, skips bundles
+  and build dirs). Route: src-tauri/bridge/folders.rs.
+- mast-next-v1 is at e53f23dba; it's still not merged into work-outline-implementation.
+
 ## In flight (snapshot 2026-12-05 ~12:10; coordinator 03e14a82 handing off)
 
 - **Installed:**
   - Mast.app: release 124 (unchanged since 12-04).
   - Mast Next: `~/Applications/Mast Next.app` from mast-next-v1 0633afaa4, official suite 55/55. The previous build is
     `.old`; bundles are in `~/zeron-dev-app-backups/mast-next-*.app`.
-  - Michael is using Mast Next now. He has imported and can create projects and workflows. No `launchctl` override.
+  - Michael is using Mast Next now. No `launchctl` override. (Superseded 12-08: nothing had been saved, because the app
+    was read-only; see the 2026-12-08 section.)
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
   (crates/next-runtime), and the workflow runner is crates/next-runner. The UI is the prototype screens on the real
   domain. The plan is rev 18/19 (mast-artifact:35d836f8), and the sheet (mast-artifact:f12640a8) has open rows for
