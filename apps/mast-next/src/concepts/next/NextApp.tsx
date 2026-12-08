@@ -1,4 +1,5 @@
 import { useEscapeLayer } from "../../escape";
+import { useTurnOffReadOnly } from "../../acting/act";
 import { transport, useBridge } from "../../api/bridge";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
@@ -50,6 +51,32 @@ function EventTail({ w }: { w: Domain }) {
         </span>
       ))}
     </div>
+  );
+}
+
+/** The top bar's state: while Read-only is on it is a button that turns it off in one click. */
+function ReadOnlyChip() {
+  const { snapshot } = useBridge();
+  const { off, pending, failed } = useTurnOffReadOnly();
+  if (!snapshot.readOnly || !transport.api?.setReadOnly)
+    return (
+      <span
+        className="mn-syn"
+        title={snapshot.readOnly ? "Decisions and edits are made in Mast. This window only shows them." : "Decisions can be made here."}
+      >
+        {snapshot.readOnly ? "Read-only" : "Can decide here"}
+      </span>
+    );
+  return (
+    <button
+      className="mn-syn mn-syn-btn"
+      data-testid="read-only-chip"
+      disabled={pending}
+      title={failed ? "Couldn’t change it. Try again." : "Mast Next can’t change anything while this is on. Press to turn it off."}
+      onClick={off}
+    >
+      {pending ? "Turning off…" : failed ? "Read-only · retry" : "Read-only · turn off"}
+    </button>
   );
 }
 
@@ -337,7 +364,12 @@ export default function NextApp() {
           run: () => tabs.open(`library:${sp}`),
         }));
   const cmds: Cmd[] = [
-    ...(w.source === "next" ? [{ id: "create-project", label: "New project", run: () => setCreateProjectOpen(true) }, { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) }] : []),
+    ...(w.source === "next"
+      ? [
+          { id: "create-project", label: "New project", run: () => setCreateProjectOpen(true) },
+          { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
+        ]
+      : []),
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...chatCmds,
@@ -428,12 +460,7 @@ export default function NextApp() {
           <span className="mn-name" data-testid="concept-name">
             Next
           </span>
-          <span
-            className="mn-syn"
-            title={snapshot.readOnly ? "Decisions and edits are made in Mast. This window only shows them." : "Decisions can be made here."}
-          >
-            {snapshot.readOnly ? "Read-only" : "Can decide here"}
-          </span>
+          <ReadOnlyChip />
           <ConnectionNote />
           <span className="mn-sr" data-testid="concept-pitch">
             {PITCH}
@@ -592,7 +619,15 @@ export default function NextApp() {
       </footer>
       <StartChatDialog />
       <NewWorkflowDialog />
-      {createProjectOpen && <CreateProject onClose={() => setCreateProjectOpen(false)} onCreated={(id) => { setCreateProjectOpen(false); tabs.open(`project:${id}`); }} />}
+      {createProjectOpen && (
+        <CreateProject
+          onClose={() => setCreateProjectOpen(false)}
+          onCreated={(id) => {
+            setCreateProjectOpen(false);
+            tabs.open(`project:${id}`);
+          }}
+        />
+      )}
       {importOpen && <ImportProject api={importProjectApi} readOnly={snapshot.readOnly} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette
