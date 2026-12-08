@@ -1485,15 +1485,7 @@ impl Runner {
             // same command on the next pass; never dispatch later nodes here.
             return Ok(());
         }
-        let continued = node.chat_key.is_some()
-            && snapshot.executions.iter().any(|other| {
-                other.id != current.id
-                    && other
-                        .chat
-                        .as_ref()
-                        .is_some_and(|chat| chat.chat_id == chat_id.0)
-            });
-        if continued {
+        if node.chat_key.is_some() {
             let message_id = stable_id(&["message", &current.id, command]);
             let Some((assistant_id, result)) = self.turn_transcript(&chat_id, &message_id).await?
             else {
@@ -3970,6 +3962,75 @@ mod tests {
         assert_eq!(runtime.chats.lock().unwrap().len(), 1);
         assert_eq!(runtime.commands.lock().unwrap().len(), 2);
         assert_eq!(pending.chat_sessions[0].chat_id, chat);
+    }
+
+    #[tokio::test]
+    async fn first_shared_turn_ignores_interrupted_event_during_recovery() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("planner".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let current = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        let chat = current.chat.as_ref().unwrap().chat_id.clone();
+        runtime
+            .events
+            .lock()
+            .unwrap()
+            .entry(chat)
+            .or_default()
+            .push(RuntimeEvent {
+                sequence: 1,
+                event: AgentEvent::Done {
+                    status: DoneStatus::Interrupted,
+                    result: None,
+                    error: None,
+                    session_id: None,
+                },
+            });
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        assert_eq!(
+            store.snapshot("run").await.unwrap().run.state,
+            RunState::Running
+        );
+        let message = stable_id(&["message", &current.id, current.command_id.as_ref().unwrap()]);
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"ready"}"#.into());
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref(),
+            Some("gate")
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
