@@ -9,6 +9,8 @@ IDs so dispatch can be retried after a restart.
 
 Version 2 agent nodes with the same `chatKey` in a run share a durable
 `ChatSession`. The project planner and each ticket run have separate scopes.
+A project end records the planner session as ended atomically with the run;
+it leaves the conversation and any in-flight turn alone.
 A continued turn is matched to its deterministic user-message ID and the
 runtime's persisted completed-assistant marker; an earlier turn's `Done` cannot
 complete the new node. Review findings are sent back to the ticket chat when

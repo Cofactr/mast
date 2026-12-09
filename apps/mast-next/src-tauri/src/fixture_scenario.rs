@@ -318,7 +318,7 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
                 .find(|reference| snapshot.chats.iter().any(|chat| chat.id == reference.chat_id))
                 .ok_or("Missing fixture planner chat")?;
             store.put_chat_session("fixture-planner-chat-session", ChatSession {
-                run_id: RUN.into(), chat_key: "planner".into(), chat_id: planner_chat.chat_id.clone(),
+                run_id: RUN.into(), chat_key: "planner".into(), chat_id: planner_chat.chat_id.clone(), ended: false,
             }).map_err(|error| error.to_string())?;
             // T13 will reuse chats at runtime; seed the corresponding shared records in this mock scenario now.
             let shared_run_id = ticket_run(&selected[1])?;
@@ -339,7 +339,7 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
                     if store.apply_runner_transition(&operation, expected, transition).map_err(|error| error.to_string())? == TransitionResult::Conflict { continue; }
                 }
                 store.put_chat_session("fixture-ticket-chat-session", ChatSession {
-                    run_id: shared_run_id.clone(), chat_key: "ticket".into(), chat_id: shared_chat.chat_id,
+                    run_id: shared_run_id.clone(), chat_key: "ticket".into(), chat_id: shared_chat.chat_id, ended: false,
                 }).map_err(|error| error.to_string())?;
                 recorded = true;
                 break;
