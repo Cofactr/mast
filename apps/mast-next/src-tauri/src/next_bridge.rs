@@ -432,7 +432,7 @@ mod tests {
         for _ in 0..2 {
             let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
             let library=bridge.store.lock().unwrap().workflow_library().unwrap();
-            assert_eq!(library.versions.len(),2);
+            assert_eq!(library.versions.len(),3);
             assert_eq!(library.versions.iter().find(|v|v.id==old.id),Some(&old));
             assert_eq!(library.versions.iter().find(|v|v.id=="cofactr-project-v2").unwrap().definition.version,2);
         }
