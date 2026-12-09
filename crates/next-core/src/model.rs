@@ -835,7 +835,17 @@ pub struct ProjectSnapshot {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct DeletedProjectSummary {
+    pub id: String,
+    pub name: String,
+    pub deleted_at: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct GlobalSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_projects: Vec<DeletedProjectSummary>,
     #[ts(type = "number")]
     pub revision: u64,
     #[serde(default)]

@@ -24,10 +24,12 @@ pub enum ItemCommand {
     RenameProject { project_id: String, name: String, operation_id: String },
     #[serde(rename_all = "camelCase")]
     DeleteProject { project_id: String, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    RestoreProject { project_id: String, operation_id: String },
 }
 impl ItemCommand {
     fn operation_id(&self) -> &str {
-        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } => operation_id }
+        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } => operation_id }
     }
 }
 
@@ -35,7 +37,7 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
     let operation_id = command.operation_id().to_owned();
     let dangerous = matches!(command, ItemCommand::ArchiveChat { .. } | ItemCommand::DeleteProject { .. });
     let payload = serde_json::to_vec(&command).map_err(|error| CommandError { code: "failed", message: error.to_string() })?;
-    let label = match &command { ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"), ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"), _ => "item".into() };
+    let label = match &command { ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"), ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"), ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"), _ => "item".into() };
     let kind = format!("{label}:{:x}", Sha256::digest(payload));
     bridge.guarded_store(&kind, &operation_id, dangerous, move |context| -> Pin<Box<dyn Future<Output = Result<serde_json::Value, GuardError>> + Send + '_>> {
         Box::pin(async move {
@@ -48,6 +50,7 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
                 ItemCommand::ArchiveChat { chat_id, operation_id } => store.archive_chat(&operation_id, &chat_id),
                 ItemCommand::RenameProject { project_id, name, operation_id } => store.rename_project(&operation_id, &project_id, &name),
                 ItemCommand::DeleteProject { project_id, operation_id } => store.delete_project(&operation_id, &project_id),
+                ItemCommand::RestoreProject { project_id, operation_id } => store.restore_project(&operation_id, &project_id),
             }.map_err(|error| GuardError::Definite(error.to_string()))?;
             Ok(serde_json::json!({"status": "done"}))
         })
@@ -125,8 +128,12 @@ mod tests {
         assert!(bridge.project("p").is_ok());
         assert_eq!(execute(&bridge, delete()).await.unwrap()["status"], "done");
         assert!(bridge.project("p").is_err());
+        let restore = || ItemCommand::RestoreProject { project_id:"p".into(), operation_id:"restore-project".into() };
+        assert_eq!(execute(&bridge, restore()).await.unwrap()["status"], "done");
+        assert_eq!(bridge.project("p").unwrap().tickets[0].title, "Renamed");
         let log = std::fs::read_to_string(directory.path().join("actions.jsonl")).unwrap();
         assert!(log.contains("deleteProject:"));
+        assert!(log.contains("restoreProject:"));
     }
     #[test]
     fn item_commands_reject_unclassified_or_extra_fields() {

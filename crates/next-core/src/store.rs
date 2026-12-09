@@ -142,6 +142,77 @@ struct State {
     unattached_projects: std::collections::BTreeSet<String>,
     #[serde(default)]
     import_placeholders: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    deleted_projects: RecordMap<DeletedProject>,
+}
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+struct DeletedProject {
+    name: String,
+    deleted_at: String,
+    removed: RemovedValues,
+}
+
+// A deletion only removes keys or array members. Keeping their paths and array
+// indices preserves unrelated changes made after deletion.
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+enum RemovedValues {
+    Value(serde_json::Value),
+    Object(BTreeMap<String, RemovedValues>),
+    Array(Vec<(usize, serde_json::Value)>),
+}
+fn removed_values(before: &serde_json::Value, after: &serde_json::Value) -> Result<Option<RemovedValues>> {
+    use serde_json::Value;
+    match (before, after) {
+        (Value::Object(before), Value::Object(after)) => {
+            let mut removed = BTreeMap::new();
+            for (key, value) in before {
+                let change = match after.get(key) {
+                    None => Some(RemovedValues::Value(value.clone())),
+                    Some(current) => removed_values(value, current)?,
+                };
+                if let Some(change) = change { removed.insert(key.clone(), change); }
+            }
+            Ok((!removed.is_empty()).then_some(RemovedValues::Object(removed)))
+        }
+        (Value::Array(before), Value::Array(after)) => {
+            let mut remaining = after.iter();
+            let mut next = remaining.next();
+            let mut removed = Vec::new();
+            for (index, value) in before.iter().enumerate() {
+                if next == Some(value) { next = remaining.next(); }
+                else { removed.push((index, value.clone())); }
+            }
+            if next.is_some() { return Err(Error::Invalid("Deletion changed an existing array".into())); }
+            Ok((!removed.is_empty()).then_some(RemovedValues::Array(removed)))
+        }
+        _ if before == after => Ok(None),
+        _ => Err(Error::Invalid("Deletion changed an existing value".into())),
+    }
+}
+fn restore_values(current: &mut serde_json::Value, removed: &RemovedValues) -> Result<()> {
+    match removed {
+        RemovedValues::Object(entries) => {
+            let object = current.as_object_mut().ok_or_else(|| Error::Invalid("Restore conflicts with existing data".into()))?;
+            for (key, removed) in entries {
+                match removed {
+                    RemovedValues::Value(value) => {
+                        if object.contains_key(key) { return Err(Error::Invalid(format!("Restore conflicts with existing id: {key}"))); }
+                        object.insert(key.clone(), value.clone());
+                    }
+                    _ => restore_values(object.get_mut(key).ok_or_else(|| Error::Invalid("Restore conflicts with existing data".into()))?, removed)?,
+                }
+            }
+        }
+        RemovedValues::Array(entries) => {
+            let array = current.as_array_mut().ok_or_else(|| Error::Invalid("Restore conflicts with existing data".into()))?;
+            for (index, value) in entries {
+                if array.contains(value) { return Err(Error::Invalid("Restore conflicts with existing data".into())); }
+                array.insert((*index).min(array.len()), value.clone());
+            }
+        }
+        RemovedValues::Value(_) => return Err(Error::Invalid("Invalid restore snapshot".into())),
+    }
+    Ok(())
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct WorkflowSelection {
@@ -259,7 +330,8 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         hold_notices,
         ticket_notices,
         chat_sessions,
-        workflow_selections
+        workflow_selections,
+        deleted_projects
     );
     macro_rules! values {
         ($($field:ident),* $(,)?) => { $(if before.$field != after.$field {
@@ -958,6 +1030,8 @@ impl Store {
         }
         self.change(op, &payload, |state| {
             let project = state.projects.get(project_id).cloned().ok_or_else(|| Error::Invalid("Project not found.".into()))?;
+            if state.deleted_projects.contains_key(project_id) { return Err(Error::Invalid("A deleted project with this id already exists.".into())); }
+            let before = serde_json::to_value(&*state)?;
             if state.runs.values().any(|run| run.project_id == project_id && matches!(run.state, RunState::Queued | RunState::Running | RunState::Waiting)) {
                 return Err(Error::Invalid("Stop the run first".into()));
             }
@@ -996,6 +1070,21 @@ impl Store {
                     state.versions.remove(&id);
                 }
             }
+            let after = serde_json::to_value(&*state)?;
+            let removed = removed_values(&before, &after)?.ok_or_else(|| Error::Invalid("Nothing was deleted".into()))?;
+            state.deleted_projects.insert(project_id.into(), DeletedProject { name: project.name, deleted_at: chrono::Utc::now().to_rfc3339(), removed });
+            Ok(project_id.into())
+        })
+    }
+
+    pub fn restore_project(&mut self, op: &str, project_id: &str) -> Result<()> {
+        self.change(op, &("restore_project", project_id), |state| {
+            let deleted = state.deleted_projects.get(project_id).cloned().ok_or_else(|| Error::Invalid("Deleted project not found.".into()))?;
+            let mut value = serde_json::to_value(&*state)?;
+            restore_values(&mut value, &deleted.removed)?;
+            let mut restored: State = serde_json::from_value(value)?;
+            restored.deleted_projects.remove(project_id);
+            *state = restored;
             Ok(project_id.into())
         })
     }
@@ -3152,6 +3241,7 @@ impl State {
         }
         GlobalSnapshot {
             revision: self.revision,
+            deleted_projects: self.deleted_projects.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             spaces: self.spaces.values().cloned().collect(),
             events: self.events.values().cloned().collect(),
             map: MapView {

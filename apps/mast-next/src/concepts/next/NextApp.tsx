@@ -1,5 +1,6 @@
 import { useEscapeLayer } from "../../escape";
 import { transport, useBridge } from "../../api/bridge";
+import { nextApi } from "../../api/engine";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
 import { ConnectionNote } from "./connection";
@@ -149,6 +150,24 @@ export default function NextApp() {
   const [pal, setPal] = useState<false | string>(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
+  const [restoreError, setRestoreError] = useState("");
+  useEffect(() => {
+    const deleted = (event: Event) => { setRestoreError(""); setDeletedNotice((event as CustomEvent<{ id: string; name: string }>).detail); };
+    window.addEventListener("mast-project-deleted", deleted);
+    return () => window.removeEventListener("mast-project-deleted", deleted);
+  }, []);
+  const restoreProject = async (id: string) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "restoreProject", projectId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore project.");
+      setDeletedNotice(null);
+      tabs.open(`project:${id}`);
+    } catch (error) {
+      setRestoreError((error as { message?: string }).message || "Could not restore project.");
+    }
+  };
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -336,6 +355,10 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
+    ...(w.core.global.deletedProjects ?? []).map((project) => ({
+      id: `restore-project:${project.id}`, label: `Restore deleted project: ${project.name}`,
+      group: "Recently deleted", run: () => void restoreProject(project.id),
+    })),
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...chatCmds,
@@ -616,6 +639,10 @@ export default function NextApp() {
           extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
+      {(deletedNotice || restoreError) && <div className="toast" role="status" data-testid="project-deleted-toast">
+        {deletedNotice && <><span>{deletedNotice.name} deleted.</span> <button onClick={() => void restoreProject(deletedNotice.id)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedNotice(null)}>×</button></>}
+        {restoreError && <span role="alert">{restoreError}</span>}
+      </div>}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
   );

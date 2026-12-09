@@ -200,7 +200,7 @@ export function ItemActions({
               )}
               {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-delete-project" onClick={() => void doIt("delete-project", async () => {
                 const result = await invoke(`delete-project:${projectOnly}`, ({ operationId }) => itemGateway.deleteProject(projectOnly, operationId));
-                if (result.status === "done") { tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
+                if (result.status === "done") { window.dispatchEvent(new CustomEvent("mast-project-deleted", { detail: { id: projectOnly, name: projectName } })); tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
                 return result;
               }, "Project deleted.")}>{ask === "delete-project" ? "Press again to delete project" : "Delete project"}</button>}
               {chat && (

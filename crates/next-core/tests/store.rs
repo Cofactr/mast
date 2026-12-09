@@ -1813,6 +1813,12 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
     let execution: NodeExecution = serde_json::from_value(serde_json::json!({"id":"execution", "runId":"run", "nodeId":"implement", "state":"stopped", "chat":null})).unwrap();
     let transition = RunnerTransition { run, executions: vec![execution], asks: vec![], child_runs: vec![], chats: vec![], tickets: vec![], reviews: vec![], evidence: vec![] };
     store.apply_runner_transition("stop", 0, transition).unwrap();
+    fn records(path: &std::path::Path) -> std::collections::BTreeMap<(String, String), String> {
+        let db = Connection::open(path.join("mast-next.sqlite3")).unwrap();
+        let mut query = db.prepare("SELECT collection,id,json FROM records WHERE collection != 'deleted_projects' AND NOT (collection='state' AND id='revision')").unwrap();
+        query.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?))).unwrap().map(|row| row.unwrap()).collect()
+    }
+    let before = records(dir.path());
     let changes = store.subscribe_global().unwrap(); changes.recv().unwrap();
     store.delete_project("delete", "p").unwrap();
     store.delete_project("delete", "p").unwrap();
@@ -1826,4 +1832,25 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
     let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
     let remaining: i64 = db.query_row("SELECT count(*) FROM records WHERE collection IN ('projects','tickets','runs','executions','asks','chats','chat_sessions','workflow_selections')", [], |row| row.get(0)).unwrap();
     assert_eq!(remaining, 0);
+    drop(db);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().deleted_projects[0].id, "p");
+    store.restore_project("restore", "p").unwrap();
+    store.restore_project("restore", "p").unwrap();
+    assert_eq!(records(dir.path()), before);
+    assert!(store.global_snapshot().unwrap().deleted_projects.is_empty());
+}
+
+#[test]
+fn project_restore_refuses_existing_ids_atomically() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    store.delete_project("delete", "p").unwrap();
+    store.create_project_record("p", "Replacement", folder.path().to_str().unwrap(), None, "replacement").unwrap();
+    let before = store.global_snapshot().unwrap();
+    assert!(store.restore_project("restore", "p").unwrap_err().to_string().contains("existing id"));
+    assert_eq!(store.global_snapshot().unwrap(), before);
+    assert_eq!(store.project_snapshot("p").unwrap().project.name, "Replacement");
 }

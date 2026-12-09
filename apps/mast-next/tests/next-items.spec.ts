@@ -96,6 +96,9 @@ test("renames and deletes a project without touching its folder", async ({ page,
   await page.getByTestId("act-delete-project").click();
   await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(409);
   expect(readFileSync(marker, "utf8")).toBe("keep project files");
+  await page.getByTestId("project-deleted-toast").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(200);
+  await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
 });
 
 test("refuses to delete a project while its run is active", async ({ page }) => {
