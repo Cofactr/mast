@@ -73,3 +73,36 @@ test.describe.serial("item menu on the fixture store", () => {
     await expect.poll(async () => (await readChats()).some((c) => c.id === chat!.id)).toBe(false);
   });
 });
+
+test("renames and deletes a project without touching its folder", async ({ page, request }) => {
+  const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
+  const folder = mkdtempSync("/tmp/mast-next-delete-");
+  const marker = `${folder}/keep.txt`;
+  writeFileSync(marker, "keep project files");
+  const projectId = crypto.randomUUID();
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name: "New Project", executionRoot: folder, workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-rename").click();
+  await page.getByTestId("act-input").fill("Renamed project");
+  await page.getByTestId("act-submit").click();
+  await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await expect(page.getByTestId("act-delete-project")).toContainText("Press again");
+  expect((await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).ok()).toBeTruthy();
+  await page.getByTestId("act-delete-project").click();
+  await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(409);
+  expect(readFileSync(marker, "utf8")).toBe("keep project files");
+});
+
+test("refuses to delete a project while its run is active", async ({ page }) => {
+  await open(page);
+  await openProject(page, busiest.id);
+  await page.getByTestId(`actions-btn-${busiest.id}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await page.getByTestId("act-delete-project").click();
+  await expect(page.getByTestId("act-status")).toContainText("Stop the run first");
+});
