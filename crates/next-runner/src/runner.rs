@@ -569,7 +569,9 @@ fn keyed_turn_error(
     if !matches!(
         session.status,
         mast_proto::SessionStatus::Errored | mast_proto::SessionStatus::Idle
-    ) || (session.status != mast_proto::SessionStatus::Errored && !terminal)
+    ) || (session.status != mast_proto::SessionStatus::Errored
+        && !terminal
+        && !(turn.is_empty() && session.last_completed_turn.is_none()))
     {
         return None;
     }
@@ -1634,7 +1636,7 @@ impl Runner {
             if let Some(reason) = keyed_turn_error(&entries, &message_id, &session) {
                 return self.fail_keyed_turn(snapshot, current, node, &reason).await;
             }
-            if later_user || (terminal && settled) {
+            if later_user || (settled && (terminal || turn.is_empty())) {
                 let mut transition = empty_transition(snapshot);
                 if set_agent_summary(
                     &mut transition.run,
@@ -4551,6 +4553,29 @@ mod tests {
             execution.outcome.as_deref(),
             Some("The engine ended the turn without reporting success.")
         );
+    }
+
+    #[test]
+    fn idle_user_only_turn_without_success_marker_reports_failure() {
+        let entries = vec![mast_doc::SessionMessageEntry {
+            id: "message".into(),
+            role: mast_doc::MessageRole::User,
+            parts: vec![],
+            created_at: 0,
+            device_id: "fake".into(),
+            status: None,
+            continuation_of: None,
+        }];
+        let mut session: Session = serde_json::from_value(serde_json::json!({"chatId":"chat","deviceId":"fake","status":"idle","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        assert_eq!(
+            keyed_turn_error(&entries, "message", &session).as_deref(),
+            Some("The engine ended the turn without reporting success.")
+        );
+        session.status = mast_proto::SessionStatus::Working;
+        assert!(keyed_turn_error(&entries, "message", &session).is_none());
+        session.status = mast_proto::SessionStatus::Idle;
+        session.last_completed_turn = Some("another-turn".into());
+        assert!(keyed_turn_error(&entries, "message", &session).is_none());
     }
 
     #[tokio::test]
