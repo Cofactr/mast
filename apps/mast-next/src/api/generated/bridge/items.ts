@@ -2,5 +2,6 @@
 import type { Ticket } from '../Ticket';
 import type { TicketStatus } from '../TicketStatus';
 import type { TicketDependency } from '../TicketDependency';
+import type { ChatConfig } from '../ChatConfig';
 
-export type ItemCommand = { "type": "setTicketStatus", ticketId: string, status: TicketStatus, operationId: string, } | { "type": "renameTicket", ticketId: string, title: string, operationId: string, } | { "type": "addTicket", ticket: Ticket, dependencies: Array<TicketDependency>, operationId: string, } | { "type": "archiveChat", chatId: string, operationId: string, };
+export type ItemCommand = { "type": "setTicketStatus", ticketId: string, status: TicketStatus, operationId: string, } | { "type": "renameTicket", ticketId: string, title: string, operationId: string, } | { "type": "setTicketChatConfig", ticketId: string, config: ChatConfig | null, operationId: string, } | { "type": "addTicket", ticket: Ticket, dependencies: Array<TicketDependency>, operationId: string, } | { "type": "archiveChat", chatId: string, operationId: string, };

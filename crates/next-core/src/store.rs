@@ -524,7 +524,9 @@ impl Store {
             }
             for (id, ticket) in &state.tickets {
                 if hub.state.tickets.get(id).is_some_and(|previous| {
-                    previous.hold != ticket.hold || previous.flags != ticket.flags
+                    previous.hold != ticket.hold
+                        || previous.flags != ticket.flags
+                        || previous.chat_config != ticket.chat_config
                 }) {
                     changed_run_ids.extend(
                         state
@@ -1116,6 +1118,26 @@ impl Store {
             operation_id: operation_id.into(),
         })
     }
+    pub fn set_ticket_chat_config(
+        &mut self,
+        operation_id: &str,
+        ticket_id: &str,
+        config: Option<ChatConfig>,
+    ) -> Result<()> {
+        let command =
+            serde_json::json!({"type":"setTicketChatConfig","ticketId":ticket_id,"config":config});
+        self.change(operation_id, &command, |state| {
+            let ticket = state
+                .tickets
+                .get_mut(ticket_id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if ticket.chat_config == config {
+                return Err(Error::NoChange);
+            }
+            ticket.chat_config = config.clone();
+            Ok(ticket.project_id.clone())
+        })
+    }
     pub fn resume_ticket(&mut self, operation_id: &str, ticket_id: &str) -> Result<()> {
         self.apply_planner_command(PlannerCommand::Resume {
             ticket_id: ticket_id.into(),
@@ -1305,6 +1327,7 @@ impl Store {
             }
             let mut updated = ticket.clone();
             updated.hold = previous.hold.clone();
+            updated.chat_config = previous.chat_config.clone();
             s.tickets.insert(ticket.id.clone(), updated);
             Ok(ticket.project_id.clone())
         })
@@ -1393,6 +1416,15 @@ impl Store {
             .cloned()
             .collect();
         Ok(RunnerSnapshot {
+            chats: state
+                .chats
+                .values()
+                .filter(|chat| {
+                    chat.project_id.as_deref() == Some(run.project_id.as_str())
+                        && (chat.ticket_id == run.ticket_id)
+                })
+                .cloned()
+                .collect(),
             chat_sessions: state
                 .chat_sessions
                 .get(run_id)
@@ -1792,6 +1824,10 @@ impl Store {
     }
     /// Upgrade only the untouched, originally seeded Cofactr preset.
     pub fn upgrade_seeded_cofactr(&mut self) -> Result<()> {
+        self.upgrade_seeded_cofactr_v2()?;
+        self.upgrade_seeded_cofactr_v3()
+    }
+    fn upgrade_seeded_cofactr_v2(&mut self) -> Result<()> {
         const WORKFLOW_ID: &str = "cofactr-project";
         const INITIAL_ID: &str = "cofactr-project-initial";
         const OPERATION_ID: &str = "upgrade-seeded-cofactr-v2";
@@ -1838,8 +1874,9 @@ impl Store {
         {
             return Ok(());
         }
-        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
-            .map_err(|problem| Error::Invalid(problem.message))?;
+        let definition =
+            mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v2.json"))
+                .map_err(|problem| Error::Invalid(problem.message))?;
         let version = WorkflowVersion {
             id: "cofactr-project-v2".into(),
             workflow_id: WORKFLOW_ID.into(),
@@ -1856,6 +1893,44 @@ impl Store {
                     .filter(|v| v.workflow_id == WORKFLOW_ID)
                     .count()
                     != 1
+                || state.versions.contains_key(&version.id)
+            {
+                return Err(Error::NoChange);
+            }
+            State::validate_definition(&version.definition)?;
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
+    fn upgrade_seeded_cofactr_v3(&mut self) -> Result<()> {
+        let old =
+            mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v2.json"))
+                .map_err(|problem| Error::Invalid(problem.message))?;
+        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+            .map_err(|problem| Error::Invalid(problem.message))?;
+        let version = WorkflowVersion {
+            id: "cofactr-project-v3".into(),
+            workflow_id: "cofactr-project".into(),
+            definition,
+            layout: None,
+        };
+        let payload = ("save_workflow_version", &version);
+        self.change("upgrade-seeded-cofactr-v3", &payload, |state| {
+            let untouched = state
+                .versions
+                .get("cofactr-project-v2")
+                .is_some_and(|old_version| {
+                    old_version.workflow_id == "cofactr-project"
+                        && old_version.definition == old
+                        && old_version.layout.is_none()
+                });
+            if !untouched
+                || state
+                    .versions
+                    .values()
+                    .filter(|entry| entry.workflow_id == "cofactr-project")
+                    .count()
+                    != 2
                 || state.versions.contains_key(&version.id)
             {
                 return Err(Error::NoChange);
@@ -2207,6 +2282,7 @@ impl State {
             ticket.id = mapping[&ticket.id].clone();
             if let Some(previous) = self.tickets.get(&ticket.id) {
                 ticket.hold = previous.hold.clone();
+                ticket.chat_config = previous.chat_config.clone();
             }
             imported.insert(ticket.id.clone(), ticket);
         }
@@ -2674,6 +2750,10 @@ impl State {
                 .tickets
                 .get(&ticket.id)
                 .and_then(|existing| existing.hold.clone());
+            updated.chat_config = self
+                .tickets
+                .get(&ticket.id)
+                .and_then(|existing| existing.chat_config.clone());
             self.tickets.insert(ticket.id.clone(), updated);
         }
         for chat in &transition.chats {

@@ -44,6 +44,7 @@ fn ticket() -> Ticket {
         status: TicketStatus::Running,
         created_at: "2026-12-04T10:00:00Z".into(),
         updated_at: "2026-12-04T11:00:00Z".into(),
+        chat_config: None,
         hold: None,
         flags: Default::default(),
         pull_request: None,
@@ -51,6 +52,21 @@ fn ticket() -> Ticket {
         source: None,
         linear: None,
     }
+}
+#[test]
+fn ticket_chat_choice_survives_restart_and_replays() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let choice = ChatConfig { harness:Some("mock".into()), model:Some("model-a".into()), ..Default::default() };
+    let mut stale = store.project_snapshot("p").unwrap().tickets[0].clone();
+    store.set_ticket_chat_config("choice", "ENG-1", Some(choice.clone())).unwrap();
+    store.set_ticket_chat_config("choice", "ENG-1", Some(choice.clone())).unwrap();
+    stale.title = "Updated title".into();
+    store.update_ticket("update", stale).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.project_snapshot("p").unwrap().tickets[0].chat_config, Some(choice));
 }
 #[test]
 fn resumed_hold_notice_survives_reopen_and_receipt_replay() {
@@ -554,12 +570,15 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         reviews: vec![],
         evidence: vec![],
     };
+    let choice = ChatConfig { harness:Some("codex".into()), model:Some("picked".into()), ..Default::default() };
+    store.set_ticket_chat_config("concurrent-choice", "ENG-1", Some(choice.clone())).unwrap();
     assert_eq!(
         store
             .apply_runner_transition("wait", 0, transition.clone())
             .unwrap(),
         TransitionResult::Applied
     );
+    assert_eq!(store.project_snapshot("p").unwrap().tickets[0].chat_config, Some(choice));
     assert_eq!(
         store
             .apply_runner_transition("wait", 0, transition.clone())

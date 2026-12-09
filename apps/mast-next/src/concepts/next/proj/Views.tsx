@@ -1,4 +1,5 @@
 import { ItemActions } from "../../../acting/ItemActions";
+import { TicketChoice } from "../../../acting/TicketChoice";
 import { HeldBadge, PlanChangeCount } from "./Planning";
 import { VerbPill } from "../../../dots";
 import { Icon } from "../../../ui";
@@ -120,6 +121,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                           {t.id}
                         </b>{" "}
                         <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}
+                        <TicketChoice projectId={pid} ticketId={t.id} />{" "}
                         {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
                         <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />{" "}
                         {chatOf(t.id) ? (

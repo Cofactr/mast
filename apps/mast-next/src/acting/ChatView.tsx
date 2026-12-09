@@ -8,6 +8,7 @@ import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./useTranscript";
 import { NewChatOnPlan } from "../concepts/next/proj/Planning";
 import { QueuePanel } from "./QueuePanel";
+import { TicketChoice } from "./TicketChoice";
 import "./live.css";
 
 const STATE: Record<string, string> = {
@@ -58,6 +59,7 @@ export function ChatView({ id }: { id: string }) {
           </span>
         )}
         {ticket && <span data-testid="chat-ticket">Ticket {ticket.title}</span>}
+        {ticket && chat.projectId && <TicketChoice projectId={chat.projectId} ticketId={ticket.id} />}
         {run && exec && (
           <span data-testid="chat-step">
             Step {exec.nodeId} · {exec.state}
