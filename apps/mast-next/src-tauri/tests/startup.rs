@@ -98,3 +98,15 @@ async fn running_chat_survives_shell_restart_and_refuses_upgrade_until_idle() {
     tokio::time::timeout(Duration::from_secs(10),async {while mast_next_runtime::process::temporary_host_is_running(&path) {tokio::time::sleep(Duration::from_millis(25)).await}}).await.unwrap();
     unsafe {std::env::remove_var("MAST_NEXT_TEST_ENGINE_REVISION");}
 }
+#[tokio::test]
+async fn side_chat_starts_through_process_runtime() {
+    use mast_next_shell::next_bridge::{EmbeddedAdapter,Runtime as BridgeRuntime,SideChatOpen};
+    let _guard=ENVIRONMENT.lock().unwrap_or_else(|error|error.into_inner());let directory=tempfile::tempdir().unwrap();let path=directory.path().canonicalize().unwrap();let _host=TestHost(path.clone());configure(&path);
+    let runtime=std::sync::Arc::new(ProcessRuntime::connect_or_start(path.clone()).await.unwrap());
+    let adapter=EmbeddedAdapter(runtime.clone());
+    let open=SideChatOpen {harness:"mock".into(),model:None,prompt:"Example side chat".into(),operation_id:"side-operation".into(),message_id:"side-message".into()};
+    adapter.start_side_chat("side-chat",path.to_str().unwrap(),&open).await.unwrap();
+    let mut events=runtime.watch_events(&ChatId("side-chat".into()),0).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(45),async {loop {if matches!(events.recv().await.unwrap().unwrap().event,AgentEvent::Done{..}){break}}}).await.unwrap();
+    drop(adapter);drop(runtime);stop(&path).await;
+}

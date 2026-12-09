@@ -21,6 +21,7 @@ enum Request {
     Search {id:String,checkout:String,kind:SearchKind},
     Harnesses, Models {harness:String}, Interrupted, Resume {id:String}, Dismiss {id:String}, Retry {id:String,entry:String},
     WatchQueue {id:String}, Queue {id:String,action:QueueAction},
+    QueueMessageWithId {id:String,message_id:String,text:String},
     Send {id:String,operation:String,request:RunRequest,message:String},
     Create {id:String,cwd:PathBuf,config:Option<ChatConfig>},
     Command {id:String,operation:String,command:SessionCommandPayload},
@@ -56,7 +57,7 @@ fn revision(profile:&Path,executable:&Path)->Result<String,RuntimeError> {
     let _=profile;executable_digest(executable)
 }
 
-struct Host {runtime:Arc<EmbeddedRuntime>,revision:String,gate:RwLock<()>,draining:AtomicBool,leases:Mutex<HashSet<String>>,stop:Notify}
+struct Host {runtime:Arc<dyn Runtime>,quiescence_runtime:Option<Arc<EmbeddedRuntime>>,revision:String,gate:RwLock<()>,draining:AtomicBool,leases:Mutex<HashSet<String>>,stop:Notify}
 async fn serve_stream<T:Serialize>(mut source:mpsc::Receiver<T>,writer:&mut tokio::net::unix::OwnedWriteHalf,reader:&mut BufReader<tokio::net::unix::OwnedReadHalf>)->Result<(),RuntimeError> {
     write_reply(writer,&Reply::success(true)).await?;
     loop {tokio::select! {
@@ -88,7 +89,7 @@ async fn handle(stream:UnixStream,host:Arc<Host>)->Result<(),RuntimeError> {
         let _guard=host.gate.write().await;
         let other_clients={host.leases.lock().unwrap_or_else(|e|e.into_inner()).iter().any(|id|Some(id)!=ignore.as_ref())};
         if other_clients {write_reply(&mut writer,&Reply::failure("Close the other Mast Next app before upgrading its engine")).await?;return Ok(())}
-        if !host.runtime.is_quiescent().await? {write_reply(&mut writer,&Reply::failure("Engine upgrade is waiting for running or queued chats to finish" )).await?;return Ok(())}
+        if !host.quiescence_runtime.as_ref().ok_or_else(||error("Engine idle state is unavailable"))?.is_quiescent().await? {write_reply(&mut writer,&Reply::failure("Engine upgrade is waiting for running or queued chats to finish" )).await?;return Ok(())}
         host.draining.store(true,Ordering::SeqCst);write_reply(&mut writer,&Reply::success(true)).await?;host.stop.notify_one();return Ok(())
     }
     let guard=host.gate.read().await;
@@ -104,6 +105,7 @@ async fn handle(stream:UnixStream,host:Arc<Host>)->Result<(),RuntimeError> {
         Request::Interrupted=>value!(runtime.interrupted_runs()),Request::Resume{id}=>value!(runtime.resume_interrupted_run(&ChatId(id))),
         Request::Dismiss{id}=>value!(runtime.dismiss_interrupted_run(&ChatId(id))),Request::Retry{id,entry}=>value!(runtime.retry_errored_turn(&ChatId(id),&entry)),
         Request::WatchQueue{id}=>watch!(runtime.watch_queue(&ChatId(id))),Request::Queue{id,action}=>value!(runtime.queue_action(&ChatId(id),action)),
+        Request::QueueMessageWithId{id,message_id,text}=>value!(runtime.queue_message_with_id(&ChatId(id),&message_id,&text)),
         Request::Send{id,operation,request,message}=>value!(runtime.send_message(&ChatId(id),&operation,request,message)),
         Request::Create{id,cwd,config}=>value!(runtime.create_chat(&ChatId(id),cwd,config)),
         Request::Command{id,operation,command}=>value!(runtime.command(&ChatId(id),&operation,command)),
@@ -125,7 +127,7 @@ pub async fn run_host(profile:PathBuf)->Result<(),RuntimeError> {
     let socket=profile.join("runtime").join(SOCKET);
     match std::fs::remove_file(&socket) {Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}
     let listener=UnixListener::bind(&socket)?;std::fs::set_permissions(&socket,std::fs::Permissions::from_mode(0o600))?;
-    let host=Arc::new(Host {runtime,revision,gate:RwLock::new(()),draining:AtomicBool::new(false),leases:Mutex::new(HashSet::new()),stop:Notify::new()});
+    let host=Arc::new(Host {runtime:runtime.clone(),quiescence_runtime:Some(runtime),revision,gate:RwLock::new(()),draining:AtomicBool::new(false),leases:Mutex::new(HashSet::new()),stop:Notify::new()});
     loop {tokio::select! {_=host.stop.notified()=>break,result=listener.accept()=>{let (stream,_)=result?;let host=host.clone();tokio::spawn(async move {let _=handle(stream,host).await;});}}}
     drop(listener);std::fs::remove_file(&socket)?;host.runtime.shutdown().await;Ok(())
 }
@@ -203,6 +205,7 @@ impl Runtime for ProcessRuntime {
     async fn retry_errored_turn(&self,id:&ChatId,entry:&str)->Result<bool,RuntimeError>{self.call(Request::Retry{id:id.0.clone(),entry:entry.into()}).await}
     async fn watch_queue(&self,id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError>{self.watch(Request::WatchQueue{id:id.0.clone()}).await}
     async fn queue_action(&self,id:&ChatId,action:QueueAction)->Result<Value,RuntimeError>{self.call(Request::Queue{id:id.0.clone(),action}).await}
+    async fn queue_message_with_id(&self,id:&ChatId,message_id:&str,text:&str)->Result<(),RuntimeError>{self.call(Request::QueueMessageWithId{id:id.0.clone(),message_id:message_id.into(),text:text.into()}).await}
     async fn send_message(&self,id:&ChatId,operation:&str,request:RunRequest,message:String)->Result<SendOutcome,RuntimeError>{self.call(Request::Send{id:id.0.clone(),operation:operation.into(),request,message}).await}
     async fn create_chat(&self,id:&ChatId,cwd:PathBuf,config:Option<ChatConfig>)->Result<(),RuntimeError>{self.call(Request::Create{id:id.0.clone(),cwd,config}).await}
     async fn command(&self,id:&ChatId,operation:&str,command:SessionCommandPayload)->Result<String,RuntimeError>{self.call(Request::Command{id:id.0.clone(),operation:operation.into(),command}).await}
@@ -243,6 +246,37 @@ pub fn temporary_host_is_running(profile:&Path)->bool {mast_engine::InstanceLock
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[derive(Default)]
+    struct QueueRuntime {messages:Mutex<std::collections::HashMap<(String,String),String>>,calls:AtomicU64}
+    #[async_trait]
+    impl Runtime for QueueRuntime {
+        async fn shutdown(&self) {}
+        async fn queue_message_with_id(&self,id:&ChatId,message_id:&str,text:&str)->Result<(),RuntimeError> {
+            self.calls.fetch_add(1,Ordering::SeqCst);
+            self.messages.lock().unwrap().entry((id.0.clone(),message_id.into())).or_insert_with(||text.into());Ok(())
+        }
+        async fn send_message(&self,_:&ChatId,_:&str,_:RunRequest,_:String)->Result<SendOutcome,RuntimeError>{unreachable!()}
+        async fn create_chat(&self,_:&ChatId,_:PathBuf,_:Option<ChatConfig>)->Result<(),RuntimeError>{unreachable!()}
+        async fn command(&self,_:&ChatId,_:&str,_:SessionCommandPayload)->Result<String,RuntimeError>{unreachable!()}
+        async fn watch_chats(&self)->Result<mpsc::Receiver<Vec<Chat>>,RuntimeError>{unreachable!()}
+        async fn watch_sessions(&self)->Result<mpsc::Receiver<Vec<Session>>,RuntimeError>{unreachable!()}
+        async fn watch_transcript(&self,_:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError>{unreachable!()}
+        async fn watch_events(&self,_:&ChatId,_:u64)->Result<mpsc::Receiver<Result<RuntimeEvent,RuntimeError>>,RuntimeError>{unreachable!()}
+    }
+    #[tokio::test]
+    async fn repeated_queue_message_id_survives_proxy_reconnect() {
+        let directory=tempfile::tempdir().unwrap();let socket=directory.path().join("engine.sock");
+        let listener=UnixListener::bind(&socket).unwrap();let runtime=Arc::new(QueueRuntime::default());
+        let host=Arc::new(Host {runtime:runtime.clone(),quiescence_runtime:None,revision:"test".into(),gate:RwLock::new(()),draining:AtomicBool::new(false),leases:Mutex::new(HashSet::new()),stop:Notify::new()});
+        let server=tokio::spawn(async move {for _ in 0..2 {let (stream,_)=listener.accept().await.unwrap();handle(stream,host.clone()).await.unwrap();}});
+        let id=ChatId("chat-a".into());
+        for _ in 0..2 {
+            let proxy=ProcessRuntime {socket:socket.clone(),lease_id:"test-client".into(),lease:None};
+            proxy.queue_message_with_id(&id,"message-a","queued text").await.unwrap();
+        }
+        server.await.unwrap();assert_eq!(runtime.calls.load(Ordering::SeqCst),2);
+        let messages=runtime.messages.lock().unwrap();assert_eq!(messages.len(),1);assert_eq!(messages.get(&(id.0,"message-a".into())).unwrap(),"queued text");
+    }
     #[test]
     fn launch_agent_definition_is_written_only_to_the_supplied_temporary_path() {
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("engine.plist");
