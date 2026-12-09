@@ -25,7 +25,7 @@ const Pin = ({ on }: { on: boolean }) => (
   </svg>
 );
 
-/** Tabs: Map and Inbox are fixed; others can be pinned (kept, no ×) or closed (× or middle-click). Right-click opens the tab menu. */
+/** Tabs: Map and Inbox are fixed; others can be pinned (kept, no ×) or closed (× or middle-click). Right-click opens the tab menu, with Unpin and Close for a pinned tab. */
 export function NextTabs({
   tabs,
   active,
@@ -58,7 +58,7 @@ export function NextTabs({
   useEscapeLayer(() => setAll(false), all);
   useEscapeLayer(() => setMenu(null), menu !== null);
   const mt = menu ? tabs.find((t) => t.id === menu.id) : undefined;
-  /** Arrow keys, Home and End move between tabs; Delete closes an unpinned tab and P pins or unpins it. */
+  /** Arrow keys, Home and End move between tabs; Delete closes a tab and P pins or unpins it. */
   const onTabKey = (e: React.KeyboardEvent, t: NTab) => {
     const i = tabs.findIndex((x) => x.id === t.id);
     const go = (n: number) => {
@@ -70,7 +70,7 @@ export function NextTabs({
     else if (e.key === "ArrowLeft") go(i - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(tabs.length - 1);
-    else if ((e.key === "Delete" || e.key === "Backspace") && !t.fixed && !t.pinned) onClose(t.id);
+    else if ((e.key === "Delete" || e.key === "Backspace") && !t.fixed) onClose(t.id);
     else if ((e.key === "p" || e.key === "P") && !t.fixed) onTogglePin(t.id);
     else return;
     e.preventDefault();
@@ -91,7 +91,7 @@ export function NextTabs({
               setMenu({ id: t.id, x: e.clientX, y: e.clientY });
             }}
             onAuxClick={(e) => {
-              if (e.button === 1 && !t.fixed && !t.pinned) {
+              if (e.button === 1 && !t.fixed) {
                 e.preventDefault();
                 onClose(t.id);
               }
@@ -108,7 +108,9 @@ export function NextTabs({
               aria-controls={active === t.id ? (t.id === "map" ? "tabpanel-map" : "tabpanel") : undefined}
               aria-keyshortcuts={t.fixed ? undefined : "Delete P"}
               tabIndex={active === t.id ? 0 : -1}
-              title={t.title}
+              title={
+                t.pinned ? `${t.title} · pinned. P unpins it; right-click for Unpin or Close` : t.fixed ? t.title : `${t.title} · P pins it`
+              }
               onClick={() => onPick(t.id)}
               onKeyDown={(e) => onTabKey(e, t)}
             >
@@ -200,19 +202,17 @@ export function NextTabs({
               setMenu(null);
             }}
           >
-            {mt.pinned ? "Unpin tab" : "Pin tab"}
+            {mt.pinned ? "Unpin" : "Pin"} <kbd>P</kbd>
           </button>
           <button
             role="menuitem"
             data-testid="menu-close"
-            disabled={mt.pinned}
-            title={mt.pinned ? "Unpin it first" : undefined}
             onClick={() => {
               onClose(mt.id);
               setMenu(null);
             }}
           >
-            Close tab
+            Close
           </button>
         </div>
       )}

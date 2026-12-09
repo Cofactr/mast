@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** The tab model of Mast Next. Map and Inbox are always there. Everything else opens on demand: a chat (any agent or orchestrator), a project, a workflow file.
- *  Pinned tabs sit after Map and Inbox, cannot be closed until unpinned, and persist across reloads. */
+ *  Pinned tabs sit after Map and Inbox and persist across reloads; their menu offers Unpin and Close, and ⌘⇧T reopens the last tab closed. */
 export interface TabEntry {
   id: string;
   pinned: boolean;
@@ -14,6 +14,11 @@ export const WALKTHROUGH_SEED: TabEntry[] = [
   { id: "project:depot", pinned: true },
 ];
 const KEY = "mast-next-tabs";
+/** The tabs closed in this session, latest last, for ⌘⇧T. */
+let closed: string[] = [];
+/** The tabs that came from the saved list at startup: the only ones that can be stale. */
+const restored = new Set<string>();
+let pruned = false;
 const read = (): TabEntry[] => {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as TabEntry[] | null;
@@ -24,6 +29,7 @@ const read = (): TabEntry[] => {
   return [];
 };
 let st = { list: typeof localStorage === "undefined" ? [] : read(), active: "map" };
+st.list.forEach((t) => restored.add(t.id));
 let seed: TabEntry[] = [];
 const subs = new Set<() => void>();
 const set = (p: Partial<typeof st>) => {
@@ -71,11 +77,37 @@ export const tabs = {
   activate(id: string) {
     set({ active: id });
   },
+  /** Close a tab. A pinned tab closes too, and so is no longer pinned; ⌘⇧T brings it back. */
   close(id: string) {
     const t = st.list.find((x) => x.id === id);
-    if (!t || t.pinned) return false;
+    if (!t) return false;
+    if (!isPreview(id)) closed = [...closed.filter((x) => x !== id), id];
     set({ list: st.list.filter((x) => x.id !== id), active: st.active === id ? "map" : st.active });
     return true;
+  },
+  /** Reopen the tab closed last that is not open now. Returns its id. */
+  reopen(): string | null {
+    while (closed.length) {
+      const id = closed[closed.length - 1];
+      closed = closed.slice(0, -1);
+      if (!st.list.some((t) => t.id === id)) {
+        tabs.open(id);
+        return id;
+      }
+    }
+    return null;
+  },
+  /**
+   * Once, when the store has loaded: drop saved tabs whose chat, project or evidence it does not have. A tab opened in this session is
+   * never dropped, because the store may not list a chat that was only just started.
+   */
+  pruneSaved(exists: (id: string) => boolean) {
+    if (pruned) return;
+    pruned = true;
+    const keep = (t: TabEntry) => !restored.has(t.id) || exists(t.id);
+    if (st.list.every(keep)) return;
+    const list = st.list.filter(keep);
+    set({ list, active: list.some((t) => t.id === st.active) || isFixed(st.active) ? st.active : "map" });
   },
   pin(id: string) {
     set({
