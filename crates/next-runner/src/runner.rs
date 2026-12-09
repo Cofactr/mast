@@ -566,12 +566,17 @@ fn keyed_turn_error(
             Some(mast_doc::MessageStatus::Complete | mast_doc::MessageStatus::Aborted)
         )
     });
+    let no_success_after_message = session.last_completed_turn.as_ref().is_none_or(|marker| {
+        let marker_position = entries.iter().position(|entry| &entry.id == marker);
+        let message_position = entries.iter().position(|entry| entry.id == message_id);
+        matches!((marker_position, message_position), (Some(marker), Some(message)) if marker < message)
+    });
     if !matches!(
         session.status,
         mast_proto::SessionStatus::Errored | mast_proto::SessionStatus::Idle
     ) || (session.status != mast_proto::SessionStatus::Errored
         && !terminal
-        && !(turn.is_empty() && session.last_completed_turn.is_none()))
+        && !(turn.is_empty() && no_success_after_message))
     {
         return None;
     }
@@ -4576,6 +4581,16 @@ mod tests {
         session.status = mast_proto::SessionStatus::Idle;
         session.last_completed_turn = Some("another-turn".into());
         assert!(keyed_turn_error(&entries, "message", &session).is_none());
+        let mut old = entries[0].clone();
+        old.id = "another-turn".into();
+        old.role = mast_doc::MessageRole::Assistant;
+        old.status = Some(mast_doc::MessageStatus::Complete);
+        let mut with_previous = vec![old];
+        with_previous.extend(entries);
+        assert_eq!(
+            keyed_turn_error(&with_previous, "message", &session).as_deref(),
+            Some("The engine ended the turn without reporting success.")
+        );
     }
 
     #[tokio::test]
