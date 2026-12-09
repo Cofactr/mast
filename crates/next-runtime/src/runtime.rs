@@ -88,6 +88,11 @@ pub trait Runtime: Send + Sync {
     }
     async fn watch_chats(&self) -> Result<mpsc::Receiver<Vec<Chat>>, RuntimeError>;
     async fn watch_sessions(&self) -> Result<mpsc::Receiver<Vec<Session>>, RuntimeError>;
+    /// Current chat status, including the persisted status after engine restart.
+    async fn session(&self, id: &ChatId) -> Result<Option<Session>, RuntimeError> {
+        let mut sessions = self.watch_sessions().await?;
+        Ok(tokio::time::timeout(std::time::Duration::from_millis(500), sessions.recv()).await.ok().flatten().and_then(|rows| rows.into_iter().find(|row| row.chat_id == id.0)))
+    }
     /// Durable assistant-message ID of the most recent successfully completed turn.
     async fn last_completed_turn(&self, _id: &ChatId) -> Result<Option<String>, RuntimeError> {
         Err(RuntimeError::Engine("Turn completion lookup is unavailable".into()))

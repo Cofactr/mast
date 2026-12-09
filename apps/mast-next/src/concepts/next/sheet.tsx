@@ -61,7 +61,7 @@ export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArg
         <div className="sh-body">
           {reviewOpen && ask && <DecideLink askId={ask.id} />}
           {nv.panels.map((p) =>
-            p.k === "deck" ? <Deck key={p.id} title={p.title} steps={p.steps} compact /> : p.k === "metrics" ? null : null,
+            p.k === "deck" ? <Deck key={p.id} title={p.title} steps={p.steps} compact /> : p.k === "agent" && p.summary ? <p key={p.id} role="status" data-testid="run-agent-status">{p.summary}</p> : null,
           )}
           <div className="sh-outs-row">
             {outs.length ? (

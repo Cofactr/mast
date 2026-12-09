@@ -55,9 +55,8 @@ impl Runtime for EmbeddedAdapter {
     fn watch_transcript<'a>(&'a self,chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async move {self.0.watch_transcript(&mast_next_runtime::runtime::ChatId(chat_id.to_owned())).await.map_err(|e|e.to_string())})}
     fn validate_retry<'a>(&'a self,command:&'a RetryErroredTurn)->RuntimeFuture<'a> {Box::pin(async move {
         let id=mast_next_runtime::runtime::ChatId(command.chat_id.clone());
-        let mut sessions=self.0.watch_sessions().await.map_err(|e|e.to_string())?;
-        let sessions=tokio::time::timeout(std::time::Duration::from_secs(5),sessions.recv()).await.map_err(|_|"Session lookup timed out.")?.ok_or("Session lookup closed.")?;
-        if !sessions.iter().any(|s|s.chat_id==command.chat_id && s.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
+        let session=self.0.session(&id).await.map_err(|e|e.to_string())?;
+        if !session.is_some_and(|s|s.status==mast_proto::SessionStatus::Errored) {return Err("The chat is not in an errored state.".into())}
         let mut stream=self.0.watch_transcript(&id).await.map_err(|e|e.to_string())?;
         let transcript=tokio::time::timeout(std::time::Duration::from_secs(5),stream.recv()).await.map_err(|_|"Transcript lookup timed out.")?.ok_or("Transcript lookup closed.")?;
         let messages=transcript_reset(transcript)?;

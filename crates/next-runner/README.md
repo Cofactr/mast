@@ -14,6 +14,12 @@ runtime's persisted completed-assistant marker; an earlier turn's `Done` cannot
 complete the new node. Review findings are sent back to the ticket chat when
 changes are requested. Agent reviewers remain separate chats.
 
+An errored keyed turn records a failed node and its engine error; the run stays
+waiting so Retry or Resume on that chat can continue the same node. If a later
+unrelated turn replaces the latest completion marker before the runner sees its
+own, the run displays “Waiting to confirm the last turn” and does not guess an
+outcome. Resolving that ambiguity is a known limitation.
+
 The first ticket agent marked `workspace: "worktree"` asks the engine to
 materialize a checkout. Its reported path and branch are stored on the ticket
 run before the runner advances; later nodes use the stored path. A retry of the

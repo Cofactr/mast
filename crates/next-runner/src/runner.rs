@@ -511,6 +511,81 @@ fn completed_turn(
     Some((message.id.clone(), text))
 }
 
+fn turn_entries<'a>(
+    entries: &'a [mast_doc::SessionMessageEntry],
+    message_id: &str,
+) -> Option<(&'a [mast_doc::SessionMessageEntry], bool)> {
+    let start = entries
+        .iter()
+        .position(|entry| entry.id == message_id && entry.role == mast_doc::MessageRole::User)?;
+    let tail = &entries[start + 1..];
+    let end = tail
+        .iter()
+        .position(|entry| entry.role == mast_doc::MessageRole::User)
+        .unwrap_or(tail.len());
+    Some((&tail[..end], end < tail.len()))
+}
+
+fn set_agent_summary(run: &mut Run, execution: &NodeExecution, summary: Option<&str>) -> bool {
+    let panel_id = stable_id(&["panel", &execution.id]);
+    let Some(RunPanel::Agent {
+        summary: current, ..
+    }) = run
+        .panels
+        .iter_mut()
+        .find(|panel| matches!(panel, RunPanel::Agent { id, .. } if *id == panel_id))
+    else {
+        return false;
+    };
+    let next = summary.map(str::to_owned);
+    if *current == next {
+        false
+    } else {
+        *current = next;
+        true
+    }
+}
+
+fn keyed_turn_error(
+    entries: &[mast_doc::SessionMessageEntry],
+    message_id: &str,
+    session: &mast_proto::Session,
+) -> Option<String> {
+    let (turn, later_user) = turn_entries(entries, message_id)?;
+    if later_user {
+        return None;
+    }
+    if completed_turn(entries, message_id).is_some_and(|(assistant, _)| {
+        session.last_completed_turn.as_deref() == Some(assistant.as_str())
+    }) {
+        return None;
+    }
+    let terminal = turn.last().is_some_and(|entry| {
+        matches!(
+            entry.status,
+            Some(mast_doc::MessageStatus::Complete | mast_doc::MessageStatus::Aborted)
+        )
+    });
+    if !matches!(
+        session.status,
+        mast_proto::SessionStatus::Errored | mast_proto::SessionStatus::Idle
+    ) || (session.status != mast_proto::SessionStatus::Errored && !terminal)
+    {
+        return None;
+    }
+    Some(
+        turn.iter()
+            .rev()
+            .flat_map(|entry| entry.parts.iter().rev())
+            .find_map(|part| match part {
+                mast_doc::MessagePart::Error { message, .. } => Some(message.as_str()),
+                _ => None,
+            })
+            .unwrap_or("The engine ended the turn without reporting success.")
+            .to_owned(),
+    )
+}
+
 fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
     let execution = current_execution(snapshot)?;
     let node = snapshot
@@ -543,7 +618,7 @@ impl RuntimeWatches {
         sender: tokio::sync::mpsc::Sender<()>,
     ) {
         let spec = current_execution(snapshot).and_then(|execution| {
-            if execution.state != NodeState::Running {
+            if !matches!(execution.state, NodeState::Running | NodeState::Failed) {
                 return None;
             }
             let node = snapshot
@@ -1230,6 +1305,9 @@ impl Runner {
             }
             return self.resolve_ask(snapshot, current, node, true).await;
         }
+        if current.state == NodeState::Failed && node.chat_key.is_some() {
+            return self.recover_failed_turn(snapshot, current, node).await;
+        }
         self.report_checkout_branch_change(snapshot).await;
         let chat_id = ChatId(
             current
@@ -1453,6 +1531,20 @@ impl Runner {
                 Ok(CommandStatus::Pending) | Err(_) => return Ok(()),
             }
         }
+        if create_checkout && snapshot.run.checkout.is_none() && node.chat_key.is_some() {
+            let message = stable_id(&["message", &current.id, command]);
+            if let (Some(entries), Some(session)) = (
+                self.transcript_entries(&chat_id).await?,
+                self.runtime
+                    .session(&chat_id)
+                    .await
+                    .map_err(|e| RunnerError::Runtime(e.to_string()))?,
+            ) {
+                if let Some(reason) = keyed_turn_error(&entries, &message, &session) {
+                    return self.fail_keyed_turn(snapshot, current, node, &reason).await;
+                }
+            }
+        }
         if let Some(chats) = &mut chats {
             let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
             while let Ok(Some(rows)) = tokio::time::timeout_at(deadline, chats.recv()).await {
@@ -1487,39 +1579,74 @@ impl Runner {
         }
         if node.chat_key.is_some() {
             let message_id = stable_id(&["message", &current.id, command]);
-            let Some((assistant_id, result)) = self.turn_transcript(&chat_id, &message_id).await?
+            let Some(entries) = self.transcript_entries(&chat_id).await? else {
+                return Ok(());
+            };
+            let Some((turn, later_user)) = turn_entries(&entries, &message_id) else {
+                return Ok(());
+            };
+            let Some(session) = self
+                .runtime
+                .session(&chat_id)
+                .await
+                .map_err(|e| RunnerError::Runtime(e.to_string()))?
             else {
                 return Ok(());
             };
-            if self
-                .runtime
-                .last_completed_turn(&chat_id)
-                .await
-                .map_err(|e| RunnerError::Runtime(e.to_string()))?
-                .as_deref()
-                != Some(assistant_id.as_str())
-            {
-                return Ok(());
+            let finished = completed_turn(&entries, &message_id);
+            if let Some((assistant_id, result)) = finished.as_ref() {
+                if session.last_completed_turn.as_deref() == Some(assistant_id.as_str()) {
+                    if let Some(outcome) = selected_outcome(node, Some(result)) {
+                        let mut transition = complete(snapshot, current, &outcome)?;
+                        set_agent_summary(&mut transition.run, current, None);
+                        transition.chats.push(stored_chat(
+                            snapshot,
+                            current,
+                            node,
+                            ChatState::Idle,
+                        )?);
+                        return self.commit(snapshot, transition).await;
+                    }
+                    let mut transition = empty_transition(snapshot);
+                    let mut waiting = current.clone();
+                    waiting.state = NodeState::Waiting;
+                    let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
+                    chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
+                    transition.chats.push(chat);
+                    transition.executions.push(waiting);
+                    transition
+                        .asks
+                        .push(make_ask(snapshot, current, node, true));
+                    transition.run.state = RunState::Waiting;
+                    return self.commit(snapshot, transition).await;
+                }
             }
-            if let Some(outcome) = selected_outcome(node, Some(&result)) {
-                let mut transition = complete(snapshot, current, &outcome)?;
-                transition
-                    .chats
-                    .push(stored_chat(snapshot, current, node, ChatState::Idle)?);
-                return self.commit(snapshot, transition).await;
+            let terminal = turn.last().is_some_and(|entry| {
+                matches!(
+                    entry.status,
+                    Some(mast_doc::MessageStatus::Complete | mast_doc::MessageStatus::Aborted)
+                )
+            });
+            let settled = matches!(
+                session.status,
+                mast_proto::SessionStatus::Errored | mast_proto::SessionStatus::Idle
+            );
+            if let Some(reason) = keyed_turn_error(&entries, &message_id, &session) {
+                return self.fail_keyed_turn(snapshot, current, node, &reason).await;
             }
-            let mut transition = empty_transition(snapshot);
-            let mut waiting = current.clone();
-            waiting.state = NodeState::Waiting;
-            let mut chat = stored_chat(snapshot, current, node, ChatState::Needs)?;
-            chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
-            transition.chats.push(chat);
-            transition.executions.push(waiting);
-            transition
-                .asks
-                .push(make_ask(snapshot, current, node, true));
-            transition.run.state = RunState::Waiting;
-            return self.commit(snapshot, transition).await;
+            if later_user || (terminal && settled) {
+                let mut transition = empty_transition(snapshot);
+                if set_agent_summary(
+                    &mut transition.run,
+                    current,
+                    Some("Waiting to confirm the last turn"),
+                ) || transition.run.state != RunState::Waiting
+                {
+                    transition.run.state = RunState::Waiting;
+                    return self.commit(snapshot, transition).await;
+                }
+            }
+            return Ok(());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
         while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
@@ -1735,6 +1862,104 @@ impl Runner {
             .turn_transcript(chat_id, message_id)
             .await?
             .and_then(|(_, text)| (!text.trim().is_empty()).then_some(text)))
+    }
+
+    async fn transcript_entries(
+        &self,
+        chat_id: &ChatId,
+    ) -> Result<Option<Vec<mast_doc::SessionMessageEntry>>, RunnerError> {
+        let mut watch = self
+            .runtime
+            .watch_transcript(chat_id)
+            .await
+            .map_err(|e| RunnerError::Runtime(e.to_string()))?;
+        let Some(frame) = tokio::time::timeout(Duration::from_millis(500), watch.recv())
+            .await
+            .ok()
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        let update: mast_doc::TranscriptUpdate =
+            serde_json::from_value(frame).map_err(|e| RunnerError::Runtime(e.to_string()))?;
+        let mut entries = Vec::new();
+        mast_doc::apply_transcript_frame(&mut entries, update.frame)
+            .map_err(|e| RunnerError::Runtime(e.to_string()))?;
+        Ok(Some(entries))
+    }
+
+    async fn fail_keyed_turn(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+        reason: &str,
+    ) -> Result<(), RunnerError> {
+        let mut transition = empty_transition(snapshot);
+        let mut failed = current.clone();
+        failed.state = NodeState::Failed;
+        failed.outcome = Some(reason.to_owned());
+        set_agent_summary(&mut transition.run, current, Some(reason));
+        transition.executions.push(failed);
+        transition
+            .chats
+            .push(stored_chat(snapshot, current, node, ChatState::Error)?);
+        transition.run.state = RunState::Waiting;
+        self.commit(snapshot, transition).await
+    }
+
+    async fn recover_failed_turn(
+        &self,
+        snapshot: &RunnerSnapshot,
+        current: &NodeExecution,
+        node: &Node,
+    ) -> Result<(), RunnerError> {
+        let chat = ChatId(
+            current
+                .chat
+                .as_ref()
+                .ok_or_else(|| RunnerError::Workflow("failed execution missing chat".into()))?
+                .chat_id
+                .clone(),
+        );
+        let command = current
+            .command_id
+            .as_deref()
+            .ok_or_else(|| RunnerError::Workflow("failed execution missing command".into()))?;
+        let Some(session) = self
+            .runtime
+            .session(&chat)
+            .await
+            .map_err(|e| RunnerError::Runtime(e.to_string()))?
+        else {
+            return Ok(());
+        };
+        let mut resumed = matches!(
+            session.status,
+            mast_proto::SessionStatus::Working | mast_proto::SessionStatus::AwaitingInput
+        );
+        if !resumed && session.status == mast_proto::SessionStatus::Idle {
+            if let Some(entries) = self.transcript_entries(&chat).await? {
+                let message = stable_id(&["message", &current.id, command]);
+                resumed = completed_turn(&entries, &message).is_some_and(|(assistant, _)| {
+                    session.last_completed_turn.as_deref() == Some(assistant.as_str())
+                });
+            }
+        }
+        if resumed {
+            let mut transition = empty_transition(snapshot);
+            let mut next = current.clone();
+            next.state = NodeState::Running;
+            next.outcome = None;
+            set_agent_summary(&mut transition.run, current, None);
+            transition.executions.push(next);
+            transition.run.state = RunState::Running;
+            transition
+                .chats
+                .push(stored_chat(snapshot, current, node, ChatState::Working)?);
+            return self.commit(snapshot, transition).await;
+        }
+        Ok(())
     }
 
     async fn turn_transcript(
@@ -2338,11 +2563,19 @@ mod tests {
         review_result: Mutex<Option<String>>,
         message_ids: Mutex<HashMap<String, String>>,
         transcript_results: Mutex<HashMap<String, String>>,
+        turn_error: Mutex<Option<String>>,
+        session_override: Mutex<Option<mast_proto::SessionStatus>>,
+        later_user: std::sync::atomic::AtomicBool,
+        suppress_completion_marker: std::sync::atomic::AtomicBool,
         suppress_chat_updates: std::sync::atomic::AtomicBool,
     }
     #[async_trait]
     impl Runtime for FakeRuntime {
         async fn shutdown(&self) {}
+        async fn retry_errored_turn(&self, _: &ChatId, _: &str) -> Result<bool, RuntimeError> {
+            *self.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Working);
+            Ok(true)
+        }
         async fn create_chat(
             &self,
             id: &ChatId,
@@ -2578,10 +2811,15 @@ mod tests {
             let (tx, rx) = mpsc::channel(1);
             let messages = self.message_ids.lock().unwrap();
             let results = self.transcript_results.lock().unwrap();
-            let rows = messages.iter().filter(|(_, message)| results.contains_key(*message)).map(|(chat, message)| {
+            let override_status = *self.session_override.lock().unwrap();
+            let later = self.later_user.load(std::sync::atomic::Ordering::SeqCst);
+            let no_marker = self
+                .suppress_completion_marker
+                .load(std::sync::atomic::Ordering::SeqCst);
+            let rows = messages.iter().filter(|(_, message)| results.contains_key(*message) || override_status.is_some()).map(|(chat, message)| {
                 serde_json::from_value(serde_json::json!({
-                    "chatId": chat, "deviceId": "fake", "status": "idle", "updatedAt": "2026-01-01T00:00:00Z",
-                    "lastCompletedTurn": format!("assistant-{message}")
+                    "chatId": chat, "deviceId": "fake", "status": override_status.unwrap_or(mast_proto::SessionStatus::Idle), "updatedAt": "2026-01-01T00:00:00Z",
+                    "lastCompletedTurn": if no_marker { None } else if later { Some("later-assistant".to_owned()) } else if results.contains_key(message) { Some(format!("assistant-{message}")) } else { None }
                 })).unwrap()
             }).collect();
             let _ = tx.try_send(rows);
@@ -2613,12 +2851,14 @@ mod tests {
             }
             let (tx, rx) = mpsc::channel(1);
             let message_id = self.message_ids.lock().unwrap().get(&id.0).cloned();
+            let error = self.turn_error.lock().unwrap().clone();
             let result = message_id
                 .as_ref()
                 .and_then(|id| self.transcript_results.lock().unwrap().get(id).cloned())
                 .or_else(|| self.review_result.lock().unwrap().clone());
-            if let (Some(message_id), Some(result)) = (message_id, result) {
-                let entries = vec![
+            if let (Some(message_id), Some(result)) = (message_id, result.or_else(|| error.clone()))
+            {
+                let mut entries = vec![
                     mast_doc::SessionMessageEntry {
                         id: message_id.clone(),
                         role: mast_doc::MessageRole::User,
@@ -2631,9 +2871,16 @@ mod tests {
                     mast_doc::SessionMessageEntry {
                         id: format!("assistant-{message_id}"),
                         role: mast_doc::MessageRole::Assistant,
-                        parts: vec![mast_doc::MessagePart::Text {
-                            id: "text".into(),
-                            text: result,
+                        parts: vec![if let Some(message) = error {
+                            mast_doc::MessagePart::Error {
+                                id: "error".into(),
+                                message,
+                            }
+                        } else {
+                            mast_doc::MessagePart::Text {
+                                id: "text".into(),
+                                text: result,
+                            }
                         }],
                         created_at: 1,
                         device_id: "fake".into(),
@@ -2641,6 +2888,26 @@ mod tests {
                         continuation_of: None,
                     },
                 ];
+                if self.later_user.load(std::sync::atomic::Ordering::SeqCst) {
+                    entries.push(mast_doc::SessionMessageEntry {
+                        id: "later-user".into(),
+                        role: mast_doc::MessageRole::User,
+                        parts: vec![],
+                        created_at: 2,
+                        device_id: "fake".into(),
+                        status: None,
+                        continuation_of: None,
+                    });
+                    entries.push(mast_doc::SessionMessageEntry {
+                        id: "later-assistant".into(),
+                        role: mast_doc::MessageRole::Assistant,
+                        parts: vec![],
+                        created_at: 3,
+                        device_id: "fake".into(),
+                        status: Some(mast_doc::MessageStatus::Complete),
+                        continuation_of: None,
+                    });
+                }
                 let update = mast_doc::TranscriptUpdate {
                     frame: mast_doc::TranscriptFrame::reset(&entries),
                     context_usage: None,
@@ -4071,6 +4338,383 @@ mod tests {
                 .as_deref(),
             Some("gate")
         );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn keyed_error_marks_step_failed_and_retry_continues_same_chat() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let before = store.snapshot("run").await.unwrap();
+        let execution = before
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        let chat = ChatId(execution.chat.as_ref().unwrap().chat_id.clone());
+        let message = stable_id(&[
+            "message",
+            &execution.id,
+            execution.command_id.as_ref().unwrap(),
+        ]);
+        *runtime.turn_error.lock().unwrap() = Some("Rate limit: try again later".into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Errored);
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        let failed = store.snapshot("run").await.unwrap();
+        let execution = failed
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        assert_eq!(execution.state, NodeState::Failed);
+        assert_eq!(
+            execution.outcome.as_deref(),
+            Some("Rate limit: try again later")
+        );
+        assert_eq!(failed.run.state, RunState::Waiting);
+        assert!(failed.run.panels.iter().any(|panel| matches!(panel, RunPanel::Agent { summary: Some(text), .. } if text == "Rate limit: try again later")));
+        assert!(
+            runtime
+                .retry_errored_turn(&chat, "error-entry")
+                .await
+                .unwrap()
+        );
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        assert_eq!(
+            store.snapshot("run").await.unwrap().run.state,
+            RunState::Running
+        );
+        *runtime.turn_error.lock().unwrap() = None;
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"ready"}"#.into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Idle);
+        for _ in 0..3 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let after = store.snapshot("run").await.unwrap();
+        assert_eq!(after.run.current_node.as_deref(), Some("gate"));
+        assert_eq!(after.chat_sessions[0].chat_id, chat.0);
+        assert_eq!(runtime.chats.lock().unwrap().len(), 1);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn later_turn_leaves_visible_confirmation_wait() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("planner".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let before = store.snapshot("run").await.unwrap();
+        let execution = before
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        let message = stable_id(&[
+            "message",
+            &execution.id,
+            execution.command_id.as_ref().unwrap(),
+        ]);
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"ready"}"#.into());
+        runtime.later_user.store(true, Ordering::SeqCst);
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        let waiting = store.snapshot("run").await.unwrap();
+        assert_eq!(waiting.run.state, RunState::Waiting);
+        assert!(waiting.run.panels.iter().any(|panel| matches!(panel, RunPanel::Agent { summary: Some(text), .. } if text == "Waiting to confirm the last turn")));
+        assert_eq!(
+            waiting
+                .executions
+                .iter()
+                .find(|entry| entry.node_id == "agent")
+                .unwrap()
+                .state,
+            NodeState::Running
+        );
+    }
+
+    #[tokio::test]
+    async fn idle_errored_turn_keeps_the_engine_reason() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        *runtime.turn_error.lock().unwrap() = Some("Harness crashed".into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Idle);
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let execution = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        assert_eq!(execution.state, NodeState::Failed);
+        assert_eq!(execution.outcome.as_deref(), Some("Harness crashed"));
+    }
+
+    #[tokio::test]
+    async fn idle_turn_without_success_marker_is_failed() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let current = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        let message = stable_id(&["message", &current.id, current.command_id.as_ref().unwrap()]);
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, "No outcome".into());
+        runtime
+            .suppress_completion_marker
+            .store(true, Ordering::SeqCst);
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let execution = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        assert_eq!(execution.state, NodeState::Failed);
+        assert_eq!(
+            execution.outcome.as_deref(),
+            Some("The engine ended the turn without reporting success.")
+        );
+    }
+
+    #[tokio::test]
+    async fn keyed_failure_is_reported_before_checkout_is_recorded() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        initialize_repository(directory.path());
+        let mut workflow = definition();
+        workflow.version = 2;
+        let node = workflow.nodes.get_mut("agent").unwrap();
+        node.chat_key = Some("ticket".into());
+        node.workspace = Some("worktree".into());
+        let mut core = Store::open(directory.path().join("store")).unwrap();
+        core.create_project(
+            "project",
+            serde_json::from_value(
+                serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"}),
+            )
+            .unwrap(),
+            Workflow {
+                id: "workflow".into(),
+                name: "Workflow".into(),
+            },
+            WorkflowVersion {
+                id: "version".into(),
+                workflow_id: "workflow".into(),
+                definition: workflow,
+                layout: None,
+            },
+        )
+        .unwrap();
+        core.add_ticket("ticket", serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap(), vec![]).unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","ticketId":"ticket","workflowVersionId":"version","title":"Run","state":"running","currentNode":"agent","cwd":directory.path()})).unwrap();
+        core.start_run("start", run).unwrap();
+        let store = Arc::new(CoreStore::new(core));
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..3 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+        }
+        assert!(store.snapshot("run").await.unwrap().run.checkout.is_none());
+        *runtime.turn_error.lock().unwrap() = Some("Checkout failed".into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Errored);
+        Runner::new(store.clone(), runtime.clone())
+            .advance("run")
+            .await
+            .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert!(snapshot.run.checkout.is_none());
+        let execution = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        assert_eq!(execution.state, NodeState::Failed);
+        assert_eq!(execution.outcome.as_deref(), Some("Checkout failed"));
+    }
+
+    #[tokio::test]
+    async fn scheduler_wakes_failed_step_after_retry() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.resume_all().await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let snapshot = store.snapshot("run").await.unwrap();
+                if snapshot.executions.iter().any(|entry| {
+                    entry.node_id == "agent"
+                        && entry.deadline_ms.is_none()
+                        && entry.state == NodeState::Running
+                }) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let current = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "agent")
+            .unwrap();
+        let chat = ChatId(current.chat.as_ref().unwrap().chat_id.clone());
+        let message = stable_id(&["message", &current.id, current.command_id.as_ref().unwrap()]);
+        *runtime.turn_error.lock().unwrap() = Some("Harness crashed".into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Errored);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .executions
+                    .iter()
+                    .any(|entry| entry.node_id == "agent" && entry.state == NodeState::Failed)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            runtime
+                .retry_errored_turn(&chat, "error-entry")
+                .await
+                .unwrap()
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .executions
+                    .iter()
+                    .any(|entry| entry.node_id == "agent" && entry.state == NodeState::Running)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        *runtime.turn_error.lock().unwrap() = None;
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"ready"}"#.into());
+        *runtime.session_override.lock().unwrap() = Some(mast_proto::SessionStatus::Idle);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if store
+                    .snapshot("run")
+                    .await
+                    .unwrap()
+                    .run
+                    .current_node
+                    .as_deref()
+                    == Some("gate")
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(runtime.chats.lock().unwrap().len(), 1);
         assert_eq!(runtime.commands.lock().unwrap().len(), 1);
     }
 

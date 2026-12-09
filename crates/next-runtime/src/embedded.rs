@@ -571,6 +571,13 @@ impl Runtime for EmbeddedRuntime {
         Ok(rx)
     }
 
+    async fn session(&self, id: &ChatId) -> Result<Option<Session>, RuntimeError> {
+        let engine_id = self.lookup(id)?;
+        let live = self.core.sessions.watch_sessions().borrow().iter()
+            .find(|session| session.chat_id == engine_id).cloned();
+        Ok(live.or_else(|| self.core.workspace.session(&engine_id)).map(|mut session| { session.chat_id = id.0.clone(); session }))
+    }
+
     async fn last_completed_turn(&self, id: &ChatId) -> Result<Option<String>, RuntimeError> {
         let engine_id = self.lookup(id)?;
         let live = self.core.sessions.watch_sessions().borrow().iter()
@@ -652,6 +659,38 @@ mod tests {
             let assistant=messages.iter().any(|entry|entry.role==mast_doc::MessageRole::Assistant && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Text {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Tool {..})) && entry.parts.iter().any(|part|matches!(part,mast_doc::MessagePart::Card {..})));
             if user && assistant {break}
         }}).await.unwrap();runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn errored_session_and_reason_survive_runtime_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let protected = root.join("protected");
+        let profile = root.join("profile");
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let registry = HarnessRegistry::new();
+        registry.register(Arc::new(MockHarness { script: vec![AgentEvent::Done { status: DoneStatus::Errored, result: None, error: Some("Simulated harness failure".into()), session_id: None }] }));
+        let runtime = EmbeddedRuntime::start_with_registry(profile.clone(), port, protected.clone(), Arc::new(registry), HarnessId::Mock).await.unwrap();
+        let id = ChatId("failed-chat".into());
+        runtime.create_chat(&id, root.clone(), None).await.unwrap();
+        let request = RunRequest { prompt: "probe".into(), harness: Some(HarnessId::Mock), model: None, reasoning: None, model_options: Default::default(), cwd: root.to_string_lossy().into(), sandbox: SandboxLevel::WorkspaceWrite, auto_approve: false, attachments: vec![], worktree: None, resume: None, instructions: None };
+        runtime.run(&id, "operation", request, "message".into()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if runtime.session(&id).await.unwrap().is_some_and(|session| session.status == SessionStatus::Errored) { break; }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.unwrap();
+        let mut watch = runtime.watch_transcript(&id).await.unwrap();
+        let update: mast_doc::TranscriptUpdate = serde_json::from_value(watch.recv().await.unwrap()).unwrap();
+        let mut entries = Vec::new(); mast_doc::apply_transcript_frame(&mut entries, update.frame).unwrap();
+        assert!(entries.iter().flat_map(|entry| &entry.parts).any(|part| matches!(part, mast_doc::MessagePart::Error { message, .. } if message == "Simulated harness failure")));
+        runtime.shutdown().await; drop(runtime);
+        let reopened = EmbeddedRuntime::start_with_registry(profile, port, protected, Arc::new(HarnessRegistry::new()), HarnessId::Mock).await.unwrap();
+        assert_eq!(reopened.session(&id).await.unwrap().unwrap().status, SessionStatus::Errored);
+        reopened.shutdown().await;
     }
 
     #[tokio::test]
