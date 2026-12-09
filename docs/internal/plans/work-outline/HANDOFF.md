@@ -2,7 +2,7 @@ History (the "Built and installed" feature log and every dated snapshot) is in `
 
 # Work Outline — implementation handoff
 
-Prepared 2026-10-14, last updated 2026-12-09 (coordinator c759b262). Read this first in a new chat picking up the Work Outline
+Prepared 2026-10-14, last updated 2026-12-09 (coordinator d1ba9c84). Read this first in a new chat picking up the Work Outline
 work (Mast, and Mast Next, its successor app).
 
 ## How to update this file
@@ -31,7 +31,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; 13c47669a): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 204d3fadf): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
@@ -42,9 +42,9 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 13c47669a and installed 2026-12-09 17:18. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 204d3fadf and installed 2026-12-09 17:34. The
   previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
-  Michael's pre-upgrade store is backed up in `~/zeron-dev-app-backups/mast-next-data-pre-8d6a63bd0/`. Builds come from
+  Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
 - **Data dirs:**
   - Mast.app: `~/.zeron` (new installs would use `~/.mast`). Logs: `~/.zeron/logs/mast-headed.log`.
@@ -105,8 +105,13 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 13c47669a, installed, and not merged into `work-outline-implementation`.
-  Official suite 61/61, no retries, fixture rebuilt from that sha.
+- **Branch and install:** `mast-next-v1` is at 204d3fadf, installed, and not merged into `work-outline-implementation`.
+  Official gate 69/69, no retries, fixture rebuilt from that sha. Known Rust failures on it (also on 13c47669a; being
+  fixed in next-punch-2): next-core `preset_upgrade_and_later_versions_follow_creation_order` and src-tauri
+  `open_upgrades_only_untouched_legacy_seed_once` (stale after T15's v3 seed), and
+  `cofactr_scenario_reaches_review_and_merge_with_event_scheduler`.
+- **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
+  `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
   (crates/next-runtime), and the workflow runner is crates/next-runner. The UI is the prototype screens on the real
   domain. It always writes its own store (no read-only mode; removed at Michael's request on 12-08). Still in place: the
@@ -139,26 +144,24 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - agent outcome: `{"outcome": "<declared>"}`; a missing or invalid one raises an Ask
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
-- **In flight (Mast Next)** (as of the 12-09 evening hand-off from c759b262):
-  - **Project rename and delete** (store 7a5f68cf, branch `next-workflow-selection` at 22cd3df76). The version fix is
-    already merged; the new commits are rename, delete (two presses, refused during a run, folder kept, no undo) and
-    focused tests. A combined full-suite run was in progress at hand-off. Next: merge into mast-next-v1, build, install.
+- **In flight (Mast Next):**
   - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 "Review Mast Next punch list", open).
-    - The punch list (mast-artifact:0330a842) is still partial. Confirmed so far:
-      - C opened a fake chat (fixed in 13c47669a);
-      - Board and Tree show the preset's sample Linear source as if it were the project's;
-      - the Map is unreadable at 1100 px with the Inbox panel open.
-    - The harness now uses a Vite proxy on 5198 to the bridge on 5197 (runtime 27664). It still has to walk:
-      - new project, workflow edit and save, a planning run with the mock agent, the full import;
-      - every shortcut, error states, saved tabs;
-      - the basic-actions matrix (Michael asked for it).
-    - It is investigating an import error, "could not back up Mast's database".
-    - Approve its scripts after checking they only `goto` 127.0.0.1:5198 headless.
-  - **Next:** fix the punch list in one batch and install once. Proposed to Michael: hold new features until then
-    (unanswered).
+    First pass is in the punch list (mast-artifact:0330a842). It's now filling in the rest of the basic-actions matrix on
+    204d3fadf: ticket, chat, run, queue, attachments, plan change, review, every shortcut. It uses a Vite proxy on 5198 to
+    the bridge on 5197 (runtime 27664). Approve its scripts after checking they only `goto` 127.0.0.1:5198 headless.
+  - **Fixes 1** (Codex 2e2926b2, item 215fb1f3, branch `next-punch-1`, ports 5199/27665/5200): run start opens an
+    unavailable chat (blocker); a large import preview hides Import and Close (blocker); reload opens prototype
+    `project:depot`; Board and Tree show the preset's sample Linear source as the project's; the Map is unreadable at
+    1100 px with the Inbox open.
+  - **Fixes 2** (Codex 2eabe21d, item 43922b70, branch `next-punch-2`, ports 5201/27666/5202): undo and "Recently
+    deleted" for project delete; keep and show the SQLite error behind "could not back up Mast's database" (it didn't
+    recur on a fresh copy); the three known Rust failures above.
+  - **Next:** merge both fix branches and any new audit findings, gate once, install once.
   - Approval prompts from Codex workers sometimes never wake the coordinator (friction 83d7fcd9). When asked for status,
     check `get_chat` for `awaitingInput`.
 - **Done 12-09:**
+  - Installed 204d3fadf at 17:34: project rename (inline in the project menu) and delete (two presses, refused during a
+    run, folder and engine chats kept, logged; no undo yet). Gate 69/69. Tested on stand-in fixture data only.
   - Installed 13c47669a at 17:18, integration gate 67/67, containing:
     - T8: review posting via the `gh` CLI login. It's a native-only command, recorded on Review, never reachable by an
       agent. The first live post is Michael's.
@@ -195,7 +198,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - Hold new Mast Next features until the punch list is cleared?
   - Release the Mast.app audit fixes now or later (see below)?
   - Is "New chat on this plan" (a side chat on the project's planning) what he meant (T16)?
-  - Rename his "New Project" (for example to "Cofactr workspace")? Rename now exists once the rename branch lands.
+  - Rename his "New Project" (for example to "Cofactr workspace")? Rename is installed (204d3fadf).
   - Follow on the map zoom bar: keep or drop.
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
   - Proposed Work Outline instruction: HANDOFF is edited in place (proposal 00ae75a9).
@@ -204,6 +207,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   interrupts running workers. Coordinator's suggestion: release when no Mast Next worker is mid-ticket.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
+  - punch-list fixes 2e2926b2 (UI) and 2eabe21d (store), see In flight
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
   - store 7a5f68cf: next-core, generated API, create flows
   - workflows f33284c7: crates/workflow, wf/
@@ -255,8 +259,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 ## Release log
 
 Mast.app releases, newest first. Code (crates/mcp/src/tools/display_results.rs) parses the hex sha after the marker, so
-keep that exact form. Releases without a line are in `HANDOFF-archive.md`. Lines 95, 92, 90, 85, 77 and 74 have no sha
-right after the paren, as in the original; they are kept so they resolve as before.
+keep that exact form. Releases 114 and older are in `HANDOFF-archive.md` ("Release log, older lines").
 
 - **Installed: release 124** (76308a489, 2026-12-04): merge of `engine-mast-next-hooks` (Mast Next provenance, `expectedRevision`, `mast://open/item` links, EngineInfo capabilities); needed `--skip-perf-gate` (stamps on different commits); soak CPU 0.6% vs 6.7%.
 - **Installed: release 123** (48fd25e6b, 2026-12-03): release tests nextest 2860/2860, UI 2959/0; soak vs 122 CPU 12.1 vs 12.2 %, growth −73 MB.
@@ -268,59 +271,11 @@ right after the paren, as in the original; they are kept so they resolve as befo
 - **Installed: release 117** (3b66d9ad3, 2026-11-23): tracker stage fix (tickets showed Building while in PR); nextest 2867/2867, UI 2938/0.
 - **Installed: release 116** (c256f2f12, 2026-11-19): startup CPU fix (provenance ref tips cached per git common dir); nextest 2839/2839, UI 2917/0.
 - **Installed: release 115** (aa41a65ff, 2026-11-19): scope map (folder treemap of a diff in Changes); full perf gate, soak CPU 6.1 vs 6.2 %.
-- **Installed: release 114** (c68a6d151, 2026-11-19): code review and navigation waves 2–4 (review phase 6 batched "Submit review…"); soak CPU 6.0 vs 5.7 %.
-- **Installed: release 113** (2a24619b4, 2026-11-18): refactor Phase C1.5 (`render_row`, `render_tool_group` split); Phase C1 complete.
-- **Installed: release 112** (68de4092a, 2026-11-18): refactor Phase C1 slices 1–4 (`Shell::render`, `Composer::send` splits).
-- **Installed: release 111** (2c02e2c3c, 2026-11-18): tracker polish from the real-data audit (stage pips, stale-request cleanup, duplicate hints).
-- **Installed: release 110** (85746ce8a, 2026-11-18): pure-move splits of composer.rs, overview.rs and shell/spaces.rs; cleanup pass 3.
-- **Installed: release 109** (2053cec30, 2026-11-18): pure-move splits of shell.rs, rpc.rs, changes.rs and transcript.rs.
-- **Installed: release 108** (62f242389, 2026-11-18): worker-hygiene (three opt-in per-Space automations, off by default) and style-token pass.
-- **Installed: release 107** (1929473e1, 2026-11-18): tracker-lifecycle (tickets grouped by derived stage from a linked Linear project).
-- **Installed: release 106** (a34b03500, 2026-11-17): linear-accounts (named Keychain accounts), tracker-cleanup, orchestrator guardrails.
-- **Installed: release 105** (9a07243be, 2026-11-17): 104 + changes-polish, code-ref-moved-state, tracker review and data; installed with `--skip-perf-gate` (load-only test failures).
-- **Installed: release 104** (4bbb92ba0, 2026-11-17): 103 + code-block-and-chips, tracker-surface, crash fix; soak equal to 103.
-- **Installed: release 103** (16afa8cf7, 2026-11-17): 102 + UI driver YAML scenarios and cleanup pass 2; every install since 98 goes through the enforced perf gate.
-- **Installed: release 98** (84cfe6629, 2026-11-16): first install through the enforced perf gate (release-test and soak stamps).
-- **Installed: release 95** (integration dee3aa810 + 5d6b99faf): git spawn storm and sidebar PR-row scans fixed (2026-11-16; post-mortem `docs/internal/postmortems/2026-11-16-slow-mast.md`).
-- **Installed: release 92** (91 plus the composer crash fix): fixes the drag-select panic in `ComposerInput` (2026-11-16).
-- **Installed: release 90** (89 and 90 built overnight 11-14 while Mikey was away): Needs-you cards in place and smaller outline reads (86–90 in the archive).
-- **Installed: release 85** (PR #1; touched-crate tests on top of full-suite release 84): 2026-11-11.
-- **Installed: release 77** (fast-tracked; targeted tests only): decision sheet Send fix (be62a4719), row ids, queue silent-drop fix, usage-only menu bar (2026-11-11).
-- **Installed: release 74** (restart needed): coworker-testing hand-off build (2026-11-10).
-- **Installed: release 70** (93c138ba, 2026-11-08): horizon-fixes-1 and others; nextest 8/8, UI 2601/0/13.
 
 ## Known test failures
 
-- **Known test failures** (pre-existing, not regressions):
-  - Engine lib, on main `3801cb5b`: `capture_source_context_reads_the_dispatch_checkout`,
-    `local_opening_tail_arrives_before_full_mirror_and_keeps_all_history`.
-  - Engine lib, flaky while Zeron itself is running (likely the live instance lock):
-    `instance_lock::holder_probe_reports_pid_without_disturbing_the_lock`.
-  - Engine integration, flaky under parallel load (passes alone):
-    `local_first::headless_sign_out_closes_joined_edge_rooms_and_stops_daemon`,
-    `message_queue::restart_restores_the_queue_frozen_until_an_explicit_send` (sometimes passes).
-  - Flaky under full parallel load (pass alone): engine `work_outline_rpc::mutations_stay_fast_on_a_large_local_registry`,
-    harness `opencode::tests::stalled_prompt_post_has_a_bounded_timeout`.
-  - Engine integration, flaky under load: `device_routing::workspace_file_surface_proxies_over_the_relay`.
-  - Engine integration, flaky under full parallel load (passes alone 15/15, 2026-11-19): `orchestrator_wakes::hand_off_reclaims_a_queued_worker_report`
-    (asserts the queue right after an async hand-off; fix item under Bugs).
-  - Engine integration, flaky under full parallel load (pass alone): `artifacts::blocking_questions_own_actions_and_the_rest_roll_up_without_duplicates`
-    (timing on the 2s question reconcile), `m5c_accounts_uploads_titles::cursor_login_flow_spawns_shim_and_auto_activates`.
-  - Engine integration, flaky under full load (pass alone): `codex_login_resolver::codex_login_resolves_override_and_adds_its_directory_to_child_path`.
-  - Engine integration, flaky under full load (pass alone): `instruction_delivery` revision-wait tests.
-  - Flaky under full load with several child chats building (pass alone): `external_import_links_repair::repair_*`,
-    `workspace_files::workspace_file_rpcs_list_search_read_write_and_watch`, harness `executable::tests::version_probe_bounds_hangs_and_rejects_nonzero`.
-  - Engine integration, flaky under load (pass alone): `codex_login_resolution::{codex_login_honors_override_only_installation, login_child}`.
-  - Load-sensitive (pass alone; hard timeouts): `pr_ticket_cache_login_shell` (5 s), `managed_accounts` sign-in tests (PTY), `pr_review_sync::setting_the_destination_syncs_the_space`, `m5_repos_diffs_terminals::git_status_stream…`.
-  - Harness integration, environmental: `codex::models_discovers_visible_catalog_with_pagination`
-    (expects `/bin/false`, which macOS lacks); `shell_env::falls_back_when_interactive_attempt_hangs`
-    (flaky on the integration head too).
-  - Engine integration, verified failing on `a3651a9d` before remove-canvas:
-    - `e2e::generated_image_is_materialized_before_publication_and_survives_reopen`
-    - `external_import_sync::sync_picks_up_a_closed_message_but_defers_the_new_open_reply`
-    - `local_first::online_runtime_shutdown_stops_edge_workers_and_retires_the_graph`
-    - `m5c_accounts_uploads_titles::titling_e2e_names_chat_and_renames_worktree_branch`
-    - `message_queue::restart_restores_the_queue_frozen_until_an_explicit_send`
+The pre-existing failures and load-sensitive flakes (not regressions) are listed in `known-test-failures.md` in this
+folder. Add new ones there.
 
 ## Perf gate before every install
 
@@ -379,17 +334,7 @@ right after the paren, as in the original; they are kept so they resolve as befo
 
 ## Known gaps
 
-- Visual compare / zoom (after `compare-zoom-gaps`, 2026-10-28):
-  - Render diffs are capped at 16,000 CSS px (no tiling); longer pages show "Compared the first
-    16,000 px of N". Unverified in a real WKWebView at that height.
-  - HTML/Mermaid compare zoom mirroring is headless-tested only. Onion skin doesn't zoom.
-  - Option revisions recorded before 2026-10-20 can't be compared across revisions.
 - Linear GraphQL (projects, attachments) unverified against the real API.
-- **Usage (2026-10-27):** a 7-day audit of `~/.claude/projects/*.jsonl` found about 43% of usage
-  in three long-lived coordinator chats (Opus median context 226K tokens, p90 680K). Keep
-  coordinators thin, restart them often (this file holds the state), and keep screenshots and
-  design rounds in child chats. The unexpected Fable usage (about 18%) is fixed: see "Every chat
-  start passes an explicit model" in `HANDOFF-archive.md`.
 
 ## Next, agreed but not started
 
@@ -397,12 +342,6 @@ right after the paren, as in the original; they are kept so they resolve as befo
   admin-chat test shows what is missing.
 
 ## Parked (do not start unasked)
-
-Archived-chat retention (measured 2026-10-30, not needed yet): 363 chats, 108 archived; archived rows
-are 0.33 MB of the 6.4 MB registry, archived transcripts 37 MB of 93 MB snapshot docs; `docs.sqlite3`
-112 MB, journals 265 MB (626 files). Cost is mostly disk; boot reads journal tails only. If it grows,
-add a retention setting that compacts/exports transcripts and journals of chats archived > N days,
-keeping the registry row.
 
 Decisions 2026-10-28: Linear automatic project sync / status write-back stays parked (manual
 sync is fine; auto changes could make a mess). The internal zeron → mast code rename goes on its

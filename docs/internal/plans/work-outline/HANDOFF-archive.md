@@ -1155,6 +1155,50 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
     - `m5c_accounts_uploads_titles::titling_e2e_names_chat_and_renames_worktree_branch`
     - `message_queue::restart_restores_the_queue_frozen_until_an_explicit_send`
 
+## Release log, older lines (moved from HANDOFF.md 2026-12-09)
+
+Lines 95, 92, 90, 85, 77 and 74 have no sha right after the paren, as in the original.
+
+- **Installed: release 114** (c68a6d151, 2026-11-19): code review and navigation waves 2–4 (review phase 6 batched "Submit review…"); soak CPU 6.0 vs 5.7 %.
+- **Installed: release 113** (2a24619b4, 2026-11-18): refactor Phase C1.5 (`render_row`, `render_tool_group` split); Phase C1 complete.
+- **Installed: release 112** (68de4092a, 2026-11-18): refactor Phase C1 slices 1–4 (`Shell::render`, `Composer::send` splits).
+- **Installed: release 111** (2c02e2c3c, 2026-11-18): tracker polish from the real-data audit (stage pips, stale-request cleanup, duplicate hints).
+- **Installed: release 110** (85746ce8a, 2026-11-18): pure-move splits of composer.rs, overview.rs and shell/spaces.rs; cleanup pass 3.
+- **Installed: release 109** (2053cec30, 2026-11-18): pure-move splits of shell.rs, rpc.rs, changes.rs and transcript.rs.
+- **Installed: release 108** (62f242389, 2026-11-18): worker-hygiene (three opt-in per-Space automations, off by default) and style-token pass.
+- **Installed: release 107** (1929473e1, 2026-11-18): tracker-lifecycle (tickets grouped by derived stage from a linked Linear project).
+- **Installed: release 106** (a34b03500, 2026-11-17): linear-accounts (named Keychain accounts), tracker-cleanup, orchestrator guardrails.
+- **Installed: release 105** (9a07243be, 2026-11-17): 104 + changes-polish, code-ref-moved-state, tracker review and data; installed with `--skip-perf-gate` (load-only test failures).
+- **Installed: release 104** (4bbb92ba0, 2026-11-17): 103 + code-block-and-chips, tracker-surface, crash fix; soak equal to 103.
+- **Installed: release 103** (16afa8cf7, 2026-11-17): 102 + UI driver YAML scenarios and cleanup pass 2; every install since 98 goes through the enforced perf gate.
+- **Installed: release 98** (84cfe6629, 2026-11-16): first install through the enforced perf gate (release-test and soak stamps).
+- **Installed: release 95** (integration dee3aa810 + 5d6b99faf): git spawn storm and sidebar PR-row scans fixed (2026-11-16; post-mortem `docs/internal/postmortems/2026-11-16-slow-mast.md`).
+- **Installed: release 92** (91 plus the composer crash fix): fixes the drag-select panic in `ComposerInput` (2026-11-16).
+- **Installed: release 90** (89 and 90 built overnight 11-14 while Mikey was away): Needs-you cards in place and smaller outline reads (86–90 in the archive).
+- **Installed: release 85** (PR #1; touched-crate tests on top of full-suite release 84): 2026-11-11.
+- **Installed: release 77** (fast-tracked; targeted tests only): decision sheet Send fix (be62a4719), row ids, queue silent-drop fix, usage-only menu bar (2026-11-11).
+- **Installed: release 74** (restart needed): coworker-testing hand-off build (2026-11-10).
+- **Installed: release 70** (93c138ba, 2026-11-08): horizon-fixes-1 and others; nextest 8/8, UI 2601/0/13.
+
+## Known gaps and parked notes (moved from HANDOFF.md 2026-12-09)
+
+- Visual compare / zoom (after `compare-zoom-gaps`, 2026-10-28):
+  - Render diffs are capped at 16,000 CSS px (no tiling); longer pages show "Compared the first
+    16,000 px of N". Unverified in a real WKWebView at that height.
+  - HTML/Mermaid compare zoom mirroring is headless-tested only. Onion skin doesn't zoom.
+  - Option revisions recorded before 2026-10-20 can't be compared across revisions.
+- **Usage (2026-10-27):** a 7-day audit of `~/.claude/projects/*.jsonl` found about 43% of usage
+  in three long-lived coordinator chats (Opus median context 226K tokens, p90 680K). Keep
+  coordinators thin, restart them often (this file holds the state), and keep screenshots and
+  design rounds in child chats. The unexpected Fable usage (about 18%) is fixed: see "Every chat
+  start passes an explicit model" in `HANDOFF-archive.md`.
+
+Archived-chat retention (measured 2026-10-30, not needed yet): 363 chats, 108 archived; archived rows
+are 0.33 MB of the 6.4 MB registry, archived transcripts 37 MB of 93 MB snapshot docs; `docs.sqlite3`
+112 MB, journals 265 MB (626 files). Cost is mostly disk; boot reads journal tails only. If it grows,
+add a retention setting that compacts/exports transcripts and journals of chats archived > N days,
+keeping the registry row.
+
 ## Housekeeping (2026-10-25)
 
 - All 80 feature worktrees under `.worktrees/zeron/` were removed and their local branches deleted.
@@ -1173,6 +1217,15 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 - `/Applications/Zeron.app` (upstream 0.2.59, bundle id `sh.zeron.app`) went to the Trash. Old
   backup binaries were pruned to the last three installs.
 
+
+## 2026-12-09 evening (coordinator d1ba9c84)
+
+- Installed Mast Next 204d3fadf at 17:34: merge of `next-workflow-selection` 22cd3df76 (project rename and two-press
+  delete, no undo yet). Official gate 69/69, no retries, fixture rebuilt from the merge. Store backed up to
+  `~/zeron-dev-app-backups/mast-next-data-pre-204d3fadf/`. Rust: next-core and src-tauri lib each have pre-existing
+  failures (also on 13c47669a): two seed-count tests stale after T15's v3, and the cofactr fixture-scenario test.
+- Real-use audit first pass published (punch list 0330a842): blockers were run start opening an unavailable chat and a
+  large import preview hiding its buttons. Fix workers next-punch-1 and next-punch-2 started.
 
 ## 2026-12-09 afternoon (coordinator c759b262)
 
