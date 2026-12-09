@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { busiest, fixture, open, scenario, testBridge, testOrigin } from "./next-helpers";
+import { busiest, fixture, open, openProject, scenario, testBridge, testOrigin } from "./next-helpers";
 
 /**
  * Acting on the fixture bridge. The commands are real requests from the page; where a run, a restart or a queue would be needed to make
@@ -119,6 +119,33 @@ test.describe("start a chat", () => {
     expect(config.harness).toBe("beta");
     expect(config.model).toBe("beta-large");
   });
+});
+
+test("a ticket choice persists and explains that its shared chat stays pinned", async ({ page, request }) => {
+  await catalogue(page);
+  const read = async () => (await (await request.get(`${testBridge}/next/projects/${busiest.id}`, { headers: { Origin: testOrigin } })).json()) as {
+    tickets: { id: string; chatConfig?: { harness: string | null; model: string | null } | null }[];
+    runs: { id: string; ticketId: string | null }[];
+    chatSessions: { runId: string; chatKey: string; chatId: string; ended?: boolean }[];
+    chats: { id: string; harness: string | null; model: string | null }[];
+  };
+  const before = await read();
+  const session = before.chatSessions.find((value) => value.chatKey === "ticket" && !value.ended && before.runs.some((run) => run.id === value.runId && run.ticketId));
+  expect(session).toBeTruthy();
+  const ticketId = before.runs.find((run) => run.id === session!.runId)!.ticketId!;
+  const chat = before.chats.find((value) => value.id === session!.chatId)!;
+  await open(page);
+  await openProject(page, busiest.id);
+  const choice = page.getByTestId(`ticket-choice-${ticketId}`);
+  await expect(choice).toBeVisible();
+  await choice.getByRole("button", { name: "Agent choice" }).click();
+  await expect(choice.getByLabel(/^Agent for /).locator("option")).toHaveText(["Project default", "Alpha", "Beta"]);
+  await choice.getByLabel(/^Agent for /).selectOption("beta");
+  await expect.poll(async () => (await read()).tickets.find((ticket) => ticket.id === ticketId)?.chatConfig?.harness).toBe("beta");
+  await expect(page.getByTestId(`ticket-choice-pinned-${ticketId}`)).toContainText("current chat keeps");
+  expect((await read()).chats.find((value) => value.id === chat.id)).toMatchObject({ harness: chat.harness, model: chat.model });
+  await choice.getByLabel(/^Agent for /).selectOption("");
+  await expect.poll(async () => (await read()).tickets.find((ticket) => ticket.id === ticketId)?.chatConfig ?? null).toBeNull();
 });
 
 test.describe("interrupted runs", () => {

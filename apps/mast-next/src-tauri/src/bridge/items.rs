@@ -1,7 +1,7 @@
 //! Guarded mutations for Mast Next's own tickets and chats.
 use std::{future::Future, pin::Pin, sync::Arc};
 use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Json, Router};
-use mast_next_core::{Ticket, TicketDependency, TicketStatus};
+use mast_next_core::{ChatConfig, Ticket, TicketDependency, TicketStatus};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
@@ -15,13 +15,15 @@ pub enum ItemCommand {
     #[serde(rename_all = "camelCase")]
     RenameTicket { ticket_id: String, title: String, operation_id: String },
     #[serde(rename_all = "camelCase")]
+    SetTicketChatConfig { ticket_id: String, config: Option<ChatConfig>, operation_id: String },
+    #[serde(rename_all = "camelCase")]
     AddTicket { ticket: Ticket, dependencies: Vec<TicketDependency>, operation_id: String },
     #[serde(rename_all = "camelCase")]
     ArchiveChat { chat_id: String, operation_id: String },
 }
 impl ItemCommand {
     fn operation_id(&self) -> &str {
-        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } => operation_id }
+        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } => operation_id }
     }
 }
 
@@ -36,6 +38,7 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
             match command {
                 ItemCommand::SetTicketStatus { ticket_id, status, operation_id } => store.set_ticket_status(&operation_id, &ticket_id, status),
                 ItemCommand::RenameTicket { ticket_id, title, operation_id } => store.rename_ticket(&operation_id, &ticket_id, &title),
+                ItemCommand::SetTicketChatConfig { ticket_id, config, operation_id } => store.set_ticket_chat_config(&operation_id, &ticket_id, config),
                 ItemCommand::AddTicket { ticket, dependencies, operation_id } => store.add_ticket(&operation_id, ticket, dependencies),
                 ItemCommand::ArchiveChat { chat_id, operation_id } => store.archive_chat(&operation_id, &chat_id),
             }.map_err(|error| GuardError::Definite(error.to_string()))?;
@@ -98,6 +101,10 @@ mod tests {
         assert_eq!(bridge.project("p").unwrap().tickets[0].title, "Renamed");
         let wrong = ItemCommand::RenameTicket { ticket_id:"t".into(), title:"Different".into(), operation_id:"rename".into() };
         assert!(execute(&bridge, wrong).await.is_err());
+        let choice = || ItemCommand::SetTicketChatConfig { ticket_id:"t".into(), config:Some(ChatConfig {harness:Some("codex".into()),model:Some("model-a".into()),..Default::default()}), operation_id:"choice".into() };
+        assert_eq!(execute(&bridge, choice()).await.unwrap()["status"], "done");
+        assert_eq!(execute(&bridge, choice()).await.unwrap()["status"], "done");
+        assert_eq!(bridge.project("p").unwrap().tickets[0].chat_config.as_ref().unwrap().model.as_deref(), Some("model-a"));
         let archive = || ItemCommand::ArchiveChat { chat_id:"c".into(), operation_id:"archive".into() };
         assert_eq!(execute(&bridge, archive()).await.unwrap()["status"], "confirmationRequired");
         assert_eq!(bridge.global().unwrap().chats.len(), 1);

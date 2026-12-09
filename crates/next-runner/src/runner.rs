@@ -196,13 +196,131 @@ fn agent_config(
     })
 }
 
+fn selected_agent_config(
+    snapshot: &RunnerSnapshot,
+    node: &Node,
+) -> Result<ChatConfig, RunnerError> {
+    let mut resolved = node.clone();
+    let project = snapshot.run.default_chat_config.as_ref();
+    let ticket = snapshot
+        .run
+        .ticket_id
+        .as_ref()
+        .and_then(|id| snapshot.tickets.iter().find(|ticket| &ticket.id == id))
+        .and_then(|ticket| ticket.chat_config.as_ref());
+    let harness_choice = ticket
+        .and_then(|value| value.harness.as_deref())
+        .or_else(|| project.and_then(|value| value.harness.as_deref()));
+    let model_choice = ticket
+        .and_then(|value| value.model.as_deref())
+        .or_else(|| project.and_then(|value| value.model.as_deref()));
+    if node.kind == "agent" {
+        resolved.harness = match node.harness.as_deref() {
+            Some(value) => Some(
+                mast_workflow::resolve_parameter(
+                    &snapshot.definition.definition,
+                    value,
+                    harness_choice,
+                )
+                .map_err(RunnerError::Workflow)?
+                .to_owned(),
+            ),
+            None => harness_choice.map(str::to_owned),
+        };
+        resolved.model = match node.model.as_deref() {
+            Some(value) => Some(
+                mast_workflow::resolve_parameter(
+                    &snapshot.definition.definition,
+                    value,
+                    model_choice,
+                )
+                .map_err(RunnerError::Workflow)?
+                .to_owned(),
+            ),
+            None => model_choice.map(str::to_owned),
+        };
+        if !node
+            .harness
+            .as_deref()
+            .is_some_and(|value| value.starts_with("${"))
+        {
+            if let Some(value) = harness_choice {
+                resolved.harness = Some(value.to_owned());
+            }
+        }
+        if !node
+            .model
+            .as_deref()
+            .is_some_and(|value| value.starts_with("${"))
+        {
+            if let Some(value) = model_choice {
+                resolved.model = Some(value.to_owned());
+            }
+        }
+    } else if node.kind == "review" {
+        if let Some(reviewer) = resolved.reviewer.as_mut() {
+            if let Some(value) = harness_choice {
+                reviewer.harness = Some(value.to_owned());
+            }
+            if let Some(value) = model_choice {
+                reviewer.model = Some(value.to_owned());
+            }
+        }
+    }
+    agent_config(&resolved, ticket.or(project))
+}
+
+fn persisted_agent_config(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    node: &Node,
+) -> Result<ChatConfig, RunnerError> {
+    let chat = execution.chat.as_ref().and_then(|reference| {
+        snapshot
+            .chats
+            .iter()
+            .find(|chat| chat.id == reference.chat_id)
+    });
+    let Some(chat) = chat else {
+        return selected_agent_config(snapshot, node);
+    };
+    let mut saved = node.clone();
+    saved.harness = chat.harness.clone();
+    saved.model = chat.model.clone();
+    saved.reviewer = None;
+    saved.extra.remove("reasoning");
+    saved.extra.remove("modelOptions");
+    let default = mast_next_core::ChatConfig {
+        harness: chat.harness.clone(),
+        model: chat.model.clone(),
+        reasoning: chat.reasoning.clone(),
+        model_options: chat.model_options.clone(),
+    };
+    agent_config(&saved, Some(&default))
+}
+
 fn stored_chat(
     snapshot: &RunnerSnapshot,
     execution: &NodeExecution,
     node: &Node,
     state: ChatState,
 ) -> Result<StoredChat, RunnerError> {
-    let config = agent_config(node, snapshot.run.default_chat_config.as_ref())?;
+    if let Some(mut existing) = execution
+        .chat
+        .as_ref()
+        .and_then(|reference| {
+            snapshot
+                .chats
+                .iter()
+                .find(|chat| chat.id == reference.chat_id)
+        })
+        .cloned()
+    {
+        existing.state = state;
+        existing.waiting_on_ask_id = None;
+        return Ok(existing);
+    }
+    let config = selected_agent_config(snapshot, node)?;
     let harness = serde_json::to_value(config.harness)
         .map_err(|error| RunnerError::Workflow(error.to_string()))?;
     let reasoning = config
@@ -995,7 +1113,34 @@ impl Runner {
                         .as_ref()
                         .is_some_and(|reviewer| reviewer.kind != "human"))
             {
-                agent_config(node, run.default_chat_config.as_ref())?;
+                let mut resolved = node.clone();
+                if let Some(value) = node.harness.as_deref() {
+                    resolved.harness = Some(
+                        mast_workflow::resolve_parameter(
+                            definition,
+                            value,
+                            run.default_chat_config
+                                .as_ref()
+                                .and_then(|config| config.harness.as_deref()),
+                        )
+                        .map_err(RunnerError::Workflow)?
+                        .to_owned(),
+                    );
+                }
+                if let Some(value) = node.model.as_deref() {
+                    resolved.model = Some(
+                        mast_workflow::resolve_parameter(
+                            definition,
+                            value,
+                            run.default_chat_config
+                                .as_ref()
+                                .and_then(|config| config.model.as_deref()),
+                        )
+                        .map_err(RunnerError::Workflow)?
+                        .to_owned(),
+                    );
+                }
+                agent_config(&resolved, run.default_chat_config.as_ref())?;
             }
         }
         self.store
@@ -1882,7 +2027,7 @@ impl Runner {
             .as_ref()
             .map(|checkout| checkout.path.as_str())
             .unwrap_or(cwd);
-        let config = agent_config(node, snapshot.run.default_chat_config.as_ref())?;
+        let config = persisted_agent_config(snapshot, current, node)?;
         self.runtime
             .create_chat(&chat_id, PathBuf::from(chat_cwd), Some(config.clone()))
             .await
@@ -3957,6 +4102,131 @@ mod tests {
         let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":start,"cwd":directory.to_str().unwrap()})).unwrap();
         store.start_run("start", run).unwrap();
         Arc::new(CoreStore::new(store))
+    }
+
+    #[tokio::test]
+    async fn ticket_choice_precedes_project_and_shared_chat_remains_pinned() {
+        let directory = tempfile::tempdir().unwrap();
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"choices","title":"Choices","trigger":{"kind":"manual"},"start":"first","parameters":{"ticketHarness":{"choices":["mock","codex"],"default":"codex"},"ticketModel":{"choices":["workflow-model"],"default":"workflow-model"}},"nodes":{"first":{"kind":"agent","title":"First","harness":"${ticketHarness}","model":"${ticketModel}","outcomes":["ready"],"chatKey":"ticket"},"second":{"kind":"agent","title":"Second","harness":"${ticketHarness}","model":"${ticketModel}","outcomes":["ready"],"chatKey":"ticket"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"ready","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(directory.path(), workflow);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            run.default_chat_config = Some(mast_next_core::ChatConfig {
+                harness: Some("codex".into()),
+                model: Some("project-model".into()),
+                ..Default::default()
+            });
+            core.start_run("ticket-run", run).unwrap();
+        }
+        let snapshot = store.snapshot("ticket-run").await.unwrap();
+        let first = snapshot.definition.definition.nodes.get("first").unwrap();
+        assert_eq!(selected_agent_config(&snapshot, first).unwrap().harness, HarnessId::Codex);
+        assert_eq!(
+            selected_agent_config(&snapshot, first)
+                .unwrap()
+                .model
+                .as_deref(),
+            Some("project-model")
+        );
+        let mut without_project = snapshot.clone();
+        without_project.run.default_chat_config = None;
+        let first = without_project
+            .definition
+            .definition
+            .nodes
+            .get("first")
+            .unwrap();
+        let default = selected_agent_config(&without_project, first).unwrap();
+        assert_eq!(default.harness, HarnessId::Codex);
+        assert_eq!(default.model.as_deref(), Some("workflow-model"));
+        store
+            .0
+            .lock()
+            .unwrap()
+            .set_ticket_chat_config(
+                "first-choice",
+                "ticket",
+                Some(mast_next_core::ChatConfig {
+                    harness: Some("mock".into()),
+                    model: Some("ticket-model".into()),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        let runtime = Arc::new(FakeRuntime::default());
+        for _ in 0..20 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+            if store
+                .snapshot("ticket-run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref()
+                == Some("second")
+            {
+                break;
+            }
+        }
+        store
+            .0
+            .lock()
+            .unwrap()
+            .set_ticket_chat_config(
+                "second-choice",
+                "ticket",
+                Some(mast_next_core::ChatConfig {
+                    harness: Some("codex".into()),
+                    model: Some("later-model".into()),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        drop(store);
+        let store = Arc::new(CoreStore::new(Store::open(directory.path()).unwrap()));
+        assert_eq!(
+            store.snapshot("ticket-run").await.unwrap().tickets[0]
+                .chat_config
+                .as_ref()
+                .unwrap()
+                .model
+                .as_deref(),
+            Some("later-model")
+        );
+        for _ in 0..20 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+            if store.snapshot("ticket-run").await.unwrap().run.state == RunState::Completed {
+                break;
+            }
+        }
+        assert_eq!(
+            store.snapshot("ticket-run").await.unwrap().run.state,
+            RunState::Completed
+        );
+        assert_eq!(runtime.configs.lock().unwrap().len(), 1);
+        let configs = runtime.configs.lock().unwrap();
+        assert_eq!(configs.values().next().unwrap().harness, HarnessId::Mock);
+        assert_eq!(
+            configs.values().next().unwrap().model.as_deref(),
+            Some("ticket-model")
+        );
+        assert!(runtime
+            .requests
+            .lock()
+            .unwrap()
+            .values()
+            .all(|request| request["model"] == "ticket-model"));
     }
 
     #[tokio::test]

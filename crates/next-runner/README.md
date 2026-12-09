@@ -38,6 +38,12 @@ through a single store transaction.
 Approval rules are not evaluated in v1: non-destructive gates assigned to a
 rule raise a human Ask, just like gates assigned to "you".
 
+Agent harness and model choices resolve from the ticket override, then the
+project run's choice, then the workflow node or parameter default. The chosen
+configuration is stored when a chat starts. Later steps using the same chat
+keep that configuration even if the ticket's choice changes; the ticket UI
+shows this and explains that the new choice applies to a new chat.
+
 ## Plan changes and holds
 
 Ticket nodes with a plan-change signal can include `planChanges` alongside

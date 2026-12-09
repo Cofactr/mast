@@ -179,6 +179,7 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
             <textarea ref={area} rows={4} data-testid="start-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
           </label>
           <div className="mn-dialog-row">
+            {!preset && target?.kind === "project" && <p className="mut">These choices are the project run default. Individual tickets can override them.</p>}
             <label>
               Agent
               <select data-testid="start-harness" value={harness} onChange={(e) => setHarness(e.target.value)}>
