@@ -1623,6 +1623,9 @@ fn chat_sessions_are_scoped_to_the_run_and_key() {
     use serde_json::json;
     let legacy: ChatSession = serde_json::from_value(json!({"runId":"session-run","chatKey":"ticket","chatId":"chat"})).unwrap();
     assert!(!legacy.ended);
+    assert_eq!(serde_json::to_value(&legacy).unwrap(), json!({"runId":"session-run","chatKey":"ticket","chatId":"chat"}), "open sessions preserve legacy operation receipts");
+    let mut ended = legacy; ended.ended = true;
+    assert_eq!(serde_json::to_value(&ended).unwrap()["ended"], true);
     let dir = tempfile::tempdir().unwrap();
     let mut store = setup(dir.path());
     store.add_ticket("session-ticket", ticket(), vec![]).unwrap();

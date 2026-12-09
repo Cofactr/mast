@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -158,7 +162,7 @@ pub struct ChatSession {
     pub run_id: String,
     pub chat_key: String,
     pub chat_id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     #[ts(as = "Option<_>", optional)]
     pub ended: bool,
 }
