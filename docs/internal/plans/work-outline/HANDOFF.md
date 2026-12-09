@@ -122,9 +122,25 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 - **Also built:** workflow schema v2 and the Cofactr preset (T10), holds, plan changes and chat sessions (T11), UI display
   of them (T14), folder autocomplete (src-tauri/bridge/folders.rs), import picker grouped by Space, New project and New
   workflow, Follow and the Map on real runs, startup fix (runtime port persisted, then 27655, then any free port).
+- **Decided by Michael, 12-09** (sheet rev 17, plan rev 23; no open rows):
+  - repo home: `apps/mast-next` in the Mast repo
+  - engine: its own background process (T9)
+  - import: projects and open tickets, not chat history (T7)
+  - plan-change autonomy: the planner revises plan and sheet, holds or flags tickets, and asks only if scope or a decided
+    row changes (T13)
+  - hold: the turn finishes and nothing new starts
+  - harness: a project default, overridable per ticket (T15)
+  - agent outcome: `{"outcome": "<declared>"}`; a missing or invalid one raises an Ask
+  - planner context: no compaction; a "New chat on this plan" action instead (T16)
+  - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
+- **In flight (Mast Next):**
+  - T13 (runner f5f138f8, `next-runner-plan-changes`)
+  - T9 (bridge 16e05ece, `next-engine-process`)
+  - T7 (store 7a5f68cf, `next-import-scope`; holds heavy builds until given a slot)
+  - T16 (UI 6f190e42, `next-plan-new-chat`)
+  - Next: T15 after T13 (both touch the runner), then T8. Ticket cards: `/tmp/mast-next-plan/rev23-*.json`.
 - **Not built:**
-  - T13, T15 and T16 (wait on the sheet rows below)
-  - posting reviews to GitHub (needs real caller auth; see the Security bug on the unauthenticated local RPC)
+  - T8, T15 (queued above)
   - artifacts (plans and decision sheets)
   - Linear
   - activity history, and usage and release views
@@ -133,24 +149,12 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - tests/CI as review evidence
 - **Unverified:** a live Claude or Codex turn and logins on the Mast Next profile. Agents may not touch `~/.claude` or
   `~/.codex`, so Michael's first Start is the first real run. The native folder picker compiled but was never opened (no GUI).
-- **Open asks for Michael** (decision sheet mast-artifact:f12640a8):
-  - **Planner-model rows** (Required Action 97ebe810). T13, T15 and T16 wait on them:
-    - what the planner may do by itself on a plan change;
-    - holding a ticket that's mid-turn;
-    - keeping the planner chat healthy;
-    - choosing harness and model per ticket.
-  - **The agent-outcome row**, which the planner is moving to the sheet: it was recorded as "decided by the coordinator", not by
-    Michael.
-  - **Older plan rows** (Required Actions 4dc459c9, 645e404f):
-    - T8, posting reviews to GitHub;
-    - T9, the engine as its own process;
-    - import scope (per-project preview import was built; confirm);
-    - the repo home.
-  - **Follow on the map zoom bar:** keep or drop. The UI worker made it real; leave it until he answers.
-  - **Older items:** pinned tabs A, the iOS research, the symbol-search shortcut.
+- **Open asks for Michael:**
+  - Follow on the map zoom bar: keep or drop (leave it until he answers).
+  - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
+  - Proposed Work Outline instruction: HANDOFF is edited in place, not appended to (proposal 00ae75a9).
 - **Mast.app work in flight:** audit fixes 2–4 (approved by Michael 12-09; fix 5 deferred), worker 65aecb92, branch
   `audit-fixes-2-4`. Ships in the next Mast release.
-  - **Proposed Work Outline instruction:** HANDOFF is edited in place, not appended to (proposal 00ae75a9).
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
