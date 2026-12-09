@@ -277,6 +277,35 @@ mod tests {
         server.await.unwrap();assert_eq!(runtime.calls.load(Ordering::SeqCst),2);
         let messages=runtime.messages.lock().unwrap();assert_eq!(messages.len(),1);assert_eq!(messages.get(&(id.0,"message-a".into())).unwrap(),"queued text");
     }
+    #[tokio::test]
+    async fn embedded_queue_id_survives_proxy_reconnect_after_promotion() {
+        let directory=tempfile::tempdir().unwrap();
+        let root=directory.path().canonicalize().unwrap();
+        let reservation=std::net::TcpListener::bind(("127.0.0.1",0)).unwrap();
+        let port=reservation.local_addr().unwrap().port();drop(reservation);
+        let runtime=Arc::new(EmbeddedRuntime::start_fixture(root.join("profile"),port).await.unwrap());
+        let socket=root.join("engine.sock");let listener=UnixListener::bind(&socket).unwrap();
+        let host=Arc::new(Host {runtime:runtime.clone(),quiescence_runtime:Some(runtime.clone()),revision:"test".into(),gate:RwLock::new(()),draining:AtomicBool::new(false),leases:Mutex::new(HashSet::new()),stop:Notify::new()});
+        let server=tokio::spawn(async move {loop {let (stream,_)=listener.accept().await.unwrap();let host=host.clone();tokio::spawn(async move {handle(stream,host).await.unwrap();});}});
+        let id=ChatId("proxy-chat".into());
+        let proxy=ProcessRuntime {socket:socket.clone(),lease_id:"first".into(),lease:None};
+        proxy.create_chat(&id,root.clone(),None).await.unwrap();
+        proxy.queue_message_with_id(&id,"stable-message","Plan update").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(15),async {
+            loop {if proxy.session(&id).await.unwrap().is_some_and(|session|session.last_completed_turn.is_some()){break} tokio::time::sleep(Duration::from_millis(20)).await;}
+        }).await.unwrap();
+        drop(proxy);
+        let proxy=ProcessRuntime {socket,lease_id:"second".into(),lease:None};
+        proxy.queue_message_with_id(&id,"stable-message","Plan update").await.unwrap();
+        let mut transcript=proxy.watch_transcript(&id).await.unwrap();
+        let frame:mast_doc::TranscriptUpdate=serde_json::from_value(transcript.recv().await.unwrap()).unwrap();
+        let mut entries=Vec::new();mast_doc::apply_transcript_frame(&mut entries,frame.frame).unwrap();
+        assert_eq!(entries.iter().filter(|entry|entry.id=="stable-message").count(),1);
+        let mut queue=proxy.watch_queue(&id).await.unwrap();
+        let frame=queue.recv().await.unwrap();
+        assert!(frame["items"].as_array().unwrap().iter().all(|item|item["id"]!="stable-message"));
+        drop(proxy);runtime.shutdown().await;server.abort();
+    }
     #[test]
     fn launch_agent_definition_is_written_only_to_the_supplied_temporary_path() {
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("engine.plist");
