@@ -1,10 +1,14 @@
-# Mast Next runtime
+# Mast Next engine process
 
-`EmbeddedRuntime` opens a separate local engine profile and binds its own IPC
-port. It never attaches to an existing listener. The adapter persists its mapping
-from Mast Next chat IDs to engine chat IDs in that profile. A caller supplies a
-stable operation ID for each command; retrying the same operation ID deduplicates
-the command in the chat journal. Call `shutdown` before dropping the runtime.
+The shell starts its own executable in `--next-engine-host` mode if its profile has no compatible host. The host owns the existing engine instance lock in `runtime/engine.lock`, its local engine profile, and a user-only Unix socket in that directory. Runtime calls and watches cross the socket; the engine's agent sessions stay in the host. Closing or restarting the shell drops its connections and leaves the host running.
+
+The host reserves the persisted profile port, then 27655, then an OS-selected loopback port. An explicit `MAST_NEXT_RUNTIME_PORT` remains strict. It never connects to another process merely because that port is listening.
+
+Shell and host exchange a protocol number and an executable fingerprint. A different fingerprint requests a drain: the host refuses while another shell remains connected, while sessions are running or awaiting input, while durable commands are pending, or while a queue contains messages. In that case startup reports the reason; close the older shell and retry after work finishes. Once idle, it rejects new operations, shuts down and releases the profile lock, and the shell starts the new executable. An incompatible protocol fails closed rather than stopping an unknown host.
+
+`launch_agent_plist` renders a launchd definition with the executable, profile and PATH supplied by the caller. It does not write to `~/Library/LaunchAgents` or invoke `launchctl`; the shell starts the host on demand. A packager can install that definition separately. The definition uses `RunAtLoad` and does not use `KeepAlive`, so an intentional idle drain is not immediately undone by launchd.
+
+Process tests use temporary profiles, a directly spawned host and the mock harness. They do not register a real launch agent or contact Mast.app.
 
 ## Engine contract findings
 

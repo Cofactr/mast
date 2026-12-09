@@ -3,6 +3,7 @@
 pub mod embedded;
 pub mod runtime;
 pub mod search;
+#[cfg(unix)] pub mod process;
 mod attachments;
 
 #[cfg(test)]

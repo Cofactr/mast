@@ -67,7 +67,7 @@ async fn dispatch_command(client:&RpcClient,engine_id:&str,operation_id:&str,com
     Ok(operation_id.to_owned())
 }
 
-fn validate_directory(path: &Path, protected: &Path) -> Result<(), RuntimeError> {
+pub(crate) fn validate_directory(path: &Path, protected: &Path) -> Result<(), RuntimeError> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(failure(
             "runtime data directory must be an absolute path without parent components",
@@ -168,6 +168,21 @@ fn domain_event(mut event: mast_proto::AgentEvent, id: &ChatId) -> mast_proto::A
 }
 
 impl EmbeddedRuntime {
+    /// Fail closed during an upgrade while any run, durable command or queue
+    /// can still cause agent work. The host rejects new requests while checking.
+    pub async fn is_quiescent(&self)->Result<bool,RuntimeError> {
+        let busy=||self.core.sessions.watch_sessions().borrow().iter().any(|session|matches!(session.status,SessionStatus::Working|SessionStatus::AwaitingInput));
+        if busy(){return Ok(false)}
+        let chats:Vec<String>=self.mapping.lock().unwrap_or_else(|e|e.into_inner()).keys().cloned().collect();
+        for chat in chats {
+            let handle=self.core.doc_host.open(&chat).map_err(failure)?;
+            if handle.doc().read_commands().map_err(failure)?.iter().any(|command|command.status==mast_doc::SessionCommandStatus::Pending) {return Ok(false)}
+            let mut queue=self.client.subscribe(methods::WATCH_QUEUE,json!({"chatId":chat})).await.map_err(failure)?;
+            let frame=tokio::time::timeout(std::time::Duration::from_secs(5),queue.recv()).await.map_err(failure)?.ok_or_else(||failure("Queue watch closed"))?;
+            if !frame.get("items").and_then(Value::as_array).ok_or_else(||failure("Invalid queue snapshot"))?.is_empty(){return Ok(false)}
+        }
+        Ok(!busy())
+    }
     /// Reserve a profile-specific port before constructing the engine.
     pub async fn start_auto(path: PathBuf, port_override: Option<u16>) -> Result<Self, RuntimeError> {
         let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);

@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ChatId(pub String);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RuntimeEvent {
     pub sequence: u64,
     pub event: AgentEvent,
@@ -26,15 +26,15 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SendOutcome { Queued, Started }
 
 /// Durable status of a runtime command. `Accepted` means the engine applied
 /// the command; it does not imply that the resulting turn succeeded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired }
 
-#[derive(Clone,Debug)]
+#[derive(Clone,Debug,serde::Serialize,serde::Deserialize)]
 pub enum QueueAction {
     Move { id:String, to_index:usize }, Remove { id:String }, SendNow { id:String }, SteerNow { id:String },
     BeginEdit { id:String, editor_instance_id:String }, RenewEdit { id:String, lease_id:String },

@@ -5295,6 +5295,7 @@ version = "0.2.82"
 dependencies = [
  "async-trait",
  "futures",
+ "libc",
  "mast-doc",
  "mast-engine",
  "mast-harness",

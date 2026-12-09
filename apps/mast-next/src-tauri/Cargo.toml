@@ -8,6 +8,10 @@ autotests = false
 
 [workspace]
 
+# The process handshake hashes the executable even in debug builds.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [dependencies]
 mast-next-core = { path = "../../../crates/next-core" }
 mast-next-runtime = { path = "../../../crates/next-runtime" }
