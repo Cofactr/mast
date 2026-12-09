@@ -73,10 +73,10 @@ interface Grp {
   tickets: { ticket: string; items: Item[] }[];
   need: number;
 }
-function groupItems(items: Item[], meta: Map<string, Group>): Grp[] {
+function groupItems(items: Item[], meta: Map<string, Group>, home: string): Grp[] {
   const by = new Map<string, Item[]>();
   for (const it of items) {
-    const p = it.ask?.project ?? (it.ask?.bare ? NO_GROUP : "mast");
+    const p = it.ask?.project ?? (it.ask?.bare ? NO_GROUP : home);
     by.set(p, [...(by.get(p) ?? []), it]);
   }
   const order = compareGroups([...meta.values()]);
@@ -129,7 +129,9 @@ export function InboxView({
   const collapsed = ixGroups.use();
   const [want, setWant] = useState<string | null>(null);
   const live = open.filter((i) => !i.res);
-  const groups = useMemo(() => groupItems(open, meta), [open, meta]);
+  // an item with no project belongs to the walkthrough's Mast Dev project, or to no group on the real store
+  const home = w.source === "next" ? NO_GROUP : "mast";
+  const groups = useMemo(() => groupItems(open, meta, home), [open, meta, home]);
   useEffect(() => {
     // real data: open the three groups that need action soonest and fold the rest, once
     if (autoFolded || !groups.length || !groups.some((g) => g.items.some((i) => i.ask?.bare))) return;
@@ -187,7 +189,7 @@ export function InboxView({
     if (!fr) return;
     const it = open.find((x) => x.id === fr.id);
     if (it) {
-      ixGroups.set(it.ask?.project ?? "mast", true);
+      ixGroups.set(it.ask?.project ?? home, true);
       setWant(fr.id);
       setExp(fr.id);
       setView("inbox");

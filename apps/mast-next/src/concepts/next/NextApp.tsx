@@ -39,6 +39,21 @@ import "./next.css";
 
 const PITCH = "One map of all your projects, with your decisions, system status and chats beside it.";
 
+/** The chat that most needs you, else the latest one: what the C key opens on the real store. */
+function mostWanted(chats: Domain["core"]["global"]["chats"]) {
+  const waiting = (c: (typeof chats)[number]) => c.state === "needs" || c.state === "waiting" || !!c.waitingOnAskId;
+  return [...chats].sort(
+    (a, b) =>
+      Number(waiting(b)) - Number(waiting(a)) || (b.startedAt ? Date.parse(b.startedAt) : 0) - (a.startedAt ? Date.parse(a.startedAt) : 0),
+  )[0];
+}
+/** Whether a saved tab still points at something the store has. Tabs of other kinds are not the store's to judge. */
+function tabExists(w: Domain, id: string) {
+  if (id.startsWith("chat:")) return w.core.global.chats.some((c) => c.id === id.slice(5));
+  if (id.startsWith("project:")) return w.core.global.map.projects.some((m) => m.project.id === id.slice(8));
+  if (id.startsWith("evidence:")) return w.standIn.decisions.some((a) => a.id === id.slice(9));
+  return true;
+}
 function EventTail({ w }: { w: Domain }) {
   return (
     <div className="mn-tail" data-testid="event-tail" aria-label="Recent events">
@@ -109,6 +124,10 @@ export default function NextApp() {
   // starting a chat needs the host's actions; the walkthrough has none
   const canStart = !!transport.api?.actions;
   const loading = snapshot.ready === false;
+  // tabs saved by an earlier session that name chats or projects this store does not have (a prototype's, a deleted one) are dropped once
+  useEffect(() => {
+    if (w.source === "next" && !loading) tabs.pruneSaved((id) => tabExists(w, id));
+  }, [w, loading]);
   const L = layers.use();
   const S = settings.use();
   const { open } = useItems({ noStale: true });
@@ -135,7 +154,8 @@ export default function NextApp() {
   const root = useRef<HTMLDivElement>(null);
   const coordTa = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (projectParams(location.search)) tabs.open("project:depot");
+    // ?wf= and ?setup= open the walkthrough's Depot project; the real store has no such project
+    if (w.source === "stand-in" && projectParams(location.search)) tabs.open("project:depot");
   }, []);
   // layers drive the shared card and activity styles (Mission Control's design variants)
   useEffect(() => {
@@ -205,6 +225,10 @@ export default function NextApp() {
     }
     if (e.defaultPrevented || (tab.startsWith("evidence:") && w.standIn.decisions.find((a) => a.id === tab.slice(9))?.cat === "review"))
       return;
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+      if (tabs.reopen()) e.preventDefault();
+      return;
+    }
     const t = e.target as HTMLElement;
     if (t.matches?.("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
@@ -217,8 +241,13 @@ export default function NextApp() {
       inboxNav.request("tab");
     } else if (k === "p" && !isFixed(tab)) tabs.toggle(tab);
     else if (k === "c") {
-      tabs.open("chat:a-coord");
-      setTimeout(() => coordTa.current?.focus(), 50);
+      // the walkthrough's Mast Dev coordinator; on the real store, the chat that most needs you, else the latest one
+      const latest = w.source === "next" ? mostWanted(w.core.global.chats) : undefined;
+      if (w.source === "stand-in") {
+        tabs.open("chat:a-coord");
+        setTimeout(() => coordTa.current?.focus(), 50);
+      } else if (latest) tabs.open(`chat:${latest.id}`);
+      else used = false;
     } else used = false;
     if (used) e.preventDefault();
   };
@@ -229,7 +258,10 @@ export default function NextApp() {
     window.addEventListener("keydown", f);
     const element = root.current;
     element?.setAttribute("data-shortcuts-ready", "true");
-    return () => { element?.removeAttribute("data-shortcuts-ready"); window.removeEventListener("keydown", f); };
+    return () => {
+      element?.removeAttribute("data-shortcuts-ready");
+      window.removeEventListener("keydown", f);
+    };
   }, []);
   const WEEK = 7 * 86_400_000;
   const [allChats, setAllChats] = useState(false);
@@ -374,7 +406,15 @@ export default function NextApp() {
     if (id.startsWith("wf:") && T.list.find((t) => t.id === id && !t.pinned)) wf.close(id.slice(3));
     tabs.close(id);
   };
-  const openThread = (it: Item) => tabs.open(`chat:${chatForOwner(it.owner, w)}`);
+  const openThread = (it: Item) => {
+    if (w.source === "stand-in") return tabs.open(`chat:${chatForOwner(it.owner, w)}`);
+    // on the store: the chat the ask belongs to, else its project
+    const ask = Object.values(w.core.projects)
+      .flatMap((p) => p.asks)
+      .find((a) => a.id === it.id);
+    if (ask?.ownerChatId && w.core.global.chats.some((c) => c.id === ask.ownerChatId)) tabs.open(`chat:${ask.ownerChatId}`);
+    else if (ask) tabs.open(`project:${ask.projectId}`);
+  };
   return (
     <div className="mn cx-root" ref={root} tabIndex={-1} data-testid="next-app" data-tab={tab}>
       <a
@@ -462,12 +502,12 @@ export default function NextApp() {
                 {loading ? <Loading /> : <InboxView variant="tab" onLocate={locate} onThread={openThread} />}
               </div>
             )}
-            {tab === "chat:a-coord" && (
+            {tab === "chat:a-coord" && w.source === "stand-in" && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-chat">
                 <CoordChat />
               </div>
             )}
-            {tab.startsWith("chat:") && tab !== "chat:a-coord" && (
+            {tab.startsWith("chat:") && !(tab === "chat:a-coord" && w.source === "stand-in") && (
               <div className="mn-pane" role="tabpanel" id="tabpanel" aria-labelledby={`tabbtn-${tab}`} data-testid="pane-chat">
                 <AgentChat id={tab.slice(5)} onOpenAsk={openAsk} />
               </div>
@@ -538,6 +578,11 @@ export default function NextApp() {
             <span>
               <kbd className="cc-kbd">P</kbd> Pin tab
             </span>
+            <span data-testid="shortcut-reopen">
+              <kbd className="cc-kbd">⌘</kbd>
+              <kbd className="cc-kbd">⇧</kbd>
+              <kbd className="cc-kbd">T</kbd> Reopen closed tab
+            </span>
             <span>
               <kbd className="cc-kbd">J</kbd>
               <kbd className="cc-kbd">K</kbd> Move in the inbox
@@ -545,7 +590,7 @@ export default function NextApp() {
             <span className="grow" />
             <span>
               <kbd className="cc-kbd">⌘</kbd>
-              <kbd className="cc-kbd">K</kbd> Search
+              <kbd className="cc-kbd">K</kbd> Open a project or chat
             </span>
           </>
         )}
