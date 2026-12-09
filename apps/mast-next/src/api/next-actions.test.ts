@@ -204,3 +204,17 @@ test("starting uses the selected effective version and refuses unattached projec
   await actions.startChat(request);
   assert.equal((sent[0].input as { run: { workflowVersionId: string } }).run.workflowVersionId, "effective-v2");
 });
+test("a new chat on a plan is one startRun that continues the planner's run; nothing else is sent", async () => {
+  const { a, sent } = make();
+  await a.startChat({
+    target: { kind: "project", id: "p1" },
+    prompt: "Continue the planning work",
+    config: { harness: "h", model: null, reasoning: null, modelOptions: {} },
+    worktree: "new",
+    parentRunId: "planner-run",
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "startRun");
+  assert.equal((sent[0].input as { run: { parentRunId: string; ticketId: null } }).run.parentRunId, "planner-run");
+  assert.equal((sent[0].input as { run: { ticketId: null } }).run.ticketId, null);
+});

@@ -54,6 +54,8 @@ export interface StartChatRequest {
   config: LaunchConfig;
   /** "new" starts the chat in its own worktree; "shared" works in the project's own checkout. */
   worktree: "new" | "shared";
+  /** The run this chat continues from, when it is started on top of another one (a new chat on a plan). */
+  parentRunId?: string | null;
 }
 export interface ActionResult {
   status: "done" | "confirmationRequired";

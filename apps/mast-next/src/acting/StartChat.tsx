@@ -20,11 +20,16 @@ import { loadConfig, saveConfig } from "./lastConfig";
 import "./act.css";
 
 /** Who asked for a new chat: a project or an item. Null target means "pick a project in the dialog". */
-let open: { target: WorkTarget | null } | null = null;
+let open: { target: WorkTarget | null; preset?: StartPreset } | null = null;
+/** A first prompt and the run it continues, when the dialog is opened from somewhere that already knows them. */
+export interface StartPreset {
+  prompt: string;
+  parentRunId: string;
+}
 const subs = new Set<() => void>();
 export const startChat = {
-  open(target: WorkTarget | null = null) {
-    open = { target };
+  open(target: WorkTarget | null = null, preset?: StartPreset) {
+    open = { target, preset };
     subs.forEach((f) => f());
   },
   close() {
@@ -41,9 +46,9 @@ const useOpen = () =>
 /** "New chat" on a project, an item or a ticket: what to ask, which agent and model, and whether it gets its own worktree. */
 export function StartChatDialog() {
   const o = useOpen();
-  return o ? <Dialog key={`${o.target?.kind}:${o.target?.id}`} initial={o.target} /> : null;
+  return o ? <Dialog key={`${o.target?.kind}:${o.target?.id}:${o.preset?.parentRunId ?? ""}`} initial={o.target} preset={o.preset} /> : null;
 }
-function Dialog({ initial }: { initial: WorkTarget | null }) {
+function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: StartPreset }) {
   const { snapshot } = useBridge();
   const domain = useDomain();
   // the store's own projects: the bridge snapshot has none on Mast Next
@@ -52,7 +57,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
   const [target, setTarget] = useState<WorkTarget | null>(
     initial ?? (projects[0] ? { kind: "project", id: projects[0].id } : null),
   );
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(preset?.prompt ?? "");
   const [workflowState, setWorkflowState] = useState<"loading" | "attached" | "unattached" | "error">("loading");
   const [choosingWorkflow, setChoosingWorkflow] = useState(false);
   const projectId = target?.kind === "project" ? target.id : Object.values(domain.core.projects).find((p) => p.tickets.some((ticket) => ticket.id === target?.id))?.project.id;
@@ -129,7 +134,7 @@ function Dialog({ initial }: { initial: WorkTarget | null }) {
     e.preventDefault();
     if (!api || !target || !prompt.trim() || !harness) return;
     const r = await run.go(
-      () => api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree }),
+      () => api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree, parentRunId: preset?.parentRunId ?? null }),
       "Started.",
     );
     if (r.ok) {

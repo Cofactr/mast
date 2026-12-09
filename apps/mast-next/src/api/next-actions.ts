@@ -73,7 +73,7 @@ export function nextActions(
             state: "queued",
             currentNode: null,
             cwd: null,
-            parentRunId: null,
+            parentRunId: req.parentRunId ?? null,
             parentExecutionId: null,
             generation: 0,
             loopCounts: {},
