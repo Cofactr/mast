@@ -44,8 +44,9 @@ fn upgrade_records_a_normal_version_operation_and_preserves_other_workflows() {
             .iter()
             .filter(|v| v.workflow_id == "cofactr-project")
             .count(),
-        2
+        3
     );
+    assert!(library.versions.iter().any(|version| version.id == "cofactr-project-v3"));
     let db = rusqlite::Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
     let command: String = db
         .query_row(

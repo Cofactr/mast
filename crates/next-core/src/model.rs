@@ -101,6 +101,9 @@ pub struct Ticket {
     pub status: TicketStatus,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub chat_config: Option<ChatConfig>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub hold: Option<TicketHold>,
@@ -833,6 +836,9 @@ pub struct GlobalSnapshot {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunnerSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub chats: Vec<Chat>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub chat_sessions: Vec<ChatSession>,

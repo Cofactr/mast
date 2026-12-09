@@ -42,6 +42,14 @@ pub struct Parameter {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+
+/// Resolve a complete parameter reference using a caller's choice or its
+/// workflow default. Literal values are returned unchanged.
+pub fn resolve_parameter<'a>(definition: &'a Definition, value: &'a str, choice: Option<&'a str>) -> Result<&'a str, String> {
+    let Some(name) = value.strip_prefix("${").and_then(|value| value.strip_suffix('}')) else { return Ok(value); };
+    let parameter = definition.parameters.as_ref().and_then(|parameters| parameters.get(name)).ok_or_else(|| format!("unknown workflow parameter {name}"))?;
+    Ok(choice.filter(|value| !value.is_empty()).unwrap_or(&parameter.default))
+}
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SignalEdge {

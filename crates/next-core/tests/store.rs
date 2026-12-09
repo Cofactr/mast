@@ -44,6 +44,7 @@ fn ticket() -> Ticket {
         status: TicketStatus::Running,
         created_at: "2026-12-04T10:00:00Z".into(),
         updated_at: "2026-12-04T11:00:00Z".into(),
+        chat_config: None,
         hold: None,
         flags: Default::default(),
         pull_request: None,
