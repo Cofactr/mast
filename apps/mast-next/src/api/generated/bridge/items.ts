@@ -3,4 +3,4 @@ import type { Ticket } from '../Ticket';
 import type { TicketStatus } from '../TicketStatus';
 import type { TicketDependency } from '../TicketDependency';
 
-export type ItemCommand = { "type": "setTicketStatus", ticketId: string, status: TicketStatus, operationId: string, } | { "type": "renameTicket", ticketId: string, title: string, operationId: string, } | { "type": "addTicket", ticket: Ticket, dependencies: Array<TicketDependency>, operationId: string, } | { "type": "archiveChat", chatId: string, operationId: string, };
+export type ItemCommand = { "type": "setTicketStatus", ticketId: string, status: TicketStatus, operationId: string, } | { "type": "renameTicket", ticketId: string, title: string, operationId: string, } | { "type": "addTicket", ticket: Ticket, dependencies: Array<TicketDependency>, operationId: string, } | { "type": "archiveChat", chatId: string, operationId: string, } | { "type": "renameProject", projectId: string, name: string, operationId: string, } | { "type": "deleteProject", projectId: string, operationId: string, };

@@ -7,6 +7,7 @@ import { useEscapeLayer } from "../escape";
 import type { ActionResult } from "../api/actions";
 import { ActionUnavailable, RunLine, useRun } from "./act";
 import { startChat } from "./StartChat";
+import { tabs } from "../concepts/next/tabs";
 import "./act.css";
 
 const DONE = /done|complete|merged|closed|shipped|cancel/i;
@@ -16,6 +17,8 @@ type ItemGateway = {
   renameTicket(ticketId: string, title: string, operationId: string): Promise<ActionResult>;
   addTicket(input: { projectId: string; title: string; ticketId: string; createdAt: string }, operationId: string): Promise<ActionResult>;
   archiveChat(chatId: string, operationId: string): Promise<ActionResult>;
+  renameProject(projectId: string, name: string, operationId: string): Promise<ActionResult>;
+  deleteProject(projectId: string, operationId: string): Promise<ActionResult>;
 };
 const itemGateway: ItemGateway = {
   setTicketStatus: (ticketId, status, operationId) => nextApi.itemAction({ type: "setTicketStatus", ticketId, status, operationId }),
@@ -40,6 +43,8 @@ const itemGateway: ItemGateway = {
       },
     }),
   archiveChat: (chatId, operationId) => nextApi.itemAction({ type: "archiveChat", chatId, operationId }),
+  renameProject: (projectId, name, operationId) => nextApi.itemAction({ type: "renameProject", projectId, name, operationId }),
+  deleteProject: (projectId, operationId) => nextApi.itemAction({ type: "deleteProject", projectId, operationId }),
 };
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -111,6 +116,8 @@ export function ItemActions({
     setAsk(null);
   };
   if (!item && !project && !chat) return null;
+  const projectOnly = project && !item && !chat ? project : undefined;
+  const projectName = domain.core.global.map.projects.find((entry) => entry.project.id === projectOnly)?.project.name ?? "";
   const done = item ? DONE.test(item.status) : false;
   const target = item ? ({ kind: "item", id: item.id } as const) : project ? ({ kind: "project", id: project } as const) : null;
   const name = item?.title ?? chat?.title ?? "";
@@ -179,18 +186,23 @@ export function ItemActions({
                   Add ticket
                 </button>
               )}
-              {item && (
+              {(item || (projectOnly && !walkthrough)) && (
                 <button
                   role="menuitem"
                   data-testid="act-rename"
                   onClick={() => {
-                    setText(item.title);
+                    setText(item?.title ?? projectName);
                     setMode("rename");
                   }}
                 >
                   Rename
                 </button>
               )}
+              {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-delete-project" onClick={() => void doIt("delete-project", async () => {
+                const result = await invoke(`delete-project:${projectOnly}`, ({ operationId }) => itemGateway.deleteProject(projectOnly, operationId));
+                if (result.status === "done") { tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
+                return result;
+              }, "Project deleted.")}>{ask === "delete-project" ? "Press again to delete project" : "Delete project"}</button>}
               {chat && (
                 <button
                   role="menuitem"
@@ -217,7 +229,9 @@ export function ItemActions({
                 e.preventDefault();
                 const t = text.trim();
                 if (!t || !target) return;
-                if (mode === "rename" && item)
+                if (mode === "rename" && projectOnly && !walkthrough)
+                  void doIt("rename", () => invoke(`rename-project:${projectOnly}:${t}`, ({ operationId }) => itemGateway.renameProject(projectOnly, t, operationId)), "Renamed.");
+                else if (mode === "rename" && item)
                   void doIt(
                     "rename",
                     () =>

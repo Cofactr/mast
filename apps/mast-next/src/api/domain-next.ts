@@ -303,6 +303,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   // for the writes. A project is read again when the global snapshot says its counts moved.
   const refresh = async (id: string) => {
     const p = await api.getProject(id);
+    if (!core.global.map.projects.some((entry) => entry.project.id === id)) return;
     publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
   const onWorkflowChanged = (event: Event) => {
@@ -311,7 +312,9 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   };
   const onGlobal = (g: GlobalSnapshot) => {
     const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
-    publish({ ...core, global: g });
+    const ids = new Set(g.map.projects.map((entry) => entry.project.id));
+    const projects = Object.fromEntries(Object.entries(core.projects).filter(([id]) => ids.has(id)));
+    publish({ global: g, projects });
     for (const m of g.map.projects)
       if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`) void refresh(m.project.id).catch(() => {});
   };

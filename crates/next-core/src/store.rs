@@ -89,6 +89,10 @@ impl<T: Clone> RecordMap<T> {
             self.insert(key, value);
         }
     }
+    fn remove_where(&mut self, predicate: impl Fn(&T) -> bool) {
+        let ids: Vec<_> = self.iter().filter(|(_, value)| predicate(value)).map(|(id, _)| id.clone()).collect();
+        for id in ids { self.remove(&id); }
+    }
 }
 impl<'a, T: Clone> IntoIterator for &'a RecordMap<T> {
     type Item = (&'a String, &'a T);
@@ -925,6 +929,75 @@ impl Store {
             Ok(ticket.project_id.clone())
         })
     }
+    pub fn rename_project(&mut self, op: &str, project_id: &str, name: &str) -> Result<()> {
+        let payload = ("rename_project", project_id, name);
+        self.change(op, &payload, |state| {
+            let name = name.trim();
+            if name.is_empty() { return Err(Error::Invalid("Project name must not be empty.".into())); }
+            let project = state.projects.get_mut(project_id).ok_or_else(|| Error::Invalid("Project not found.".into()))?;
+            project.name = name.to_owned();
+            Ok(project_id.into())
+        })
+    }
+
+    pub fn delete_project(&mut self, op: &str, project_id: &str) -> Result<()> {
+        let payload = ("delete_project", project_id);
+        // Effective versions from past project overrides are private to the
+        // project, even after no run or selection refers to them.
+        let mut history = std::collections::BTreeSet::new();
+        {
+            let mut query = self.db.prepare(r#"SELECT command FROM operations WHERE command LIKE '["set_project_workflow",%'"#)?;
+            for command in query.query_map([], |row| row.get::<_, String>(0))? {
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&command?) else { continue };
+                if value.get(1).and_then(|value| value.as_str()) == Some(project_id) {
+                    if let Some(id) = value.get(5).and_then(|value| value.as_str()) { history.insert(id.to_owned()); }
+                }
+            }
+        }
+        self.change(op, &payload, |state| {
+            let project = state.projects.get(project_id).cloned().ok_or_else(|| Error::Invalid("Project not found.".into()))?;
+            if state.runs.values().any(|run| run.project_id == project_id && matches!(run.state, RunState::Queued | RunState::Running | RunState::Waiting)) {
+                return Err(Error::Invalid("Stop the run first".into()));
+            }
+            let tickets: std::collections::BTreeSet<_> = state.tickets.values().filter(|ticket| ticket.project_id == project_id).map(|ticket| ticket.id.clone()).collect();
+            let runs: std::collections::BTreeSet<_> = state.runs.values().filter(|run| run.project_id == project_id).map(|run| run.id.clone()).collect();
+            let mut private_versions = history;
+            private_versions.extend(state.runs.values().filter(|run| runs.contains(&run.id)).map(|run| run.workflow_version_id.clone()));
+            if let Some(selection) = state.workflow_selections.remove(project_id) { private_versions.insert(selection.effective_version_id); }
+            state.projects.remove(project_id);
+            state.tickets.remove_where(|ticket| ticket.project_id == project_id);
+            state.dependencies.retain(|dependency| !tickets.contains(&dependency.ticket_id) && !tickets.contains(&dependency.depends_on_ticket_id));
+            state.runs.remove_where(|run| run.project_id == project_id);
+            state.executions.remove_where(|execution| runs.contains(&execution.run_id));
+            for run_id in &runs { state.chat_sessions.remove(run_id); }
+            state.chats.remove_where(|chat| chat.project_id.as_deref() == Some(project_id) || chat.ticket_id.as_ref().is_some_and(|id| tickets.contains(id)));
+            state.asks.remove_where(|ask| ask.project_id == project_id);
+            state.evidence.remove_where(|item| item.project_id == project_id);
+            state.reviews.remove_where(|item| item.project_id == project_id);
+            state.events.remove_where(|event| event.project_id.as_deref() == Some(project_id));
+            state.plan_changes.remove_where(|change| change.project_id == project_id);
+            state.hold_notices.remove_where(|notice| tickets.contains(&notice.ticket_id));
+            state.ticket_notices.remove_where(|notice| tickets.contains(&notice.ticket_id));
+            state.imports.remove(project_id);
+            state.unattached_projects.remove(project_id);
+            state.map_layout.project_positions.remove(project_id);
+            if state.import_placeholders.contains(&project.workflow_id) && !state.projects.values().any(|other| other.workflow_id == project.workflow_id) {
+                state.import_placeholders.remove(&project.workflow_id);
+                state.active_versions.remove(&project.workflow_id);
+                state.workflows.remove(&project.workflow_id);
+                state.versions.remove_where(|version| version.workflow_id == project.workflow_id);
+                state.map_layout.workflow_positions.remove(&project.workflow_id);
+            }
+            for id in private_versions {
+                if state.internal_versions.contains(&id) && !state.runs.values().any(|run| run.workflow_version_id == id) && !state.workflow_selections.values().any(|selection| selection.effective_version_id == id) {
+                    state.internal_versions.remove(&id);
+                    state.versions.remove(&id);
+                }
+            }
+            Ok(project_id.into())
+        })
+    }
+
     pub fn rename_ticket(&mut self, op: &str, ticket_id: &str, title: &str) -> Result<()> {
         let payload = ("rename_ticket", ticket_id, title);
         self.change(op, &payload, |state| {

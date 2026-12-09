@@ -1768,3 +1768,42 @@ fn ticket_write_persists_only_changed_records() {
     assert_eq!(changed, vec![("state".into(), "revision".into()), ("tickets".into(), "ENG-1".into())]);
     assert_eq!(before.len(), after.len());
 }
+
+#[test]
+fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let marker = folder.path().join("keep.txt");
+    std::fs::write(&marker, "project files").unwrap();
+    let mut store = setup(dir.path());
+    store.set_project_execution_root("p", folder.path().to_str().unwrap(), "folder").unwrap();
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    store.rename_project("rename-project", "p", "  Renamed  ").unwrap();
+    store.rename_project("rename-project", "p", "  Renamed  ").unwrap();
+    assert_eq!(store.project_snapshot("p").unwrap().project.name, "Renamed");
+    let mut run: Run = serde_json::from_value(serde_json::json!({"id":"run", "projectId":"p", "ticketId":"ENG-1", "workflowVersionId":"v1", "title":"Run", "state":"running", "currentNode":null})).unwrap();
+    store.start_run("start", run.clone()).unwrap();
+    store.raise_ask("ask", ask()).unwrap();
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"chat", "projectId":null, "ticketId":"ENG-1", "role":null, "name":"Chat", "harness":null, "model":null, "state":"idle", "startedAt":null, "waitingOnAskId":null})).unwrap();
+    store.put_chat("chat", chat).unwrap();
+    store.put_chat_session("session", ChatSession { run_id:"run".into(), chat_key:"ticket".into(), chat_id:"chat".into(), ended:false }).unwrap();
+    assert_eq!(store.delete_project("delete", "p").unwrap_err().to_string(), "Stop the run first");
+    assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
+    run.state = RunState::Stopped; run.generation = 1;
+    let execution: NodeExecution = serde_json::from_value(serde_json::json!({"id":"execution", "runId":"run", "nodeId":"implement", "state":"stopped", "chat":null})).unwrap();
+    let transition = RunnerTransition { run, executions: vec![execution], asks: vec![], child_runs: vec![], chats: vec![], tickets: vec![], reviews: vec![], evidence: vec![] };
+    store.apply_runner_transition("stop", 0, transition).unwrap();
+    let changes = store.subscribe_global().unwrap(); changes.recv().unwrap();
+    store.delete_project("delete", "p").unwrap();
+    store.delete_project("delete", "p").unwrap();
+    assert!(matches!(changes.recv().unwrap(), Change::Global(snapshot) if snapshot.map.projects.is_empty()));
+    assert!(store.project_snapshot("p").is_err());
+    assert!(store.global_snapshot().unwrap().map.projects.is_empty());
+    assert!(store.workflow_library().unwrap().workflows.iter().any(|workflow| workflow.id == "w"));
+    assert_eq!(std::fs::read_to_string(marker).unwrap(), "project files");
+    drop(store);
+    assert!(Store::open(dir.path()).unwrap().global_snapshot().unwrap().map.projects.is_empty());
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let remaining: i64 = db.query_row("SELECT count(*) FROM records WHERE collection IN ('projects','tickets','runs','executions','asks','chats','chat_sessions','workflow_selections')", [], |row| row.get(0)).unwrap();
+    assert_eq!(remaining, 0);
+}
