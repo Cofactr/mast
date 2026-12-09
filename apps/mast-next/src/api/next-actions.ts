@@ -55,7 +55,7 @@ export function nextActions(
           ? req.target.id
           : (Object.values(core().projects).find((p) => p.tickets.some((t) => t.id === req.target.id))?.project.id ?? null);
       const snap = projectId ? core().projects[projectId] : undefined;
-      const version = snap?.workflowVersions.find((v) => v.workflowId === snap.project.workflowId) ?? snap?.workflowVersions[0];
+      const version = snap?.workflowVersions.find((v) => v.id === snap.projectWorkflow?.effectiveVersionId);
       if (!snap) throw new Error("This project has no workflow to run.");
       const selected = catalog?.projectWorkflow ? await catalog.projectWorkflow(snap.project.id) : undefined;
       if (selected === null || (!selected && !version)) throw new Error("Attach a workflow to this project before starting a run.");

@@ -1690,6 +1690,31 @@ impl Store {
     }
     pub fn workflow_library(&self) -> Result<WorkflowLibrary> {
         let hub = self.hub.lock().unwrap();
+        // Version IDs may be random UUIDs. Operation receipts preserve the
+        // creation order even for stores written before version ordering existed.
+        let mut order = std::collections::HashMap::<String, usize>::new();
+        let mut query = self.db.prepare(r#"SELECT command FROM operations WHERE command LIKE '["save_workflow_version",%' OR command LIKE '["create_workflow",%' OR command LIKE '["seed_workflow_if_empty",%' OR command LIKE '["create_project",%' OR command LIKE '["apply_project_import",%' ORDER BY rowid"#)?;
+        let commands = query.query_map([], |row| row.get::<_, String>(0))?;
+        for command in commands {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&command?) else { continue };
+            let Some(parts) = value.as_array() else { continue };
+            let version = match parts.first().and_then(|v| v.as_str()) {
+                Some("save_workflow_version") => parts.get(1),
+                Some("create_workflow" | "seed_workflow_if_empty") => parts.get(2),
+                Some("create_project") => parts.get(3),
+                Some("apply_project_import") => parts.get(1).and_then(|v| v.get("version")),
+                _ => None,
+            };
+            if let Some(id) = version.and_then(|v| v.get("id")).and_then(|v| v.as_str()) {
+                let next = order.len();
+                order.entry(id.to_owned()).or_insert(next);
+            }
+        }
+        let mut versions: Vec<_> = hub.state.versions.values()
+            .filter(|version| !hub.state.internal_versions.contains(&version.id)
+                && !hub.state.import_placeholders.contains(&version.workflow_id))
+            .cloned().collect();
+        versions.sort_by_key(|version| order.get(&version.id).map_or((0, 0), |position| (1, *position)));
         Ok(WorkflowLibrary {
             workflows: hub
                 .state
@@ -1698,16 +1723,7 @@ impl Store {
                 .filter(|workflow| !hub.state.import_placeholders.contains(&workflow.id))
                 .cloned()
                 .collect(),
-            versions: hub
-                .state
-                .versions
-                .values()
-                .filter(|version| {
-                    !hub.state.internal_versions.contains(&version.id)
-                        && !hub.state.import_placeholders.contains(&version.workflow_id)
-                })
-                .cloned()
-                .collect(),
+            versions,
         })
     }
     pub fn project_workflow(&self, project_id: &str) -> Result<Option<ProjectWorkflow>> {

@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDomain } from "../../../api/domain";
-import type { ProjectWorkflow } from "../../../api/generated/bridge/workflows";
+import type { PatchOperation, ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
+import { FailLine } from "../../../acting/act";
+import { applicableOverrides, workflowVersions } from "../wf/versions";
 import { workflowRepository } from "../wf/store";
 import { useWf } from "../wf/store";
 import { editView, WorkflowViews } from "../proj/Setup";
@@ -164,17 +166,75 @@ export function LibEditorViews({ name }: { name: string }) {
 export function VersionLine({ pid }: { pid: string }) {
   const domain = useDomain();
   const [workflow, setWorkflow] = useState<ProjectWorkflow | null>(null);
-  const [error, setError] = useState(false);
+  const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
+  const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
+  const [dropped, setDropped] = useState<PatchOperation[]>([]);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const operationId = useRef("");
+  const effectiveVersionId = useRef("");
+  const effectiveId = domain.core.projects[pid]?.projectWorkflow?.effectiveVersionId;
   useEffect(() => {
     if (domain.source !== "next") return;
     let active = true;
-    void workflowRepository.project(pid).then((value) => { if (active) setWorkflow(value); }, () => { if (active) setError(true); });
+    void Promise.all([workflowRepository.project(pid), workflowRepository.library()]).then(([value, list]) => {
+      if (active) { setWorkflow(value); setLibrary(list); }
+    }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
-  }, [pid, domain.source]);
+  }, [pid, domain.source, effectiveId, domain.core.global.revision]);
   if (domain.source !== "next") return <PrototypeVersionLine pid={pid} />;
-  return <span className="pj-ver" data-testid="proj-ver">
-    <button className="pj-verb" onClick={() => tabs.open("library:all")}>{workflow ? `Workflow · ${workflow.overrides.length} project changes` : error ? "Workflow unavailable" : "Loading workflow…"}</button>
-  </span>;
+  const versions = library ? workflowVersions(library).filter((entry) => entry.version.workflowId === workflow?.workflowId) : [];
+  const latest = versions.find((entry) => entry.latest);
+  const current = versions.find((entry) => entry.version.id === workflow?.versionId);
+  const prepare = async () => {
+    if (!workflow || !latest) return;
+    setBusy(true); setError(null); setDropped([]);
+    try {
+      let result: WorkflowUpgradePreview;
+      const applicable = applicableOverrides(latest.version.definition, workflow.overrides);
+      const removed = [...applicable.dropped];
+      try { result = await workflowRepository.preview(pid, latest.version.id, applicable.retained); }
+      catch (original) {
+        if (!applicable.retained.length) throw original;
+        const retained: PatchOperation[] = [];
+        result = await workflowRepository.preview(pid, latest.version.id, retained);
+        for (const operation of applicable.retained) {
+          try {
+            const candidate = await workflowRepository.preview(pid, latest.version.id, [...retained, operation]);
+            retained.push(operation); result = candidate;
+          } catch { removed.push(operation); }
+        }
+      }
+      operationId.current = crypto.randomUUID();
+      effectiveVersionId.current = crypto.randomUUID();
+      setDropped(removed); setPreview(result);
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
+  };
+  const confirm = async () => {
+    if (!preview || !preview.current) return;
+    setBusy(true); setError(null);
+    try {
+      const result = await workflowRepository.selectProject(pid, preview.current.effectiveVersionId, preview.proposed.versionId, preview.proposed.overrides, effectiveVersionId.current, operationId.current);
+      if (result.status !== "done") throw new Error("The workflow was not updated.");
+      setWorkflow(await workflowRepository.project(pid)); setPreview(null);
+    } catch (reason) { setError(reason); } finally { setBusy(false); }
+  };
+  return <div className="pj-ver" data-testid="proj-ver">
+    <button className="pj-verb" onClick={() => tabs.open("library:all")}>{workflow ? `${current?.label ?? "Workflow"} · ${workflow.overrides.length} project changes` : error ? "Workflow unavailable" : "Loading workflow…"}</button>
+    {latest && workflow && current && latest.number > current.number && <button disabled={busy} onClick={() => void prepare()}>Use latest version (v{latest.number})</button>}
+    <FailLine error={error} />
+    {preview && <div role="dialog" aria-label="Preview workflow upgrade" data-testid="workflow-upgrade-preview">
+      <h3>Changes</h3>
+      <ul>{Object.entries(preview.proposed.effectiveDefinition.nodes).map(([id, node]) => {
+        const previous = preview.current?.effectiveDefinition.nodes[id];
+        if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
+        return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
+      })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
+      <p>Runs in progress keep their current workflow. This version applies to new runs only.</p>
+      {dropped.length > 0 && <><p>These project changes no longer apply and will be dropped:</p><ul>{dropped.map((operation, index) => <li key={`${operation.path}-${index}`}>{operation.op} {operation.path}</li>)}</ul></>}
+      <button disabled={busy} onClick={() => void confirm()}>Confirm upgrade</button>{" "}<button disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
+    </div>}
+  </div>;
 }
 export function ProjectPrompts({ pid }: { pid: string }) {
   const domain = useDomain();

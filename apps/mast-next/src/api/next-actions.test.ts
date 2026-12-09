@@ -9,6 +9,7 @@ const core = () =>
     projects: {
       p1: {
         project: { id: "p1", workflowId: "w1" },
+        projectWorkflow: { effectiveVersionId: "v1" },
         workflowVersions: [{ id: "v1", workflowId: "w1" }],
         tickets: [{ id: "t1" }],
       },
