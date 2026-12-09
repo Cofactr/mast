@@ -1217,6 +1217,38 @@ impl Runner {
             .iter()
             .filter(|entry| &entry.node_id == node_id && entry.state != NodeState::Completed)
             .max_by_key(|entry| entry.visit);
+        let held = snapshot.run.ticket_id.as_ref().is_some_and(|id| {
+            snapshot
+                .tickets
+                .iter()
+                .any(|ticket| &ticket.id == id && ticket.hold.is_some())
+        });
+        if held {
+            match current {
+                None => return Ok(Advance::Continue(vec![])),
+                Some(execution) if execution.state == NodeState::Planned => {
+                    return Ok(Advance::Continue(vec![]));
+                }
+                Some(execution) if execution.state == NodeState::Running => {
+                    // A persisted execution can precede sending its command. Do not
+                    // dispatch it while held; an accepted command is replay-safe
+                    // and must still be observed until the current turn finishes.
+                    let started = match (&execution.chat, &execution.command_id) {
+                        (Some(chat), Some(command)) => matches!(
+                            self.runtime
+                                .command_status(&ChatId(chat.chat_id.clone()), command)
+                                .await,
+                            Ok(CommandStatus::Accepted)
+                        ),
+                        _ => false,
+                    };
+                    if !started {
+                        return Ok(Advance::Continue(vec![]));
+                    }
+                }
+                _ => {}
+            }
+        }
         let Some(current) = current else {
             let mut transition = empty_transition(&snapshot);
             transition.executions.push(execution(&snapshot, node_id));
@@ -1507,6 +1539,32 @@ impl Runner {
         {
             prompt.push_str(" If the plan needs to change, include planChanges in that same JSON object: an array of objects with summary and proposedChange strings. Omit it when no change is needed.");
         }
+        let hold_notice = if node.kind == "agent" && node.chat_key.is_some() {
+            if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                self.store
+                    .hold_notice(ticket_id)
+                    .await
+                    .map_err(RunnerError::Store)?
+                    .filter(|notice| {
+                        notice.resumed_at.is_some()
+                            && (!notice.notice_delivered
+                                || notice.delivered_command_id.as_deref() == Some(command.as_str()))
+                    })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(notice) = &hold_notice {
+            prompt.push_str(&format!(
+                "\n\nThis ticket was held because: {}. It has now resumed.",
+                notice.reason
+            ));
+        }
+        if node.kind == "agent" {
+            prompt.push_str(&format!("\n\nChoose exactly one of: {}.", choices));
+        }
         if node.chat_key.is_some() {
             let review = snapshot
                 .executions
@@ -1587,6 +1645,21 @@ impl Runner {
         if let Some(deadline) = current.deadline_ms {
             match self.runtime.command_status(&chat_id, command).await {
                 Ok(CommandStatus::Accepted) => {
+                    if let Some(notice) = &hold_notice {
+                        let resumed_at = notice
+                            .resumed_at
+                            .as_deref()
+                            .expect("filtered resumed notice");
+                        self.store
+                            .mark_hold_notice_delivered(
+                                &stable_id(&["hold-notice", &notice.ticket_id, resumed_at]),
+                                &notice.ticket_id,
+                                resumed_at,
+                                command,
+                            )
+                            .await
+                            .map_err(RunnerError::Store)?;
+                    }
                     let mut transition = empty_transition(snapshot);
                     let mut accepted = current.clone();
                     accepted.deadline_ms = None;
@@ -2495,6 +2568,23 @@ mod tests {
         ) -> Result<(), String> {
             self.inner.file_plan_change(op, change).await
         }
+        async fn hold_notice(
+            &self,
+            ticket_id: &str,
+        ) -> Result<Option<mast_next_core::HoldNotice>, String> {
+            self.inner.hold_notice(ticket_id).await
+        }
+        async fn mark_hold_notice_delivered(
+            &self,
+            op: &str,
+            ticket_id: &str,
+            resumed_at: &str,
+            command_id: &str,
+        ) -> Result<(), String> {
+            self.inner
+                .mark_hold_notice_delivered(op, ticket_id, resumed_at, command_id)
+                .await
+        }
         async fn transition(
             &self,
             op: &str,
@@ -3204,6 +3294,56 @@ mod tests {
         let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":start,"cwd":directory.to_str().unwrap()})).unwrap();
         store.start_run("start", run).unwrap();
         Arc::new(CoreStore::new(store))
+    }
+
+    #[tokio::test]
+    async fn held_ticket_does_not_start_a_planned_node() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut definition = definition();
+        definition.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), definition);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            core.start_run("ticket-run", run).unwrap();
+            core.hold_ticket("hold", "ticket", "Waiting for a decision")
+                .unwrap();
+        }
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("ticket-run").await.unwrap();
+        assert!(store
+            .snapshot("ticket-run")
+            .await
+            .unwrap()
+            .executions
+            .is_empty());
+        assert!(runtime.dispatches.lock().unwrap().is_empty());
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resume_ticket("resume", "ticket")
+            .unwrap();
+        runner.advance("ticket-run").await.unwrap();
+        assert_eq!(
+            store.snapshot("ticket-run").await.unwrap().executions.len(),
+            1
+        );
+        for _ in 0..4 {
+            runner.advance("ticket-run").await.unwrap();
+        }
+        let notice = store.0.lock().unwrap().hold_notice("ticket").unwrap();
+        assert!(notice.notice_delivered);
+        let requests = runtime.requests.lock().unwrap();
+        assert!(requests.values().any(|request| request["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Waiting for a decision")));
     }
 
     #[tokio::test]

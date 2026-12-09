@@ -125,6 +125,8 @@ struct State {
     #[serde(default)]
     plan_changes: RecordMap<PlanChange>,
     #[serde(default)]
+    hold_notices: RecordMap<HoldNotice>,
+    #[serde(default)]
     chat_sessions: RecordMap<BTreeMap<String, ChatSession>>,
     #[serde(default)]
     workflow_selections: RecordMap<WorkflowSelection>,
@@ -248,6 +250,7 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         spaces,
         imports,
         plan_changes,
+        hold_notices,
         chat_sessions,
         workflow_selections
     );
@@ -963,6 +966,17 @@ impl Store {
                     return Err(Error::NoChange);
                 }
                 ticket.hold = Some(hold);
+                state.hold_notices.insert(
+                    ticket_id.clone(),
+                    HoldNotice {
+                        ticket_id: ticket_id.clone(),
+                        reason: reason.clone(),
+                        held_at: Some(chrono::Utc::now().to_rfc3339()),
+                        resumed_at: None,
+                        notice_delivered: false,
+                        delivered_command_id: None,
+                    },
+                );
                 Ok(ticket.project_id.clone())
             }
             PlannerCommand::Resume { ticket_id, .. } => {
@@ -970,8 +984,24 @@ impl Store {
                     .tickets
                     .get_mut(ticket_id)
                     .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
-                if ticket.hold.take().is_none() {
+                let Some(hold) = ticket.hold.take() else {
                     return Err(Error::NoChange);
+                };
+                let now = chrono::Utc::now().to_rfc3339();
+                if let Some(notice) = state.hold_notices.get_mut(ticket_id) {
+                    notice.resumed_at = Some(now);
+                } else {
+                    state.hold_notices.insert(
+                        ticket_id.clone(),
+                        HoldNotice {
+                            ticket_id: ticket_id.clone(),
+                            reason: hold.reason,
+                            held_at: None,
+                            resumed_at: Some(now),
+                            notice_delivered: false,
+                            delivered_command_id: None,
+                        },
+                    );
                 }
                 Ok(ticket.project_id.clone())
             }
@@ -1063,7 +1093,9 @@ impl Store {
                     return Err(Error::NoChange);
                 }
                 if session.ended
-                    || sessions.get(&session.chat_key).is_some_and(|previous| previous.ended)
+                    || sessions
+                        .get(&session.chat_key)
+                        .is_some_and(|previous| previous.ended)
                 {
                     return Err(Error::Invalid(
                         "ended chat sessions cannot be replaced".into(),
@@ -1085,6 +1117,32 @@ impl Store {
         self.apply_planner_command(PlannerCommand::Resume {
             ticket_id: ticket_id.into(),
             operation_id: operation_id.into(),
+        })
+    }
+    pub fn hold_notice(&self, ticket_id: &str) -> Option<HoldNotice> {
+        self.hub
+            .lock()
+            .unwrap()
+            .state
+            .hold_notices
+            .get(ticket_id)
+            .cloned()
+    }
+
+    pub fn mark_hold_notice_delivered(
+        &mut self,
+        operation_id: &str,
+        ticket_id: &str,
+        resumed_at: &str,
+        command_id: &str,
+    ) -> Result<()> {
+        self.change(operation_id, &serde_json::json!({"type":"markHoldNoticeDelivered","ticketId":ticket_id,"resumedAt":resumed_at,"commandId":command_id}), |state| {
+            let notice = state.hold_notices.get_mut(ticket_id).ok_or_else(|| Error::Invalid("hold notice not found".into()))?;
+            if notice.resumed_at.as_deref() != Some(resumed_at) { return Err(Error::RunnerConflict); }
+            if notice.notice_delivered { return Err(Error::NoChange); }
+            notice.notice_delivered = true;
+            notice.delivered_command_id = Some(command_id.to_owned());
+            state.tickets.get(ticket_id).map(|ticket| ticket.project_id.clone()).ok_or_else(|| Error::Invalid("ticket not found".into()))
         })
     }
     pub fn file_plan_change(&mut self, operation_id: &str, change: PlanChange) -> Result<()> {
@@ -1311,7 +1369,9 @@ impl Store {
             &chat_keys,
         );
         self.change_with_result(operation_id, &payload, |state| {
-            if state.runs.get(&transition.run.id)
+            if state
+                .runs
+                .get(&transition.run.id)
                 .is_none_or(|run| run.generation != expected_generation)
             {
                 return Err(Error::RunnerConflict);
@@ -1327,7 +1387,9 @@ impl Store {
             let mut unique = std::collections::HashSet::new();
             for key in &chat_keys {
                 if !unique.insert(key)
-                    || state.chat_sessions.get(&transition.run.id)
+                    || state
+                        .chat_sessions
+                        .get(&transition.run.id)
                         .and_then(|sessions| sessions.get(key))
                         .is_none_or(|session| session.ended)
                 {
@@ -1337,8 +1399,11 @@ impl Store {
             let project = state.apply_runner_transition(expected_generation, &transition, None)?;
             let mut sessions = state.chat_sessions.get_mut(&transition.run.id);
             for key in &chat_keys {
-                sessions.as_deref_mut().and_then(|sessions| sessions.get_mut(key))
-                    .expect("session validated").ended = true;
+                sessions
+                    .as_deref_mut()
+                    .and_then(|sessions| sessions.get_mut(key))
+                    .expect("session validated")
+                    .ended = true;
             }
             Ok(project)
         })

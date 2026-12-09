@@ -52,6 +52,28 @@ fn ticket() -> Ticket {
         linear: None,
     }
 }
+#[test]
+fn resumed_hold_notice_survives_reopen_and_receipt_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut store = setup(dir.path());
+        store.add_ticket("ticket", ticket(), vec![]).unwrap();
+        store.hold_ticket("hold", "ENG-1", "API decision").unwrap();
+        store.resume_ticket("resume", "ENG-1").unwrap();
+        store.resume_ticket("resume", "ENG-1").unwrap();
+    }
+    let mut store = Store::open(dir.path()).unwrap();
+    let notice = store.hold_notice("ENG-1").unwrap();
+    assert_eq!(notice.reason, "API decision");
+    assert!(notice.held_at.is_some());
+    let resumed_at = notice.resumed_at.unwrap();
+    assert!(!notice.notice_delivered);
+    store.mark_hold_notice_delivered("notice", "ENG-1", &resumed_at, "command").unwrap();
+    store.mark_hold_notice_delivered("notice", "ENG-1", &resumed_at, "command").unwrap();
+    drop(store);
+    assert!(Store::open(dir.path()).unwrap().hold_notice("ENG-1").unwrap().notice_delivered);
+}
+
 fn ask() -> Ask {
     Ask {
         id: "a".into(),

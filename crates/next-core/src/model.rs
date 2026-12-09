@@ -127,6 +127,20 @@ pub struct TicketHold {
     pub reason: String,
 }
 
+/// Durable history used to deliver the reason after a ticket is resumed.
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HoldNotice {
+    pub ticket_id: String,
+    pub reason: String,
+    pub held_at: Option<String>,
+    pub resumed_at: Option<String>,
+    pub notice_delivered: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub delivered_command_id: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum PlanChangeState {

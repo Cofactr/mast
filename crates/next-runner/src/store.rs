@@ -27,6 +27,17 @@ pub trait RunnerStore: Send + Sync {
         operation_id: &str,
         change: mast_next_core::PlanChange,
     ) -> Result<(), String>;
+    async fn hold_notice(
+        &self,
+        ticket_id: &str,
+    ) -> Result<Option<mast_next_core::HoldNotice>, String>;
+    async fn mark_hold_notice_delivered(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        resumed_at: &str,
+        command_id: &str,
+    ) -> Result<(), String>;
     async fn transition(
         &self,
         operation_id: &str,
@@ -60,6 +71,29 @@ impl CoreStore {
 
 #[async_trait]
 impl RunnerStore for CoreStore {
+    async fn hold_notice(
+        &self,
+        ticket_id: &str,
+    ) -> Result<Option<mast_next_core::HoldNotice>, String> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold_notice(ticket_id))
+    }
+    async fn mark_hold_notice_delivered(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        resumed_at: &str,
+        command_id: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mark_hold_notice_delivered(operation_id, ticket_id, resumed_at, command_id)
+            .map_err(|e| e.to_string())
+    }
     async fn file_plan_change(
         &self,
         operation_id: &str,
