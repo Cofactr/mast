@@ -147,7 +147,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     - import scope (per-project preview import was built; confirm);
     - the repo home.
   - **Follow on the map zoom bar:** keep or drop. The UI worker made it real; leave it until he answers.
-  - **Older items:** audit fixes 2–5, pinned tabs A, the iOS research, the symbol-search shortcut.
+  - **Older items:** pinned tabs A, the iOS research, the symbol-search shortcut.
+- **Mast.app work in flight:** audit fixes 2–4 (approved by Michael 12-09; fix 5 deferred), worker 65aecb92, branch
+  `audit-fixes-2-4`. Ships in the next Mast release.
   - **Proposed Work Outline instruction:** HANDOFF is edited in place, not appended to (proposal 00ae75a9).
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
