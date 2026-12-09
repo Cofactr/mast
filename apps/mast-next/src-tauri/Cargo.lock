@@ -3583,6 +3583,7 @@ dependencies = [
  "mast-proto",
  "mast-rpc",
  "rfd",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
