@@ -1176,6 +1176,8 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 
 ## 2026-12-09 afternoon (coordinator c759b262)
 
+- Installed Mast Next c5f1a587e (T13 plan changes, hold, resume): official suite 61/61, no retries; runner 47/1 ignored,
+  store 32. Mock timings: delivery 0.4–1.1 ms, hold 0.3–0.5 ms, resume 3–6 ms, recovery 0.3–0.8 ms.
 - Installed Mast Next 1355d1ace at 14:09 (T9, engine in its own process): official suite 61/61, no retries; startup and
   process tests 6/6 on temporary profiles.
 - Michael decided every remaining sheet row (sheet rev 17, plan rev 23). T7, T9, T13, T15, T16 and T8 are unblocked.
