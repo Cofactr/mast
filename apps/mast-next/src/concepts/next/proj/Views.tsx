@@ -4,6 +4,8 @@ import { VerbPill } from "../../../dots";
 import { Icon } from "../../../ui";
 import { useState } from "react";
 import { bridge } from "../../../api/bridge";
+import { useDomain } from "../../../api/domain";
+import { runStatusesOf } from "../../../api/domain-next";
 import { tabs } from "../tabs";
 import { useProject, type Cell, type Stage } from "./mock";
 
@@ -46,6 +48,8 @@ const chatOf = (ticket: string) =>
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0]?.id;
 export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const { p } = useProject(pid);
+  const domain = useDomain();
+  const runStatuses = runStatusesOf(domain.core.projects[pid]);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
   const empty = p.tickets.length === 0;
   const isOpen = (g: string) => open[g] ?? true;
@@ -56,6 +60,16 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
       </p>
       <StageStrip stages={p.stages} />
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
+      {runStatuses.length > 0 && (
+        <section aria-label="Run status" data-testid="run-statuses">
+          {runStatuses.map((status) => (
+            <p key={status.id} role="status" data-testid={`run-status-${status.id}`}>
+              <b>{status.title}:</b> {status.text}
+              {status.chatId && <> <button className="mn-link" onClick={() => tabs.open(`chat:${status.chatId}`)}>Open chat</button></>}
+            </p>
+          ))}
+        </section>
+      )}
       {empty && (
         <p className="pj-empty" data-testid="board-empty">
           No items yet. They appear here when the plan is approved.

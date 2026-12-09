@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
-import { createNextDomain, type NextApi } from "./domain-next.ts";
+import { createNextDomain, runStatusesOf, type NextApi } from "./domain-next.ts";
 import type { ProjectSnapshot } from "./generated/ProjectSnapshot";
 
 /** Real-shaped fixture: 944 tickets and 1,477 asks in the model's own records (crates/next-core/tests/fixtures/real). Names are placeholders. */
@@ -64,6 +64,20 @@ const apiOf = (snaps: Record<string, ProjectSnapshot>): NextApi & { pushed: stri
     command: async (c) => (pushed.push(JSON.stringify(c)), { status: "done" as const }),
   };
 };
+
+test("waiting run status shows the current node reason and opens its latest chat", () => {
+  const snapshot = Object.values(snapshots())[0];
+  snapshot.runs = [{ id: "run", state: "waiting", currentNode: "build", ticketId: "T-1", title: "Run", panels: [
+    { kind: "agent", id: "panel", nodeId: "build", title: "Build", summary: "Waiting to confirm the last turn", verbs: [], state: null, progress: null },
+  ] } as ProjectSnapshot["runs"][number]];
+  snapshot.nodeExecutions = [
+    { id: "old", runId: "run", nodeId: "build", visit: 0, chat: { chatId: "old-chat" } },
+    { id: "new", runId: "run", nodeId: "build", visit: 1, chat: { chatId: "ticket-chat" } },
+  ] as ProjectSnapshot["nodeExecutions"];
+  assert.deepEqual(runStatusesOf(snapshot), [{ id: "run", title: "T-1", text: "Waiting to confirm the last turn", chatId: "ticket-chat" }]);
+  snapshot.runs[0].state = "running";
+  assert.deepEqual(runStatusesOf(snapshot), []);
+});
 
 test("the real-shaped fixture loads into the domain: every ticket, ask and dependency is there", async () => {
   const d = createNextDomain(apiOf(snapshots()));

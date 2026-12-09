@@ -17,6 +17,21 @@ export interface NextApi {
   command(command: NextCommand): Promise<NextCommandResult>;
 }
 type Core = Domain["core"];
+/** Current run messages and their chats, including a failed node awaiting Retry. */
+export function runStatusesOf(snapshot: ProjectSnapshot | undefined) {
+  return (snapshot?.runs ?? []).flatMap((run) => {
+    if (run.state !== "waiting" || !run.currentNode || !snapshot) return [];
+    const execution = snapshot.nodeExecutions
+      .filter((entry) => entry.runId === run.id && entry.nodeId === run.currentNode)
+      .sort((a, b) => b.visit - a.visit)[0];
+    const panel = [...(run.panels ?? [])]
+      .reverse()
+      .find((entry) => entry.kind === "agent" && entry.nodeId === run.currentNode && entry.summary);
+    return panel?.kind === "agent" && panel.summary
+      ? [{ id: run.id, title: run.ticketId ?? run.title, text: panel.summary, chatId: execution?.chat?.chatId }]
+      : [];
+  });
+}
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** "3 h", "12 m": how long ago, in the short form the screens use. Empty when the model has no time. */
