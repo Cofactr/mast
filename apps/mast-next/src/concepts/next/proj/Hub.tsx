@@ -8,7 +8,7 @@ import { useWf } from "../wf/store";
 import { Coordinator, BoardView } from "./Views";
 import { editView, VIEWS, viewOf, WorkflowViews } from "./Setup";
 import { useProject } from "./mock";
-import { PlannerLink, PlanChangeFeed } from "./Planning";
+import { NewChatOnPlan, PlannerLink, PlanChangeFeed } from "./Planning";
 import "./proj.css";
 
 export const WATCH = [
@@ -60,6 +60,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
         {!(mode === "watch" && view === "graph") && <Coordinator text={W.docs[doc]?.good.orchestrator} />}
         <span className="grow" />
         <PlannerLink pid={pid} />
+        <NewChatOnPlan pid={pid} />
         <ItemActions projectId={pid} label={`Actions for ${PROJECT}`} />
         {p.need > 0 && (
           <span className="pj-need" data-testid="project-need">

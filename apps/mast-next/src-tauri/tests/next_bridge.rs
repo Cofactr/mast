@@ -1,6 +1,6 @@
 use std::{sync::{Arc,Mutex},future::Future,pin::Pin};
 use mast_next_core::{Ask,AskResolution,Change,Project,Workflow,WorkflowVersion};
-use mast_next_shell::next_bridge::{AnswerAsk,Command,Interrupt,NextBridge,Runtime,SendMessage};
+use mast_next_shell::next_bridge::{AnswerAsk,Command,Interrupt,NextBridge,Runtime,SendMessage,SideChatOpen,StartSideChat};
 use serde_json::json;
 
 #[derive(Default)]
@@ -14,6 +14,7 @@ impl Runtime for FakeRuntime {
     fn respond_to_input<'a>(&'a self,v:&'a mast_next_shell::next_bridge::RespondToInput)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(serde_json::to_string(v).unwrap());Ok(())})}
     fn send_message<'a>(&'a self,v:&'a SendMessage)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("send:{}:{}",v.chat_id,v.text));Ok(())})}
     fn interrupt<'a>(&'a self,v:&'a Interrupt)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("interrupt:{}",v.chat_id));Ok(())})}
+    fn start_side_chat<'a>(&'a self,chat_id:&'a str,cwd:&'a str,open:&'a SideChatOpen)->Pin<Box<dyn Future<Output=Result<(),String>>+Send+'a>> {Box::pin(async move {self.calls.lock().unwrap().push(format!("side:{chat_id}:{cwd}:{}:{}",open.harness,open.prompt));Ok(())})}
 }
 #[tokio::test]
 async fn queue_edit_discard_requires_two_presses() {
@@ -166,4 +167,46 @@ async fn startup_recovers_and_guarded_start_dispatches_pinned_run() {
     let command=||Command::StartRun(mast_next_shell::next_bridge::StartRun{run:run.clone(),operation_id:"operation-a".into(),config:Some(config.clone())});
     assert_eq!(bridge.execute(command()).await.unwrap()["status"],"done");
     let calls=runner.starts.lock().unwrap();assert_eq!(calls.len(),1);assert_eq!(calls[0].0,"operation-a");assert_eq!(calls[0].1.current_node.as_deref(),Some("finish"));assert_eq!(calls[0].1.cwd.as_deref(),Some(root.as_str()));assert_eq!(calls[0].1.state,mast_next_core::RunState::Running);assert_eq!(calls[0].1.default_chat_config,Some(config));
+}
+#[tokio::test]
+async fn a_side_chat_on_the_plan_is_a_session_on_the_planners_run_and_leaves_the_planner_alone() {
+    let dir=tempfile::tempdir().unwrap();
+    {
+        let mut store=mast_next_core::Store::open(dir.path()).unwrap();
+        let definition=serde_json::from_value(json!({"version":1,"name":"sample","title":"Sample","trigger":{"kind":"manual"},"start":"work","nodes":{"work":{"kind":"end","title":"Work"}},"edges":[]})).unwrap();
+        store.create_project("project",serde_json::from_value::<Project>(json!({"id":"project-a","name":"Example","workflowId":"workflow-a","executionRoot":"/work/example"})).unwrap(),Workflow{id:"workflow-a".into(),name:"Sample".into()},WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None}).unwrap();
+        store.start_run("run",serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Plan","state":"running","currentNode":"work","cwd":"/work/example","parentRunId":null,"parentExecutionId":null,"generation":0,"loopCounts":{},"startedAt":null,"elapsedMs":null,"panels":[]})).unwrap()).unwrap();
+        store.put_chat("planner-chat",serde_json::from_value(json!({"id":"chat-planner","projectId":"project-a","ticketId":null,"role":"agent","name":"Planner","harness":"mock","model":null,"state":"idle","startedAt":null,"waitingOnAskId":null})).unwrap()).unwrap();
+        store.put_chat_session("planner-session",mast_next_core::ChatSession{run_id:"run-a".into(),chat_key:"planner".into(),chat_id:"chat-planner".into(),ended:false}).unwrap();
+    }
+    let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();
+    let before=bridge.project("project-a").unwrap();
+    let command=||Command::StartSideChat(StartSideChat{project_id:"project-a".into(),planner_chat_id:"chat-planner".into(),prompt:"Rethink the cases column".into(),harness:"mock".into(),model:None,operation_id:"side-a".into()});
+    let first=bridge.execute(command()).await.unwrap();
+    let again=bridge.execute(command()).await.unwrap();
+    // one operation id is one chat, on the same key
+    assert_eq!(first["chatId"],again["chatId"]);
+    let after=bridge.project("project-a").unwrap();
+    let sessions:Vec<_>=after.chat_sessions.iter().map(|s|(s.run_id.as_str(),s.chat_key.as_str(),s.chat_id.as_str())).collect();
+    assert_eq!(sessions.len(),2);
+    assert!(sessions.contains(&("run-a","planner","chat-planner")));
+    let side=first["chatId"].as_str().unwrap();
+    assert!(sessions.contains(&("run-a","plan-side-1",side)));
+    // the planner's session and run are untouched, and the side chat is in the chat list
+    assert_eq!(before.chat_sessions.iter().find(|s|s.chat_key=="planner"),after.chat_sessions.iter().find(|s|s.chat_key=="planner"));
+    assert_eq!(before.runs,after.runs);
+    assert!(bridge.global().unwrap().chats.iter().any(|c|c.id==side && c.project_id.as_deref()==Some("project-a")));
+    // the first message has the prompt and a pointer to the planner chat and the project; the planner gets nothing
+    let calls=runtime.calls.lock().unwrap();
+    assert!(calls.iter().all(|c|c.starts_with("side:")&&!c.starts_with("send:")));
+    let call=&calls[0];
+    for needle in ["Rethink the cases column","chat-planner","\"Planner\"","project-a","Example","/work/example"] {assert!(call.contains(needle),"{needle} missing in {call}");}
+    drop(calls);
+    // a different operation id is a second side chat
+    let second=bridge.execute(Command::StartSideChat(StartSideChat{project_id:"project-a".into(),planner_chat_id:"chat-planner".into(),prompt:"Another".into(),harness:"mock".into(),model:None,operation_id:"side-b".into()})).await.unwrap();
+    assert_ne!(second["chatId"],first["chatId"]);
+    assert!(bridge.project("project-a").unwrap().chat_sessions.iter().any(|s|s.chat_key=="plan-side-2"));
+    // a chat that is not the project's planner is refused
+    let refused=bridge.execute(Command::StartSideChat(StartSideChat{project_id:"project-a".into(),planner_chat_id:"nope".into(),prompt:"x".into(),harness:"mock".into(),model:None,operation_id:"side-c".into()})).await;
+    assert!(refused.is_err());
 }

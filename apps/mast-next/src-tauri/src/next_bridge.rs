@@ -30,9 +30,13 @@ pub trait Runtime:Send+Sync {
     fn watch_transcript<'a>(&'a self,_chat_id:&'a str)->QueueWatchFuture<'a> {Box::pin(async {Err("Transcript watch is unavailable.".into())})}
     fn queue_action<'a>(&'a self,_command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async {Err("Queue controls are unavailable.".into())})}
     fn queue_edit<'a>(&'a self,_command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async {Err("Queue editing is unavailable.".into())})}
+    /// Open a chat that belongs to no workflow node and send its first message: the way a node's chat is opened and first prompted.
+    fn start_side_chat<'a>(&'a self,_chat_id:&'a str,_cwd:&'a str,_open:&'a SideChatOpen)->RuntimeFuture<'a> {Box::pin(async {Err("Side chats are unavailable.".into())})}
     fn send_message<'a>(&'a self,command:&'a SendMessage) -> RuntimeFuture<'a>;
     fn interrupt<'a>(&'a self,command:&'a Interrupt) -> RuntimeFuture<'a>;
 }
+/// What the runtime needs to open a side chat: the agent, the model and the first message.
+pub struct SideChatOpen {pub harness:String,pub model:Option<String>,pub prompt:String,pub operation_id:String,pub message_id:String}
 /// Adapter to Mast Next's own embedded runtime; it never attaches to Mast.app.
 pub struct EmbeddedAdapter(pub Arc<dyn mast_next_runtime::runtime::Runtime>);
 fn transcript_reset(value:serde_json::Value)->Result<Vec<mast_doc::SessionMessageEntry>,String> {
@@ -85,6 +89,15 @@ impl Runtime for EmbeddedAdapter {
         let mut answers:Vec<mast_proto::UserInputAnswer>=command.answers.iter().map(|answer|mast_proto::UserInputAnswer {question_id:answer.question_id.clone(),labels:answer.labels.clone()}).collect();
         mast_proto::validate_input_answers(pending.1,&mut answers)?;
         self.0.respond_to_input(&id,&command.operation_id,command.request_id.clone(),answers).await.map(|_|()).map_err(|e|e.to_string())
+    })}
+    fn start_side_chat<'a>(&'a self,chat_id:&'a str,cwd:&'a str,open:&'a SideChatOpen)->RuntimeFuture<'a> {Box::pin(async move {
+        use mast_proto::HarnessId;
+        let harness=match open.harness.as_str() {"claude"|"claude-code"=>HarnessId::ClaudeCode,"codex"=>HarnessId::Codex,"mock"=>HarnessId::Mock,other=>serde_json::from_value(json!(other)).map_err(|_|format!("unsupported harness {other}"))?};
+        let config=mast_proto::ChatConfig {harness,model:mast_proto::resolve_model(harness,open.model.as_deref()),reasoning:None,model_options:Default::default(),sandbox:mast_proto::SandboxLevel::WorkspaceWrite,auto_approve:false};
+        let id=mast_next_runtime::runtime::ChatId(chat_id.to_owned());
+        self.0.create_chat(&id,PathBuf::from(cwd),Some(config.clone())).await.map_err(|e|e.to_string())?;
+        let request=mast_proto::RunRequest {prompt:open.prompt.clone(),harness:Some(config.harness),model:config.model,reasoning:config.reasoning,model_options:config.model_options,cwd:cwd.to_owned(),sandbox:config.sandbox,auto_approve:false,attachments:vec![],worktree:None,resume:None,instructions:None};
+        self.0.send_message(&id,&open.operation_id,request,open.message_id.clone()).await.map(|_|()).map_err(|e|e.to_string())
     })}
     fn send_message<'a>(&'a self,command:&'a SendMessage)->RuntimeFuture<'a> {Box::pin(async move {
         let mut chats=self.0.watch_chats().await.map_err(|e|e.to_string())?;
@@ -185,10 +198,14 @@ pub struct ModelOption {pub id:String,pub label:String,pub choices:Vec<ModelChoi
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct ModelCatalogEntry {pub id:String,pub label:String,pub description:Option<String>,pub reasoning_levels:Vec<String>,pub options:Vec<ModelOption>}
+/// A chat on a project's plan, opened beside the planner chat: it is recorded as a chat session on the planner's run, never scheduled by the runner.
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct StartSideChat {pub project_id:String,pub planner_chat_id:String,pub prompt:String,pub harness:String,#[serde(default)] #[ts(optional = nullable)] pub model:Option<String>,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation),QueueEdit(QueueEdit)}
+pub enum Command {StartSideChat(StartSideChat),AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation),QueueEdit(QueueEdit)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -269,6 +286,31 @@ impl NextBridge {
     }
     pub async fn open_default()->Result<Self,String>{Self::start_embedded(mast_next_core::data_dir().map_err(|e|e.to_string())?).await}
     /// Pin the run to its persisted workflow and project execution root.
+    /// Open a chat on a project's plan beside the planner chat. The planner session and its run are only read; the new chat is a chat session
+    /// under a `plan-side-<n>` key on the planner's run, which no workflow node uses, so the runner never schedules or ends it. Retries of one
+    /// operation id find the same chat and key.
+    async fn start_side_chat(&self,op:&str,v:&StartSideChat)->Result<serde_json::Value,String> {
+        use mast_next_core::{Chat,ChatSession,ChatState};
+        if v.prompt.trim().is_empty() {return Err("Enter what the chat is for.".into())}
+        let snapshot=self.project(&v.project_id)?;
+        let planner=snapshot.chat_sessions.iter().find(|s|s.chat_id==v.planner_chat_id && s.chat_key=="planner").ok_or("This project has no planner chat.")?.clone();
+        let cwd=snapshot.project.execution_root.clone().filter(|root|!root.trim().is_empty()).ok_or("The project has no execution directory.")?;
+        let chat_id=format!("next-{}",mast_proto::derive_id(op,"side-chat"));
+        let key=match snapshot.chat_sessions.iter().find(|s|s.run_id==planner.run_id && s.chat_id==chat_id) {
+            Some(existing)=>existing.chat_key.clone(),
+            None=>format!("plan-side-{}",snapshot.chat_sessions.iter().filter(|s|s.run_id==planner.run_id && s.chat_key.starts_with("plan-side-")).count()+1),
+        };
+        let planner_name=self.global()?.chats.into_iter().find(|c|c.id==v.planner_chat_id).map(|c|c.name).unwrap_or_default();
+        let message=format!("{}\n\nThis chat continues the planning work on {} ({}). The planner chat is \"{}\" ({}); it keeps running and this chat is separate. Mast Next has no plan or decision sheet records yet, so the plan and sheet are in the planner chat.",v.prompt.trim(),snapshot.project.name,snapshot.project.id,planner_name,v.planner_chat_id);
+        {
+            let mut store=self.store.lock().map_err(|e|e.to_string())?;
+            store.put_chat(&mast_proto::derive_id(op,"side-chat-record"),Chat {id:chat_id.clone(),project_id:Some(v.project_id.clone()),ticket_id:None,role:Some("agent".into()),name:"Chat on the plan".into(),harness:Some(v.harness.clone()),model:v.model.clone(),reasoning:None,model_options:Default::default(),state:ChatState::Idle,started_at:None,waiting_on_ask_id:None,archived:false}).map_err(|e|e.to_string())?;
+            store.put_chat_session(&mast_proto::derive_id(op,"side-chat-session"),ChatSession {run_id:planner.run_id.clone(),chat_key:key,chat_id:chat_id.clone(),ended:false}).map_err(|e|e.to_string())?;
+        }
+        let open=SideChatOpen {harness:v.harness.clone(),model:v.model.clone(),prompt:message,operation_id:mast_proto::derive_id(op,"side-chat-send"),message_id:mast_proto::derive_id(op,"side-chat-message")};
+        self.runtime.start_side_chat(&chat_id,&cwd,&open).await?;
+        Ok(json!({"status":"done","chatId":chat_id}))
+    }
     fn prepare_run(&self,mut run:Run)->Result<Run,String> {
         let snapshot=self.project(&run.project_id)?;
         if snapshot.project_workflow.is_none() { return Err("Attach a workflow to this project before starting a run.".into()); }
@@ -287,7 +329,7 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         
-        let (name,op)=match &command {Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
+        let (name,op)=match &command {Command::StartSideChat(v)=>("startSideChat",&v.operation_id),Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));
         let intent=if recovery {Some(serde_json::to_string(&command).map_err(failed)?)} else {None};
@@ -309,6 +351,7 @@ impl NextBridge {
         let mut result=json!({"status":"done"});match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
             Command::StartRun(v)=>{let mut run=self.prepare_run(v.run.clone()).map_err(failed)?;if let Some(config)=&v.config {run.default_chat_config=Some(config.clone());}self.runner.start_run(op,run).await.map_err(failed)?;},
+            Command::StartSideChat(v)=>{result=self.start_side_chat(op,v).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
             Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
             Command::RespondToInput(v)=>self.runtime.respond_to_input(v).await.map_err(failed)?,

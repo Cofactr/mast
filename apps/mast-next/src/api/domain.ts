@@ -118,7 +118,7 @@ export interface StandIn {
   /** Plan changes by project id, as the store holds them: filed, routed or resolved. */
   planChanges: Record<string, import("./generated/PlanChange").PlanChange[]>;
   /** The planner chat of each project, from its chat sessions; absent when the project has none. */
-  planners: Record<string, { chatId: string; chatKey: string } | undefined>;
+  planners: Record<string, { chatId: string; chatKey: string; runId: string } | undefined>;
   decisions: DecisionRecord[];
   runs: Record<string, RunRecord>;
   events: ActivityEvent[];

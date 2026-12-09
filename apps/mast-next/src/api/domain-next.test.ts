@@ -184,7 +184,7 @@ test("held tickets, plan changes and the planner chat come from the store's own 
   assert.equal(dom.standIn.items[p.project.id].find((i) => i.id === a.id)?.hold, "Waiting on the cases API");
   assert.equal(dom.standIn.items[p.project.id].find((i) => i.id === b.id)?.hold, undefined);
   assert.equal(dom.standIn.planChanges[p.project.id].length, 3);
-  assert.deepEqual(dom.standIn.planners[p.project.id], { chatId: "chat-planner", chatKey: "planner" });
+  assert.deepEqual(dom.standIn.planners[p.project.id], { chatId: "chat-planner", chatKey: "planner", runId: "run-1" });
   const { openPlanChanges } = await import("./domain.ts");
   assert.equal(openPlanChanges(dom, p.project.id).length, 2);
   assert.equal(openPlanChanges(dom, p.project.id, b.id).length, 1);
