@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { fixture, open } from "./next-helpers";
+import { fixture, open, testBridge, testOrigin } from "./next-helpers";
 
 /**
  * "New chat on this plan": a chat opened beside the planner chat, with the prompt and a pointer to the planner chat as its first message.
@@ -7,14 +7,14 @@ import { fixture, open } from "./next-helpers";
  * fixture machine has no agent installed (it offers the mock agent). The file name sorts last on purpose: it adds a chat, and earlier
  * specs count the chats.
  */
-const origin = { Origin: "http://127.0.0.1:5180" };
+const origin = { Origin: testOrigin };
 interface Snap {
   project: { id: string; name: string };
   runs: { id: string; state: string }[];
   chatSessions?: { runId: string; chatKey: string; chatId: string }[];
 }
 const read = async (request: APIRequestContext, id: string): Promise<Snap> =>
-  (await request.get(`http://127.0.0.1:5185/next/projects/${id}`, { headers: origin })).json();
+  (await request.get(`${testBridge}/next/projects/${id}`, { headers: origin })).json();
 
 test("New chat on this plan opens a chat beside the planner with the prompt and a pointer to the planner chat, and the planner chat is left alone", async ({
   page,
@@ -57,7 +57,7 @@ test("New chat on this plan opens a chat beside the planner with the prompt and 
   const sent: { type: string; input: Record<string, unknown> }[] = [];
   page.on("request", (r) => r.url().endsWith("/next/command") && r.method() === "POST" && sent.push(r.postDataJSON()));
   await open(page);
-  const global = await (await request.get("http://127.0.0.1:5185/next/global", { headers: origin })).json();
+  const global = await (await request.get(`${testBridge}/next/global`, { headers: origin })).json();
   const name = global.chats.find((c: { id: string }) => c.id === planner!.chatId).name;
   // the planner chat's own tab, and how many messages of yours it holds
   await page.getByTestId("next-app").focus();
