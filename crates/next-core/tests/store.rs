@@ -68,10 +68,34 @@ fn resumed_hold_notice_survives_reopen_and_receipt_replay() {
     assert!(notice.held_at.is_some());
     let resumed_at = notice.resumed_at.unwrap();
     assert!(!notice.notice_delivered);
+    store.claim_ticket_notices("claim", "ENG-1", "command").unwrap();
     store.mark_hold_notice_delivered("notice", "ENG-1", &resumed_at, "command").unwrap();
     store.mark_hold_notice_delivered("notice", "ENG-1", &resumed_at, "command").unwrap();
     drop(store);
     assert!(Store::open(dir.path()).unwrap().hold_notice("ENG-1").unwrap().notice_delivered);
+}
+
+#[test]
+fn flagged_ticket_notice_waits_for_a_claimed_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut store = setup(dir.path());
+        store.add_ticket("ticket", ticket(), vec![]).unwrap();
+        store.flag_ticket("flag", "ENG-1", "api", "API changed").unwrap();
+        store.flag_ticket("flag", "ENG-1", "api", "API changed").unwrap();
+    }
+    let mut store = Store::open(dir.path()).unwrap();
+    let notices = store.ticket_notices("ENG-1");
+    assert_eq!(notices.len(), 1);
+    assert!(!notices[0].delivered);
+    assert_eq!(notices[0].command_id, None);
+    store.claim_ticket_notices("claim", "ENG-1", "command").unwrap();
+    assert_eq!(store.ticket_notices("ENG-1")[0].command_id.as_deref(), Some("command"));
+    store.reassign_ticket_notices("reassign", "ENG-1", "command", "retry").unwrap();
+    assert_eq!(store.ticket_notices("ENG-1")[0].command_id.as_deref(), Some("retry"));
+    store.mark_ticket_notice_delivered("delivered", "flag", "retry").unwrap();
+    drop(store);
+    assert!(Store::open(dir.path()).unwrap().ticket_notices("ENG-1")[0].delivered);
 }
 
 fn ask() -> Ask {
@@ -1723,7 +1747,7 @@ fn version_one_store_migrates_without_losing_records() {
     }
     let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 #[test]

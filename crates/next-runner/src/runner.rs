@@ -456,11 +456,15 @@ fn update_ticket(snapshot: &RunnerSnapshot, transition: &mut RunnerTransition) {
 struct RuntimeWatches {
     key: Option<(String, String, bool, bool, bool)>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    planner: Option<(String, tokio::task::JoinHandle<()>)>,
 }
 
 impl Drop for RuntimeWatches {
     fn drop(&mut self) {
         for task in self.tasks.drain(..) {
+            task.abort();
+        }
+        if let Some((_, task)) = self.planner.take() {
             task.abort();
         }
     }
@@ -624,6 +628,52 @@ impl RuntimeWatches {
         runtime: Arc<dyn Runtime>,
         sender: tokio::sync::mpsc::Sender<()>,
     ) {
+        let planner_chat = snapshot
+            .run
+            .ticket_id
+            .is_none()
+            .then(|| {
+                snapshot
+                    .chat_sessions
+                    .iter()
+                    .find(|session| session.chat_key == "planner" && !session.ended)
+                    .map(|session| session.chat_id.clone())
+            })
+            .flatten();
+        if self
+            .planner
+            .as_ref()
+            .is_some_and(|(id, task)| Some(id) != planner_chat.as_ref() || task.is_finished())
+        {
+            if let Some((_, task)) = self.planner.take() {
+                task.abort();
+            }
+        }
+        if self.planner.is_none() {
+            if let Some(id) = planner_chat {
+                let chat_id = ChatId(id.clone());
+                let runtime = runtime.clone();
+                let sender = sender.clone();
+                let task = tokio::spawn(async move {
+                    let mut backoff = Duration::from_millis(200);
+                    while !sender.is_closed() {
+                        if let Ok(mut changes) = runtime.watch_transcript(&chat_id).await {
+                            let mut first = true;
+                            while changes.recv().await.is_some() {
+                                if first {
+                                    first = false;
+                                } else {
+                                    let _ = sender.try_send(());
+                                }
+                            }
+                        }
+                        tokio::time::sleep(backoff).await;
+                        backoff = backoff.saturating_mul(2).min(Duration::from_secs(5));
+                    }
+                });
+                self.planner = Some((id, task));
+            }
+        }
         let spec = current_execution(snapshot).and_then(|execution| {
             if !matches!(execution.state, NodeState::Running | NodeState::Failed) {
                 return None;
@@ -1200,6 +1250,9 @@ impl Runner {
         ) {
             return Ok(Advance::Finished);
         }
+        if snapshot.run.ticket_id.is_none() {
+            self.deliver_plan_change(&snapshot).await?;
+        }
         self.validate(&snapshot.definition.definition)?;
         let node_id = snapshot
             .run
@@ -1212,6 +1265,15 @@ impl Runner {
             .nodes
             .get(node_id)
             .ok_or_else(|| RunnerError::Workflow(format!("missing node {node_id}")))?;
+        if node.kind == "end"
+            && snapshot.run.ticket_id.is_none()
+            && snapshot
+                .plan_changes
+                .iter()
+                .any(|change| change.state != mast_next_core::PlanChangeState::Resolved)
+        {
+            return Ok(Advance::Continue(vec![]));
+        }
         let current = snapshot
             .executions
             .iter()
@@ -1305,6 +1367,327 @@ impl Runner {
         Ok(Advance::Continue(vec![]))
     }
 
+    async fn deliver_plan_change(&self, snapshot: &RunnerSnapshot) -> Result<(), RunnerError> {
+        let Some(session) = snapshot
+            .chat_sessions
+            .iter()
+            .find(|session| session.chat_key == "planner" && !session.ended)
+        else {
+            return Ok(());
+        };
+        let changes: Vec<_> = snapshot.plan_changes.iter().collect();
+        if let Some(change) = changes
+            .iter()
+            .find(|change| change.state == mast_next_core::PlanChangeState::Routed)
+        {
+            return self
+                .review_plan_change(snapshot, change, &ChatId(session.chat_id.clone()))
+                .await;
+        }
+        let Some(change) = changes
+            .into_iter()
+            .find(|change| change.state == mast_next_core::PlanChangeState::Filed)
+        else {
+            return Ok(());
+        };
+        let chat_id = ChatId(session.chat_id.clone());
+        let message = stable_id(&["plan-change-message", &change.id]);
+        let text = format!("Ticket {} filed a plan change. Summary: {}\nProposed change: {}\nAssess the change. If it changes scope or a decided sheet row, do not revise anything; finish with JSON {{\"decision\":\"approval_required\",\"question\":\"...\"}}. Otherwise revise the plan and sheet and finish with JSON {{\"decision\":\"applied\",\"summary\":\"...\",\"holds\":[{{\"ticketId\":\"...\",\"reason\":\"...\"}}],\"resumes\":[\"...\"],\"flags\":[{{\"ticketId\":\"...\",\"flag\":\"...\"}}]}}. List affected tickets only; the runner applies holds, resumes and flags.", change.ticket_id, change.summary, change.details);
+        if self
+            .runtime
+            .queue_message_with_id(&chat_id, &message, &text)
+            .await
+            .is_err()
+        {
+            return Ok(());
+        }
+        self.store
+            .route_plan_change(&stable_id(&["route-plan-change", &change.id]), &change.id)
+            .await
+            .map_err(RunnerError::Store)
+    }
+
+    async fn review_plan_change(
+        &self,
+        snapshot: &RunnerSnapshot,
+        change: &mast_next_core::PlanChange,
+        chat_id: &ChatId,
+    ) -> Result<(), RunnerError> {
+        let Some(entries) = self.transcript_entries(chat_id).await? else {
+            return Ok(());
+        };
+        let message = stable_id(&["plan-change-message", &change.id]);
+        let Some((assistant, text)) = completed_turn(&entries, &message) else {
+            return Ok(());
+        };
+        let Some(session) = self
+            .runtime
+            .session(chat_id)
+            .await
+            .map_err(|e| RunnerError::Runtime(e.to_string()))?
+        else {
+            return Ok(());
+        };
+        let response: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(_) => return Ok(()),
+        };
+        if response.get("decision").and_then(|v| v.as_str()) == Some("approval_required") {
+            let ask_id = stable_id(&["plan-change-approval", &change.id]);
+            let Some(ask) = snapshot.asks.iter().find(|ask| ask.id == ask_id) else {
+                if session.last_completed_turn.as_deref() != Some(&assistant) {
+                    return Ok(());
+                }
+                let question = response
+                    .get("question")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("The plan change needs a decision.");
+                let mut transition = empty_transition(snapshot);
+                transition.asks.push(Ask {
+                    id: ask_id,
+                    project_id: change.project_id.clone(),
+                    ticket_id: Some(change.ticket_id.clone()),
+                    run_id: Some(snapshot.run.id.clone()),
+                    node_id: None,
+                    kind: AskKind::Approval,
+                    title: "Approve plan change?".into(),
+                    detail: question.into(),
+                    owner_chat_id: Some(chat_id.0.clone()),
+                    owner_role: Some("planner".into()),
+                    raised_at: Some(chrono::Utc::now().to_rfc3339()),
+                    category: Some("planChange".into()),
+                    destructive: false,
+                    round: None,
+                    inputs: vec![],
+                    batch_label: None,
+                    options: vec![
+                        AskOption {
+                            key: "approve".into(),
+                            label: "Approve".into(),
+                            danger: false,
+                            primary: true,
+                        },
+                        AskOption {
+                            key: "reject".into(),
+                            label: "Reject".into(),
+                            danger: false,
+                            primary: false,
+                        },
+                    ],
+                    resolution: None,
+                });
+                return self.commit(snapshot, transition).await;
+            };
+            let Some(resolution) = &ask.resolution else {
+                return Ok(());
+            };
+            let confirmation_message = stable_id(&["plan-change-decision-message", &change.id]);
+            let Some((confirmed_assistant, confirmed_text)) =
+                completed_turn(&entries, &confirmation_message)
+            else {
+                return self
+                    .send_plan_decision(
+                        snapshot,
+                        change,
+                        chat_id,
+                        &resolution.key,
+                        confirmation_message,
+                    )
+                    .await;
+            };
+            if session.last_completed_turn.as_deref() != Some(&confirmed_assistant) {
+                return Ok(());
+            }
+            if resolution.key == "reject" {
+                return self
+                    .store
+                    .resolve_plan_change(
+                        &stable_id(&["resolve-plan-change", &change.id]),
+                        &change.id,
+                        "Rejected by Michael; no changes approved.",
+                    )
+                    .await
+                    .map_err(RunnerError::Store);
+            }
+            if resolution.key != "approve" {
+                return Ok(());
+            }
+            let confirmed: serde_json::Value = match serde_json::from_str(&confirmed_text) {
+                Ok(value) => value,
+                Err(_) => return Ok(()),
+            };
+            return self
+                .apply_plan_decision(snapshot, change, &confirmed, &confirmed_text)
+                .await;
+        }
+        if session.last_completed_turn.as_deref() != Some(&assistant) {
+            return Ok(());
+        }
+        self.apply_plan_decision(snapshot, change, &response, &text)
+            .await
+    }
+
+    async fn send_plan_decision(
+        &self,
+        snapshot: &RunnerSnapshot,
+        change: &mast_next_core::PlanChange,
+        chat_id: &ChatId,
+        decision: &str,
+        message: String,
+    ) -> Result<(), RunnerError> {
+        let _ = snapshot;
+        let text = if decision == "reject" {
+            format!("Michael rejected plan change {}. Do not revise the plan or sheet or change any tickets. Acknowledge the rejection.", change.id)
+        } else {
+            format!("Michael approved plan change {}. Apply only the approved change. Finish with JSON {{\"decision\":\"applied\",\"summary\":\"...\",\"holds\":[{{\"ticketId\":\"...\",\"reason\":\"...\"}}],\"resumes\":[\"...\"],\"flags\":[{{\"ticketId\":\"...\",\"flag\":\"...\"}}]}}.", change.id)
+        };
+        let _ = self
+            .runtime
+            .queue_message_with_id(chat_id, &message, &text)
+            .await;
+        Ok(())
+    }
+
+    async fn apply_plan_decision(
+        &self,
+        snapshot: &RunnerSnapshot,
+        change: &mast_next_core::PlanChange,
+        response: &serde_json::Value,
+        text: &str,
+    ) -> Result<(), RunnerError> {
+        if response.get("decision").and_then(|v| v.as_str()) != Some("applied") {
+            return Ok(());
+        }
+        let mut holds = Vec::new();
+        let mut resumes = Vec::new();
+        let mut flags = Vec::new();
+        let mut tickets = HashSet::new();
+        if response.get("holds").is_some_and(|value| !value.is_array())
+            || response
+                .get("resumes")
+                .is_some_and(|value| !value.is_array())
+            || response.get("flags").is_some_and(|value| !value.is_array())
+        {
+            return Ok(());
+        }
+        for hold in response
+            .get("holds")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let (Some(ticket), Some(reason)) = (
+                hold.get("ticketId").and_then(|v| v.as_str()),
+                hold.get("reason").and_then(|v| v.as_str()),
+            ) else {
+                return Ok(());
+            };
+            if !snapshot
+                .tickets
+                .iter()
+                .any(|candidate| candidate.id == ticket)
+                || reason.trim().is_empty()
+                || !tickets.insert(ticket)
+            {
+                return Ok(());
+            }
+            holds.push((ticket, reason));
+        }
+        for resume in response
+            .get("resumes")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let Some(ticket) = resume.as_str() else {
+                return Ok(());
+            };
+            if !snapshot
+                .tickets
+                .iter()
+                .any(|candidate| candidate.id == ticket)
+                || !tickets.insert(ticket)
+            {
+                return Ok(());
+            }
+            resumes.push(ticket);
+        }
+        for flag in response
+            .get("flags")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let (Some(ticket), Some(value)) = (
+                flag.get("ticketId").and_then(|v| v.as_str()),
+                flag.get("flag").and_then(|v| v.as_str()),
+            ) else {
+                return Ok(());
+            };
+            if !snapshot
+                .tickets
+                .iter()
+                .any(|candidate| candidate.id == ticket)
+                || value.trim().is_empty()
+            {
+                return Ok(());
+            }
+            flags.push((ticket, value));
+        }
+        for (ticket, reason) in holds {
+            let reason = format!(
+                "{reason} Plan change: {}. {}",
+                change.summary,
+                response
+                    .get("summary")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&change.details)
+            );
+            self.store
+                .hold_ticket(
+                    &stable_id(&["plan-hold", &change.id, ticket]),
+                    ticket,
+                    &reason,
+                )
+                .await
+                .map_err(RunnerError::Store)?;
+        }
+        for ticket in resumes {
+            self.store
+                .resume_ticket(&stable_id(&["plan-resume", &change.id, ticket]), ticket)
+                .await
+                .map_err(RunnerError::Store)?;
+        }
+        for (ticket, flag) in flags {
+            let text = format!(
+                "Flagged {flag}. Plan change: {}. {}",
+                change.summary,
+                response
+                    .get("summary")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&change.details)
+            );
+            self.store
+                .flag_ticket(
+                    &stable_id(&["plan-flag", &change.id, ticket, flag]),
+                    ticket,
+                    flag,
+                    &text,
+                )
+                .await
+                .map_err(RunnerError::Store)?;
+        }
+        self.store
+            .resolve_plan_change(
+                &stable_id(&["resolve-plan-change", &change.id]),
+                &change.id,
+                text,
+            )
+            .await
+            .map_err(RunnerError::Store)
+    }
+
     async fn agent(
         &self,
         snapshot: &RunnerSnapshot,
@@ -1370,6 +1753,19 @@ impl Runner {
                     command
                 },
             );
+            if node.kind == "agent" && node.chat_key.is_some() {
+                if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                    let command_id = next.command_id.as_deref().expect("command assigned");
+                    self.store
+                        .claim_ticket_notices(
+                            &stable_id(&["claim-ticket-notices", &current.id]),
+                            ticket_id,
+                            command_id,
+                        )
+                        .await
+                        .map_err(RunnerError::Store)?;
+                }
+            }
             transition
                 .chats
                 .push(stored_chat(snapshot, &next, node, ChatState::Working)?);
@@ -1491,6 +1887,50 @@ impl Runner {
             .create_chat(&chat_id, PathBuf::from(chat_cwd), Some(config.clone()))
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
+        // A hold can arrive after this execution was prepared but before its
+        // command was submitted. On resume, attach notices created in that
+        // interval before the first submission, while keeping replays fixed.
+        if node.kind == "agent" && node.chat_key.is_some() {
+            if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                if matches!(self.runtime.command_status(&chat_id, command).await, Err(error) if error.to_string() == "command not found")
+                {
+                    let hold = self
+                        .store
+                        .hold_notice(ticket_id)
+                        .await
+                        .map_err(RunnerError::Store)?;
+                    let notices = self
+                        .store
+                        .ticket_notices(ticket_id)
+                        .await
+                        .map_err(RunnerError::Store)?;
+                    let mut keys = notices
+                        .iter()
+                        .filter(|notice| !notice.delivered && notice.command_id.is_none())
+                        .map(|notice| notice.id.as_str())
+                        .collect::<Vec<_>>();
+                    if let Some(notice) = hold.as_ref().filter(|notice| {
+                        !notice.notice_delivered && notice.delivered_command_id.is_none()
+                    }) {
+                        if let Some(resumed_at) = notice.resumed_at.as_deref() {
+                            keys.push(resumed_at);
+                        }
+                    }
+                    if !keys.is_empty() {
+                        keys.sort_unstable();
+                        let key = keys.join("\0");
+                        self.store
+                            .claim_ticket_notices(
+                                &stable_id(&["claim-late-notices", &current.id, command, &key]),
+                                ticket_id,
+                                command,
+                            )
+                            .await
+                            .map_err(RunnerError::Store)?;
+                    }
+                }
+            }
+        }
         let mut chats = if create_checkout && snapshot.run.checkout.is_none() {
             Some(
                 self.runtime
@@ -1547,8 +1987,7 @@ impl Runner {
                     .map_err(RunnerError::Store)?
                     .filter(|notice| {
                         notice.resumed_at.is_some()
-                            && (!notice.notice_delivered
-                                || notice.delivered_command_id.as_deref() == Some(command.as_str()))
+                            && notice.delivered_command_id.as_deref() == Some(command.as_str())
                     })
             } else {
                 None
@@ -1556,11 +1995,29 @@ impl Runner {
         } else {
             None
         };
+        let notices = if node.kind == "agent" && node.chat_key.is_some() {
+            if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                self.store
+                    .ticket_notices(ticket_id)
+                    .await
+                    .map_err(RunnerError::Store)?
+                    .into_iter()
+                    .filter(|notice| notice.command_id.as_deref() == Some(command.as_str()))
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
         if let Some(notice) = &hold_notice {
             prompt.push_str(&format!(
                 "\n\nThis ticket was held because: {}. It has now resumed.",
                 notice.reason
             ));
+        }
+        for notice in &notices {
+            prompt.push_str(&format!("\n\nPlan update: {}", notice.text));
         }
         if node.kind == "agent" {
             prompt.push_str(&format!("\n\nChoose exactly one of: {}.", choices));
@@ -1630,6 +2087,25 @@ impl Runner {
             resume: None,
             instructions: None,
         };
+        // Re-read after chat creation; a hold may have arrived while it ran.
+        if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+            let latest = self
+                .store
+                .snapshot(&snapshot.run.id)
+                .await
+                .map_err(RunnerError::Store)?;
+            if latest
+                .tickets
+                .iter()
+                .any(|ticket| ticket.id == ticket_id && ticket.hold.is_some())
+                && !matches!(
+                    self.runtime.command_status(&chat_id, command).await,
+                    Ok(CommandStatus::Accepted)
+                )
+            {
+                return Ok(());
+            }
+        }
         // A lost reply can follow a successful enqueue. Check the durable
         // command status even when the send call errors; never infer rejection
         // from a transport failure.
@@ -1645,6 +2121,16 @@ impl Runner {
         if let Some(deadline) = current.deadline_ms {
             match self.runtime.command_status(&chat_id, command).await {
                 Ok(CommandStatus::Accepted) => {
+                    for notice in &notices {
+                        self.store
+                            .mark_ticket_notice_delivered(
+                                &stable_id(&["deliver-ticket-notice", &notice.id]),
+                                &notice.id,
+                                command,
+                            )
+                            .await
+                            .map_err(RunnerError::Store)?;
+                    }
                     if let Some(notice) = &hold_notice {
                         let resumed_at = notice
                             .resumed_at
@@ -2015,6 +2501,25 @@ impl Runner {
                     } else {
                         fresh
                     });
+                    if node.kind == "agent" && node.chat_key.is_some() {
+                        if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                            let next_command =
+                                next.command_id.as_deref().expect("retry command assigned");
+                            self.store
+                                .reassign_ticket_notices(
+                                    &stable_id(&[
+                                        "reassign-ticket-notices",
+                                        &current.id,
+                                        next_command,
+                                    ]),
+                                    ticket_id,
+                                    command,
+                                    next_command,
+                                )
+                                .await
+                                .map_err(RunnerError::Store)?;
+                        }
+                    }
                     next.state = NodeState::Running;
                     next.deadline_ms = Some(
                         chrono::Utc::now()
@@ -2568,6 +3073,71 @@ mod tests {
         ) -> Result<(), String> {
             self.inner.file_plan_change(op, change).await
         }
+        async fn route_plan_change(&self, op: &str, change_id: &str) -> Result<(), String> {
+            self.inner.route_plan_change(op, change_id).await
+        }
+        async fn resolve_plan_change(
+            &self,
+            op: &str,
+            change_id: &str,
+            response: &str,
+        ) -> Result<(), String> {
+            self.inner
+                .resolve_plan_change(op, change_id, response)
+                .await
+        }
+        async fn hold_ticket(&self, op: &str, ticket_id: &str, reason: &str) -> Result<(), String> {
+            self.inner.hold_ticket(op, ticket_id, reason).await
+        }
+        async fn resume_ticket(&self, op: &str, ticket_id: &str) -> Result<(), String> {
+            self.inner.resume_ticket(op, ticket_id).await
+        }
+        async fn flag_ticket(
+            &self,
+            op: &str,
+            ticket_id: &str,
+            flag: &str,
+            text: &str,
+        ) -> Result<(), String> {
+            self.inner.flag_ticket(op, ticket_id, flag, text).await
+        }
+        async fn ticket_notices(
+            &self,
+            ticket_id: &str,
+        ) -> Result<Vec<mast_next_core::TicketNotice>, String> {
+            self.inner.ticket_notices(ticket_id).await
+        }
+        async fn claim_ticket_notices(
+            &self,
+            op: &str,
+            ticket_id: &str,
+            command_id: &str,
+        ) -> Result<(), String> {
+            self.inner
+                .claim_ticket_notices(op, ticket_id, command_id)
+                .await
+        }
+        async fn mark_ticket_notice_delivered(
+            &self,
+            op: &str,
+            notice_id: &str,
+            command_id: &str,
+        ) -> Result<(), String> {
+            self.inner
+                .mark_ticket_notice_delivered(op, notice_id, command_id)
+                .await
+        }
+        async fn reassign_ticket_notices(
+            &self,
+            op: &str,
+            ticket_id: &str,
+            previous: &str,
+            next: &str,
+        ) -> Result<(), String> {
+            self.inner
+                .reassign_ticket_notices(op, ticket_id, previous, next)
+                .await
+        }
         async fn hold_notice(
             &self,
             ticket_id: &str,
@@ -2791,10 +3361,14 @@ mod tests {
         pause_chat_creation: std::sync::atomic::AtomicBool,
         creation_started: tokio::sync::Notify,
         creation_release: tokio::sync::Notify,
+        pause_submission: std::sync::atomic::AtomicBool,
+        submission_started: tokio::sync::Notify,
+        submission_release: tokio::sync::Notify,
         lost_send_reply: std::sync::atomic::AtomicBool,
         invalid_result: std::sync::atomic::AtomicBool,
         review_result: Mutex<Option<String>>,
         message_ids: Mutex<HashMap<String, String>>,
+        message_history: Mutex<HashMap<String, Vec<String>>>,
         transcript_results: Mutex<HashMap<String, String>>,
         turn_error: Mutex<Option<String>>,
         session_override: Mutex<Option<mast_proto::SessionStatus>>,
@@ -2849,6 +3423,24 @@ mod tests {
             .await?;
             Ok(SendOutcome::Started)
         }
+        async fn queue_message_with_id(
+            &self,
+            id: &ChatId,
+            message_id: &str,
+            text: &str,
+        ) -> Result<(), RuntimeError> {
+            let request: RunRequest = serde_json::from_value(serde_json::json!({"prompt":text,"harness":"mock","model":null,"reasoning":null,"modelOptions":{},"cwd":"/tmp","sandbox":"workspace-write","autoApprove":false,"resume":null})).unwrap();
+            self.command(
+                id,
+                message_id,
+                mast_doc::SessionCommandPayload::Run {
+                    request,
+                    message_id: message_id.to_owned(),
+                },
+            )
+            .await
+            .map(|_| ())
+        }
         async fn command(
             &self,
             id: &ChatId,
@@ -2856,15 +3448,30 @@ mod tests {
             command: mast_doc::SessionCommandPayload,
         ) -> Result<String, RuntimeError> {
             let command_started = std::time::Instant::now();
+            if self
+                .pause_submission
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                self.submission_started.notify_one();
+                self.submission_release.notified().await;
+            }
             if let mast_doc::SessionCommandPayload::Run {
                 request,
                 message_id,
             } = &command
             {
-                self.message_ids
+                let previous = self
+                    .message_ids
                     .lock()
                     .unwrap()
                     .insert(id.0.clone(), message_id.clone());
+                if let Some(previous) = previous.filter(|previous| previous != message_id) {
+                    let mut histories = self.message_history.lock().unwrap();
+                    let history = histories.entry(id.0.clone()).or_default();
+                    if !history.contains(&previous) {
+                        history.push(previous);
+                    }
+                }
                 let value = serde_json::to_value(request).unwrap();
                 let mut requests = self.requests.lock().unwrap();
                 if let Some(previous) = requests.get(operation_id) {
@@ -3008,7 +3615,19 @@ mod tests {
                 Ok(operation_id.into())
             }
         }
-        async fn command_status(&self, _: &ChatId, _: &str) -> Result<CommandStatus, RuntimeError> {
+        async fn command_status(
+            &self,
+            _: &ChatId,
+            command: &str,
+        ) -> Result<CommandStatus, RuntimeError> {
+            if self
+                .command_status_override
+                .load(std::sync::atomic::Ordering::SeqCst)
+                == 0
+                && !self.commands.lock().unwrap().contains(command)
+            {
+                return Err(RuntimeError::Engine("command not found".into()));
+            }
             Ok(
                 match self
                     .command_status_override
@@ -3022,6 +3641,14 @@ mod tests {
                     _ => CommandStatus::Accepted,
                 },
             )
+        }
+        async fn watch_queue(
+            &self,
+            _: &ChatId,
+        ) -> Result<mpsc::Receiver<serde_json::Value>, RuntimeError> {
+            let (tx, rx) = mpsc::channel(1);
+            let _ = tx.send(serde_json::json!({"items":[]})).await;
+            Ok(rx)
         }
         async fn watch_command_status(
             &self,
@@ -3091,7 +3718,7 @@ mod tests {
                 .or_else(|| self.review_result.lock().unwrap().clone());
             if let (Some(message_id), Some(result)) = (message_id, result.or_else(|| error.clone()))
             {
-                let mut entries = vec![
+                let entries = vec![
                     mast_doc::SessionMessageEntry {
                         id: message_id.clone(),
                         role: mast_doc::MessageRole::User,
@@ -3121,6 +3748,42 @@ mod tests {
                         continuation_of: None,
                     },
                 ];
+                let history = self
+                    .message_history
+                    .lock()
+                    .unwrap()
+                    .get(&id.0)
+                    .cloned()
+                    .unwrap_or_default();
+                let results = self.transcript_results.lock().unwrap();
+                let mut earlier = Vec::new();
+                for previous in history {
+                    if let Some(text) = results.get(&previous) {
+                        earlier.push(mast_doc::SessionMessageEntry {
+                            id: previous.clone(),
+                            role: mast_doc::MessageRole::User,
+                            parts: vec![],
+                            created_at: 0,
+                            device_id: "fake".into(),
+                            status: None,
+                            continuation_of: None,
+                        });
+                        earlier.push(mast_doc::SessionMessageEntry {
+                            id: format!("assistant-{previous}"),
+                            role: mast_doc::MessageRole::Assistant,
+                            parts: vec![mast_doc::MessagePart::Text {
+                                id: "text".into(),
+                                text: text.clone(),
+                            }],
+                            created_at: 1,
+                            device_id: "fake".into(),
+                            status: Some(mast_doc::MessageStatus::Complete),
+                            continuation_of: None,
+                        });
+                    }
+                }
+                earlier.extend(entries);
+                let mut entries = earlier;
                 if self.later_user.load(std::sync::atomic::Ordering::SeqCst) {
                     entries.push(mast_doc::SessionMessageEntry {
                         id: "later-user".into(),
@@ -3344,6 +4007,300 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Waiting for a decision")));
+    }
+
+    #[tokio::test]
+    async fn held_ticket_finishes_current_turn_before_waiting() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"first","nodes":{"first":{"kind":"agent","title":"First","harness":"mock","outcomes":["ready"],"chatKey":"ticket"},"second":{"kind":"agent","title":"Second","harness":"mock","outcomes":["ready"],"chatKey":"ticket"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"ready","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(directory.path(), workflow);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            core.start_run("ticket-run", run).unwrap();
+        }
+        let runtime = Arc::new(FakeRuntime::default());
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        let snapshot = store.snapshot("ticket-run").await.unwrap();
+        let execution = snapshot
+            .executions
+            .iter()
+            .find(|entry| entry.node_id == "first")
+            .unwrap();
+        let message = stable_id(&[
+            "message",
+            &execution.id,
+            execution.command_id.as_deref().unwrap(),
+        ]);
+        let hold_started = std::time::Instant::now();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .hold_ticket("hold", "ticket", "API decision")
+            .unwrap();
+        println!("T13 hold store write: {:?}", hold_started.elapsed());
+        store
+            .0
+            .lock()
+            .unwrap()
+            .flag_ticket("flag", "ticket", "api-change", "API changed")
+            .unwrap();
+        drop(store);
+        let restart = std::time::Instant::now();
+        let store = Arc::new(CoreStore::new(Store::open(directory.path()).unwrap()));
+        assert!(store.snapshot("ticket-run").await.unwrap().tickets[0]
+            .hold
+            .is_some());
+        println!("T13 held-ticket restart recovery: {:?}", restart.elapsed());
+        runtime
+            .transcript_results
+            .lock()
+            .unwrap()
+            .insert(message, r#"{"outcome":"ready"}"#.into());
+        runtime.defer_done.store(false, Ordering::SeqCst);
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store
+                .snapshot("ticket-run")
+                .await
+                .unwrap()
+                .run
+                .current_node
+                .as_deref(),
+            Some("second")
+        );
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+        assert!(!store.0.lock().unwrap().ticket_notices("ticket")[0].delivered);
+        let resume_started = std::time::Instant::now();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resume_ticket("resume", "ticket")
+            .unwrap();
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+        println!(
+            "T13 resume through next mock turn: {:?}",
+            resume_started.elapsed()
+        );
+        assert!(runtime
+            .requests
+            .lock()
+            .unwrap()
+            .values()
+            .any(|request| request["prompt"].as_str().unwrap().contains("API decision")));
+        assert!(runtime
+            .requests
+            .lock()
+            .unwrap()
+            .values()
+            .any(|request| request["prompt"].as_str().unwrap().contains("API changed")));
+        assert!(store.0.lock().unwrap().ticket_notices("ticket")[0].delivered);
+    }
+
+    #[tokio::test]
+    async fn hold_during_chat_creation_prevents_dispatch() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.nodes.get_mut("agent").unwrap().chat_key = Some("ticket".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            core.start_run("ticket-run", run).unwrap();
+        }
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("ticket-run").await.unwrap();
+        runner.advance("ticket-run").await.unwrap();
+        runtime.pause_chat_creation.store(true, Ordering::SeqCst);
+        let notified = runtime.creation_started.notified();
+        let task = tokio::spawn(async move { runner.advance("ticket-run").await });
+        notified.await;
+        store
+            .0
+            .lock()
+            .unwrap()
+            .hold_ticket("hold", "ticket", "Decision needed")
+            .unwrap();
+        runtime.creation_release.notify_one();
+        task.await.unwrap().unwrap();
+        assert!(runtime.commands.lock().unwrap().is_empty());
+        runtime.pause_chat_creation.store(false, Ordering::SeqCst);
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resume_ticket("resume", "ticket")
+            .unwrap();
+        for _ in 0..4 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        assert!(runtime
+            .requests
+            .lock()
+            .unwrap()
+            .values()
+            .any(|request| request["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("Decision needed")));
+    }
+
+    #[tokio::test]
+    async fn hold_after_dispatch_check_allows_only_current_turn() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"first","nodes":{"first":{"kind":"agent","title":"First","harness":"mock","outcomes":["ready"],"chatKey":"ticket"},"second":{"kind":"agent","title":"Second","harness":"mock","outcomes":["ready"],"chatKey":"ticket"},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"first","on":"ready","to":"second"},{"from":"second","on":"ready","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(directory.path(), workflow);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            core.start_run("ticket-run", run).unwrap();
+        }
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("ticket-run").await.unwrap();
+        runner.advance("ticket-run").await.unwrap();
+        runtime.pause_submission.store(true, Ordering::SeqCst);
+        let notified = runtime.submission_started.notified();
+        let task = tokio::spawn(async move { runner.advance("ticket-run").await });
+        notified.await;
+        store
+            .0
+            .lock()
+            .unwrap()
+            .hold_ticket("hold", "ticket", "API decision changed")
+            .unwrap();
+        runtime.pause_submission.store(false, Ordering::SeqCst);
+        runtime.submission_release.notify_one();
+        task.await.unwrap().unwrap();
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        let snapshot = store.snapshot("ticket-run").await.unwrap();
+        assert_eq!(
+            snapshot
+                .executions
+                .iter()
+                .find(|execution| execution.node_id == "first")
+                .unwrap()
+                .outcome
+                .as_deref(),
+            Some("ready")
+        );
+        assert_eq!(snapshot.run.current_node.as_deref(), Some("second"));
+        assert_eq!(runtime.commands.lock().unwrap().len(), 1);
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resume_ticket("resume", "ticket")
+            .unwrap();
+        for _ in 0..5 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("ticket-run")
+                .await
+                .unwrap();
+        }
+        assert_eq!(runtime.commands.lock().unwrap().len(), 2);
+        assert!(runtime
+            .requests
+            .lock()
+            .unwrap()
+            .values()
+            .any(|request| request["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("API decision changed")));
+    }
+
+    #[tokio::test]
+    async fn scheduled_ticket_wakes_after_resume() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut run = core.runner_snapshot("run").unwrap().run;
+            run.id = "ticket-run".into();
+            run.ticket_id = Some("ticket".into());
+            core.start_run("ticket-run", run).unwrap();
+            core.hold_ticket("hold", "ticket", "API decision").unwrap();
+        }
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime);
+        runner.resume_all().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(store
+            .snapshot("ticket-run")
+            .await
+            .unwrap()
+            .executions
+            .is_empty());
+        let started = std::time::Instant::now();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resume_ticket("resume", "ticket")
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if !store
+                    .snapshot("ticket-run")
+                    .await
+                    .unwrap()
+                    .executions
+                    .is_empty()
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("resume notification must wake the held run");
+        println!("T13 scheduler resume notification: {:?}", started.elapsed());
     }
 
     #[tokio::test]
@@ -5342,6 +6299,246 @@ mod tests {
         drop(store);
         let reopened = Store::open(directory.path()).unwrap();
         assert!(reopened.runner_snapshot("run").unwrap().chat_sessions[0].ended);
+    }
+
+    #[tokio::test]
+    async fn filed_plan_changes_are_delivered_one_at_a_time() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        let planner = workflow.nodes.get_mut("agent").unwrap();
+        planner.chat_key = Some("planner".into());
+        planner.stay_open = Some(true);
+        planner.chat_lifetime = Some("project".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..20 {
+            runner.advance("run").await.unwrap();
+            if !store.snapshot("run").await.unwrap().asks.is_empty() {
+                break;
+            }
+        }
+        let ticket = serde_json::from_value(serde_json::json!({"id":"ticket","projectId":"project","title":"Ticket","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        {
+            let mut core = store.0.lock().unwrap();
+            core.add_ticket("ticket", ticket, vec![]).unwrap();
+            let mut child = core.runner_snapshot("run").unwrap().run;
+            child.id = "child".into();
+            child.ticket_id = Some("ticket".into());
+            child.parent_run_id = Some("run".into());
+            child.generation = 0;
+            core.start_run("child", child).unwrap();
+            for id in ["change-a", "change-b"] {
+                let change = mast_next_core::PlanChange {
+                    id: id.into(),
+                    project_id: "project".into(),
+                    ticket_id: "ticket".into(),
+                    run_id: "child".into(),
+                    summary: id.into(),
+                    details: "change".into(),
+                    state: mast_next_core::PlanChangeState::Filed,
+                    planner_response: None,
+                };
+                core.file_plan_change(id, change.clone()).unwrap();
+                core.file_plan_change(id, change).unwrap();
+            }
+        }
+        drop(runner);
+        drop(store);
+        let restart_started = std::time::Instant::now();
+        let store = Arc::new(CoreStore::new(Store::open(directory.path()).unwrap()));
+        let runner = Runner::new(store.clone(), runtime.clone());
+        assert!(store
+            .snapshot("run")
+            .await
+            .unwrap()
+            .plan_changes
+            .iter()
+            .all(|change| change.state == mast_next_core::PlanChangeState::Filed));
+        println!(
+            "T13 restart and recover filed changes: {:?}",
+            restart_started.elapsed()
+        );
+        *runtime.review_result.lock().unwrap() =
+            Some(r#"{"decision":"applied","summary":"Revised","holds":[],"resumes":[]}"#.into());
+        runtime
+            .lost_send_reply
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let delivery_started = std::time::Instant::now();
+        runner.advance("run").await.unwrap();
+        assert!(store
+            .snapshot("run")
+            .await
+            .unwrap()
+            .plan_changes
+            .iter()
+            .all(|change| change.state == mast_next_core::PlanChangeState::Filed));
+        runtime
+            .lost_send_reply
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        runner.advance("run").await.unwrap();
+        println!(
+            "T13 delivery with one lost acknowledgement: {:?}",
+            delivery_started.elapsed()
+        );
+        let changes = store.snapshot("run").await.unwrap().plan_changes;
+        assert_eq!(
+            changes
+                .iter()
+                .filter(|change| change.state == mast_next_core::PlanChangeState::Routed)
+                .count(),
+            1
+        );
+        assert_eq!(
+            changes
+                .iter()
+                .filter(|change| change.state == mast_next_core::PlanChangeState::Filed)
+                .count(),
+            1
+        );
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let changes = store.snapshot("run").await.unwrap().plan_changes;
+        assert!(changes
+            .iter()
+            .all(|change| change.state == mast_next_core::PlanChangeState::Resolved));
+        *runtime.review_result.lock().unwrap() =
+            Some(r#"{"decision":"approval_required","question":"Change the decided API?"}"#.into());
+        let change = mast_next_core::PlanChange {
+            id: "change-c".into(),
+            project_id: "project".into(),
+            ticket_id: "ticket".into(),
+            run_id: "child".into(),
+            summary: "API decision".into(),
+            details: "Different API".into(),
+            state: mast_next_core::PlanChangeState::Filed,
+            planner_response: None,
+        };
+        store
+            .0
+            .lock()
+            .unwrap()
+            .file_plan_change("change-c", change)
+            .unwrap();
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.category.as_deref() == Some("planChange"))
+            .expect("scope change must ask Michael");
+        assert_eq!(ask.detail, "Change the decided API?");
+        assert!(ask.resolution.is_none());
+        assert!(snapshot.tickets.iter().all(|ticket| ticket.hold.is_none()));
+        assert_eq!(
+            snapshot
+                .plan_changes
+                .iter()
+                .find(|change| change.id == "change-c")
+                .unwrap()
+                .state,
+            mast_next_core::PlanChangeState::Routed
+        );
+        runner.advance("run").await.unwrap();
+        assert_eq!(
+            runtime.commands.lock().unwrap().len(),
+            4,
+            "an unanswered decision must not send another turn"
+        );
+        let ask_id = ask.id.clone();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "approve-plan-change",
+                &ask_id,
+                AskResolution {
+                    key: "approve".into(),
+                    label: "Approve".into(),
+                    by: "you".into(),
+                },
+            )
+            .unwrap();
+        *runtime.review_result.lock().unwrap() = Some(r#"{"decision":"applied","summary":"API updated","holds":[{"ticketId":"ticket","reason":"Depends on API"}],"resumes":[]}"#.into());
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert!(snapshot.tickets[0]
+            .hold
+            .as_ref()
+            .unwrap()
+            .reason
+            .contains("API updated"));
+        assert_eq!(
+            snapshot
+                .plan_changes
+                .iter()
+                .find(|change| change.id == "change-c")
+                .unwrap()
+                .state,
+            mast_next_core::PlanChangeState::Resolved
+        );
+        let existing_hold = snapshot.tickets[0].hold.clone();
+        let change = mast_next_core::PlanChange {
+            id: "change-d".into(),
+            project_id: "project".into(),
+            ticket_id: "ticket".into(),
+            run_id: "child".into(),
+            summary: "Scope change".into(),
+            details: "Additional work".into(),
+            state: mast_next_core::PlanChangeState::Filed,
+            planner_response: None,
+        };
+        store
+            .0
+            .lock()
+            .unwrap()
+            .file_plan_change("change-d", change)
+            .unwrap();
+        *runtime.review_result.lock().unwrap() =
+            Some(r#"{"decision":"approval_required","question":"Expand scope?"}"#.into());
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.category.as_deref() == Some("planChange") && ask.resolution.is_none())
+            .unwrap();
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "reject-plan-change",
+                &ask.id,
+                AskResolution {
+                    key: "reject".into(),
+                    label: "Reject".into(),
+                    by: "you".into(),
+                },
+            )
+            .unwrap();
+        *runtime.review_result.lock().unwrap() =
+            Some(r#"{"decision":"applied","summary":"unexpected","resumes":["ticket"]}"#.into());
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.tickets[0].hold, existing_hold);
+        assert_eq!(
+            snapshot
+                .plan_changes
+                .iter()
+                .find(|change| change.id == "change-d")
+                .unwrap()
+                .state,
+            mast_next_core::PlanChangeState::Resolved
+        );
     }
 
     #[tokio::test]

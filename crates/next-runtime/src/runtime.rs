@@ -64,6 +64,12 @@ pub trait Runtime: Send + Sync {
     /// Queue behind a running turn, or start a turn when idle. The operation
     /// and message IDs are stable across retries of the same send.
     async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;
+    /// Durably queue text under a stable message ID, even if the chat is idle.
+    /// Repeating the same ID must not start or queue a second turn, including
+    /// while the engine is promoting the original queue row to a turn.
+    async fn queue_message_with_id(&self, _id:&ChatId, _message_id:&str, _text:&str) -> Result<(), RuntimeError> {
+        Err(RuntimeError::Engine("Stable message queueing is unavailable".into()))
+    }
     async fn create_chat(
         &self,
         id: &ChatId,

@@ -38,6 +38,24 @@ through a single store transaction.
 Approval rules are not evaluated in v1: non-destructive gates assigned to a
 rule raise a human Ask, just like gates assigned to "you".
 
+## Plan changes and holds
+
+Ticket nodes with a plan-change signal can include `planChanges` alongside
+their outcome, for example `{"outcome":"ready","planChanges":[{"summary":"API","proposedChange":"Add an endpoint"}]}`.
+The runner records requests with stable IDs and delivers them to the project
+planner one at a time. A planner reports `approval_required` for a scope or
+decided-row change, with a question; the runner raises an Ask before continuing.
+Otherwise the planner reports `applied` with a summary and any holds, resumes,
+or flags to apply.
+
+A hold takes effect at the final check immediately before engine submission. A
+hold arriving after that check treats the submitted turn as the current turn:
+it may finish, but no following node starts until resume. No message is sent to
+a held ticket. Its first scheduled turn after resume includes why it was held
+and what changed. Flag notices are persisted and included in the next scheduled
+ticket turn; they do not start an idle chat. Notices and undelivered changes
+survive a runner restart.
+
 ## Review evidence contract
 
 For a review requesting `diff`, the runner reads the committed changes with

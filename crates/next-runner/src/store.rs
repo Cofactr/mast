@@ -27,6 +27,50 @@ pub trait RunnerStore: Send + Sync {
         operation_id: &str,
         change: mast_next_core::PlanChange,
     ) -> Result<(), String>;
+    async fn route_plan_change(&self, operation_id: &str, change_id: &str) -> Result<(), String>;
+    async fn resolve_plan_change(
+        &self,
+        operation_id: &str,
+        change_id: &str,
+        response: &str,
+    ) -> Result<(), String>;
+    async fn hold_ticket(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        reason: &str,
+    ) -> Result<(), String>;
+    async fn resume_ticket(&self, operation_id: &str, ticket_id: &str) -> Result<(), String>;
+    async fn flag_ticket(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        flag: &str,
+        text: &str,
+    ) -> Result<(), String>;
+    async fn ticket_notices(
+        &self,
+        ticket_id: &str,
+    ) -> Result<Vec<mast_next_core::TicketNotice>, String>;
+    async fn claim_ticket_notices(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        command_id: &str,
+    ) -> Result<(), String>;
+    async fn mark_ticket_notice_delivered(
+        &self,
+        operation_id: &str,
+        notice_id: &str,
+        command_id: &str,
+    ) -> Result<(), String>;
+    async fn reassign_ticket_notices(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        previous: &str,
+        next: &str,
+    ) -> Result<(), String>;
     async fn hold_notice(
         &self,
         ticket_id: &str,
@@ -71,6 +115,104 @@ impl CoreStore {
 
 #[async_trait]
 impl RunnerStore for CoreStore {
+    async fn flag_ticket(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        flag: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .flag_ticket(operation_id, ticket_id, flag, text)
+            .map_err(|e| e.to_string())
+    }
+    async fn ticket_notices(
+        &self,
+        ticket_id: &str,
+    ) -> Result<Vec<mast_next_core::TicketNotice>, String> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ticket_notices(ticket_id))
+    }
+    async fn claim_ticket_notices(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        command_id: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .claim_ticket_notices(operation_id, ticket_id, command_id)
+            .map_err(|e| e.to_string())
+    }
+    async fn mark_ticket_notice_delivered(
+        &self,
+        operation_id: &str,
+        notice_id: &str,
+        command_id: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mark_ticket_notice_delivered(operation_id, notice_id, command_id)
+            .map_err(|e| e.to_string())
+    }
+    async fn reassign_ticket_notices(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        previous: &str,
+        next: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reassign_ticket_notices(operation_id, ticket_id, previous, next)
+            .map_err(|e| e.to_string())
+    }
+    async fn hold_ticket(
+        &self,
+        operation_id: &str,
+        ticket_id: &str,
+        reason: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold_ticket(operation_id, ticket_id, reason)
+            .map_err(|e| e.to_string())
+    }
+    async fn resume_ticket(&self, operation_id: &str, ticket_id: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .resume_ticket(operation_id, ticket_id)
+            .map_err(|e| e.to_string())
+    }
+    async fn resolve_plan_change(
+        &self,
+        operation_id: &str,
+        change_id: &str,
+        response: &str,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .resolve_plan_change(operation_id, change_id, response)
+            .map_err(|e| e.to_string())
+    }
+    async fn route_plan_change(&self, operation_id: &str, change_id: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .route_plan_change(operation_id, change_id)
+            .map_err(|e| e.to_string())
+    }
     async fn hold_notice(
         &self,
         ticket_id: &str,

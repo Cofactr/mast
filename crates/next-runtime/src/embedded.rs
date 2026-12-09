@@ -122,6 +122,13 @@ async fn dispatch_send(client:&RpcClient,chat_id:&str,operation_id:&str,request:
     Ok(outcome)
 }
 
+async fn dispatch_stable_queue(client:&RpcClient,chat_id:&str,message_id:&str,text:&str)->Result<(),RuntimeError> {
+    if message_id.is_empty() || text.trim().is_empty() { return Err(failure("queue identity and text are required")); }
+    let reply=client.call(methods::QUEUE_MESSAGE,json!({"chatId":chat_id,"messageId":message_id,"text":text,"attachments":[],"holdForTurnEnd":true})).await.map_err(failure)?;
+    if reply.get("id").and_then(Value::as_str)!=Some(message_id) { return Err(failure("engine returned an unexpected queue id")); }
+    Ok(())
+}
+
 fn read_command_status(doc:&mast_doc::SessionDoc,command_id:&str)->Result<CommandStatus,RuntimeError> {
     use mast_doc::SessionCommandStatus;
     let entry=doc.read_commands().map_err(failure)?.into_iter().find(|entry|entry.id==command_id).ok_or_else(||failure("command not found"))?;
@@ -447,6 +454,10 @@ impl Runtime for EmbeddedRuntime {
         let busy=self.core.sessions.watch_sessions().borrow().iter().any(|session|session.chat_id==engine_id && matches!(session.status,SessionStatus::Working|SessionStatus::AwaitingInput));
         dispatch_send(&self.client,&engine_id,operation_id,request,message_id,busy).await
     }
+    async fn queue_message_with_id(&self,id:&ChatId,message_id:&str,text:&str)->Result<(),RuntimeError> {
+        let engine_id=self.lookup(id)?;
+        dispatch_stable_queue(&self.client,&engine_id,message_id,text).await
+    }
     async fn create_chat(
         &self,
         id: &ChatId,
@@ -644,6 +655,35 @@ mod tests {
     use mast_harness::mock::MockHarness;
     use mast_proto::{AgentEvent, DoneStatus, RunRequest, SandboxLevel};
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn stable_queue_does_not_repeat_after_promotion() {
+        let directory=tempfile::tempdir().unwrap();
+        let root=directory.path().canonicalize().unwrap();
+        let listener=std::net::TcpListener::bind(("127.0.0.1",0)).unwrap();
+        let port=listener.local_addr().unwrap().port();drop(listener);
+        let registry=HarnessRegistry::new();
+        registry.register(Arc::new(MockHarness {script:vec![AgentEvent::Done {status:DoneStatus::Completed,result:Some("ok".into()),error:None,session_id:None}]}));
+        let runtime=EmbeddedRuntime::start_with_registry(root.join("profile"),port,root.join("protected"),Arc::new(registry),HarnessId::Mock).await.unwrap();
+        let id=ChatId("stable-queue".into());
+        runtime.create_chat(&id,root.clone(),None).await.unwrap();
+        let mut transcript=runtime.watch_transcript(&id).await.unwrap();
+        runtime.queue_message_with_id(&id,"message-a","Plan update").await.unwrap();
+        let mut entries=Vec::new();
+        tokio::time::timeout(Duration::from_secs(10),async {
+            loop {
+                let update:mast_doc::TranscriptUpdate=serde_json::from_value(transcript.recv().await.unwrap()).unwrap();
+                mast_doc::apply_transcript_frame(&mut entries,update.frame).unwrap();
+                if entries.iter().any(|entry| entry.id == "message-a") { break; }
+            }
+        }).await.unwrap();
+        runtime.queue_message_with_id(&id,"message-a","Plan update").await.unwrap();
+        let mut fresh=runtime.watch_transcript(&id).await.unwrap();
+        let update:mast_doc::TranscriptUpdate=serde_json::from_value(fresh.recv().await.unwrap()).unwrap();
+        let mut entries=Vec::new();mast_doc::apply_transcript_frame(&mut entries,update.frame).unwrap();
+        assert_eq!(entries.iter().filter(|entry|entry.id=="message-a").count(),1);
+        runtime.shutdown().await;
+    }
 
     #[tokio::test]
     async fn fixture_mock_emits_transcript_text_tools_and_cards() {
@@ -873,6 +913,15 @@ mod send_tests {
     use super::*;
     struct FakeEngine(std::sync::Mutex<Vec<(String,Value)>>);
     struct LeaseEngine {calls:std::sync::Mutex<Vec<(String,Value)>>,attachments:Vec<String>}
+    #[tokio::test]
+    async fn stable_queue_reuses_the_same_message_id() {
+        let engine=Arc::new(FakeEngine(std::sync::Mutex::new(Vec::new())));
+        let client=mast_rpc::memory_client(engine.clone());
+        for _ in 0..2 { dispatch_stable_queue(&client,"chat-a","message-a","Plan change").await.unwrap(); }
+        let calls=engine.0.lock().unwrap();
+        assert_eq!(calls[0],calls[1]);
+        assert_eq!(calls[0],(methods::QUEUE_MESSAGE.into(),json!({"chatId":"chat-a","messageId":"message-a","text":"Plan change","attachments":[],"holdForTurnEnd":true})));
+    }
     #[async_trait::async_trait]
     impl mast_rpc::RpcService for LeaseEngine {
         async fn handle(&self,method:&str,params:Value)->Result<mast_rpc::RpcReply,mast_rpc::RpcError> {

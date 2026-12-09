@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database error: {0}")]
@@ -126,6 +126,8 @@ struct State {
     plan_changes: RecordMap<PlanChange>,
     #[serde(default)]
     hold_notices: RecordMap<HoldNotice>,
+    #[serde(default)]
+    ticket_notices: RecordMap<TicketNotice>,
     #[serde(default)]
     chat_sessions: RecordMap<BTreeMap<String, ChatSession>>,
     #[serde(default)]
@@ -251,6 +253,7 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         imports,
         plan_changes,
         hold_notices,
+        ticket_notices,
         chat_sessions,
         workflow_selections
     );
@@ -410,6 +413,9 @@ impl Store {
         if found < 3 {
             migrate_records(&db)?;
         }
+        if found < 4 {
+            db.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=4; COMMIT;")?;
+        }
         let path = std::fs::canonicalize(dir.as_ref())?;
         let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
         let hub = if let Some(hub) = hubs.get(&path).and_then(Weak::upgrade) {
@@ -517,12 +523,9 @@ impl Store {
                 }
             }
             for (id, ticket) in &state.tickets {
-                if hub
-                    .state
-                    .tickets
-                    .get(id)
-                    .is_some_and(|previous| previous.hold != ticket.hold)
-                {
+                if hub.state.tickets.get(id).is_some_and(|previous| {
+                    previous.hold != ticket.hold || previous.flags != ticket.flags
+                }) {
                     changed_run_ids.extend(
                         state
                             .runs
@@ -1129,6 +1132,104 @@ impl Store {
             .cloned()
     }
 
+    pub fn flag_ticket(
+        &mut self,
+        operation_id: &str,
+        ticket_id: &str,
+        flag: &str,
+        text: &str,
+    ) -> Result<()> {
+        self.change(
+            operation_id,
+            &serde_json::json!({"type":"flagTicket","ticketId":ticket_id,"flag":flag,"text":text}),
+            |state| {
+                if flag.trim().is_empty() {
+                    return Err(Error::Invalid("flag must not be empty".into()));
+                }
+                let ticket = state
+                    .tickets
+                    .get_mut(ticket_id)
+                    .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+                if !ticket.flags.iter().any(|current| current == flag) {
+                    ticket.flags.push(flag.to_owned());
+                }
+                state.ticket_notices.insert(
+                    operation_id.to_owned(),
+                    TicketNotice {
+                        id: operation_id.to_owned(),
+                        ticket_id: ticket_id.to_owned(),
+                        text: text.to_owned(),
+                        command_id: None,
+                        delivered: false,
+                    },
+                );
+                Ok(ticket.project_id.clone())
+            },
+        )
+    }
+
+    pub fn ticket_notices(&self, ticket_id: &str) -> Vec<TicketNotice> {
+        self.hub
+            .lock()
+            .unwrap()
+            .state
+            .ticket_notices
+            .values()
+            .filter(|notice| notice.ticket_id == ticket_id)
+            .cloned()
+            .collect()
+    }
+
+    pub fn claim_ticket_notices(
+        &mut self,
+        operation_id: &str,
+        ticket_id: &str,
+        command_id: &str,
+    ) -> Result<()> {
+        self.change(operation_id, &serde_json::json!({"type":"claimTicketNotices","ticketId":ticket_id,"commandId":command_id}), |state| {
+            let project = state.tickets.get(ticket_id).ok_or_else(|| Error::Invalid("ticket not found".into()))?.project_id.clone();
+            if let Some(notice) = state.hold_notices.get_mut(ticket_id) {
+                if notice.resumed_at.is_some() && !notice.notice_delivered && notice.delivered_command_id.is_none() { notice.delivered_command_id = Some(command_id.to_owned()); }
+            }
+            let ids: Vec<_> = state.ticket_notices.values().filter(|notice| notice.ticket_id == ticket_id && !notice.delivered && notice.command_id.is_none()).map(|notice| notice.id.clone()).collect();
+            for id in ids { state.ticket_notices.get_mut(&id).unwrap().command_id = Some(command_id.to_owned()); }
+            Ok(project)
+        })
+    }
+
+    pub fn mark_ticket_notice_delivered(
+        &mut self,
+        operation_id: &str,
+        notice_id: &str,
+        command_id: &str,
+    ) -> Result<()> {
+        self.change(operation_id, &serde_json::json!({"type":"markTicketNoticeDelivered","noticeId":notice_id,"commandId":command_id}), |state| {
+            let notice = state.ticket_notices.get_mut(notice_id).ok_or_else(|| Error::Invalid("ticket notice not found".into()))?;
+            if notice.command_id.as_deref() != Some(command_id) { return Err(Error::RunnerConflict); }
+            if notice.delivered { return Err(Error::NoChange); }
+            notice.delivered = true;
+            state.tickets.get(&notice.ticket_id).map(|ticket| ticket.project_id.clone()).ok_or_else(|| Error::Invalid("ticket not found".into()))
+        })
+    }
+
+    pub fn reassign_ticket_notices(
+        &mut self,
+        operation_id: &str,
+        ticket_id: &str,
+        previous: &str,
+        next: &str,
+    ) -> Result<()> {
+        self.change(operation_id, &serde_json::json!({"type":"reassignTicketNotices","ticketId":ticket_id,"previous":previous,"next":next}), |state| {
+            let project = state.tickets.get(ticket_id).ok_or_else(|| Error::Invalid("ticket not found".into()))?.project_id.clone();
+            if let Some(notice) = state.hold_notices.get_mut(ticket_id) {
+                if !notice.notice_delivered && notice.delivered_command_id.as_deref() == Some(previous) { notice.delivered_command_id = Some(next.to_owned()); }
+            }
+            let ids: Vec<_> = state.ticket_notices.values().filter(|notice| notice.ticket_id == ticket_id && !notice.delivered && notice.command_id.as_deref() == Some(previous)).map(|notice| notice.id.clone()).collect();
+            for id in ids { state.ticket_notices.get_mut(&id).unwrap().command_id = Some(next.to_owned()); }
+            Ok(project)
+        })
+    }
+
     pub fn mark_hold_notice_delivered(
         &mut self,
         operation_id: &str,
@@ -1139,6 +1240,7 @@ impl Store {
         self.change(operation_id, &serde_json::json!({"type":"markHoldNoticeDelivered","ticketId":ticket_id,"resumedAt":resumed_at,"commandId":command_id}), |state| {
             let notice = state.hold_notices.get_mut(ticket_id).ok_or_else(|| Error::Invalid("hold notice not found".into()))?;
             if notice.resumed_at.as_deref() != Some(resumed_at) { return Err(Error::RunnerConflict); }
+            if notice.delivered_command_id.as_deref() != Some(command_id) { return Err(Error::RunnerConflict); }
             if notice.notice_delivered { return Err(Error::NoChange); }
             notice.notice_delivered = true;
             notice.delivered_command_id = Some(command_id.to_owned());
@@ -1299,7 +1401,13 @@ impl Store {
             plan_changes: state
                 .plan_changes
                 .values()
-                .filter(|change| change.run_id == run_id)
+                .filter(|change| {
+                    change.run_id == run_id
+                        || state
+                            .runs
+                            .get(&change.run_id)
+                            .is_some_and(|child| child.parent_run_id.as_deref() == Some(run_id))
+                })
                 .cloned()
                 .collect(),
             executions: state

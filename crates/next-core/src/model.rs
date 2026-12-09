@@ -141,6 +141,16 @@ pub struct HoldNotice {
     pub delivered_command_id: Option<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketNotice {
+    pub id: String,
+    pub ticket_id: String,
+    pub text: String,
+    pub command_id: Option<String>,
+    pub delivered: bool,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum PlanChangeState {
