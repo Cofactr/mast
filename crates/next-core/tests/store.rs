@@ -1621,6 +1621,8 @@ fn planner_records_notify_and_preserve_holds_across_ticket_updates() {
 #[test]
 fn chat_sessions_are_scoped_to_the_run_and_key() {
     use serde_json::json;
+    let legacy: ChatSession = serde_json::from_value(json!({"runId":"session-run","chatKey":"ticket","chatId":"chat"})).unwrap();
+    assert!(!legacy.ended);
     let dir = tempfile::tempdir().unwrap();
     let mut store = setup(dir.path());
     store.add_ticket("session-ticket", ticket(), vec![]).unwrap();
@@ -1628,7 +1630,7 @@ fn chat_sessions_are_scoped_to_the_run_and_key() {
     store.start_run("session-start", run).unwrap();
     let chat: Chat = serde_json::from_value(json!({"id":"chat","projectId":null,"ticketId":"ENG-1","role":null,"name":"Ticket chat","harness":null,"model":null,"state":"idle","startedAt":null,"waitingOnAskId":null})).unwrap();
     store.put_chat("session-chat", chat).unwrap();
-    let session = ChatSession { run_id:"session-run".into(), chat_key:"ticket".into(), chat_id:"chat".into() };
+    let session = ChatSession { run_id:"session-run".into(), chat_key:"ticket".into(), chat_id:"chat".into(), ended:false };
     store.put_chat_session("save-session", session.clone()).unwrap();
     store.put_chat_session("save-session", session.clone()).unwrap();
     let revision = store.global_snapshot().unwrap().revision;
@@ -1640,13 +1642,24 @@ fn chat_sessions_are_scoped_to_the_run_and_key() {
     store.put_chat("replacement-chat", replacement.clone()).unwrap();
     let successor = ChatSession { chat_id:"replacement".into(), ..session.clone() };
     store.put_chat_session("replace-session", successor.clone()).unwrap();
-    assert_eq!(store.runner_snapshot("session-run").unwrap().chat_sessions, vec![successor]);
+    assert_eq!(store.runner_snapshot("session-run").unwrap().chat_sessions, vec![successor.clone()]);
+    let snapshot = store.runner_snapshot("session-run").unwrap();
+    let mut run = snapshot.run.clone(); run.generation += 1; run.state = RunState::Completed;
+    let transition = RunnerTransition { run, executions: vec![], asks: vec![], child_runs: vec![], chats: vec![], tickets: vec![], reviews: vec![], evidence: vec![] };
+    assert!(store.end_sessions_and_transition("bad-end", snapshot.run.generation, transition.clone(), vec!["missing".into()]).is_err());
+    assert_eq!(store.runner_snapshot("session-run").unwrap().run.state, RunState::Running);
+    assert!(!store.runner_snapshot("session-run").unwrap().chat_sessions[0].ended);
+    assert_eq!(store.end_sessions_and_transition("end-session", snapshot.run.generation, transition.clone(), vec!["ticket".into()]).unwrap(), TransitionResult::Applied);
+    assert_eq!(store.end_sessions_and_transition("end-session", snapshot.run.generation, transition.clone(), vec!["ticket".into()]).unwrap(), TransitionResult::Replayed);
+    assert_eq!(store.end_sessions_and_transition("end-session-conflict", snapshot.run.generation, transition, vec!["ticket".into()]).unwrap(), TransitionResult::Conflict);
+    assert!(store.runner_snapshot("session-run").unwrap().chat_sessions[0].ended);
+    assert!(store.put_chat_session("reopen-ended", successor).is_err());
     replacement.id = "other-project-chat".into(); replacement.ticket_id = None; replacement.project_id = Some("other".into());
     assert!(store.put_chat("wrong-project-chat", replacement).is_err());
     let missing = ChatSession { chat_id:"missing".into(), ..session };
     assert!(store.put_chat_session("bad-session", missing).is_err());
     drop(store);
-    assert_eq!(Store::open(dir.path()).unwrap().runner_snapshot("session-run").unwrap().chat_sessions.len(), 1);
+    assert!(Store::open(dir.path()).unwrap().runner_snapshot("session-run").unwrap().chat_sessions[0].ended);
 }
 
 #[test]

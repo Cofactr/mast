@@ -853,6 +853,13 @@ impl Store {
                 if sessions.get(&session.chat_key) == Some(session) {
                     return Err(Error::NoChange);
                 }
+                if session.ended
+                    || sessions.get(&session.chat_key).is_some_and(|previous| previous.ended)
+                {
+                    return Err(Error::Invalid(
+                        "ended chat sessions cannot be replaced".into(),
+                    ));
+                }
                 sessions.insert(session.chat_key.clone(), session.clone());
                 Ok(run.project_id.clone())
             }
@@ -1078,6 +1085,53 @@ impl Store {
         let payload = ("apply_runner_transition", expected_generation, &transition);
         self.change_with_result(operation_id, &payload, |state| {
             state.apply_runner_transition(expected_generation, &transition, None)
+        })
+    }
+    /// Finish a run and end its stay-open chat sessions in the same transaction.
+    pub fn end_sessions_and_transition(
+        &mut self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+        chat_keys: Vec<String>,
+    ) -> Result<TransitionResult> {
+        let payload = (
+            "end_sessions_and_transition",
+            expected_generation,
+            &transition,
+            &chat_keys,
+        );
+        self.change_with_result(operation_id, &payload, |state| {
+            if state.runs.get(&transition.run.id)
+                .is_none_or(|run| run.generation != expected_generation)
+            {
+                return Err(Error::RunnerConflict);
+            }
+            if !matches!(
+                transition.run.state,
+                RunState::Done | RunState::Completed | RunState::Failed | RunState::Stopped
+            ) {
+                return Err(Error::Invalid(
+                    "ending chat sessions requires a terminal run".into(),
+                ));
+            }
+            let mut unique = std::collections::HashSet::new();
+            for key in &chat_keys {
+                if !unique.insert(key)
+                    || state.chat_sessions.get(&transition.run.id)
+                        .and_then(|sessions| sessions.get(key))
+                        .is_none_or(|session| session.ended)
+                {
+                    return Err(Error::Invalid("invalid chat session to end".into()));
+                }
+            }
+            let project = state.apply_runner_transition(expected_generation, &transition, None)?;
+            let mut sessions = state.chat_sessions.get_mut(&transition.run.id);
+            for key in &chat_keys {
+                sessions.as_deref_mut().and_then(|sessions| sessions.get_mut(key))
+                    .expect("session validated").ended = true;
+            }
+            Ok(project)
         })
     }
     pub fn expire_ask_and_transition(

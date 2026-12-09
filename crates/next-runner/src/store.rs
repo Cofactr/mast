@@ -28,6 +28,13 @@ pub trait RunnerStore: Send + Sync {
         expected_generation: u64,
         transition: RunnerTransition,
     ) -> Result<TransitionResult, String>;
+    async fn end_sessions_and_transition(
+        &self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+        chat_keys: Vec<String>,
+    ) -> Result<TransitionResult, String>;
     async fn expire_ask(
         &self,
         operation_id: &str,
@@ -117,6 +124,19 @@ impl RunnerStore for CoreStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .apply_runner_transition(operation_id, expected_generation, transition)
+            .map_err(|e| e.to_string())
+    }
+    async fn end_sessions_and_transition(
+        &self,
+        operation_id: &str,
+        expected_generation: u64,
+        transition: RunnerTransition,
+        chat_keys: Vec<String>,
+    ) -> Result<TransitionResult, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .end_sessions_and_transition(operation_id, expected_generation, transition, chat_keys)
             .map_err(|e| e.to_string())
     }
     async fn expire_ask(

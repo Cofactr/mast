@@ -1119,6 +1119,26 @@ impl Runner {
         snapshot: &RunnerSnapshot,
         mut transition: RunnerTransition,
     ) -> Result<(), RunnerError> {
+        if matches!(
+            transition.run.state,
+            RunState::Done | RunState::Completed | RunState::Failed | RunState::Stopped
+        ) {
+            let chat_keys = snapshot
+                .chat_sessions
+                .iter()
+                .filter(|session| {
+                    !session.ended
+                        && snapshot.definition.definition.nodes.values().any(|node| {
+                            node.stay_open == Some(true)
+                                && node.chat_key.as_deref() == Some(session.chat_key.as_str())
+                        })
+                })
+                .map(|session| session.chat_key.clone())
+                .collect::<Vec<_>>();
+            if !chat_keys.is_empty() {
+                return self.commit_end(snapshot, transition, chat_keys).await;
+            }
+        }
         update_ticket(snapshot, &mut transition);
         let payload = serde_json::to_string(&transition)
             .map_err(|error| RunnerError::Store(error.to_string()))?;
@@ -1131,6 +1151,33 @@ impl Runner {
         match self
             .store
             .transition(&op, snapshot.run.generation, transition)
+            .await
+            .map_err(RunnerError::Store)?
+        {
+            TransitionResult::Applied | TransitionResult::Replayed | TransitionResult::Conflict => {
+                Ok(())
+            }
+        }
+    }
+
+    async fn commit_end(
+        &self,
+        snapshot: &RunnerSnapshot,
+        mut transition: RunnerTransition,
+        chat_keys: Vec<String>,
+    ) -> Result<(), RunnerError> {
+        update_ticket(snapshot, &mut transition);
+        let payload = serde_json::to_string(&(&transition, &chat_keys))
+            .map_err(|error| RunnerError::Store(error.to_string()))?;
+        let operation = stable_id(&[
+            "end-sessions",
+            &snapshot.run.id,
+            &snapshot.run.generation.to_string(),
+            &payload,
+        ]);
+        match self
+            .store
+            .end_sessions_and_transition(&operation, snapshot.run.generation, transition, chat_keys)
             .await
             .map_err(RunnerError::Store)?
         {
@@ -1235,6 +1282,14 @@ impl Runner {
         if current.state == NodeState::Planned {
             let mut transition = empty_transition(snapshot);
             let mut next = current.clone();
+            if node.chat_key.as_ref().is_some_and(|key| {
+                snapshot
+                    .chat_sessions
+                    .iter()
+                    .any(|session| &session.chat_key == key && session.ended)
+            }) {
+                return Err(RunnerError::Workflow("chat session has ended".into()));
+            }
             if node.kind == "review" && snapshot.run.checkout.is_none() {
                 return Err(RunnerError::Workflow(
                     "agent review requires a ticket checkout".into(),
@@ -1348,6 +1403,7 @@ impl Runner {
                                 run_id: snapshot.run.id.clone(),
                                 chat_key: key.clone(),
                                 chat_id: chat_id.0.clone(),
+                                ended: false,
                             },
                         )
                         .await
@@ -2383,6 +2439,17 @@ mod tests {
                 .fetch_add(elapsed, std::sync::atomic::Ordering::Relaxed);
             self.transition_samples.lock().unwrap().push(elapsed);
             result
+        }
+        async fn end_sessions_and_transition(
+            &self,
+            op: &str,
+            generation: u64,
+            transition: RunnerTransition,
+            chat_keys: Vec<String>,
+        ) -> Result<TransitionResult, String> {
+            self.inner
+                .end_sessions_and_transition(op, generation, transition, chat_keys)
+                .await
         }
         async fn expire_ask(
             &self,
@@ -4955,6 +5022,173 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn project_end_records_planner_session_without_interrupting_active_chat() {
+        use std::sync::atomic::Ordering;
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        let planner = workflow.nodes.get_mut("agent").unwrap();
+        planner.chat_key = Some("planner".into());
+        planner.stay_open = Some(true);
+        planner.chat_lifetime = Some("project".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        for _ in 0..20 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+            if store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .asks
+                .iter()
+                .any(|ask| ask.resolution.is_none())
+            {
+                break;
+            }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let planner = snapshot
+            .chat_sessions
+            .iter()
+            .find(|session| session.chat_key == "planner")
+            .unwrap()
+            .clone();
+        assert!(!planner.ended);
+        let ask = snapshot
+            .asks
+            .iter()
+            .find(|ask| ask.resolution.is_none())
+            .unwrap();
+        let option = &ask.options[0];
+        store
+            .0
+            .lock()
+            .unwrap()
+            .resolve_ask(
+                "approve",
+                &ask.id,
+                AskResolution {
+                    key: option.key.clone(),
+                    label: option.label.clone(),
+                    by: "test".into(),
+                },
+            )
+            .unwrap();
+        runtime.defer_done.store(true, Ordering::SeqCst);
+        let chat = ChatId(planner.chat_id.clone());
+        runtime
+            .run(
+                &chat,
+                "external-turn",
+                RunRequest {
+                    prompt: "Continue after the project".into(),
+                    harness: Some(HarnessId::Mock),
+                    model: None,
+                    reasoning: None,
+                    model_options: Default::default(),
+                    cwd: directory.path().to_string_lossy().into(),
+                    sandbox: SandboxLevel::WorkspaceWrite,
+                    auto_approve: false,
+                    attachments: vec![],
+                    worktree: None,
+                    resume: None,
+                    instructions: None,
+                },
+                "external-message".into(),
+            )
+            .await
+            .unwrap();
+        for _ in 0..10 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+            if store.snapshot("run").await.unwrap().run.state == RunState::Completed {
+                break;
+            }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.state, RunState::Completed);
+        assert!(snapshot.chat_sessions[0].ended);
+        assert_eq!(snapshot.chat_sessions[0].chat_id, chat.0);
+        assert!(
+            runtime
+                .deferred_events
+                .lock()
+                .unwrap()
+                .contains_key(&chat.0),
+            "the running turn was not interrupted"
+        );
+        assert_eq!(
+            runtime.commands.lock().unwrap().len(),
+            2,
+            "ending the run dispatched no new command"
+        );
+        assert!(
+            store
+                .0
+                .lock()
+                .unwrap()
+                .project_snapshot("project")
+                .unwrap()
+                .chats
+                .iter()
+                .any(|row| row.id == chat.0)
+        );
+        drop(store);
+        let reopened = Store::open(directory.path()).unwrap();
+        assert!(reopened.runner_snapshot("run").unwrap().chat_sessions[0].ended);
+    }
+
+    #[tokio::test]
+    async fn failed_project_ends_planner_session_atomically() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut workflow = definition();
+        workflow.version = 2;
+        let planner = workflow.nodes.get_mut("agent").unwrap();
+        planner.chat_key = Some("planner".into());
+        planner.stay_open = Some(true);
+        planner.chat_lifetime = Some("project".into());
+        let store = setup_workflow(directory.path(), workflow);
+        let runtime = Arc::new(FakeRuntime::default());
+        for _ in 0..20 {
+            Runner::new(store.clone(), runtime.clone())
+                .advance("run")
+                .await
+                .unwrap();
+            if store
+                .snapshot("run")
+                .await
+                .unwrap()
+                .asks
+                .iter()
+                .any(|ask| ask.resolution.is_none())
+            {
+                break;
+            }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert!(!snapshot.chat_sessions[0].ended);
+        let mut transition = empty_transition(&snapshot);
+        transition.run.state = RunState::Failed;
+        Runner::new(store.clone(), runtime.clone())
+            .commit(&snapshot, transition)
+            .await
+            .unwrap();
+        let ended = store.snapshot("run").await.unwrap();
+        assert_eq!(ended.run.state, RunState::Failed);
+        assert!(ended.chat_sessions[0].ended);
+        assert_eq!(
+            runtime.commands.lock().unwrap().len(),
+            1,
+            "failure does not interrupt the chat"
+        );
+    }
+
+    #[tokio::test]
     async fn cofactr_fanout_runs_tickets_and_waits_for_humans() {
         let directory = tempfile::tempdir().unwrap();
         initialize_repository(directory.path());
@@ -5103,6 +5337,7 @@ mod tests {
         assert_eq!(snapshot.child_runs.len(), 6);
         assert_eq!(snapshot.chat_sessions.len(), 1);
         assert_eq!(snapshot.chat_sessions[0].chat_key, "planner");
+        assert!(snapshot.chat_sessions[0].ended);
         assert!(
             snapshot
                 .child_runs
@@ -5131,6 +5366,7 @@ mod tests {
             assert_eq!(child_snapshot.chat_sessions.len(), 1);
             let session = &child_snapshot.chat_sessions[0];
             assert_eq!(session.chat_key, "ticket");
+            assert!(!session.ended);
             for execution in child_snapshot.executions.iter().filter(|execution| {
                 child_snapshot.definition.definition.nodes[&execution.node_id]
                     .chat_key

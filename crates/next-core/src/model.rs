@@ -158,6 +158,9 @@ pub struct ChatSession {
     pub run_id: String,
     pub chat_key: String,
     pub chat_id: String,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub ended: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
