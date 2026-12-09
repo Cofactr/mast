@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("database error: {0}")]
@@ -31,36 +31,103 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+// Store values indirectly so persistent tree nodes have a bounded stack size,
+// independent of the size of each domain record.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(
+    transparent,
+    bound(
+        serialize = "T: Serialize + Clone",
+        deserialize = "T: Deserialize<'de> + Clone"
+    )
+)]
+struct RecordMap<T: Clone>(im::OrdMap<String, Box<T>>);
+impl<T: Clone> Default for RecordMap<T> {
+    fn default() -> Self {
+        Self(im::OrdMap::new())
+    }
+}
+impl<T: Clone> RecordMap<T> {
+    fn get<Q: ?Sized + Ord>(&self, key: &Q) -> Option<&T>
+    where
+        String: std::borrow::Borrow<Q>,
+    {
+        self.0.get(key).map(Box::as_ref)
+    }
+    fn get_mut<Q: ?Sized + Ord>(&mut self, key: &Q) -> Option<&mut T>
+    where
+        String: std::borrow::Borrow<Q>,
+    {
+        self.0.get_mut(key).map(Box::as_mut)
+    }
+    fn contains_key<Q: ?Sized + Ord>(&self, key: &Q) -> bool
+    where
+        String: std::borrow::Borrow<Q>,
+    {
+        self.0.contains_key(key)
+    }
+    fn insert(&mut self, key: String, value: T) -> Option<T> {
+        self.0.insert(key, Box::new(value)).map(|v| *v)
+    }
+    fn remove<Q: ?Sized + Ord>(&mut self, key: &Q) -> Option<T>
+    where
+        String: std::borrow::Borrow<Q>,
+    {
+        self.0.remove(key).map(|v| *v)
+    }
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+    fn values(&self) -> impl Iterator<Item = &T> {
+        self.0.values().map(Box::as_ref)
+    }
+    fn iter(&self) -> impl Iterator<Item = (&String, &T)> {
+        self.0.iter().map(|(k, v)| (k, v.as_ref()))
+    }
+    fn extend(&mut self, values: impl IntoIterator<Item = (String, T)>) {
+        for (key, value) in values {
+            self.insert(key, value);
+        }
+    }
+}
+impl<'a, T: Clone> IntoIterator for &'a RecordMap<T> {
+    type Item = (&'a String, &'a T);
+    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        Box::new(self.iter())
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct State {
     revision: u64,
-    projects: BTreeMap<String, Project>,
-    workflows: BTreeMap<String, Workflow>,
-    versions: BTreeMap<String, WorkflowVersion>,
+    projects: RecordMap<Project>,
+    workflows: RecordMap<Workflow>,
+    versions: RecordMap<WorkflowVersion>,
     #[serde(default)]
-    active_versions: BTreeMap<String, String>,
-    tickets: BTreeMap<String, Ticket>,
-    dependencies: Vec<TicketDependency>,
-    runs: BTreeMap<String, Run>,
-    executions: BTreeMap<String, NodeExecution>,
-    asks: BTreeMap<String, Ask>,
-    evidence: BTreeMap<String, Evidence>,
-    reviews: BTreeMap<String, Review>,
-    events: BTreeMap<String, Event>,
+    active_versions: RecordMap<String>,
+    tickets: RecordMap<Ticket>,
+    dependencies: im::Vector<TicketDependency>,
+    runs: RecordMap<Run>,
+    executions: RecordMap<NodeExecution>,
+    asks: RecordMap<Ask>,
+    evidence: RecordMap<Evidence>,
+    reviews: RecordMap<Review>,
+    events: RecordMap<Event>,
     #[serde(default)]
-    chats: BTreeMap<String, Chat>,
+    chats: RecordMap<Chat>,
     #[serde(default)]
     map_layout: MapLayout,
     #[serde(default)]
-    spaces: BTreeMap<String, Space>,
+    spaces: RecordMap<Space>,
     #[serde(default)]
-    imports: BTreeMap<String, ImportReceipt>,
+    imports: RecordMap<ImportReceipt>,
     #[serde(default)]
-    plan_changes: BTreeMap<String, PlanChange>,
+    plan_changes: RecordMap<PlanChange>,
     #[serde(default)]
-    chat_sessions: BTreeMap<String, BTreeMap<String, ChatSession>>,
+    chat_sessions: RecordMap<BTreeMap<String, ChatSession>>,
     #[serde(default)]
-    workflow_selections: BTreeMap<String, WorkflowSelection>,
+    workflow_selections: RecordMap<WorkflowSelection>,
     #[serde(default)]
     internal_versions: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -73,6 +140,14 @@ struct WorkflowSelection {
     version_id: String,
     overrides: Vec<mast_workflow::PatchOperation>,
     effective_version_id: String,
+}
+impl PartialEq for WorkflowSelection {
+    fn eq(&self, other: &Self) -> bool {
+        self.version_id == other.version_id
+            && self.effective_version_id == other.effective_version_id
+            && serde_json::to_value(&self.overrides).ok()
+                == serde_json::to_value(&other.overrides).ok()
+    }
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct ImportSnapshot {
@@ -89,7 +164,7 @@ struct ImportSnapshot {
     tickets: BTreeMap<String, Option<Ticket>>,
     dependencies: Vec<TicketDependency>,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct ImportReceipt {
     workflow_id: String,
     version_id: String,
@@ -123,6 +198,141 @@ pub struct Store {
 }
 type Hubs = Mutex<BTreeMap<PathBuf, Weak<Mutex<Hub>>>>;
 static HUBS: OnceLock<Hubs> = OnceLock::new();
+
+fn persist_map<T: Serialize + PartialEq + Clone>(
+    db: &Connection,
+    collection: &str,
+    before: &RecordMap<T>,
+    after: &RecordMap<T>,
+) -> Result<()> {
+    use im::ordmap::DiffItem;
+    for change in before.0.diff(&after.0) {
+        match change {
+            DiffItem::Add(key, value)
+            | DiffItem::Update {
+                new: (key, value), ..
+            } => {
+                db.execute(
+                    "INSERT INTO records(collection, id, json) VALUES(?1, ?2, ?3) ON CONFLICT(collection, id) DO UPDATE SET json=excluded.json",
+                    params![collection, key, serde_json::to_string(value)?],
+                )?;
+            }
+            DiffItem::Remove(key, _) => {
+                db.execute(
+                    "DELETE FROM records WHERE collection=?1 AND id=?2",
+                    params![collection, key],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()> {
+    macro_rules! maps {
+        ($($field:ident),* $(,)?) => { $(persist_map(db, stringify!($field), &before.$field, &after.$field)?;)* };
+    }
+    maps!(
+        projects,
+        workflows,
+        versions,
+        active_versions,
+        tickets,
+        runs,
+        executions,
+        asks,
+        evidence,
+        reviews,
+        events,
+        chats,
+        spaces,
+        imports,
+        plan_changes,
+        chat_sessions,
+        workflow_selections
+    );
+    macro_rules! values {
+        ($($field:ident),* $(,)?) => { $(if before.$field != after.$field {
+            db.execute("INSERT INTO records(collection, id, json) VALUES('state', ?1, ?2) ON CONFLICT(collection, id) DO UPDATE SET json=excluded.json", params![stringify!($field), serde_json::to_string(&after.$field)?])?;
+        })* };
+    }
+    values!(
+        revision,
+        map_layout,
+        internal_versions,
+        unattached_projects,
+        import_placeholders
+    );
+    if !before.dependencies.ptr_eq(&after.dependencies) {
+        for index in 0..before.dependencies.len().max(after.dependencies.len()) {
+            let old = before.dependencies.get(index);
+            let new = after.dependencies.get(index);
+            if old == new {
+                continue;
+            }
+            let id = format!("{index:020}");
+            if let Some(value) = new {
+                db.execute("INSERT INTO records(collection, id, json) VALUES('dependencies', ?1, ?2) ON CONFLICT(collection, id) DO UPDATE SET json=excluded.json", params![id, serde_json::to_string(value)?])?;
+            } else {
+                db.execute(
+                    "DELETE FROM records WHERE collection='dependencies' AND id=?1",
+                    [id],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn load_records(db: &Connection) -> Result<State> {
+    let mut value = serde_json::to_value(State::default())?;
+    let object = value.as_object_mut().expect("state is an object");
+    let mut statement =
+        db.prepare("SELECT collection, id, json FROM records ORDER BY collection, id")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let collection: String = row.get(0)?;
+        let id: String = row.get(1)?;
+        let json: String = row.get(2)?;
+        let record = serde_json::from_str(&json)?;
+        if collection == "state" {
+            object.insert(id, record);
+        } else if collection == "dependencies" {
+            object
+                .get_mut("dependencies")
+                .and_then(|value| value.as_array_mut())
+                .expect("dependencies is an array")
+                .push(record);
+        } else if let Some(map) = object
+            .get_mut(&collection)
+            .and_then(|value| value.as_object_mut())
+        {
+            map.insert(id, record);
+        } else {
+            return Err(Error::Invalid(format!(
+                "unknown record collection: {collection}"
+            )));
+        }
+    }
+    let state = serde_json::from_value(value)?;
+    Ok(state)
+}
+
+fn migrate_records(db: &Connection) -> Result<()> {
+    let tx = db.unchecked_transaction()?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(collection, id));")?;
+    let json: Option<String> = tx
+        .query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0))
+        .optional()?;
+    if let Some(json) = json {
+        let state: State = serde_json::from_str(&json)?;
+        persist_changes(&tx, &State::default(), &state)?;
+        tx.execute("DELETE FROM state WHERE id=1", [])?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(())
+}
 
 pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("MAST_NEXT_DATA_DIR") {
@@ -194,6 +404,9 @@ impl Store {
             // New records are optional JSON fields; old state stays intact until the next write.
             db.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=2; COMMIT;")?;
         }
+        if found < 3 {
+            migrate_records(&db)?;
+        }
         let path = std::fs::canonicalize(dir.as_ref())?;
         let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
         let hub = if let Some(hub) = hubs.get(&path).and_then(Weak::upgrade) {
@@ -214,13 +427,7 @@ impl Store {
         })
     }
     fn load(db: &Connection) -> Result<State> {
-        let json: Option<String> = db
-            .query_row("SELECT json FROM state WHERE id=1", [], |r| r.get(0))
-            .optional()?;
-        Ok(match json {
-            Some(s) => serde_json::from_str(&s)?,
-            None => State::default(),
-        })
+        load_records(db)
     }
     fn change<T: Serialize>(
         &mut self,
@@ -277,7 +484,7 @@ impl Store {
             Err(error) => return Err(error),
         };
         state.revision += 1;
-        tx.execute("INSERT INTO state(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json", [serde_json::to_string(&state)?])?;
+        persist_changes(&tx, &hub.state, &state)?;
         tx.execute(
             "INSERT INTO operations(id,command) VALUES(?1,?2)",
             params![op, command],
@@ -846,10 +1053,12 @@ impl Store {
                 {
                     return Err(Error::Invalid("invalid chat session".into()));
                 }
-                let sessions = state
-                    .chat_sessions
-                    .entry(session.run_id.clone())
-                    .or_default();
+                if !state.chat_sessions.contains_key(&session.run_id) {
+                    state
+                        .chat_sessions
+                        .insert(session.run_id.clone(), BTreeMap::new());
+                }
+                let sessions = state.chat_sessions.get_mut(&session.run_id).unwrap();
                 if sessions.get(&session.chat_key) == Some(session) {
                     return Err(Error::NoChange);
                 }
@@ -1202,7 +1411,7 @@ impl Store {
                 return Err(Error::Invalid("invalid or duplicate dependency".into()));
             }
             let id = ticket.project_id.clone();
-            s.dependencies.push(dependency.clone());
+            s.dependencies.push_back(dependency.clone());
             Ok(id)
         })
     }
@@ -1361,9 +1570,12 @@ impl Store {
         const OPERATION_ID: &str = "upgrade-seeded-cofactr-v2";
         let done: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM operations WHERE id=?1)",
-            [OPERATION_ID], |row| row.get(0),
+            [OPERATION_ID],
+            |row| row.get(0),
         )?;
-        if done { return Ok(()); }
+        if done {
+            return Ok(());
+        }
         let seed: Option<String> = self
             .db
             .query_row(
@@ -2218,16 +2430,16 @@ impl State {
                 .insert(execution.id.clone(), execution.clone());
         }
         for ask in &transition.asks {
-            self.asks
-                .entry(ask.id.clone())
-                .or_insert_with(|| ask.clone());
+            if !self.asks.contains_key(&ask.id) {
+                self.asks.insert(ask.id.clone(), ask.clone());
+            }
         }
         for child in &transition.child_runs {
-            self.runs.entry(child.id.clone()).or_insert_with(|| {
+            if !self.runs.contains_key(&child.id) {
                 let mut stored_child = child.clone();
                 stored_child.default_chat_config = updated.default_chat_config.clone();
-                stored_child
-            });
+                self.runs.insert(child.id.clone(), stored_child);
+            }
         }
         for ticket in &transition.tickets {
             let mut updated = ticket.clone();

@@ -2755,6 +2755,7 @@ dependencies = [
  "bitmaps",
  "rand_core 0.6.4",
  "rand_xoshiro 0.6.0",
+ "serde",
  "sized-chunks",
  "typenum",
  "version_check",
@@ -3520,6 +3521,7 @@ name = "mast-next-core"
 version = "0.2.82"
 dependencies = [
  "chrono",
+ "im",
  "mast-workflow",
  "rusqlite",
  "serde",

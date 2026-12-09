@@ -5257,6 +5257,7 @@ name = "mast-next-core"
 version = "0.2.82"
 dependencies = [
  "chrono",
+ "im",
  "mast-workflow",
  "rusqlite",
  "serde",

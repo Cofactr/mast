@@ -1657,12 +1657,21 @@ fn version_one_store_migrates_without_losing_records() {
     let revision = store.global_snapshot().unwrap().revision;
     drop(store);
     let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
-    let raw: String = db.query_row("SELECT json FROM state WHERE id=1", [], |row| row.get(0)).unwrap();
-    let mut json: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    json.as_object_mut().unwrap().remove("plan_changes");
-    json.as_object_mut().unwrap().remove("chat_sessions");
+    // Reconstruct the version-one single-row representation from a stand-in store.
+    let mut json = serde_json::json!({"revision":0,"projects":{},"workflows":{},"versions":{},"tickets":{},"dependencies":[],"runs":{},"executions":{},"asks":{},"evidence":{},"reviews":{},"events":{},"active_versions":{},"chats":{},"spaces":{},"imports":{},"workflow_selections":{},"internal_versions":[],"unattached_projects":[],"import_placeholders":[]});
+    {
+        let mut query = db.prepare("SELECT collection, id, json FROM records").unwrap();
+        let rows = query.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))).unwrap();
+        for row in rows {
+            let (collection, id, value) = row.unwrap();
+            let value: serde_json::Value = serde_json::from_str(&value).unwrap();
+            if collection == "state" { json[&id] = value; }
+            else if collection != "plan_changes" && collection != "chat_sessions" { json[&collection][&id] = value; }
+        }
+    }
     json["tickets"]["ENG-1"].as_object_mut().unwrap().remove("hold");
-    db.execute("UPDATE state SET json=?1 WHERE id=1", [json.to_string()]).unwrap();
+    db.execute("INSERT OR REPLACE INTO state(id, json) VALUES(1, ?1)", [json.to_string()]).unwrap();
+    db.execute("DELETE FROM records", []).unwrap();
     db.pragma_update(None, "user_version", 1).unwrap();
     drop(db);
     for _ in 0..2 {
@@ -1676,5 +1685,24 @@ fn version_one_store_migrates_without_losing_records() {
     }
     let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
     let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
+}
+
+#[test]
+fn ticket_write_persists_only_changed_records() {
+    fn records(path: &std::path::Path) -> std::collections::BTreeMap<(String, String), String> {
+        let db = Connection::open(path.join("mast-next.sqlite3")).unwrap();
+        let mut query = db.prepare("SELECT collection,id,json FROM records").unwrap();
+        query.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?))).unwrap()
+            .map(|row| row.unwrap()).collect()
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let before = records(dir.path());
+    store.rename_ticket("rename", "ENG-1", "Renamed ticket").unwrap();
+    let after = records(dir.path());
+    let changed: Vec<_> = after.iter().filter(|(key, value)| before.get(*key) != Some(*value)).map(|(key, _)| key.clone()).collect();
+    assert_eq!(changed, vec![("state".into(), "revision".into()), ("tickets".into(), "ENG-1".into())]);
+    assert_eq!(before.len(), after.len());
 }
