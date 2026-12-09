@@ -599,6 +599,22 @@ pub struct Review {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub reviewer: Option<ReviewerRef>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub post: Option<ReviewPost>,
+}
+/// A human-requested GitHub review attempt, including uncertain outcomes.
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewPost {
+    pub operation_id: String,
+    pub pull_request_url: String,
+    pub event: String,
+    pub body: String,
+    pub attempted_at: String,
+    pub github_review_id: Option<String>,
+    pub github_review_url: Option<String>,
+    pub error: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

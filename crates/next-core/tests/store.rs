@@ -923,6 +923,7 @@ fn runner_transition_upserts_review_and_evidence_atomically() {
         title: "Review".into(),
         comments: vec![],
         round: 2,
+        post: None,
         reviewer: Some(ReviewerRef {
             kind: ReviewerKind::Agent,
             chat_id: Some("reviewer".into()),

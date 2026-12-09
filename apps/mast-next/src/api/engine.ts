@@ -60,7 +60,14 @@ async function importRequest<T>(command: string, path: string, input: Record<str
 }
 export type FolderSuggestion = { path: string; name: string; displayPath: string; git: boolean };
 export type FolderResults = { suggestions: FolderSuggestion[]; exists: boolean | null };
+export type PostReview = { projectId: string; reviewId: string; event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body: string; operationId: string };
 export const nextApi = {
+  async postReview(command: PostReview): Promise<NextCommandResult> {
+    const native = tauri();
+    if (!native) throw new Error("Posting a review is available only in the Mast Next app.");
+    try { return await native.core.invoke("next_post_review", { command }); }
+    catch (error) { throw actionError(error, "Review posting failed"); }
+  },
   async searchFolders(query: string, recent: string[]): Promise<FolderResults> {
     const native = tauri();
     if (native) return native.core.invoke("next_search_folders", { input: { query, recent } });

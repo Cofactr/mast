@@ -17,6 +17,7 @@ mast-next-core = { path = "../../../crates/next-core" }
 mast-next-runtime = { path = "../../../crates/next-runtime" }
 mast-next-runner = { path = "../../../crates/next-runner" }
 mast-harness = { path = "../../../crates/harness" }
+mast-engine = { path = "../../../crates/engine" }
 mast-doc = { path = "../../../crates/doc" }
 mast-proto = { path = "../../../crates/proto" }
 ts-rs = { version = "11", features = ["serde-compat"] }
@@ -27,6 +28,7 @@ axum = "0.8"
 futures = "0.3"
 sysinfo = "0.33"
 sha2 = "0.10"
+chrono = "0.4"
 dirs = "7"
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"

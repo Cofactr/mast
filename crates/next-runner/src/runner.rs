@@ -2751,6 +2751,7 @@ impl Runner {
             title: node.title.clone(),
             comments: vec![],
             round: current.visit + 1,
+            post: None,
             reviewer: Some(ReviewerRef {
                 kind: if reviewer.kind == "human" {
                     ReviewerKind::Human

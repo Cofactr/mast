@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { nextApi } from "../../../api/engine";
 import { resolveAsk } from "../../../player";
 import { DecideLink } from "../../../decide";
 import { type Ask } from "../../../world";
@@ -111,13 +112,32 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [focused, setFocused] = useState(1);
-  const [github, setGithub] = useState(false);
+  const [postBody, setPostBody] = useState("");
+  const [postEvent, setPostEvent] = useState<"COMMENT" | "APPROVE" | "REQUEST_CHANGES">("COMMENT");
+  const [postError, setPostError] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [posted, setPosted] = useState(false);
+  const operation = useRef<string | null>(null);
   const workflows = useWf();
   const world = useDomain();
   const project = ask.project ? projectOf(world, ask.project) : undefined;
   const workflow = project ? workflows.docs[project.workflowDoc]?.good : undefined;
   const item = ask.project && ask.ticket ? itemOf(world, ask.project, ask.ticket) : undefined;
   const { position, reviewer } = reviewWorkflow(ask, workflow);
+  const snapshot = ask.project ? world.core.projects[ask.project] : undefined;
+  const matchingReviews = snapshot?.reviews.filter((review) => review.ticketId === ask.ticket && (ask.round == null || review.round === ask.round)) ?? [];
+  const storedReview = matchingReviews.length === 1 ? matchingReviews[0] : undefined;
+  const pullRequest = snapshot?.tickets.find((ticket) => ticket.id === storedReview?.ticketId)?.pullRequest;
+  const postReview = async () => {
+    if (!storedReview || !ask.project || !pullRequest?.url || !postBody.trim() || posting || operation.current) return;
+    operation.current = crypto.randomUUID();
+    setPosting(true); setPostError("");
+    try {
+      await nextApi.postReview({ projectId: ask.project, reviewId: storedReview.id, event: postEvent, body: postBody, operationId: operation.current });
+      setPosted(true);
+    } catch (error) { setPostError(error instanceof Error ? error.message : "Review posting failed."); }
+    finally { setPosting(false); }
+  };
   useEffect(() => {
     if (!round2) sessionStorage.setItem(storageKey(ask), JSON.stringify(comments));
   }, [ask, comments]);
@@ -359,18 +379,17 @@ export function Review({ ask, close, kind }: { ask: Ask; close: () => void; kind
           {comments.length} draft {comments.length === 1 ? "comment" : "comments"}
         </span>
         <span className="mut">Drafts stay in this window. Send them from Mast.</span>
-        {position === "after-pr" && (
-          <label>
-            Comments:{" "}
-            <select
-              aria-label="Comment destination"
-              value={github ? "github" : "mast"}
-              onChange={(e) => setGithub(e.target.value === "github")}
-            >
-              <option value="mast">Mast only</option>
-              <option value="github">also post to GitHub PR</option>
-            </select>
-          </label>
+        {storedReview && pullRequest?.url && (
+          <section aria-label="Post review to GitHub">
+            <p>Post a review to {pullRequest.url}</p>
+            {storedReview.post ? <p>{storedReview.post.githubReviewId ? "Posted to GitHub." : storedReview.post.error ?? "Posting outcome is unknown. Check GitHub."}</p> : <>
+              <label>Review outcome <select aria-label="GitHub review outcome" value={postEvent} disabled={posting || posted || operation.current !== null} onChange={(event) => setPostEvent(event.target.value as typeof postEvent)}><option value="COMMENT">Comment</option><option value="APPROVE">Approve</option><option value="REQUEST_CHANGES">Request changes</option></select></label>
+              <label>Review comment<textarea aria-label="Review comment for GitHub" value={postBody} disabled={posting || posted || operation.current !== null} onChange={(event) => setPostBody(event.target.value)} /></label>
+              <button disabled={!postBody.trim() || posting || posted || operation.current !== null} onClick={() => void postReview()}>Post to GitHub</button>
+              {posted && <p>Posted to GitHub.</p>}
+              {postError && <p role="alert">{postError}</p>}
+            </>}
+          </section>
         )}
       </footer>
     </div>

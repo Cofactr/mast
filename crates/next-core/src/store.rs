@@ -2680,7 +2680,11 @@ impl State {
             self.chats.insert(chat.id.clone(), chat.clone());
         }
         for review in &transition.reviews {
-            self.reviews.insert(review.id.clone(), review.clone());
+            let mut updated = review.clone();
+            if let Some(post) = self.reviews.get(&review.id).and_then(|old| old.post.clone()) {
+                updated.post = Some(post);
+            }
+            self.reviews.insert(review.id.clone(), updated);
         }
         for evidence in &transition.evidence {
             self.evidence.insert(evidence.id.clone(), evidence.clone());
