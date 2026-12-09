@@ -139,43 +139,69 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - agent outcome: `{"outcome": "<declared>"}`; a missing or invalid one raises an Ask
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
-- **In flight (Mast Next):**
-  - Project rename and delete (store 7a5f68cf, `next-workflow-selection`, on top of the merged version fix)
-  - Real-use audit (ff48720d, item dd13d518): punch list mast-artifact:0330a842, still partial. Its harness now goes
-    through a Vite proxy. It's investigating the import error "could not back up Mast's database".
-  - Next: one batch fixing the punch list, then one install. Feature work is on hold until then (proposed to Michael).
+- **In flight (Mast Next)** (as of the 12-09 evening hand-off from c759b262):
+  - **Project rename and delete** (store 7a5f68cf, branch `next-workflow-selection` at 22cd3df76). The version fix is
+    already merged; the new commits are rename, delete (two presses, refused during a run, folder kept, no undo) and
+    focused tests. A combined full-suite run was in progress at hand-off. Next: merge into mast-next-v1, build, install.
+  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 "Review Mast Next punch list", open).
+    - The punch list (mast-artifact:0330a842) is still partial. Confirmed so far:
+      - C opened a fake chat (fixed in 13c47669a);
+      - Board and Tree show the preset's sample Linear source as if it were the project's;
+      - the Map is unreadable at 1100 px with the Inbox panel open.
+    - The harness now uses a Vite proxy on 5198 to the bridge on 5197 (runtime 27664). It still has to walk:
+      - new project, workflow edit and save, a planning run with the mock agent, the full import;
+      - every shortcut, error states, saved tabs;
+      - the basic-actions matrix (Michael asked for it).
+    - It is investigating an import error, "could not back up Mast's database".
+    - Approve its scripts after checking they only `goto` 127.0.0.1:5198 headless.
+  - **Next:** fix the punch list in one batch and install once. Proposed to Michael: hold new features until then
+    (unanswered).
+  - Approval prompts from Codex workers sometimes never wake the coordinator (friction 83d7fcd9). When asked for status,
+    check `get_chat` for `awaitingInput`.
 - **Done 12-09:**
-  - T8: review posting via the `gh` CLI login, native-only command, recorded on Review. Credential source awaits
-    Michael's OK; first live post is his.
-  - T15: harness and model choices (ticket, then project, then workflow default); a started ticket chat keeps its config.
-  - Version fix: labelled pickers, latest by default, "Use latest version" preview. Tab fix: no prototype tabs, close
-    and unpin from the menu, ⌘⇧T reopen.
-  - T13: plan changes and hold/resume. `Runtime::queue_message_with_id` (stable id, always queued, forwarded by T9's
-    proxy). A hold takes effect at the final pre-dispatch check. Held notices are delivered on resume; flag notices are
-    stored and appended to the next scheduled turn (the engine drains QUEUE_MESSAGE when idle).
-  - T9: engine in its own process. It is the same binary run as `mast-next-shell --next-engine-host`, started on demand by the
-    shell, sharing `engine.lock`, surviving shell quit and draining only when idle on upgrade. The launch-agent plist is
-    generated but not installed. First real launch is Michael's (tests used temporary profiles).
+  - Installed 13c47669a at 17:18, integration gate 67/67, containing:
+    - T8: review posting via the `gh` CLI login. It's a native-only command, recorded on Review, never reachable by an
+      agent. The first live post is Michael's.
+    - T15: harness and model choices (ticket override, then project, then workflow default). A started ticket chat
+      keeps its configuration.
+    - Version fix: labelled pickers, the latest version by default, a "Use latest version" preview on the project
+      header.
+    - Tab fix: prototype tabs dropped from saved state (they came from an old build's localStorage), Unpin and Close in
+      the tab menu, ⌘⇧T reopens, C opens the chat that most needs you.
+  - T13: plan changes and hold/resume. `Runtime::queue_message_with_id` uses a stable id, always queues, and is
+    forwarded by T9's proxy. A hold takes effect at the final pre-dispatch check. Held notices are delivered on resume;
+    flag notices are stored and appended to the next scheduled turn (the engine drains QUEUE_MESSAGE when idle).
+  - T9: the engine in its own process. It's the same binary run as `mast-next-shell --next-engine-host`, started on
+    demand by the shell and sharing `engine.lock`. It survives the shell quitting and drains only when idle on upgrade.
+    The launch-agent plist is generated but not installed. Michael's first real launch worked: the engine host process
+    was seen running.
   - T7: import of projects and open tickets only. The bridge makes the read-only `.backup`, and next-core accepts only
     backup paths. Real preview: 256 open tickets.
-  - T16: "New chat on this plan" via `startSideChat`, a `plan-side-<n>` session on the planner's run. Michael was asked to
-    confirm the reading.
+  - T16: "New chat on this plan", via `startSideChat`, which creates a `plan-side-<n>` session on the planner's run.
+- **Michael's real data** (`~/.mast-next`): one project, "New Project" for `~/Projects/cofactr/workspace`, created on
+  Cofactr v1. He should press "Use latest version" to move it to the new shape. Seed upgrades exist to v2 (and v3 after
+  T15).
 - **Not built:**
-  - T8, T15 (queued above)
   - artifacts (plans and decision sheets)
   - Linear
   - activity history, and usage and release views
   - files and terminal, settings and accounts
   - queue edits with images
   - tests/CI as review evidence
-- **Unverified:** a live Claude or Codex turn and logins on the Mast Next profile. Agents may not touch `~/.claude` or
-  `~/.codex`, so Michael's first Start is the first real run. The native folder picker compiled but was never opened (no GUI).
+- **Unverified:** a live Claude or Codex turn, logins on the Mast Next profile, and a live GitHub review post. Agents may
+  not touch `~/.claude` or `~/.codex`, so Michael's first Start is the first real run.
 - **Open asks for Michael:**
-  - Follow on the map zoom bar: keep or drop (leave it until he answers).
+  - OK to post reviews through his `gh` login (T8 credential source)?
+  - Hold new Mast Next features until the punch list is cleared?
+  - Release the Mast.app audit fixes now or later (see below)?
+  - Is "New chat on this plan" (a side chat on the project's planning) what he meant (T16)?
+  - Rename his "New Project" (for example to "Cofactr workspace")? Rename now exists once the rename branch lands.
+  - Follow on the map zoom bar: keep or drop.
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
-  - Proposed Work Outline instruction: HANDOFF is edited in place, not appended to (proposal 00ae75a9).
-- **Mast.app ready to release:** `audit-fixes-2-4` at 43c893100. Release script passed (nextest 2135/2135, UI 2962/2962,
-  scenarios 5/5, budgets 3/3). Asked Michael whether to release now or after T9/T13; a restart interrupts workers.
+  - Proposed Work Outline instruction: HANDOFF is edited in place (proposal 00ae75a9).
+- **Mast.app ready to release:** `audit-fixes-2-4` at 43c893100 (worker 65aecb92; Required Action 47dc5bfc). Release
+  script passed (nextest 2135/2135, UI 2962/2962, scenarios 5/5, budgets 3/3). A release restarts Mast.app, which
+  interrupts running workers. Coordinator's suggestion: release when no Mast Next worker is mid-ticket.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
@@ -184,8 +210,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - runner f5f138f8: next-runner, attachments, transcripts
   - UI, Sonnet 6f190e42: src/ apart from the above
   - planner, Sonnet a818f204
-- **Plan cards:** workers can't read artifacts from child items. The exported cards (rev 20 T10–T16, plus the
-  planner-orchestrator model) are in `/tmp/mast-next-plan/`. They may be gone; regenerate from
+- **Plan cards:** workers can't read artifacts from child items. The exported cards (rev 20 T10–T16, rev 23 T7–T16, plus
+  the planner-orchestrator model) are in `/tmp/mast-next-plan/`. They may be gone; regenerate from
   `~/.zeron/profiles/local/artifacts/<id>/`, read-only.
 - **Ports** (bridge/runtime/Vite):
   - official gate 5185/27656/5180
@@ -193,6 +219,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - runner 5188/27660/5184
   - store 5189/27661/5194
   - workflows 5195/27662/5196
+  - audit 5197/27664/5198
 - **Lessons (Michael, 12-05):** the Tauri shell's launch path was never exercised (no-GUI rule) and crashed on a busy port
   (the iOS companion bridge held 27655). Shell setup now can't panic. Still, test real-launch paths by calling the shell's
   startup code headlessly, as `open_default` tests do. The app crash report is the only signal from the real app; read it.
