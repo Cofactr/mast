@@ -188,33 +188,51 @@ test("retry, resume and dismiss are commands with one operation id each; the int
   ]);
 });
 
-
 test("starting uses the selected effective version and refuses unattached projects", async () => {
   const sent: NextCommand[] = [];
   let selected: { effectiveVersionId: string } | null = null;
-  const actions = nextActions(async (command) => { sent.push(command); return { status: "done" }; }, core, {
-    projectWorkflow: async () => selected,
-    listHarnesses: async () => [],
-    listModels: async () => [],
-  });
-  const request = { target: { kind: "project" as const, id: "p1" }, prompt: "Start", config: { harness: "x", model: null, reasoning: null, modelOptions: {} }, worktree: "new" as const };
+  const actions = nextActions(
+    async (command) => {
+      sent.push(command);
+      return { status: "done" };
+    },
+    core,
+    {
+      projectWorkflow: async () => selected,
+      listHarnesses: async () => [],
+      listModels: async () => [],
+    },
+  );
+  const request = {
+    target: { kind: "project" as const, id: "p1" },
+    prompt: "Start",
+    config: { harness: "x", model: null, reasoning: null, modelOptions: {} },
+    worktree: "new" as const,
+  };
   await assert.rejects(actions.startChat(request), /Attach a workflow/);
   assert.equal(sent.length, 0);
   selected = { effectiveVersionId: "effective-v2" };
   await actions.startChat(request);
   assert.equal((sent[0].input as { run: { workflowVersionId: string } }).run.workflowVersionId, "effective-v2");
 });
-test("a new chat on a plan is one startRun that continues the planner's run; nothing else is sent", async () => {
-  const { a, sent } = make();
-  await a.startChat({
-    target: { kind: "project", id: "p1" },
-    prompt: "Continue the planning work",
-    config: { harness: "h", model: null, reasoning: null, modelOptions: {} },
-    worktree: "new",
-    parentRunId: "planner-run",
-  });
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].type, "startRun");
-  assert.equal((sent[0].input as { run: { parentRunId: string; ticketId: null } }).run.parentRunId, "planner-run");
-  assert.equal((sent[0].input as { run: { ticketId: null } }).run.ticketId, null);
+test("a new chat on a plan is one startSideChat command, the same operation id on a retry; nothing is sent to the planner", async () => {
+  const sent: NextCommand[] = [];
+  let fail = true;
+  const a = nextActions(async (c) => {
+    sent.push(c);
+    if (fail) throw new Error("x");
+    return { status: "done", chatId: "side-chat" } as never;
+  }, core);
+  const req = { projectId: "p1", plannerChatId: "planner", prompt: "Continue", harness: "mock", model: null };
+  await assert.rejects(a.startSideChat(req));
+  fail = false;
+  assert.deepEqual(await a.startSideChat(req), { chatId: "side-chat" });
+  assert.deepEqual(
+    sent.map((c) => c.type),
+    ["startSideChat", "startSideChat"],
+  );
+  const [first, second] = sent.map((c) => c.input as { operationId: string; plannerChatId: string; projectId: string });
+  assert.equal(first.operationId, second.operationId);
+  assert.equal(second.plannerChatId, "planner");
+  assert.equal(second.projectId, "p1");
 });

@@ -1,6 +1,5 @@
 import { isOpenPlanChange, openPlanChanges, useDomain, type PlanChange } from "../../../api/domain";
 import { startChat } from "../../../acting/StartChat";
-import { mastChatLink } from "../../../decide";
 import { tabs } from "../tabs";
 import "./planning.css";
 
@@ -111,23 +110,10 @@ export function InboxPlanChanges({ pid }: { pid: string }) {
   );
 }
 
-/**
- * The first prompt of a new chat on a project's plan: what the planning work is and where its plan and decision sheet are. The plan and
- * the sheet live with the planner chat, so the prompt points at it, and lists the plan and sheet records the store holds for the project.
- */
+/** The starter text of a new chat on a project's plan; the bridge adds the pointer to the planner chat and the project. */
 export function planPrompt(w: ReturnType<typeof useDomain>, pid: string): string {
-  const planner = w.standIn.planners[pid];
-  const snap = w.core.projects[pid];
   const name = w.standIn.projectMeta.find((p) => p.id === pid)?.name ?? pid;
-  const chat = planner && w.core.global.chats.find((c) => c.id === planner.chatId);
-  const records = (snap?.evidence ?? []).filter((e) => !e.ticketId && (e.details?.kind === "planSteps" || e.details?.kind === "sheetRows"));
-  return [
-    `Continue the planning work on ${name}.`,
-    planner ? `The current plan and decision sheet are in the planner chat${chat ? ` "${chat.name}"` : ""}: ${mastChatLink(planner.chatId)}. That chat keeps running; this one is separate.` : "",
-    ...records.map((e) => `${e.details?.kind === "planSteps" ? "Plan" : "Decision sheet"}: ${e.title}`),
-  ]
-    .filter(Boolean)
-    .join("\n");
+  return `Continue the planning work on ${name}.`;
 }
 /** Starts a new chat on the project's plan. The planner chat is only read: it keeps running, and nothing here compacts or hands it off. */
 export function NewChatOnPlan({ pid }: { pid: string }) {
@@ -139,7 +125,7 @@ export function NewChatOnPlan({ pid }: { pid: string }) {
       className="btn sm pl-newchat"
       data-testid="new-chat-on-plan"
       title="Start a chat on this plan. The planner chat keeps running."
-      onClick={() => startChat.open({ kind: "project", id: pid }, { prompt: planPrompt(w, pid), parentRunId: planner.runId })}
+      onClick={() => startChat.open({ kind: "project", id: pid }, { prompt: planPrompt(w, pid), plannerChatId: planner.chatId })}
     >
       New chat on this plan
     </button>

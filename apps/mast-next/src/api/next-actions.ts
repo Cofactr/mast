@@ -73,7 +73,7 @@ export function nextActions(
             state: "queued",
             currentNode: null,
             cwd: null,
-            parentRunId: req.parentRunId ?? null,
+            parentRunId: null,
             parentExecutionId: null,
             generation: 0,
             loopCounts: {},
@@ -92,6 +92,15 @@ export function nextActions(
         },
       }));
       return { chatId: id };
+    },
+    startSideChat: async (req) => {
+      const r = await once(`side\n${req.projectId}\n${req.plannerChatId}\n${req.prompt}\n${req.harness}\n${req.model}`, (operationId) => ({
+        type: "startSideChat",
+        input: { projectId: req.projectId, plannerChatId: req.plannerChatId, prompt: req.prompt, harness: req.harness, model: req.model, operationId },
+      }));
+      const chatId = (r as { chatId?: string }).chatId;
+      if (!chatId) throw new Error("Mast Next did not say which chat it opened.");
+      return { chatId };
     },
     // the runtime's own lists
     harnesses: async () =>

@@ -24,7 +24,8 @@ let open: { target: WorkTarget | null; preset?: StartPreset } | null = null;
 /** A first prompt and the run it continues, when the dialog is opened from somewhere that already knows them. */
 export interface StartPreset {
   prompt: string;
-  parentRunId: string;
+  /** Start a side chat beside this planner chat instead of a run of the project's workflow. */
+  plannerChatId: string;
 }
 const subs = new Set<() => void>();
 export const startChat = {
@@ -46,7 +47,7 @@ const useOpen = () =>
 /** "New chat" on a project, an item or a ticket: what to ask, which agent and model, and whether it gets its own worktree. */
 export function StartChatDialog() {
   const o = useOpen();
-  return o ? <Dialog key={`${o.target?.kind}:${o.target?.id}:${o.preset?.parentRunId ?? ""}`} initial={o.target} preset={o.preset} /> : null;
+  return o ? <Dialog key={`${o.target?.kind}:${o.target?.id}:${o.preset?.plannerChatId ?? ""}`} initial={o.target} preset={o.preset} /> : null;
 }
 function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: StartPreset }) {
   const { snapshot } = useBridge();
@@ -65,7 +66,8 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
   const [folderPath, setFolderPath] = useState<string | null>(existingFolder);
   useEffect(() => { setFolderPath(existingFolder); }, [projectId, existingFolder]);
   useEffect(() => {
-    if (domain.source !== "next" || !projectId) { setWorkflowState("attached"); return; }
+    // a side chat needs no workflow, only the project's folder
+    if (domain.source !== "next" || !projectId || preset) { setWorkflowState("attached"); return; }
     let active = true;
     setWorkflowState("loading"); setChoosingWorkflow(false);
     void nextApi.projectWorkflow(projectId).then((selected) => { if (active) setWorkflowState(selected ? "attached" : "unattached"); }, () => { if (active) setWorkflowState("error"); });
@@ -134,7 +136,10 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
     e.preventDefault();
     if (!api || !target || !prompt.trim() || !harness) return;
     const r = await run.go(
-      () => api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree, parentRunId: preset?.parentRunId ?? null }),
+      () =>
+        preset && target.kind === "project"
+          ? api.startSideChat({ projectId: target.id, plannerChatId: preset.plannerChatId, prompt: prompt.trim(), harness, model: model || null })
+          : api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree }),
       "Started.",
     );
     if (r.ok) {
@@ -145,9 +150,14 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
   };
   return (
     <div className="mn-dialog-back" onMouseDown={(e) => e.target === e.currentTarget && startChat.close()}>
-      <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Start a chat" data-testid="start-chat">
+      <div className="mn-dialog" role="dialog" aria-modal="true" aria-label={preset ? "New chat on this plan" : "Start a chat"} data-testid="start-chat">
         <form onSubmit={submit}>
-          <h3>Start a chat{name ? ` on ${name}` : ""}</h3>
+          <h3>{preset ? "New chat on this plan" : "Start a chat"}{name ? ` on ${name}` : ""}</h3>
+          {preset && (
+            <p className="mut" data-testid="side-chat-note">
+              Mast Next has no plan or decision sheet records yet, so this chat starts with a pointer to the planner chat. The planner chat keeps running.
+            </p>
+          )}
           {!initial && (
             <label>
               Project
