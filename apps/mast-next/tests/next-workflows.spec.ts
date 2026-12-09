@@ -37,7 +37,7 @@ test("imported project can attach the preset and start a run", async ({ page, re
   await start.getByRole("button", { name: "Save folder" }).click();
   await expect(start.getByText("Set the project folder before starting a run.")).toHaveCount(0);
   await start.getByRole("button", { name: "Use workflow" }).click();
-  await start.getByLabel("Workflow").selectOption({ label: "Cofactr project" });
+  await start.getByLabel("Workflow").selectOption(library.versions.filter((version: { workflowId: string }) => version.workflowId === "cofactr-project").at(-1).id);
   await start.getByRole("button", { name: "Use workflow" }).last().click();
   await expect(start.getByText("Attach a workflow to this project before starting a run.")).toHaveCount(0);
   const selected = await (await request.get(`${bridge}/next/projects/${project.id}/workflow`, { headers })).json();

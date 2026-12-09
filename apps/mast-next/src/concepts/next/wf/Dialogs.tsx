@@ -8,6 +8,7 @@ import { useDomain } from "../../../api/domain";
 import { toWfFile } from "../../../workflow/adapter";
 import type { Definition as EditorDefinition } from "../../../workflow";
 import { definitionPatch } from "./patch";
+import { workflowVersions } from "./versions";
 import { useWf, wf, workflowRepository } from "./store";
 import { FailLine } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowUpgradePreview, WorkflowLibrary } from "../../../api/generated/bridge/workflows";
@@ -95,7 +96,7 @@ export function NewWorkflowDialog() {
         </label>
         <FailLine error={error} />
         <div className="nw-grid">
-          {domain.source === "next" && library?.versions.map((version) => <button key={version.id} disabled={busy} onClick={() => void createStored(undefined, version.id)}><b>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</b><span>Library workflow</span></button>)}
+          {domain.source === "next" && library && workflowVersions(library).map(({ version, label }) => <button key={version.id} disabled={busy} onClick={() => void createStored(undefined, version.id)}><b>{label}</b><span>Library workflow</span></button>)}
           {PRESETS.map((p) => (
             <button
               key={p.id}
@@ -262,6 +263,7 @@ export function Palette({
 /** Save a project draft as an override or promote it to a shared version. */
 export function ProjectWorkflowControls({ projectId, name, onReady }: { projectId: string; name: string; onReady: (ready: boolean) => void }) {
   const docs = useWf().docs;
+  const effectiveVersionId = useDomain().core.projects[projectId]?.projectWorkflow?.effectiveVersionId;
   const [selected, setSelected] = useState<ProjectWorkflow | null>(null);
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [previewText, setPreviewText] = useState("");
@@ -273,7 +275,7 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
     setSelected(null); onReady(false);
     void workflowRepository.loadProject(projectId, name).then((value) => { if (active) { setSelected(value); onReady(!!value); } }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
-  }, [projectId, name, onReady]);
+  }, [projectId, name, onReady, effectiveVersionId]);
   const draft = docs[name];
   const prepare = async (mode: "local" | "shared") => {
     if (!draft || !selected) return;
@@ -348,7 +350,7 @@ export function UseWorkflow({ projectId, onAttached }: { projectId: string; onAt
   return <div data-testid="use-workflow">
     <label>Workflow <select value={versionId} onChange={(event) => { setVersionId(event.target.value); }}>
       <option value="">Choose a workflow</option>
-      {library?.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId}</option>)}
+      {library && workflowVersions(library).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}
     </select></label>{" "}
     <button type="button" disabled={!versionId || busy} onClick={() => void attach()}>Use workflow</button>
     <FailLine error={error} />

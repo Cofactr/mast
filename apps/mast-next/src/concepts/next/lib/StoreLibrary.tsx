@@ -4,6 +4,7 @@ import { FailLine } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
 import { wf, workflowRepository } from "../wf/store";
 import { tabs } from "../tabs";
+import { workflowVersions } from "../wf/versions";
 
 /** Workflows and immutable versions in Mast Next's store. */
 export function StoreLibraryPage() {
@@ -54,7 +55,7 @@ export function StoreLibraryPage() {
       </tbody></table>}
       <section className="mn-libs"><h4>Attach or upgrade a project</h4>
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
-        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{library.versions.map((version) => <option key={version.id} value={version.id}>{library.workflows.find((workflow) => workflow.id === version.workflowId)?.name ?? version.workflowId} · {version.id}</option>)}</select></label>{" "}
+        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{workflowVersions(library).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}</select></label>{" "}
         <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
         {preview && <div role="dialog" aria-label="Preview workflow upgrade">
           <h4>Changes</h4>

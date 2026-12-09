@@ -129,3 +129,30 @@ fn legacy_store_with_preset_upgrade_migrates_and_replays() {
         assert_eq!(store.global_snapshot().unwrap().revision, revision);
     }
 }
+
+#[test]
+fn preset_upgrade_and_later_versions_follow_creation_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path()).unwrap();
+    let workflow = Workflow { id: "cofactr-project".into(), name: "Cofactr project".into() };
+    let initial = WorkflowVersion { id: "cofactr-project-initial".into(), workflow_id: workflow.id.clone(), definition: mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v1.json")).unwrap(), layout: None };
+    store.seed_workflow_if_empty("seed-cofactr-workflow", workflow, initial.clone()).unwrap();
+    store.upgrade_seeded_cofactr().unwrap();
+    let library = store.workflow_library().unwrap();
+    let versions: Vec<_> = library.versions.iter().filter(|v| v.workflow_id == "cofactr-project").collect();
+    assert_eq!(versions.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), vec!["cofactr-project-initial", "cofactr-project-v2"]);
+    let latest = versions.last().unwrap();
+    store.create_project_record("latest-project", "Latest", root.path().to_str().unwrap(), Some(&latest.id), "create-latest").unwrap();
+    assert_eq!(store.project_workflow("latest-project").unwrap().unwrap().version_id, "cofactr-project-v2");
+    store.create_project_record("older-project", "Older", root.path().to_str().unwrap(), Some(&initial.id), "create-older").unwrap();
+    let preview = store.preview_project_workflow("older-project", &latest.id, vec![]).unwrap();
+    assert_eq!(preview.current.as_ref().unwrap().version_id, initial.id);
+    store.set_project_workflow("upgrade-project", "older-project", Some(&initial.id), &latest.id, vec![], &latest.id).unwrap();
+    assert_eq!(store.project_workflow("older-project").unwrap().unwrap().effective_definition, latest.definition);
+    let mut newer = (*latest).clone(); newer.id = "000-newer".into();
+    store.save_workflow_version("save-newer", newer.clone()).unwrap();
+    drop(store);
+    let store = Store::open(directory.path()).unwrap();
+    assert_eq!(store.workflow_library().unwrap().versions.iter().filter(|v| v.workflow_id == "cofactr-project").last().unwrap().id, newer.id);
+}
