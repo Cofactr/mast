@@ -31,7 +31,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; c5f1a587e): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 13c47669a): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` c5f1a587e and installed 2026-12-09. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 13c47669a and installed 2026-12-09 17:18. The
   previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
   Michael's pre-upgrade store is backed up in `~/zeron-dev-app-backups/mast-next-data-pre-8d6a63bd0/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -105,7 +105,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at c5f1a587e, installed, and not merged into `work-outline-implementation`.
+- **Branch and install:** `mast-next-v1` is at 13c47669a, installed, and not merged into `work-outline-implementation`.
   Official suite 61/61, no retries, fixture rebuilt from that sha.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
   (crates/next-runtime), and the workflow runner is crates/next-runner. The UI is the prototype screens on the real
@@ -140,10 +140,16 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - T15 harness and model choices (runner f5f138f8, `next-harness-choice`)
-  - T8 review posting (bridge 16e05ece, `next-review-post`; credential source to confirm with Michael)
-  - Ticket cards: `/tmp/mast-next-plan/rev23-*.json`.
+  - Project rename and delete (store 7a5f68cf, `next-workflow-selection`, on top of the merged version fix)
+  - Real-use audit (ff48720d, item dd13d518): punch list mast-artifact:0330a842, still partial. Its harness now goes
+    through a Vite proxy. It's investigating the import error "could not back up Mast's database".
+  - Next: one batch fixing the punch list, then one install. Feature work is on hold until then (proposed to Michael).
 - **Done 12-09:**
+  - T8: review posting via the `gh` CLI login, native-only command, recorded on Review. Credential source awaits
+    Michael's OK; first live post is his.
+  - T15: harness and model choices (ticket, then project, then workflow default); a started ticket chat keeps its config.
+  - Version fix: labelled pickers, latest by default, "Use latest version" preview. Tab fix: no prototype tabs, close
+    and unpin from the menu, ⌘⇧T reopen.
   - T13: plan changes and hold/resume. `Runtime::queue_message_with_id` (stable id, always queued, forwarded by T9's
     proxy). A hold takes effect at the final pre-dispatch check. Held notices are delivered on resume; flag notices are
     stored and appended to the next scheduled turn (the engine drains QUEUE_MESSAGE when idle).

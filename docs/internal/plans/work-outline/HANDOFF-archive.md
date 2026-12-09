@@ -1176,6 +1176,8 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 
 ## 2026-12-09 afternoon (coordinator c759b262)
 
+- Installed Mast Next 13c47669a at 17:18 (T8, T15, version labels and Use latest, tab fixes): integration gate 67/67, no
+  retries. Michael hit demo tabs, unlabelled versions and no delete on his first real use; real-use audit started.
 - Installed Mast Next c5f1a587e (T13 plan changes, hold, resume): official suite 61/61, no retries; runner 47/1 ignored,
   store 32. Mock timings: delivery 0.4–1.1 ms, hold 0.3–0.5 ms, resume 3–6 ms, recovery 0.3–0.8 ms.
 - Installed Mast Next 1355d1ace at 14:09 (T9, engine in its own process): official suite 61/61, no retries; startup and
