@@ -1174,6 +1174,16 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
   backup binaries were pruned to the last three installs.
 
 
+## 2026-12-09 afternoon (coordinator c759b262)
+
+- Michael decided every remaining sheet row (sheet rev 17, plan rev 23). T7, T9, T13, T15, T16 and T8 are unblocked.
+- Installed Mast Next 7baaf774c at 13:57: official suite 61/61, no retries.
+  - T7: import of projects and open tickets; the bridge makes the backup.
+  - T16: "New chat on this plan".
+  - Real-data import preview: 256 open tickets.
+- HANDOFF.md was split into a current-state doc and this archive.
+- audit-fixes-2-4 is ready to merge (43c893100), with the release script passing.
+
 ## 2026-12-09 (coordinator c759b262)
 
 - **Installed 11:03: Mast Next from mast-next-v1 8d6a63bd0.** Official suite 60/60, no retries, fixture rebuilt from that

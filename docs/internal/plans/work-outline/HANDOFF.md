@@ -31,7 +31,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; 8d6a63bd0): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 7baaf774c): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 8d6a63bd0 and installed 2026-12-09 11:03. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 7baaf774c and installed 2026-12-09 13:57. The
   previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
   Michael's pre-upgrade store is backed up in `~/zeron-dev-app-backups/mast-next-data-pre-8d6a63bd0/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -99,8 +99,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 8d6a63bd0, installed, and not merged into `work-outline-implementation`.
-  Official suite 60/60, no retries, fixture rebuilt from that sha.
+- **Branch and install:** `mast-next-v1` is at 7baaf774c, installed, and not merged into `work-outline-implementation`.
+  Official suite 61/61, no retries, fixture rebuilt from that sha.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
   (crates/next-runtime), and the workflow runner is crates/next-runner. The UI is the prototype screens on the real
   domain. It always writes its own store (no read-only mode; removed at Michael's request on 12-08). Still in place: the
@@ -134,11 +134,16 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - T13 (runner f5f138f8, `next-runner-plan-changes`)
-  - T9 (bridge 16e05ece, `next-engine-process`)
-  - T7 (store 7a5f68cf, `next-import-scope`; holds heavy builds until given a slot)
-  - T16 (UI 6f190e42, `next-plan-new-chat`)
+  - T13 (runner f5f138f8, `next-runner-plan-changes`). It adds `Runtime::queue_message_with_id`. Held chats get nothing
+    until resume; flag notes are stored in next-core and appended to the ticket's next scheduled turn (the engine drains
+    QUEUE_MESSAGE when idle).
+  - T9 (bridge 16e05ece, `next-engine-process`). Its proxy must forward `queue_message_with_id`.
   - Next: T15 after T13 (both touch the runner), then T8. Ticket cards: `/tmp/mast-next-plan/rev23-*.json`.
+- **Done 12-09:**
+  - T7: import of projects and open tickets only. The bridge makes the read-only `.backup`, and next-core accepts only
+    backup paths. Real preview: 256 open tickets.
+  - T16: "New chat on this plan" via `startSideChat`, a `plan-side-<n>` session on the planner's run. Michael was asked to
+    confirm the reading.
 - **Not built:**
   - T8, T15 (queued above)
   - artifacts (plans and decision sheets)
@@ -153,8 +158,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - Follow on the map zoom bar: keep or drop (leave it until he answers).
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
   - Proposed Work Outline instruction: HANDOFF is edited in place, not appended to (proposal 00ae75a9).
-- **Mast.app work in flight:** audit fixes 2–4 (approved by Michael 12-09; fix 5 deferred), worker 65aecb92, branch
-  `audit-fixes-2-4`. Ships in the next Mast release.
+- **Mast.app ready to release:** `audit-fixes-2-4` at 43c893100. Release script passed (nextest 2135/2135, UI 2962/2962,
+  scenarios 5/5, budgets 3/3). Asked Michael whether to release now or after T9/T13; a restart interrupts workers.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
