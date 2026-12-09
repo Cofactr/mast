@@ -1327,6 +1327,9 @@ async fn an_agent_may_message_its_parent_and_nobody_else_it_did_not_create() {
     assert_eq!(reported["parentChatId"], "chat-alpha-1");
     assert_eq!(reported["sent"]["delivery"], "queuedForParent");
     assert_eq!(world.writes_of(methods::REPORT_TO_PARENT).len(), 2);
+    let alias = tools.call("report_to_parent", json!({ "message": "alias report" })).await.unwrap();
+    assert_eq!(alias["sent"]["delivery"], "queuedForParent");
+    assert!(tools.call("report_to_parent", json!({ "text": "one", "message": "two" })).await.is_err());
 }
 
 #[tokio::test]
