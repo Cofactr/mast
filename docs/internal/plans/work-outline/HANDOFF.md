@@ -1227,7 +1227,29 @@ Coordinator tips:
 
 The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners and chimes replace it.
 
-## 2026-12-08 (coordinator c759b262)
+## 2026-12-09 (coordinator c759b262)
+
+- **Installed 11:03: Mast Next from mast-next-v1 8d6a63bd0.** Official suite 60/60, no retries, fixture rebuilt from that
+  sha. Michael's pre-upgrade store is backed up in `~/zeron-dev-app-backups/mast-next-data-pre-8d6a63bd0/`. It contains:
+  - **T12 runner** (48c3fb07a):
+    - one `planner` chat per project, kept open and ended in the same transaction as the run;
+    - one `ticket` chat across design, implement, PR and review feedback; the reviewer is a separate chat;
+    - restart recovery reads the engine's persisted `last_completed_turn` through next-runtime (no shared-engine change);
+    - keyed errors fail the node with the reason, keep the run waiting, and Retry continues the same chat;
+    - failed and unconfirmed turns show on the project Board with an Open chat link.
+    - Known limitation: an unrelated later turn that completes before ours shows "Waiting to confirm the last turn".
+  - **Incremental store** (115914055):
+    - per-record SQLite rows, with a transactional migration from the v1 single row;
+    - store write p50 is 0.25 ms at every size (was 13.5/26/55 ms at 1×/2×/4×);
+    - fixture load 70 s → 1.9 s;
+    - T12 scale run 248 s → 31 s;
+    - 16× migration passes on a default-size stack.
+- **Still unverified:** a live Claude or Codex turn. Michael's first Start is the first one, because agents may not touch
+  ~/.claude or ~/.codex.
+- **Test setup:** copy node_modules for real (`cp -c -R`). A symlinked node_modules makes Vite reject fonts with a 403,
+  and the console-clean specs then fail.
+- **Next:** T13, T15 and T16 wait on the four sheet rows (Required Action 97ebe810), plus the agent-outcome row the planner
+  is adding.
 
 - **Installed 17:50: Mast Next from mast-next-v1 53c747b50.** Official suite 60/60 three times in a row, with a second suite
   running in parallel each time; no retries. Contains:
