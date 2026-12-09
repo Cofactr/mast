@@ -8,6 +8,10 @@ autotests = false
 
 [workspace]
 
+# The process handshake hashes the executable even in debug builds.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [dependencies]
 mast-next-core = { path = "../../../crates/next-core" }
 mast-next-runtime = { path = "../../../crates/next-runtime" }
@@ -35,6 +39,7 @@ rfd = "0.17.2"
 tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
+rusqlite = "0.32"
 mast-rpc = { path = "../../../crates/rpc" }
 async-trait = "0.1"
 tokio-tungstenite = "0.24"

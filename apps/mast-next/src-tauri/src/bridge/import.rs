@@ -106,7 +106,40 @@ pub fn list_projects(backup: &str) -> Result<Vec<ProjectCandidate>, String> {
 fn read_source(backup: &str) -> Result<import::Registry, String> {
     if !backup.is_empty() { return import::read_registry(backup).map_err(|error| error.to_string()); }
     let profile = std::env::var_os("MAST_NEXT_IMPORT_SOURCE").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".zeron/profiles/local"))).ok_or("Mast profile is unavailable")?;
-    import::read_mast_registry(&profile).map_err(|error| error.to_string())
+    read_mast_registry(&profile)
+}
+
+// The bridge makes the only read of the live database, using SQLite's online
+// backup. The importer receives only the private temporary copy.
+fn read_mast_registry(profile: &std::path::Path) -> Result<import::Registry, String> {
+    use std::os::unix::fs::DirBuilderExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    struct TemporaryDirectory(std::path::PathBuf);
+    impl Drop for TemporaryDirectory {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let directory = std::env::temp_dir().join(format!("mast-import-{}-{sequence}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&directory).map_err(|error| error.to_string())?;
+    let temporary = TemporaryDirectory(directory);
+    let source = std::fs::canonicalize(profile.join("docs.sqlite3")).map_err(|error| error.to_string())?;
+    if profile.join("docs.sqlite3-wal").exists() && !profile.join("docs.sqlite3-shm").exists() {
+        return Err("Mast's database has a write-ahead log without shared memory; the backup cannot be made read-only".into());
+    }
+    let mut uri = String::from("file:");
+    for byte in source.to_string_lossy().bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) { uri.push(char::from(byte)); }
+        else { uri.push_str(&format!("%{byte:02X}")); }
+    }
+    uri.push_str("?mode=ro");
+    let backup = temporary.0.join("docs.sqlite3");
+    let destination = backup.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    let result = std::process::Command::new("sqlite3")
+        .args(["-readonly", "-batch", &uri, &format!(".backup \"{destination}\"")])
+        .output().map_err(|error| error.to_string())?;
+    if !result.status.success() { return Err("could not back up Mast's database".into()); }
+    import::read_registry(&backup).map_err(|error| error.to_string())
 }
 
 pub(crate) fn folder_paths() -> Result<Vec<String>, String> {
@@ -133,4 +166,97 @@ pub fn preview_project(selection: &ImportSelection) -> Result<ImportPreview, Str
     let mut dropped = preview.dropped;
     dropped.push("The imported project starts with an empty workflow.".into());
     Ok(ImportPreview { plan, dropped })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    #[test]
+    fn online_backup_reads_source_without_modifying_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("docs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)")
+                .unwrap();
+            db.execute(
+                "INSERT INTO snapshots VALUES ('registry1', ?1)",
+                [br#"{"v":1,"rows":[]}"#.as_slice()],
+            )
+            .unwrap();
+        }
+        let before = std::fs::read(&path).unwrap();
+        let entries = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let names = entries();
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        assert!(
+            read_mast_registry(directory.path())
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(before, std::fs::read(path).unwrap());
+        assert_eq!(names, entries());
+    }
+
+    #[test]
+    fn online_backup_includes_uncheckpointed_wal_without_creating_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let db = Connection::open(directory.path().join("docs.sqlite3")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE snapshots (doc_id TEXT, bytes BLOB)").unwrap();
+        db.execute(
+            "INSERT INTO snapshots VALUES ('registry1', ?1)",
+            [br#"{"v":1,"rows":[]}"#.as_slice()],
+        )
+        .unwrap();
+        let entries = || {
+            std::fs::read_dir(directory.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let names = entries();
+        assert!(
+            read_mast_registry(directory.path())
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        assert_eq!(names, entries());
+    }
+
+    #[test]
+    fn refuses_to_create_shared_memory_beside_the_source() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("docs.sqlite3"), b"placeholder").unwrap();
+        std::fs::write(directory.path().join("docs.sqlite3-wal"), b"placeholder").unwrap();
+        assert!(matches!(
+            read_mast_registry(directory.path()),
+            Err(_)
+        ));
+        assert!(!directory.path().join("docs.sqlite3-shm").exists());
+    }
+
+    #[test]
+    #[ignore = "explicit read-only real-profile import probe"]
+    fn probe_real_mast_import() {
+        assert_eq!(std::env::var("MAST_NEXT_REAL_IMPORT_PROBE").as_deref(), Ok("1"));
+        let home = std::env::var_os("HOME").unwrap();
+        let profile = std::path::PathBuf::from(home).join(".zeron/profiles/local");
+        let registry = read_mast_registry(&profile).unwrap();
+        let candidates = import::list_projects(&registry).unwrap();
+        for space in candidates.iter().filter(|candidate| candidate.kind == ProjectKind::Space) {
+            let preview = import::preview_project(&registry, ProjectKind::Space, &space.id).unwrap();
+            let projects = candidates.iter().filter(|candidate| candidate.kind == ProjectKind::WorkItem && candidate.space_id.as_deref() == Some(space.id.as_str())).count();
+            println!("space={} candidates={} open_tickets={} closed_tickets={}", space.name, projects, preview.tickets.len(), space.completed_count);
+        }
+    }
 }

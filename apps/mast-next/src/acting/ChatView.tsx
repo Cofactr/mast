@@ -6,6 +6,7 @@ import { InterruptedNote } from "./interrupted";
 import { ItemActions } from "./ItemActions";
 import { Transcript } from "../concepts/next/chatpane";
 import { useTranscript } from "./useTranscript";
+import { NewChatOnPlan } from "../concepts/next/proj/Planning";
 import { QueuePanel } from "./QueuePanel";
 import "./live.css";
 
@@ -43,6 +44,7 @@ export function ChatView({ id }: { id: string }) {
           {line}
         </span>
         <span className="grow" />
+        {chat.projectId && w.standIn.planners[chat.projectId]?.chatId === id && <NewChatOnPlan pid={chat.projectId} />}
         <ItemActions chatId={id} itemId={chat.ticketId ?? undefined} projectId={chat.projectId ?? undefined} />
       </header>
       <InterruptedNote chatId={id} />

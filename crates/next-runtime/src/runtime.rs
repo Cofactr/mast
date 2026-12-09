@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ChatId(pub String);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RuntimeEvent {
     pub sequence: u64,
     pub event: AgentEvent,
@@ -26,15 +26,15 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SendOutcome { Queued, Started }
 
 /// Durable status of a runtime command. `Accepted` means the engine applied
 /// the command; it does not imply that the resulting turn succeeded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired }
 
-#[derive(Clone,Debug)]
+#[derive(Clone,Debug,serde::Serialize,serde::Deserialize)]
 pub enum QueueAction {
     Move { id:String, to_index:usize }, Remove { id:String }, SendNow { id:String }, SteerNow { id:String },
     BeginEdit { id:String, editor_instance_id:String }, RenewEdit { id:String, lease_id:String },
@@ -61,6 +61,10 @@ pub trait Runtime: Send + Sync {
     async fn retry_errored_turn(&self,_id:&ChatId,_error_entry_id:&str)->Result<bool,RuntimeError> {Err(RuntimeError::Engine("Retry is unavailable".into()))}
     async fn watch_queue(&self,_id:&ChatId)->Result<mpsc::Receiver<Value>,RuntimeError> {Err(RuntimeError::Engine("Queue watch is unavailable".into()))}
     async fn queue_action(&self,_id:&ChatId,_action:QueueAction)->Result<Value,RuntimeError> {Err(RuntimeError::Engine("Queue actions are unavailable".into()))}
+    /// Queue a message with a stable identifier, including when the chat is idle.
+    async fn queue_message_with_id(&self, _id: &ChatId, _message_id: &str, _text: &str) -> Result<(), RuntimeError> {
+        Err(RuntimeError::Engine("Queueing with a stable message id is unsupported".into()))
+    }
     /// Queue behind a running turn, or start a turn when idle. The operation
     /// and message IDs are stable across retries of the same send.
     async fn send_message(&self, id:&ChatId, operation_id:&str, request:RunRequest, message_id:String) -> Result<SendOutcome, RuntimeError>;

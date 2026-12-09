@@ -72,7 +72,7 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
     planChanges[p.project.id] = p.planChanges ?? [];
     // the planner is the chat session the project keeps under a planner key
     const planner = (p.chatSessions ?? []).find((s) => s.chatKey === "planner");
-    if (planner) planners[p.project.id] = { chatId: planner.chatId, chatKey: planner.chatKey };
+    if (planner) planners[p.project.id] = { chatId: planner.chatId, chatKey: planner.chatKey, runId: planner.runId };
     for (const a of p.asks)
       decisions.push(
         askRecord(

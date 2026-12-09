@@ -75,6 +75,16 @@ async fn next_stop_watch(state:State<'_,BridgeState>,watch_id:u64)->Result<(),St
 #[tauri::command]
 async fn next_vitals(state:State<'_,BridgeState>)->Result<Value,String> {Ok(state.bridge.vitals().await)}
 fn main() {
+    #[cfg(unix)]
+    if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--next-engine-host")) {
+        let Some(profile)=std::env::args_os().nth(2) else {eprintln!("Engine profile is required");std::process::exit(2)};
+        if let Err(error)=tauri::async_runtime::block_on(mast_next_runtime::process::run_host(profile.into())) {eprintln!("Mast Next engine: {error}");std::process::exit(1)}
+        return;
+    }
+    if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--next-startup-check")) {
+        if let Err(error)=tauri::async_runtime::block_on(NextBridge::open_default()) {eprintln!("Mast Next startup: {error}");std::process::exit(1)}
+        return;
+    }
     let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_watch,next_stop_watch,next_vitals]);
     let result=tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
