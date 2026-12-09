@@ -76,6 +76,12 @@ Coordinator tips:
   recommendation. An open sheet row stays open and work that depends on it waits for him. (Michael,
   2026-12-04: the overnight Mast Next run replaced his decision that Mast Next runs on its own data
   with "attach to Mast.app's engine and Work Outline", and everything built afterwards inherited it.)
+- **Every feature ships with the basic user actions** (Michael, 2026-12-09): create, find (search, Map, links), rename or
+  edit, archive or hide, delete, undo, and keyboard access, wherever they make sense. Put them in every ticket's acceptance
+  criteria. A feature without delete or search isn't done.
+- **Test what Michael will do, not only the fixture.** Walk the real first-use path on a copy of his store before calling
+  a UI feature done. On 12-09 he hit demo tabs, unlabelled workflow versions and no delete within 10 minutes, and 60+
+  fixture tests had caught none of it.
 - **A report says which screens work on real data.** Mock-only UI never counts as done. Say "tested
   on stand-in data only" next to the feature, not in a footnote.
 
