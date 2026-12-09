@@ -22,6 +22,11 @@ pub trait RunnerStore: Send + Sync {
         operation_id: &str,
         session: mast_next_core::ChatSession,
     ) -> Result<(), String>;
+    async fn file_plan_change(
+        &self,
+        operation_id: &str,
+        change: mast_next_core::PlanChange,
+    ) -> Result<(), String>;
     async fn transition(
         &self,
         operation_id: &str,
@@ -55,6 +60,17 @@ impl CoreStore {
 
 #[async_trait]
 impl RunnerStore for CoreStore {
+    async fn file_plan_change(
+        &self,
+        operation_id: &str,
+        change: mast_next_core::PlanChange,
+    ) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .file_plan_change(operation_id, change)
+            .map_err(|e| e.to_string())
+    }
     async fn project_snapshot(
         &self,
         project_id: &str,

@@ -1493,6 +1493,20 @@ impl Runner {
                 choices
             )
         };
+        if snapshot.run.ticket_id.is_some()
+            && snapshot
+                .definition
+                .definition
+                .signals
+                .as_ref()
+                .is_some_and(|signals| {
+                    signals.iter().any(|signal| {
+                        signal.from == current.node_id && signal.payload.kind == "planChange"
+                    })
+                })
+        {
+            prompt.push_str(" If the plan needs to change, include planChanges in that same JSON object: an array of objects with summary and proposedChange strings. Omit it when no change is needed.");
+        }
         if node.chat_key.is_some() {
             let review = snapshot
                 .executions
@@ -1659,6 +1673,54 @@ impl Runner {
             let finished = completed_turn(&entries, &message_id);
             if let Some((assistant_id, result)) = finished.as_ref() {
                 if session.last_completed_turn.as_deref() == Some(assistant_id.as_str()) {
+                    if let Some(ticket_id) = snapshot.run.ticket_id.as_deref() {
+                        if snapshot
+                            .definition
+                            .definition
+                            .signals
+                            .as_ref()
+                            .is_some_and(|signals| {
+                                signals.iter().any(|signal| {
+                                    signal.from == current.node_id
+                                        && signal.payload.kind == "planChange"
+                                })
+                            })
+                        {
+                            let requests = crate::plan_changes::parse_requests(
+                                result,
+                                ticket_id,
+                                &snapshot.run.id,
+                            )
+                            .map_err(|error| {
+                                RunnerError::Workflow(format!("invalid plan change: {error}"))
+                            })?;
+                            for request in requests {
+                                let id = stable_id(&[
+                                    "plan-change",
+                                    &snapshot.run.id,
+                                    &request.summary,
+                                    &request.proposed_change,
+                                ]);
+                                let change = mast_next_core::PlanChange {
+                                    id: id.clone(),
+                                    project_id: snapshot.run.project_id.clone(),
+                                    ticket_id: ticket_id.to_owned(),
+                                    run_id: snapshot.run.id.clone(),
+                                    summary: request.summary,
+                                    details: request.proposed_change,
+                                    state: mast_next_core::PlanChangeState::Filed,
+                                    planner_response: None,
+                                };
+                                self.store
+                                    .file_plan_change(
+                                        &stable_id(&["file-plan-change", &id]),
+                                        change,
+                                    )
+                                    .await
+                                    .map_err(RunnerError::Store)?;
+                            }
+                        }
+                    }
                     if let Some(outcome) = selected_outcome(node, Some(result)) {
                         let mut transition = complete(snapshot, current, &outcome)?;
                         set_agent_summary(&mut transition.run, current, None);
@@ -2425,6 +2487,13 @@ mod tests {
             session: mast_next_core::ChatSession,
         ) -> Result<(), String> {
             self.inner.put_chat_session(op, session).await
+        }
+        async fn file_plan_change(
+            &self,
+            op: &str,
+            change: mast_next_core::PlanChange,
+        ) -> Result<(), String> {
+            self.inner.file_plan_change(op, change).await
         }
         async fn transition(
             &self,
@@ -3377,17 +3446,15 @@ mod tests {
         run.current_node = Some("agent".into());
         run.cwd = Some("relative".into());
         assert!(runner.start_run("bad-cwd", run).await.is_err());
-        assert!(
-            store
-                .0
-                .lock()
-                .unwrap()
-                .project_snapshot("project")
-                .unwrap()
-                .runs
-                .iter()
-                .all(|run| run.id != "invalid")
-        );
+        assert!(store
+            .0
+            .lock()
+            .unwrap()
+            .project_snapshot("project")
+            .unwrap()
+            .runs
+            .iter()
+            .all(|run| run.id != "invalid"));
     }
 
     #[tokio::test]
@@ -4462,12 +4529,10 @@ mod tests {
         );
         assert_eq!(failed.run.state, RunState::Waiting);
         assert!(failed.run.panels.iter().any(|panel| matches!(panel, RunPanel::Agent { summary: Some(text), .. } if text == "Rate limit: try again later")));
-        assert!(
-            runtime
-                .retry_errored_turn(&chat, "error-entry")
-                .await
-                .unwrap()
-        );
+        assert!(runtime
+            .retry_errored_turn(&chat, "error-entry")
+            .await
+            .unwrap());
         Runner::new(store.clone(), runtime.clone())
             .advance("run")
             .await
@@ -4773,12 +4838,10 @@ mod tests {
         })
         .await
         .unwrap();
-        assert!(
-            runtime
-                .retry_errored_turn(&chat, "error-entry")
-                .await
-                .unwrap()
-        );
+        assert!(runtime
+            .retry_errored_turn(&chat, "error-entry")
+            .await
+            .unwrap());
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 if store
@@ -5127,17 +5190,15 @@ mod tests {
             2,
             "ending the run dispatched no new command"
         );
-        assert!(
-            store
-                .0
-                .lock()
-                .unwrap()
-                .project_snapshot("project")
-                .unwrap()
-                .chats
-                .iter()
-                .any(|row| row.id == chat.0)
-        );
+        assert!(store
+            .0
+            .lock()
+            .unwrap()
+            .project_snapshot("project")
+            .unwrap()
+            .chats
+            .iter()
+            .any(|row| row.id == chat.0));
         drop(store);
         let reopened = Store::open(directory.path()).unwrap();
         assert!(reopened.runner_snapshot("run").unwrap().chat_sessions[0].ended);
@@ -5311,13 +5372,11 @@ mod tests {
                 .iter()
                 .any(|run| run.ticket_id.as_deref() == Some("ticket-1"))
             {
-                assert!(
-                    parent
-                        .child_runs
-                        .iter()
-                        .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
-                            && run.state == RunState::Completed)
-                );
+                assert!(parent
+                    .child_runs
+                    .iter()
+                    .any(|run| run.ticket_id.as_deref() == Some("ticket-0")
+                        && run.state == RunState::Completed));
             }
             if parent.run.state == RunState::Completed {
                 break;
@@ -5338,18 +5397,14 @@ mod tests {
         assert_eq!(snapshot.chat_sessions.len(), 1);
         assert_eq!(snapshot.chat_sessions[0].chat_key, "planner");
         assert!(snapshot.chat_sessions[0].ended);
-        assert!(
-            snapshot
-                .child_runs
-                .iter()
-                .all(|child| child.default_chat_config == snapshot.run.default_chat_config)
-        );
-        assert!(
-            snapshot
-                .child_runs
-                .iter()
-                .all(|run| run.state == RunState::Completed)
-        );
+        assert!(snapshot
+            .child_runs
+            .iter()
+            .all(|child| child.default_chat_config == snapshot.run.default_chat_config));
+        assert!(snapshot
+            .child_runs
+            .iter()
+            .all(|run| run.state == RunState::Completed));
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
@@ -5398,22 +5453,20 @@ mod tests {
                         .count()
                         >= 2
                 );
-                assert!(
-                    child_snapshot
-                        .executions
-                        .iter()
-                        .filter(|execution| execution.node_id == "implement")
-                        .filter_map(|execution| execution.command_id.as_ref())
-                        .any(|command| runtime
-                            .requests
-                            .lock()
-                            .unwrap()
-                            .get(command)
-                            .and_then(|request| request["prompt"].as_str())
-                            .is_some_and(
-                                |prompt| prompt.contains("Review feedback (changes requested):")
-                            ))
-                );
+                assert!(child_snapshot
+                    .executions
+                    .iter()
+                    .filter(|execution| execution.node_id == "implement")
+                    .filter_map(|execution| execution.command_id.as_ref())
+                    .any(|command| runtime
+                        .requests
+                        .lock()
+                        .unwrap()
+                        .get(command)
+                        .and_then(|request| request["prompt"].as_str())
+                        .is_some_and(
+                            |prompt| prompt.contains("Review feedback (changes requested):")
+                        )));
             }
             let creator = child_snapshot
                 .executions
