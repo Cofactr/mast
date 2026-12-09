@@ -55,6 +55,14 @@ export interface StartChatRequest {
   /** "new" starts the chat in its own worktree; "shared" works in the project's own checkout. */
   worktree: "new" | "shared";
 }
+/** A chat on a project's plan, opened beside the planner chat. The planner chat is not touched. */
+export interface StartSideChatRequest {
+  projectId: string;
+  plannerChatId: string;
+  prompt: string;
+  harness: string;
+  model: string | null;
+}
 export interface ActionResult {
   status: "done" | "confirmationRequired";
   itemId?: string | null;
@@ -78,6 +86,8 @@ export interface ActionsApi {
   retryTurn(chatId: string, errorEntryId: string): Promise<{ retried: boolean }>;
   stopChat(chatId: string): Promise<{ status: "confirmationRequired" | "stopped" }>;
   startChat(request: StartChatRequest): Promise<{ chatId: string }>;
+  /** A new chat on the project's plan, beside its planner chat. */
+  startSideChat(request: StartSideChatRequest): Promise<{ chatId: string }>;
   /** The harnesses that are installed and on. */
   harnesses(): Promise<HarnessOption[]>;
   models(harness: string): Promise<ModelChoice[]>;

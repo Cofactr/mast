@@ -389,6 +389,8 @@ mod tests {
             .unwrap()["id"]
             .clone();
         rows.push(json!({"id":"reference","kind":"workItemExternalReferences","fields":{"workItemId":source_id,"provider":"github","referenceType":"pullRequest","externalId":"example/repository#42","url":"https://github.com/example/repository/pull/42"}}));
+        rows.push(json!({"id":"source-chat","kind":"chats","fields":{"workItemId":source_id,"title":"Private chat"}}));
+        rows.push(json!({"id":"source-message","kind":"messages","fields":{"chatId":"source-chat","text":"Private transcript"}}));
         let item_count = rows.iter().filter(|row| row["kind"] == "workItems").count();
         let registry: Registry = serde_json::from_value(json!({"v":1,"rows":rows})).unwrap();
         let plan = preview_project(&registry, ProjectKind::Space, project_id).unwrap();
@@ -426,10 +428,40 @@ mod tests {
         store
             .apply_project_import(import.clone(), "import-operation")
             .unwrap();
+        let snapshot = store.project_snapshot(&import.project.id).unwrap();
+        assert_eq!(snapshot.project.name, project["name"].as_str().unwrap());
+        assert!(snapshot.chats.is_empty());
+        assert!(snapshot.chat_sessions.is_empty());
+        assert!(snapshot.runs.is_empty());
+        assert!(snapshot.events.is_empty());
+        let mut expected: Vec<_> = fixture["tickets"].as_array().unwrap().iter()
+            .filter(|ticket| ticket["projectId"] == project_id)
+            .filter_map(|ticket| {
+                let shape = fixture["ticketShape"].as_array().unwrap().iter()
+                    .find(|shape| shape["ticketId"] == ticket["id"]).unwrap();
+                let status = match shape["status"].as_str().unwrap() {
+                    "completed" => return None,
+                    "pending" => TicketStatus::Queued,
+                    "active" => TicketStatus::Running,
+                    other => panic!("unexpected fixture status {other}"),
+                };
+                let timestamp = |field: &str| chrono::DateTime::from_timestamp_millis(shape[field].as_i64().unwrap()).unwrap().to_rfc3339();
+                Some((ticket["id"].as_str().unwrap().to_owned(), ticket["title"].as_str().unwrap().to_owned(), status, timestamp("createdOffsetMs"), timestamp("updatedOffsetMs")))
+            }).collect();
+        let mut actual: Vec<_> = snapshot.tickets.iter().map(|ticket| (
+            ticket.source.as_ref().unwrap().id.clone(), ticket.title.clone(), ticket.status.clone(), ticket.created_at.clone(), ticket.updated_at.clone()
+        )).collect();
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        actual.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(actual, expected, "imported ticket snapshot matches the T6 source");
+        assert!(snapshot.tickets.iter().all(|ticket| ticket.flags.is_empty() && ticket.node_id.is_none() && ticket.hold.is_none() && ticket.side_gate.is_none()));
+        assert_eq!(snapshot.dependencies.len(), import.dependencies.len());
         let first = store.global_snapshot().unwrap();
         store
             .apply_project_import(import.clone(), "import-operation")
             .unwrap();
+        assert_eq!(first, store.global_snapshot().unwrap());
+        store.apply_project_import(import.clone(), "same-import-new-operation").unwrap();
         assert_eq!(first, store.global_snapshot().unwrap());
         store
             .undo_project_import(&import.project.id, "undo-operation")
@@ -438,6 +470,16 @@ mod tests {
         store
             .apply_project_import(import.clone(), "import-again")
             .unwrap();
+        let chat: crate::Chat = serde_json::from_value(json!({
+            "id":"existing-chat", "projectId":import.project.id, "ticketId":null,
+            "role":null, "name":"Existing chat", "harness":null, "model":null,
+            "state":"idle", "startedAt":null, "waitingOnAskId":null
+        })).unwrap();
+        store.put_chat("preserve-existing-chat", chat.clone()).unwrap();
+        let before = store.global_snapshot().unwrap();
+        store.apply_project_import(import.clone(), "reimport-preserve-chat").unwrap();
+        assert_eq!(before, store.global_snapshot().unwrap());
+        assert_eq!(store.project_snapshot(&import.project.id).unwrap().chats, vec![chat]);
         let mut revised = import.clone();
         revised.tickets[0].id.push_str("-revised");
         let original_id = import.tickets[0].id.clone();

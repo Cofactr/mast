@@ -8,6 +8,8 @@ export type SearchKind = { "kind": "files", query: string, } | { "kind": "conten
 
 export type SearchRequest = { chatId: string, } & ({ "kind": "files", query: string, } | { "kind": "content", query: string, caseSensitive?: boolean, wholeWord?: boolean, regex?: boolean, include?: Array<string>, exclude?: Array<string>, changedFiles?: Array<string> | null, } | { "kind": "symbols", query: string, } | { "kind": "history", query: string, cursor?: number, });
 
+export type StartSideChat = { projectId: string, plannerChatId: string, prompt: string, harness: string, model?: string | null, operationId: string, };
+
 export type AnswerAsk = { askId: string, resolution: AskResolution, operationId: string, };
 
 export type StartRun = { run: Run, operationId: string, config?: ChatConfig | null, };
@@ -40,7 +42,7 @@ export type QueueEdit = { chatId: string, id: string, action: QueueEditKind, edi
 
 export type QueueEditResult = { status: string, outcome: string | null, leaseId: string | null, text: string | null, currentText: string | null, expiresAtMs: number | null, };
 
-export type NextCommand = { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt } | { "type": "respondToInput", "input": RespondToInput } | { "type": "retryErroredTurn", "input": RetryErroredTurn } | { "type": "resumeInterruptedRun", "input": InterruptedRunAction } | { "type": "dismissInterruptedRun", "input": InterruptedRunAction } | { "type": "queueMutation", "input": QueueMutation } | { "type": "queueEdit", "input": QueueEdit };
+export type NextCommand = { "type": "startSideChat", "input": StartSideChat } | { "type": "answerAsk", "input": AnswerAsk } | { "type": "startRun", "input": StartRun } | { "type": "sendMessage", "input": SendMessage } | { "type": "interrupt", "input": Interrupt } | { "type": "respondToInput", "input": RespondToInput } | { "type": "retryErroredTurn", "input": RetryErroredTurn } | { "type": "resumeInterruptedRun", "input": InterruptedRunAction } | { "type": "dismissInterruptedRun", "input": InterruptedRunAction } | { "type": "queueMutation", "input": QueueMutation } | { "type": "queueEdit", "input": QueueEdit };
 
 export type HarnessCatalogEntry = { id: string, name: string, supportsSteering: boolean, steeringMode: string, reasoningLevels: Array<string>, installed: boolean, canInstall: boolean, enabled: boolean | null, };
 

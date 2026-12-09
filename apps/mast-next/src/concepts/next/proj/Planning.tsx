@@ -1,4 +1,5 @@
 import { isOpenPlanChange, openPlanChanges, useDomain, type PlanChange } from "../../../api/domain";
+import { startChat } from "../../../acting/StartChat";
 import { tabs } from "../tabs";
 import "./planning.css";
 
@@ -106,5 +107,27 @@ export function InboxPlanChanges({ pid }: { pid: string }) {
         <PlanChangeCard key={c.id} change={c} titleOf={(t) => titles.get(t)} />
       ))}
     </div>
+  );
+}
+
+/** The starter text of a new chat on a project's plan; the bridge adds the pointer to the planner chat and the project. */
+export function planPrompt(w: ReturnType<typeof useDomain>, pid: string): string {
+  const name = w.standIn.projectMeta.find((p) => p.id === pid)?.name ?? pid;
+  return `Continue the planning work on ${name}.`;
+}
+/** Starts a new chat on the project's plan. The planner chat is only read: it keeps running, and nothing here compacts or hands it off. */
+export function NewChatOnPlan({ pid }: { pid: string }) {
+  const w = useDomain();
+  const planner = w.standIn.planners[pid];
+  if (!planner) return null;
+  return (
+    <button
+      className="btn sm pl-newchat"
+      data-testid="new-chat-on-plan"
+      title="Start a chat on this plan. The planner chat keeps running."
+      onClick={() => startChat.open({ kind: "project", id: pid }, { prompt: planPrompt(w, pid), plannerChatId: planner.chatId })}
+    >
+      New chat on this plan
+    </button>
   );
 }
