@@ -293,6 +293,8 @@ impl WorkflowStorage for StoreAdapter<'_> {
     ) -> mast_next_core::Result<mast_next_core::workflows::storage::WorkflowLibrary> {
         let value = self.0.workflow_library()?;
         Ok(mast_next_core::workflows::storage::WorkflowLibrary {
+            archived_workflows: value.archived_workflows,
+            archived_versions: value.archived_versions,
             workflows: value.workflows,
             versions: value.versions,
         })

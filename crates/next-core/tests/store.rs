@@ -1902,10 +1902,33 @@ fn chat_rename_archive_delete_and_restore_survive_reopen() {
     assert_eq!(store.global_snapshot().unwrap().archived_chats[0].name, "Renamed");
     store.restore_archived_chat("unarchive-chat", "chat").unwrap();
     store.delete_chat("delete-chat", "chat").unwrap();
-    assert!(store.put_chat("sync-deleted", chat).is_err());
+    store.put_chat("sync-deleted", chat).unwrap();
+    assert!(store.global_snapshot().unwrap().chats.is_empty());
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
     assert_eq!(store.global_snapshot().unwrap().deleted_chats[0].id, "chat");
     store.restore_deleted_chat("restore-chat", "chat").unwrap();
     assert_eq!(store.global_snapshot().unwrap().chats[0].name, "Renamed");
+}
+
+#[test]
+fn workflow_delete_checks_usage_and_restores_archived_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    assert!(store.delete_workflow("delete-used", "w", false).unwrap_err().to_string().contains("Warehouse"));
+    assert!(store.delete_workflow("delete-used-version", "v1", true).unwrap_err().to_string().contains("Warehouse"));
+    let mut version = store.workflow_library().unwrap().versions[0].clone();
+    version.id = "v2".into();
+    version.workflow_id = "w2".into();
+    store.create_workflow("create-independent", Workflow { id: "w2".into(), name: "Independent".into() }, version).unwrap();
+    store.set_workflow_archived("archive-version", "v2", true, true).unwrap();
+    store.delete_workflow("delete-version", "v2", true).unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().deleted_workflow_versions[0].id, "v2");
+    store.restore_workflow("restore-version", "v2", true).unwrap();
+    assert_eq!(store.workflow_library().unwrap().archived_versions, vec!["v2"]);
+    store.delete_workflow("delete-workflow", "w2", false).unwrap();
+    store.restore_workflow("restore-workflow", "w2", false).unwrap();
+    assert!(store.workflow_library().unwrap().versions.iter().any(|v| v.id == "v2"));
 }

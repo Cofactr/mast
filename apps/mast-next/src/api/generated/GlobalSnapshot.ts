@@ -5,4 +5,4 @@ import type { InboxView } from "./InboxView";
 import type { MapView } from "./MapView";
 import type { Space } from "./Space";
 
-export type GlobalSnapshot = { archivedChats?: Array<Chat>, deletedChats?: Array<{ id: string, name: string, deletedAt: string }>, deletedTickets?: Array<{ id: string, name: string, deletedAt: string }>, revision: number, deletedProjects?: Array<{ id: string, name: string, deletedAt: string }>, spaces?: Array<Space>, events?: Array<Event>, map: MapView, chats: Array<Chat>, inbox: InboxView, };
+export type GlobalSnapshot = { deletedWorkflows?: Array<{ id: string, name: string, deletedAt: string }>, deletedWorkflowVersions?: Array<{ id: string, name: string, deletedAt: string }>, archivedChats?: Array<Chat>, deletedChats?: Array<{ id: string, name: string, deletedAt: string }>, deletedTickets?: Array<{ id: string, name: string, deletedAt: string }>, revision: number, deletedProjects?: Array<{ id: string, name: string, deletedAt: string }>, spaces?: Array<Space>, events?: Array<Event>, map: MapView, chats: Array<Chat>, inbox: InboxView, };

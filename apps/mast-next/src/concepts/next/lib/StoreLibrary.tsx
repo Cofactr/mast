@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { nextApi } from "../../../api/engine";
 import { useDomain } from "../../../api/domain";
 import { FailLine } from "../../../acting/act";
 import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
@@ -18,7 +19,26 @@ export function StoreLibraryPage() {
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (domain.source === "next") void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(reason)); }, [domain.source]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const attempts = useRef(new Map<string, string>());
+  const change = async (id: string, version: boolean, archived: boolean | null, name: string) => {
+    const key = `${version}:${id}:${archived}`;
+    const operationId = attempts.current.get(key) ?? crypto.randomUUID();
+    attempts.current.set(key, operationId); setError(null);
+    try {
+      const result = await nextApi.itemAction(archived === null ? { type: "deleteWorkflow", id, version, operationId } : { type: "setWorkflowArchived", id, archived, version, operationId });
+      if (result.status === "confirmationRequired") { setConfirmation(key); return; }
+      attempts.current.delete(key); setConfirmation(""); setLibrary(await workflowRepository.library());
+      if (archived === null) window.dispatchEvent(new CustomEvent("mast-workflow-deleted", { detail: { id, name, version } }));
+    } catch (reason) { setError(reason); }
+  };
+  useEffect(() => {
+    if (domain.source !== "next") return;
+    const reload = () => { void workflowRepository.library().then(setLibrary, (reason: unknown) => setError(reason)); };
+    reload(); window.addEventListener("mast-workflow-library-changed", reload);
+    return () => window.removeEventListener("mast-workflow-library-changed", reload);
+  }, [domain.source]);
   useEffect(() => {
     let active = true;
     setCurrent(null); setLoaded(false); setPreview(null);
@@ -44,18 +64,24 @@ export function StoreLibraryPage() {
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   return <div className="mn-lib" data-testid="library-page" data-space="all">
-    <header className="mn-libh"><h2>Workflows</h2><button onClick={() => wf.dialog(true)}>New workflow</button></header>
+    <header className="mn-libh"><h2>Workflows</h2><button onClick={() => wf.dialog(true)}>New workflow</button><button aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active workflows" : "Archived"}</button></header>
     <FailLine error={error} />
     {!library ? <p>Loading workflows…</p> : <>
       {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows in the store yet.</p> : <table className="mn-libt"><tbody>
-        {library.workflows.map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
-          <th>{workflow.name}</th><td>{library.versions.filter((version) => version.workflowId === workflow.id).length} versions</td>
-          <td>{projects.filter((project) => project.project.workflowId === workflow.id).map((project) => <button key={project.project.id} onClick={() => tabs.open(`project:${project.project.id}`)}>{project.project.name}</button>)}</td>
+        {library.workflows.filter((workflow) => (library.archivedWorkflows ?? []).includes(workflow.id) === showArchived || (showArchived && library.versions.some((version) => version.workflowId === workflow.id && (library.archivedVersions ?? []).includes(version.id)))).map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
+          <th>{workflow.name}</th><td>
+            <button onClick={() => void change(workflow.id, false, !(library.archivedWorkflows ?? []).includes(workflow.id), workflow.name)}>{(library.archivedWorkflows ?? []).includes(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
+            <button onClick={() => void change(workflow.id, false, null, workflow.name)}>{confirmation === `false:${workflow.id}:null` ? "Press again to delete workflow" : "Delete workflow"}</button>
+            <ul>{library.versions.filter((version) => version.workflowId === workflow.id && ((library.archivedVersions ?? []).includes(version.id) === showArchived || (library.archivedWorkflows ?? []).includes(workflow.id))).map((version) => <li key={version.id} data-testid={`lib-version-${version.id}`}>
+              {version.id} <button onClick={() => void change(version.id, true, !(library.archivedVersions ?? []).includes(version.id), `${workflow.name} (${version.id})`)}>{(library.archivedVersions ?? []).includes(version.id) ? "Unarchive version" : "Archive version"}</button>
+              <button onClick={() => void change(version.id, true, null, `${workflow.name} (${version.id})`)}>{confirmation === `true:${version.id}:null` ? "Press again to delete version" : "Delete version"}</button>
+            </li>)}</ul>
+          </td><td>{projects.filter((project) => project.project.workflowId === workflow.id).map((project) => <button key={project.project.id} onClick={() => tabs.open(`project:${project.project.id}`)}>{project.project.name}</button>)}</td>
         </tr>)}
       </tbody></table>}
       <section className="mn-libs"><h4>Attach or upgrade a project</h4>
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
-        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{workflowVersions(library).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}</select></label>{" "}
+        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{workflowVersions(library).filter(({ version }) => !(library.archivedVersions ?? []).includes(version.id) && !(library.archivedWorkflows ?? []).includes(version.workflowId)).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}</select></label>{" "}
         <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
         {preview && <div role="dialog" aria-label="Preview workflow upgrade">
           <h4>Changes</h4>

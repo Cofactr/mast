@@ -168,3 +168,28 @@ test("refuses to delete a project while its run is active", async ({ page }) => 
   await page.getByTestId("act-delete-project").click();
   await expect(page.getByTestId("act-status")).toContainText("Stop the run first");
 });
+
+test("archives and restores a workflow and version", async ({ page, request }) => {
+  const library = await (await request.get(`${fixtureBridge}/next/workflows`, { headers: origin })).json();
+  const id = `audit-${crypto.randomUUID()}`;
+  const versionId = `${id}-version`;
+  const version = { ...library.versions[0], id: versionId, workflowId: id };
+  const created = await request.post(`${fixtureBridge}/next/workflows/action`, { headers: origin, data: { type: "create", workflow: { id, name: "Audit workflow" }, version, operationId: crypto.randomUUID() } });
+  expect(created.ok()).toBeTruthy();
+  await open(page);
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Workflows");
+  await page.getByTestId("cmd-lib-store").click();
+  const row = page.getByTestId(`lib-row-${id}`);
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Archive version" }).click();
+  await expect(page.getByTestId(`lib-version-${versionId}`)).toHaveCount(0);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await page.getByTestId(`lib-version-${versionId}`).getByRole("button", { name: "Unarchive version" }).click();
+  await page.getByRole("button", { name: "Show active workflows" }).click();
+  await row.getByRole("button", { name: "Delete workflow", exact: true }).click();
+  await row.getByRole("button", { name: "Press again to delete workflow" }).click();
+  await page.getByTestId("workflow-deleted-toast").getByRole("button", { name: "Undo" }).click();
+  await expect(row).toBeVisible();
+});

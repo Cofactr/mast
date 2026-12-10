@@ -59,6 +59,12 @@ pub struct WorkflowVersion {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowLibrary {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_workflows: Vec<String>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_versions: Vec<String>,
     pub workflows: Vec<Workflow>,
     pub versions: Vec<WorkflowVersion>,
 }
@@ -846,6 +852,12 @@ pub struct DeletedProjectSummary {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_workflows: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_workflow_versions: Vec<DeletedProjectSummary>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub archived_chats: Vec<Chat>,
