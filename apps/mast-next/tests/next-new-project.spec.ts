@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixture, open } from "./next-helpers";
+import { fixture, open, projectControl } from "./next-helpers";
 
 /**
  * A project the global snapshot lists before its own snapshot has loaded (first run, right after an import): the Map draws its region
@@ -38,8 +38,11 @@ test.describe("a project listed before its snapshot loads", () => {
     // the 404 for the new project's snapshot is the point of the test, so only thrown errors count
     await open(page);
     await expect(page.getByTestId("tab-map")).toBeVisible();
-    await expect(page.getByTestId("region-title-project-new-first-run")).toBeVisible();
-    await expect(page.getByTestId(`region-title-${first.id}`)).toBeVisible();
+    await expect(await projectControl(page, "project-new-first-run")).toBeVisible();
+    const firstControl = await projectControl(page, first.id);
+    await expect(firstControl).toBeVisible();
+    await firstControl.click();
+    await expect(page.getByTestId("project-title")).toHaveText(first.name);
     expect(thrown).toEqual([]);
   });
 });
