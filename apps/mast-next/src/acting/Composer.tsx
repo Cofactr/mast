@@ -26,7 +26,7 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `u-${Date.now()}-${Math
 const busy = (c: Chat) => /work|run/i.test(c.status);
 
 /** The message box at the foot of a chat. Enter sends, and the agent queues it when busy. */
-export function Composer({ chat }: { chat: Chat }) {
+export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; onEditLastQueued?: () => void; queueDraft?: { text: string; attachments: Attachment[]; sequence: number } | null }) {
   const { api } = useActions();
   const [text, setText] = useState(() => drafts.get(chat.id) ?? "");
   const [pick, setPick] = useState(0);
@@ -53,6 +53,9 @@ export function Composer({ chat }: { chat: Chat }) {
     setPick(0);
     setMenuOff(false);
   };
+  useEffect(() => {
+    if (queueDraft) { setFiles(current => [...current, ...queueDraft.attachments]); setText(current => { const combined = current ? `${current}\n\n${queueDraft.text}` : queueDraft.text; drafts.set(chat.id, combined); return combined; }); area.current?.focus(); }
+  }, [queueDraft]);
   const slash = !menuOff && /^\/\S*$/.test(text) ? SLASH.filter((s) => s.cmd.startsWith(text.toLowerCase())) : [];
   const submit = async () => {
     const t = text.trim();
@@ -150,6 +153,11 @@ export function Composer({ chat }: { chat: Chat }) {
         value={text}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
+          if (e.key === "ArrowUp" && !text && !files.length && onEditLastQueued) {
+            e.preventDefault();
+            onEditLastQueued();
+            return;
+          }
           if (slash.length) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();

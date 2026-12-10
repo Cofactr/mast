@@ -23,7 +23,7 @@ export async function startNext(): Promise<void> {
   const api: MastApi = {
     getVitals: () => nextApi.vitals(),
     // the queue
-    queue: queueFromBridge({ watchQueue: (c, cb) => nextApi.watchQueue(c, cb, () => {}), mutateQueue: (i) => nextApi.mutateQueue(i) }),
+    queue: queueFromBridge({ watchQueue: (c, cb) => nextApi.watchQueue(c, cb, () => {}), mutateQueue: (i) => nextApi.mutateQueue(i), editQueue: (i) => nextApi.editQueue(i) }),
     // what the store backs today; the rest of the acting UI says it is not available yet
     actions: nextActions(
       (c) => nextApi.command(c),

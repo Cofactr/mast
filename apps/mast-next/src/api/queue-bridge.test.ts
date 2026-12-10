@@ -90,3 +90,22 @@ test("the queue reads through the bridge and says it is not available for change
   ])
     await assert.rejects(call(), /Not available in Mast Next yet/);
 });
+test("edits use guarded operations and reject an already dispatched message", async () => {
+  const sent: import("./generated/bridge/commands").QueueEdit[] = [];
+  let missing = false;
+  const q = queueFromBridge({
+    watchQueue: () => () => {},
+    editQueue: async input => {
+      sent.push(input);
+      return { status: "done", outcome: missing ? "missing" : input.action === "begin" ? "acquired" : "committed", leaseId: "lease", text: "before", currentText: null, expiresAtMs: null };
+    },
+  });
+  const lease = await q.beginEdit("chat", "message");
+  await q.finishEdit("chat", "message", lease.leaseId, "after", ["image"], [{ uploadId: "upload", fileName: "image.png", data: "YWJj" }]);
+  assert.deepEqual(sent[1].retainedAttachments, ["image"]);
+  assert.equal(sent[1].addedAttachments?.[0].uploadId, "upload");
+  assert.ok(sent.every(operation => operation.operationId.length > 0 && operation.operationId.length <= 64));
+  missing = true;
+  await assert.rejects(q.beginEdit("chat", "message"), /Already sent/);
+  await assert.rejects(q.finishEdit("chat", "message", lease.leaseId, "draft"), /Already sent/);
+});

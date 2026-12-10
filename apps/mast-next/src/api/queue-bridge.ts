@@ -1,10 +1,11 @@
 import type { QueueApi, QueuedMessage } from "./queue.ts";
-import type { QueueMutation, QueueSnapshot } from "./generated/bridge/commands";
+import type { QueueMutation, QueueSnapshot, QueueEdit, QueueEditResult } from "./generated/bridge/commands";
 
 /** The bridge's queue read. Changing the queue is not on the bridge yet: the panel lists it and says so. */
 export interface QueueReads {
   watchQueue(chatId: string, callback: (queue: QueueSnapshot) => void): () => void;
   /** Move, remove, send now or steer a queued message. Remove and send now answer confirmationRequired first. */
+  editQueue?(input: QueueEdit): Promise<QueueEditResult | { status: "confirmationRequired" }>;
   mutateQueue?(input: QueueMutation): Promise<{ status: "done" | "confirmationRequired"; applied?: boolean }>;
 }
 const NOT_YET = "Not available in Mast Next yet.";
@@ -21,6 +22,7 @@ export function adaptQueue(q: QueueSnapshot) {
       id: m.id,
       text: m.text,
       attachments: m.attachments?.length ?? 0,
+      attachmentPaths: m.attachments ?? [],
       holdForTurnEnd: !!m.holdForTurnEnd,
       issuedAt: m.issuedAt,
       editedAt: m.editedAt ?? null,
@@ -65,12 +67,28 @@ export function queueFromBridge(reads: QueueReads): QueueApi {
   };
   return {
     canWrite: !!reads.mutateQueue,
-    // the edit lease is not on the bridge yet
-    canEdit: false,
+    canEdit: !!reads.editQueue,
     watch: (chatId, cb) => reads.watchQueue(chatId, (q) => cb(adaptQueue(q))),
-    beginEdit: notYet,
-    finishEdit: notYet,
-    cancelEdit: notYet,
+    beginEdit: async (chatId, id) => {
+      if (!reads.editQueue) return notYet();
+      const r = await reads.editQueue({ chatId, id, action: "begin", editorInstanceId: newId(), leaseId: null, text: null, operationId: newId() });
+      if (!("outcome" in r) || r.outcome !== "acquired" || !r.leaseId) throw new Error(r.status === "done" && "outcome" in r && r.outcome === "missing" ? "Already sent. Your draft is kept." : "This message cannot be edited now.");
+      return { leaseId: r.leaseId, text: r.text ?? "" };
+    },
+    renewEdit: async (chatId, id, leaseId) => {
+      if (!reads.editQueue) return notYet();
+      const r = await reads.editQueue({ chatId, id, action: "renew", editorInstanceId: null, leaseId, text: null, operationId: newId() });
+      if (!("outcome" in r) || r.outcome !== "renewed") throw new Error("The edit expired. Your draft is kept.");
+    },
+    finishEdit: async (chatId, id, leaseId, text, retainedAttachments, addedAttachments) => {
+      if (!reads.editQueue) return notYet();
+      const r = await reads.editQueue({ chatId, id, action: "commit", editorInstanceId: null, leaseId, text, retainedAttachments, addedAttachments, operationId: newId() });
+      if (!("outcome" in r) || r.outcome !== "committed") throw new Error("Already sent or the edit expired. Your draft is kept.");
+    },
+    cancelEdit: async (chatId, id, leaseId) => {
+      if (!reads.editQueue) return notYet();
+      await reads.editQueue({ chatId, id, action: "cancel", editorInstanceId: null, leaseId, text: null, operationId: newId() });
+    },
     move: async (c, id, to) => void (await mutate(c, id, "move", to)),
     remove: async (c, id) => {
       const r = await mutate(c, id, "remove");

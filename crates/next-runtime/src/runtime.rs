@@ -38,7 +38,7 @@ pub enum CommandStatus { Pending, Accepted, Rejected { reason:String }, Expired 
 pub enum QueueAction {
     Move { id:String, to_index:usize }, Remove { id:String }, SendNow { id:String }, SteerNow { id:String },
     BeginEdit { id:String, editor_instance_id:String }, RenewEdit { id:String, lease_id:String },
-    FinishEdit { id:String, lease_id:String, action:String, text:Option<String> },
+    FinishEdit { id:String, lease_id:String, action:String, text:Option<String>, retained_attachments:Option<Vec<String>>, added_attachments:Vec<String> },
 }
 
 /// The contract is independent of whether the engine is embedded or remote.
