@@ -12,6 +12,8 @@ test("edits, undoes and removes a queued message", async ({ page, request }) => 
   const composer = page.getByTestId("composer-input");
   await composer.fill("[mock:slow] Start a paced mock turn");
   await page.getByTestId("composer-send").click();
+  // The first send clears its draft on acknowledgement; wait before typing the next one.
+  await expect(composer).toHaveValue("");
   await composer.fill("Queued message before edit");
   await page.getByTestId("composer-send").click();
   const queued = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Queued message before edit" });
