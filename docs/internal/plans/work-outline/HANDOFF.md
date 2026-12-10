@@ -21,19 +21,19 @@ work (Mast, and Mast Next, its successor app).
 
 ## Where things are
 
-- **Repository:** `<home>/Projects/agent-mode-tools/zeron`, on GitHub as `Pluto8195/mast`
-  (renamed from the `Pluto8195/zeron` fork on 2026-10-25, then `creel` → `mast` on 2026-10-26; old
-  URLs redirect). `zeronsh/zeron`
-  stays as the `upstream` remote, but we no longer open PRs there. On 2026-11-09 the repo left GitHub's fork
-  network: it's standalone and **public**, and it can now be made private. Porting from upstream works by fetching
-  the `upstream` remote; triage is parked (item 07486a45). The folder and submodule path
-  are still `zeron/`, and so are all code identifiers.
+- **Repository:** `<home>/Projects/agent-mode-tools/zeron`, on GitHub as `Cofactr/mast` (transferred from
+  `Pluto8195/mast` on 2026-12-10; the old URL redirects). Michael has push only, not admin. It's still **public**: he
+  asked for private, and a Cofactr org owner has to make that change or grant him admin. There's no branch protection
+  and no rulesets. Code still mentions `Pluto8195/mast` in README.md, crates/theme/src/builtins.rs and
+  docs/internal/plans/rename-migration.md. The GPUI fork `Pluto8195/zui` stays public, where Cargo pins it. `zeronsh/zeron`
+  stays as the `upstream` remote. The folder and submodule path are still `zeron/`, and so are all code identifiers.
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
   - `mast-next-v1` (pushed; 8b0962091): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
-- **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
+- **Parent repo:** `Pluto8195/agent-mode-tools` (private) branch `zeron-work-outline` pins the `zeron` submodule
+  (`.gitmodules` points at `Cofactr/mast`).
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
 - **Original spec:** `work-outline-implementation-specification.md` (copy of Mikey's spec, plus an
   "Implementation contract amendments" section). The binding contract is `m0-contract.md` in this
