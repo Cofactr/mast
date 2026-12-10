@@ -87,7 +87,7 @@ for (const width of [1100, 1440]) {
       expect(geometry.frames.length).toBeGreaterThan(0);
       expect(geometry.objects.length).toBeGreaterThan(0);
       const intersects = (a: (typeof geometry.objects)[number], b: (typeof geometry.objects)[number]) =>
-        Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1;
+        Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0;
       for (const [i, object] of geometry.objects.entries()) {
         const frame = geometry.frames.find(
           (f) => object.x >= f.x - 1 && object.y >= f.y - 1 && object.right <= f.right + 1 && object.bottom <= f.bottom + 1,
