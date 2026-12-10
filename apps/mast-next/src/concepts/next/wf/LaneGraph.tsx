@@ -23,14 +23,15 @@ function touchpoint(node: NodeF) {
 }
 
 /** Measure the same title styles used by the graph, once per definition and width. */
-function measure(f: WfFile, seeds: ItemSeed[], width: number, problems: Problem[]): LaneSizes {
+function measure(f: WfFile, seeds: ItemSeed[], width: number, problems: Problem[], edit: boolean, fontScale: number): LaneSizes {
   const sizes: LaneSizes = {};
   const host = document.createElement("div");
-  host.className = "mn lc lc-measure";
+  host.className = `mn lc lc-measure${edit ? " lc-edit-measure" : ""}`;
   host.style.cssText =
     "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;display:block;width:max-content;height:auto;min-height:0";
+  host.style.setProperty("--lc-font-scale", String(fontScale));
   document.body.appendChild(host);
-  const nodeWidth = Math.max(150, Math.min(220, Math.floor((width - 100) / 4)));
+  const nodeWidth = edit ? 150 : Math.max(150, Math.min(220, Math.floor((width - 100) / 4)));
   const docsByStep = new Map<string, NonNullable<WfFile["docs"]>>();
   for (const doc of f.docs ?? []) docsByStep.set(doc.step, [...(docsByStep.get(doc.step) ?? []), doc]);
   const errorsByNode = new Map<string, string[]>();
@@ -67,7 +68,7 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number, problems: Problem[
     }
     for (const message of errors) { const detail = document.createElement("span"); detail.className = "lc-node-error"; detail.textContent = message; el.appendChild(detail); }
     host.appendChild(el);
-    const height = Math.ceil(el.getBoundingClientRect().height);
+    const height = Math.ceil(el.getBoundingClientRect().height + (edit ? 12 * fontScale : 0));
     el.remove();
     return { width: w, height };
   };
@@ -77,7 +78,7 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number, problems: Problem[
     sizes[`item:${index}`] = title("lc-lane", seed.id, nodeWidth, seed.title);
   });
   const text = document.createElement("span");
-  text.style.cssText = "font:11px var(--font);white-space:nowrap;display:inline-block;width:max-content;flex:none";
+  text.style.cssText = `font:${11 * fontScale}px var(--font);white-space:nowrap;display:inline-block;width:max-content;flex:none`;
   host.appendChild(text);
   for (const outcome of new Set(f.edges.map((edge) => edge.on).filter(Boolean))) {
     text.textContent = outcome;
@@ -215,6 +216,7 @@ export function LaneGraph({
   const domain = useDomain();
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1100);
+  const fontScale = edit ? Math.max(1, Math.min(2.5, 1600 / width)) : 1;
   const [result, setResult] = useState<{ model: LaneGraphModel; layout: ElkNode; calls: number; duration: number; width: number }>();
   const model = useMemo(() => modelOf(f), [f]);
   const pid = domain.standIn.projectMeta.find((project) => project.workflowDoc === name)?.id;
@@ -269,7 +271,7 @@ export function LaneGraph({
     let cancelled = false;
     setResult(undefined);
     const start = performance.now();
-    const model = laneGraphModel(f, visible, measure(f, visible, width, edit ? problems : []), width, !!pid, source, !!edit);
+    const model = laneGraphModel(f, visible, measure(f, visible, width, edit ? problems : [], !!edit, fontScale), width, !!pid, source, !!edit);
     layoutLanes(model.graph, edit ? definitionKey : undefined)
       .then((layout) => {
         if (!cancelled) setResult({ model, layout, calls: laneLayoutCalls(), duration: performance.now() - start, width });
@@ -332,6 +334,7 @@ export function LaneGraph({
   const position = view?.positions ?? {};
   const H = result?.layout.height ?? 200;
   const W = result?.layout.width ?? width;
+  const zoom = edit ? Math.min(1, width / W) : 1;
   const state = (seed: ItemSeed | undefined, step: Step | undefined, nodeId: string): { st: St; ask?: string } => {
     if (!pid || !seed) return { st: "future" };
     const item = itemStates[seed.id];
@@ -350,9 +353,9 @@ export function LaneGraph({
     <div
       className="lc"
       ref={container}
-      style={{ width: W, height: H + 38 }}
+      style={{ width: W, height: H + 38, zoom, "--lc-font-scale": fontScale } as React.CSSProperties}
       data-testid="lane-canvas"
-      data-zoom="1.00"
+      data-zoom={zoom.toFixed(2)}
       data-layout-ready={!!result}
       data-layout-calls={result?.calls ?? 0}
       data-layout-ms={result?.duration ?? 0}
@@ -432,7 +435,7 @@ export function LaneGraph({
                       className={`lc-e${info?.loop ? " open loop" : ""}${info?.doc ? " doclink" : ""}${info?.spoke ? " spoke" : ""}`}
                       style={info?.loop ? { pointerEvents: "stroke" } : undefined}
                     >
-                      {info?.loop && info.outcome && <title>{info.outcome}</title>}
+                      {info?.loop && info.outcome && <title>{info.loopTarget ? `${info.outcome} → ${info.loopTarget}` : info.outcome}</title>}
                       {edge.sections?.map((section) => (
                         <path
                           key={section.id}
@@ -495,9 +498,10 @@ export function LaneGraph({
                 const status = state(seed, step, nodeId);
                 const tp = touchpoint(node);
                 const bad = problemNodes.has(nodeId);
+                const NodeElement = edit ? "div" : "button";
                 return (
                   <div key={id}>
-                    <button
+                    <NodeElement
                       className={`lcn k-${node.kind}${tp ? " tp" : ""} st-${status.st}${selection?.t === "node" && selection.id === nodeId ? " sel" : ""}${bad ? " bad" : ""}`}
                       style={rectStyle(rect)}
                       data-testid={element.primary === false ? `wn-${nodeId}@${seed?.id}` : `wn-${nodeId}`}
@@ -508,13 +512,18 @@ export function LaneGraph({
                       data-tp={tp}
                       data-bad={bad}
                       title={problemsByNode.get(nodeId)?.map((problem) => problem.msg).join("\n") || node.title}
+                      role={edit ? "button" : undefined}
+                      tabIndex={edit ? 0 : undefined}
+                      onKeyDown={(event) => { if (edit && (event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) { event.preventDefault(); wf.select({ t: "node", id: nodeId }); } }}
                       onClick={() => {
                         wf.select({ t: "node", id: nodeId });
                         if (status.st === "needs" && status.ask) onOpenAsk?.(status.ask);
                       }}
                     >
                       {tp && <i className="mn-wdot lc-flag" title="You act here" />}
-                      <b>{node.title}</b>
+                      {edit && selection?.t === "node" && selection.id === nodeId && element.primary !== false ? (
+                        <input className="lc-inline-title" aria-label={`Rename ${node.title}`} data-testid={`rename-${nodeId}`} defaultValue={node.title} key={`${nodeId}:${node.title}`} onClick={(event) => event.stopPropagation()} onBlur={(event) => { if (event.target.value !== node.title) wf.patchNode(name, nodeId, { title: event.target.value }); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+                      ) : <b>{node.title}</b>}
                       {!!docsByStep.get(nodeId)?.length && (
                         <div className="lc-docs">
                           {docsByStep.get(nodeId)!.map((doc) => (
@@ -531,21 +540,9 @@ export function LaneGraph({
                         </div>
                       )}
                       {edit && problemsByNode.get(nodeId)?.map((problem) => <span className="lc-node-error" key={problem.id}>{problem.msg}</span>)}
-                    </button>
-                    {edit && selection?.t === "node" && selection.id === nodeId && element.primary !== false && (
-                      <input
-                        className="lc-inline-title"
-                        aria-label={`Rename ${node.title}`}
-                        data-testid={`rename-${nodeId}`}
-                        style={{ left: rect.x + 8, top: rect.y + 6, width: rect.width - 20 }}
-                        defaultValue={node.title}
-                        key={`${nodeId}:${node.title}`}
-                        onBlur={(event) => { if (event.target.value !== node.title) wf.patchNode(name, nodeId, { title: event.target.value }); }}
-                        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-                      />
-                    )}
+                    </NodeElement>
                     {edit && step && seed && element.primary && (
-                      <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 24 }}>
+                      <span className="lc-move" style={{ left: rect.x + rect.width - 46 * fontScale, top: rect.y - 24 * fontScale }}>
                         <button
                           data-testid={`move-earlier-${nodeId}`}
                           aria-label={`Move ${node.title} earlier`}

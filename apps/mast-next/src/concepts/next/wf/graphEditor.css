@@ -5,6 +5,31 @@
 .graph-editor-panel { overflow: auto; width: 250px; flex: none; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .graph-editor-panel label { display: flex; flex-direction: column; gap: 4px; }
 .graph-editor-panel select, .graph-editor-panel input { max-width: 100%; }
-.lc-inline-title { position: absolute; z-index: 3; box-sizing: border-box; height: 16px; font-size: 11px; }
+.lc-inline-title { box-sizing: border-box; width: 100%; min-width: 0; height: calc(15px * var(--lc-font-scale)); font-size: calc(11px * var(--lc-font-scale)); }
 .lc .lcn .lc-node-error { display: block; white-space: normal; overflow-wrap: anywhere; color: var(--err); font-size: 10px; }
 .graph-edge-error { display: block; color: var(--err); }
+.graph-editor-title { margin: 8px 10px 0; font-size: 15px; }
+.graph-add-menu { position: relative; }
+.graph-add-menu summary { cursor: pointer; list-style: none; }
+.graph-add-menu summary::-webkit-details-marker { display: none; }
+.graph-add-menu .mn-tabmenu { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 145px; }
+.graph-add-menu .mn-tabmenu button { display: block; width: 100%; text-align: left; padding: 6px 10px; }
+.graph-editor-panel select, .graph-editor-panel input:not([type="checkbox"]), .graph-editor-panel textarea { background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 7px; color: var(--ink); font: inherit; width: 100%; min-width: 0; box-sizing: border-box; }
+.graph-editor-panel .graph-loop { display: flex; flex-direction: row; align-items: center; gap: 6px; margin-top: 5px; }
+.graph-loop input { accent-color: var(--ink); margin: 0; }
+.graph-delete { margin-top: auto; }
+.graph-problem-count { color: var(--err); font-size: 12px; }
+.graph-editor .lc .lcn b, .lc-edit-measure .lcn b { font-size: calc(12px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-doc-chip, .lc-edit-measure .lc-doc-chip { font-size: calc(11px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-frame b, .graph-editor .lc .lc-band b { font-size: calc(13px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-e text { font-size: calc(11px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-move button { font-size: calc(12px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-node-error, .lc-edit-measure .lc-node-error { font-size: calc(11px * var(--lc-font-scale)); }
+.mn .graph-editor .lc .lcn.tp .lc-doc-chip, .mn.lc-edit-measure .lcn.tp .lc-doc-chip { font-size: calc(11px * var(--lc-font-scale)); }
+.mn .graph-editor .lc .lc-move button { width: calc(22px * var(--lc-font-scale)); height: calc(20px * var(--lc-font-scale)); }
+.graph-editor .lc .lcn b, .lc-edit-measure .lcn b { display: block; flex-shrink: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.mn .graph-editor .lc .lcn .lc-doc-chip, .mn.lc-edit-measure .lcn .lc-doc-chip { white-space: normal; overflow-wrap: anywhere; }
+.mn.lc-edit-measure .lcn b { font-size: calc(12px * var(--lc-font-scale)); }
+.mn.lc-edit-measure .lcn .lc-doc-chip { font-size: calc(11px * var(--lc-font-scale)); }
+.graph-editor .lc .lc-node-error, .lc-edit-measure .lc-node-error, .graph-editor .lc .lc-docs, .lc-edit-measure .lc-docs { flex-shrink: 0; }
+.mn.lc-edit-measure .lcn .lc-node-error, .mn .graph-editor .lc .lcn .lc-node-error { font-size: calc(11px * var(--lc-font-scale)); white-space: normal; overflow: visible; overflow-wrap: anywhere; }

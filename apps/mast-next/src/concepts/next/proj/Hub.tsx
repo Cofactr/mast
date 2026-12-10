@@ -35,7 +35,7 @@ export const projectParams = (search: string) => {
 export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void; pid: string }) {
   const domain = useDomain();
   const meta = projectOf(domain, pid);
-  const PROJECT = meta?.name ?? pid;
+  const PROJECT = meta?.name ?? "Project";
   const doc = meta?.workflowDoc ?? pid;
   const q = new URLSearchParams(useSearch());
   const setupParam = q.get("setup");
@@ -138,7 +138,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
         {mode === "watch" && view === "board" && (p.started || domain.source === "next") && <BoardView onOpen={onOpenAsk} pid={pid} />}
         {mode === "watch" && view === "graph" && (
           <div className={`pj-graph${edit ? "" : " view"}`} data-testid="view-graph" data-edit={edit}>
-            {draft ? <GraphEditor file={draft.file} workflowId={draft.workflowId} projectId={pid} onClose={() => setDraft(undefined)} /> : W.docs[doc] ? <WfEditor name={doc} onOpenAsk={onOpenAsk} viewOnly /> : null}
+            {draft ? <GraphEditor file={draft.file} workflowId={draft.workflowId} projectId={pid} displayName={PROJECT} tabId={`project:${pid}`} onClose={() => setDraft(undefined)} /> : W.docs[doc] ? <WfEditor name={doc} onOpenAsk={onOpenAsk} viewOnly /> : null}
           </div>
         )}
         {mode === "setup" && <WorkflowViews name={doc} view={setup} projectId={pid} onOpenAsk={onOpenAsk} />}

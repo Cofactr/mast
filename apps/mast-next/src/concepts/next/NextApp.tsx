@@ -540,14 +540,14 @@ export default function NextApp() {
       }
       if (e.id.startsWith("project:")) {
         const pid = e.id.slice(8);
-        const name = projectTabsOf(w).find((x) => x.id === e.id)?.name ?? w.standIn.canvas.regions.find((r) => r.id === pid)?.name ?? pid;
-        return [{ id: e.id, title: name, icon: "flag", pinned: e.pinned }];
+        const name = projectTabsOf(w).find((x) => x.id === e.id)?.name ?? w.standIn.canvas.regions.find((r) => r.id === pid)?.name ?? "Project";
+        return [{ id: e.id, title: T.titles[e.id] ?? name, icon: "flag", pinned: e.pinned }];
       }
       if (e.id.startsWith("library:"))
         return [
           {
             id: e.id,
-            title: w.source === "next" ? "Workflows" : `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`,
+            title: T.titles[e.id] ?? (w.source === "next" ? "Workflows" : `Workflows · ${SPACE_NAME[e.id.slice(8) as Space] ?? e.id.slice(8)}`),
             icon: "file",
             pinned: e.pinned,
           },
@@ -706,7 +706,7 @@ export default function NextApp() {
             )}
           </main>
         </div>
-        {S.panelOpen && !tab.startsWith("wf:") && tab !== "inbox" && (
+        {S.panelOpen && !T.titles[tab] && !tab.startsWith("wf:") && tab !== "inbox" && (
           <aside className="mn-panel" data-testid="inbox-panel-wrap">
             {loading ? <Loading /> : <InboxView variant="panel" onLocate={locate} onThread={openThread} onHide={togglePanel} />}
           </aside>

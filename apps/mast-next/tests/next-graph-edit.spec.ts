@@ -9,7 +9,7 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   const version = library.versions.find((item: { id: string }) => item.id === "cofactr-project-initial");
   const projectId = crypto.randomUUID();
   const created = await request.post(`${testBridge}/next/projects/create`, { headers, data: {
-    projectId, name: `Graph edit ${projectId}`, executionRoot: "/private/tmp", workflowVersionId: version.id, operationId: crypto.randomUUID(),
+    projectId, name: "New Project", executionRoot: "/private/tmp", workflowVersionId: version.id, operationId: crypto.randomUUID(),
   } });
   expect(created.ok(), await created.text()).toBeTruthy();
   await open(page);
@@ -20,6 +20,8 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   await page.screenshot({ path: "/private/tmp/next-graph-edit-view.png" });
   await page.getByTestId("graph-edit").click();
   const editor = page.getByTestId("graph-editor");
+  await expect(editor.getByRole("heading", { name: "Editing workflow · New Project" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Editing workflow · New Project" })).toBeVisible();
   await expect(editor.getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
   await expect(editor.getByTestId("wn-tickets")).toBeVisible();
   const overlap = await editor.evaluate((root) => {
@@ -43,20 +45,25 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(chipBox!.y);
   await title.fill("Planning revised");
   await title.press("Enter");
-  await expect(editor.getByTestId("wn-planning")).toContainText("Planning revised");
+  await expect(editor.getByTestId("rename-planning")).toHaveValue("Planning revised");
+  await expect(editor.getByTestId("frame-planning").locator("header")).toHaveText("Planning");
+  await expect(editor.getByTestId("frame-side").locator("header")).toHaveText("Beside Planning");
   await expect.poll(async () => Number(await editor.getByTestId("lane-canvas").getAttribute("data-layout-calls"))).toBeGreaterThan(layoutCalls);
   const beforeSave = await (await request.get(`${testBridge}/next/projects/${projectId}/workflow`, { headers })).json();
   expect(beforeSave.effectiveDefinition.nodes.planning.title).not.toBe("Planning revised");
   await editor.press("Meta+z");
-  await expect(editor.getByTestId("wn-planning")).toContainText("Planning");
+  await expect(editor.getByTestId("rename-planning")).toHaveValue("Planning");
   await editor.press("Meta+Shift+z");
-  await expect(editor.getByTestId("wn-planning")).toContainText("Planning revised");
+  await expect(editor.getByTestId("rename-planning")).toHaveValue("Planning revised");
   await expect(editor.getByTestId("graph-save")).toBeEnabled();
   await editor.getByLabel("Target of plan_ready").selectOption("");
   await expect(editor.getByTestId("graph-save")).toBeDisabled();
   await expect(editor.getByTestId("graph-problems")).toBeVisible();
+  await expect(editor.getByRole("status")).toContainText(/\d+ problems?/);
   await expect(editor.getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
   await expect(editor.getByTestId("wn-planning")).toContainText("nowhere to go");
+  const overflowingErrors = await editor.evaluate((root) => [...root.querySelectorAll<HTMLElement>(".lcn .lc-node-error")].filter((element) => { const child = element.getBoundingClientRect(); const parent = element.closest(".lcn")!.getBoundingClientRect(); return child.top < parent.top - 1 || child.bottom > parent.bottom + 1; }).map((element) => element.textContent));
+  expect(overflowingErrors).toEqual([]);
   await page.screenshot({ path: "/private/tmp/next-graph-edit-errors.png" });
   await editor.press("Meta+z");
   await expect(editor.getByTestId("graph-save")).toBeEnabled();
@@ -80,8 +87,8 @@ test("create and delete a step, undo it, and discard the draft", async ({ page, 
   await page.getByTestId("wf-graph").click();
   await page.getByTestId("project-hub").press("e");
   const editor = page.getByTestId("graph-editor");
-  await editor.getByLabel("Step kind").selectOption("agent");
   await editor.getByTestId("graph-add").click();
+  await editor.getByRole("menuitem", { name: "agent" }).click();
   await expect(editor.getByLabel("Selected step")).toHaveValue("agent-1");
   const target = editor.getByLabel("Target of done");
   await target.selectOption("planning");
@@ -94,8 +101,8 @@ test("create and delete a step, undo it, and discard the draft", async ({ page, 
   await expect(editor.getByLabel("Selected step")).toHaveValue("");
   await editor.getByRole("button", { name: "Undo" }).click();
   await expect(editor.getByLabel("Selected step").locator('option[value="agent-1"]')).toHaveCount(1);
-  await editor.getByLabel("Step kind").selectOption("end");
   await editor.getByTestId("graph-add").click();
+  await editor.getByRole("menuitem", { name: "end" }).click();
   await expect(editor.getByTestId("wn-end-1")).toBeVisible();
   await editor.press("Escape");
   await editor.getByRole("button", { name: "Discard changes" }).click();
@@ -110,9 +117,12 @@ test("the library opens the editor for a version", async ({ page }) => {
   await page.keyboard.press("Control+k");
   await page.getByTestId("palette-input").fill("Workflows");
   await page.getByTestId("cmd-lib-store").click();
+  await expect(page.getByTestId("inbox-panel-wrap")).toBeVisible();
   const row = page.getByTestId("lib-row-cofactr-project");
   await row.getByRole("button", { name: "Edit version" }).first().click();
   const editor = page.getByTestId("graph-editor");
+  await expect(page.getByTestId("inbox-panel-wrap")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Editing workflow · Cofactr project" })).toBeVisible();
   await expect(editor.getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
   await editor.press("n");
   await expect(editor.getByLabel("Selected step")).toHaveValue("agent-1");
@@ -122,4 +132,5 @@ test("the library opens the editor for a version", async ({ page }) => {
   await expect(editor.getByLabel("Selected step")).toHaveValue("");
   await editor.press("Escape");
   await expect(page.getByTestId("library-page")).toBeVisible();
+  await expect(page.getByTestId("inbox-panel-wrap")).toBeVisible();
 });

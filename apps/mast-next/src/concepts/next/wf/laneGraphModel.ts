@@ -26,6 +26,7 @@ export interface LaneGraphModel {
     {
       outcome?: string;
       loop?: boolean;
+      loopTarget?: string;
       doc?: boolean;
       spoke?: boolean;
       hidden?: boolean;
@@ -97,19 +98,20 @@ export function laneGraphModel(
         "elk.alignment": "TOP",
         "elk.edgeRouting": "ORTHOGONAL",
         "elk.portConstraints": "FIXED_SIDE",
-        "elk.padding": "[top=52,left=22,bottom=22,right=22]",
+        "elk.padding": editing ? "[top=90,left=22,bottom=22,right=22]" : "[top=52,left=22,bottom=22,right=22]",
         "elk.spacing.nodeNode": "20",
-        "elk.layered.spacing.nodeNodeBetweenLayers": "28",
+        "elk.layered.spacing.nodeNodeBetweenLayers": editing ? "60" : "28",
         "elk.nodeSize.constraints": "MINIMUM_SIZE",
         "elk.nodeSize.minimum": "(200, 76)",
       },
     };
-    if (id === "planning-lane") group.layoutOptions!["elk.layered.spacing.nodeNodeBetweenLayers"] = "52";
+    if (id === "planning-lane" && !editing) group.layoutOptions!["elk.layered.spacing.nodeNodeBetweenLayers"] = "52";
     if (id === "side-lane") group.layoutOptions!["elk.layered.nodePlacement.strategy"] = "SIMPLE";
     children.push(group);
     return group;
   };
-  const planning = model.pre.length ? lane("planning-lane", model.pre[0].node.title, "frame-planning") : undefined;
+  const planningTitle = f.canvas?.frames.find((frame) => frame.id === "planning")?.title || "Planning";
+  const planning = model.pre.length ? lane("planning-lane", planningTitle, "frame-planning") : undefined;
   model.pre.forEach(
     (step) => planning && addNode(planning, `pre:${step.id}`, { type: "node", nodeId: step.id, node: step.node, step }, `node:${step.id}`),
   );
@@ -135,12 +137,12 @@ export function laneGraphModel(
   const extras = Object.keys(f.nodes).filter((id) => !known.has(id) && !bodyEnds.has(id) && !fanEnds.includes(id) && (editing || f.nodes[id].kind !== "end"));
   const side =
     sideIds.length || extras.length
-      ? lane("side-lane", model.pre[0] ? `Beside ${model.pre[0].node.title}` : "Beside Planning", "frame-side")
+      ? lane("side-lane", f.canvas?.frames.find((frame) => frame.id === "side")?.title || "Beside Planning", "frame-side")
       : undefined;
   for (const id of sideIds) if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
   for (const id of extras)
     if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id], extra: true }, `node:${id}`);
-  const items = lane("items-lane", model.fan?.node.title, "frame-items");
+  const items = lane("items-lane", model.fan ? (f.canvas?.frames.find((frame) => frame.id === "tickets")?.title || "Tickets") : undefined, "frame-items");
   if (model.fan) {
     const anchor = "fan-anchor";
     if (editing) addNode(items, anchor, { type: "node", nodeId: model.fan.id, node: model.fan.node }, `node:${model.fan.id}`);
@@ -150,6 +152,7 @@ export function laneGraphModel(
       nodeGroups.set(model.fan.id, [anchor]);
     }
   }
+  for (const id of fanEnds) addNode(items, `post:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
   const ends = [
     ...new Set(
       f.edges.filter((edge) => model.body.some((step) => step.id === edge.from) && f.nodes[edge.to]?.kind === "end").map((edge) => edge.to),
@@ -182,11 +185,10 @@ export function laneGraphModel(
     for (const id of ends)
       addNode(items, `item:${index}:${id}`, { type: "node", nodeId: id, node: f.nodes[id], seed, primary: index === 0 }, `node:${id}`);
   }
-  const post = model.post.length || fanEnds.length ? lane("post-lane", model.post[0]?.node.title, "frame-post") : undefined;
+  const post = model.post.length ? lane("post-lane", model.post[0]?.node.title, "frame-post") : undefined;
   model.post.forEach(
     (step) => post && addNode(post, `post:${step.id}`, { type: "node", nodeId: step.id, node: step.node, step }, `node:${step.id}`),
   );
-  for (const id of fanEnds) if (post) addNode(post, `post:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
   const segment = (container: ElkNode | undefined, from: string, to: string, info: LaneGraphModel["edges"][string], label?: string) => {
     const id = `edge-${edgeNumber++}`;
     edgeInfo[id] = info;
@@ -207,6 +209,12 @@ export function laneGraphModel(
     crossEdges.push({ id: String(edgeNumber++), from, to, fromLane: a.id, toLane: b.id, label });
   };
   if (elements["items-empty"] && owner.has("fan-anchor")) segment(items, "fan-anchor", "items-empty", { hidden: true });
+  if (editing && model.fan && seeds.length && model.body.length) {
+    const first = `item:0:${model.body[0].id}`;
+    if (elements[first]) segment(items, "fan-anchor", first, { hidden: true });
+    const last = `item:0:${model.body[model.body.length - 1].id}`;
+    for (const id of fanEnds) if (elements[last]) segment(items, last, `post:${id}`, { hidden: true });
+  }
   // Keep auxiliary steps and documents in a single, stable vertical sequence.
   side?.children?.slice(0, -1).forEach((node, index) => segment(side, node.id, side.children![index + 1].id, { hidden: true }));
   const global = (id: string) => (nodeGroups.get(id) ?? []).find((key) => !key.startsWith("item:"));
@@ -221,7 +229,7 @@ export function laneGraphModel(
     seeds.forEach((seed, index) => {
       const a = `item:${index}:${edge.from}`,
         b = `item:${index}:${edge.to}`;
-      if (elements[a] && elements[b]) connect(a, b, { outcome: edge.on, loop: !!edge.loop, lane: seed.id }, edge.on);
+      if (elements[a] && elements[b]) connect(a, editing && edge.loop ? a : b, { outcome: edge.on, loop: !!edge.loop, loopTarget: editing && edge.loop ? f.nodes[edge.to]?.title : undefined, lane: seed.id }, edge.on);
     });
   }
   seeds.forEach((seed, index) => {
@@ -234,7 +242,7 @@ export function laneGraphModel(
       .filter((edge) => edge.fromLane === lane.id && edge.label)
       .map((edge) => sizes[`label:${edge.label}`]?.width ?? edge.label!.length * 7);
     if (labels.length)
-      lane.layoutOptions!["elk.padding"] = `[top=52,left=22,bottom=22,right=${Math.max(22, Math.ceil(Math.max(...labels)) + 12)}]`;
+      lane.layoutOptions!["elk.padding"] = `[top=${editing ? 90 : 52},left=22,bottom=22,right=${Math.max(22, Math.ceil(Math.max(...labels)) + 12)}]`;
   }
   // Non-rendered ordering edges keep otherwise disconnected compound lanes in columns.
   children.slice(0, -1).forEach((group, index) => segment(undefined, group.id, children[index + 1].id, { hidden: true }));

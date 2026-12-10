@@ -72,7 +72,7 @@ export function StoreLibraryPage() {
       setCurrent(await workflowRepository.loadProject(projectId, `project-workflow:${projectId}`)); setPreview(null);
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
-  if (editing) return <GraphEditor key={editing.id} file={toWfFile(editing.definition as unknown as Definition)} workflowId={editing.workflowId} onClose={() => setEditing(undefined)} />;
+  if (editing) return <GraphEditor key={editing.id} file={toWfFile(editing.definition as unknown as Definition)} workflowId={editing.workflowId} displayName={library?.workflows.find((workflow) => workflow.id === editing.workflowId)?.name ?? "Workflow"} tabId="library:all" onClose={() => setEditing(undefined)} />;
   return <div className="mn-lib" data-testid="library-page" data-space="all">
     <header className="mn-libh"><h2>Workflows</h2><button onClick={() => wf.dialog(true)}>New workflow</button><button aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active workflows" : "Archived"}</button></header>
     <FailLine error={error} />
