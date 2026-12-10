@@ -5,7 +5,7 @@ import { DecideLink, mastLink } from "../../../decide";
 import type { DiffFile } from "../../../api/generated/DiffFile";
 import type { Finding } from "../../../api/generated/Finding";
 import type { Ask } from "../../../world";
-import type { EvKind } from "../evidence/data";
+import { FINDINGS, PR_DIFF, type EvKind } from "../evidence/data";
 
 type TicketDiff = { files: DiffFile[]; truncated: boolean };
 function numberedLines(file: DiffFile) {
@@ -20,7 +20,7 @@ export function StoredReview({ ask, close, kind }: { ask: Ask; close: () => void
   const world = useDomain();
   const snapshot = ask.project ? world.core.projects[ask.project] : undefined;
   const records = useMemo(() => snapshot?.evidence.filter((entry) => entry.ticketId === ask.ticket) ?? [], [snapshot?.evidence, ask.ticket]);
-  const standInEvidence = world.source !== "next" ? world.standIn.evidence(ask.id) : null;
+  const standInEvidence = world.source !== "next" ? world.standIn.evidence(ask.id) ?? { diff: PR_DIFF, findings: FINDINGS } : null;
   const findings = useMemo(() => world.source === "next"
     ? records.flatMap((entry) => entry.details?.kind === "findings" ? entry.details.findings : [])
     : (standInEvidence?.findings ?? []).map((finding) => ({ id: finding.id, file: finding.file, line: finding.line, text: finding.text })),
@@ -59,7 +59,7 @@ export function StoredReview({ ask, close, kind }: { ask: Ask; close: () => void
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement).matches("input, textarea, select") || event.ctrlKey || event.altKey || event.metaKey) return;
-      if (event.key === "j" || event.key === "k") { event.preventDefault(); setSelected((value) => Math.max(0, Math.min(files.length - 1, value + (event.key === "j" ? 1 : -1)))); }
+      if (event.key === "j" || event.key === "k") { event.preventDefault(); event.stopImmediatePropagation(); setSelected((value) => Math.max(0, Math.min(files.length - 1, value + (event.key === "j" ? 1 : -1)))); }
     };
     window.addEventListener("keydown", onKey, true); return () => window.removeEventListener("keydown", onKey, true);
   }, [files.length]);
