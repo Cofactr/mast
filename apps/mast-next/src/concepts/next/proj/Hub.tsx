@@ -77,7 +77,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
               aria-selected={mode === "watch" && view === k}
               className={mode === "watch" && view === k ? "on" : ""}
               data-testid={`wf-${k}`}
-              onClick={() => go({ wf: k, setup: null }, true)}
+              onClick={() => go({ wf: k, setup: null, project: domain.source === "next" ? pid : null }, true)}
             >
               {l}
             </button>
@@ -91,7 +91,7 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
               data-testid={`setupsw-${k}`}
               onClick={() => {
                 editView.set(k);
-                go({ setup: k, wf: null }, true);
+                go({ setup: k, wf: null, project: domain.source === "next" ? pid : null }, true);
               }}
             >
               {l}

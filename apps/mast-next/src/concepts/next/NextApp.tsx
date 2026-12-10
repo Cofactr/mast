@@ -135,6 +135,12 @@ export default function NextApp() {
   const sm = summary(w);
   const T = useTabs();
   const tab = T.active;
+  useEffect(() => {
+    if (w.source !== "next" || !tab.startsWith("project:") || !projectParams(location.search)) return;
+    const params = new URLSearchParams(location.search);
+    params.set("project", tab.slice(8));
+    history.replaceState(null, "", `${location.pathname}?${params}`);
+  }, [tab, w.source]);
   // "last here" is when you last left the Inbox
   useEffect(() => {
     if (tab !== "inbox") return;
@@ -155,7 +161,10 @@ export default function NextApp() {
   const coordTa = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     // ?wf= and ?setup= open the walkthrough's Depot project; the real store has no such project
-    if (w.source === "stand-in" && projectParams(location.search)) tabs.open("project:depot");
+    const params = new URLSearchParams(location.search);
+    const project = params.get("project");
+    if (w.source === "next" && project && w.core.global.map.projects.some((entry) => entry.project.id === project)) tabs.open(`project:${project}`);
+    else if (w.source === "stand-in" && projectParams(location.search)) tabs.open("project:depot");
   }, []);
   // layers drive the shared card and activity styles (Mission Control's design variants)
   useEffect(() => {

@@ -25,3 +25,14 @@ test.describe("project hub and board", () => {
     await expect(page.getByTestId("project-hub")).toContainText(`${n} decision`);
   });
 });
+
+test("reloading a workflow view restores its project", async ({ page }) => {
+  await open(page);
+  await openProject(page, busiest.id);
+  await page.getByTestId("setupsw-tree").click();
+  await page.reload();
+  await expect(page.getByTestId("project-hub")).toBeVisible();
+  await expect(page.getByTestId("project-title")).toContainText(busiest.name);
+  await expect(page.getByTestId("setup-tree")).toBeVisible();
+  await expect(page.getByTestId("tab-project:depot")).toHaveCount(0);
+});
