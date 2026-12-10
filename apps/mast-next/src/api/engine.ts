@@ -20,7 +20,9 @@ function actionError(value: unknown, fallback: string): ActionError {
 // The independent Mast Next store contract is generated from next-core.
 const nextBase = import.meta.env?.VITE_MAST_NEXT_BRIDGE || base;
 async function nextGet<T>(path: string): Promise<T> {
+  if (path === "/next/global") performance.mark("startup-global-sent");
   const response = await fetch(nextBase + path);
+  if (path === "/next/global") performance.mark("startup-global-received");
   if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
   return response.json() as Promise<T>;
 }
@@ -33,6 +35,7 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   if (!native) {
     const path = projectId === null ? "/next/global/events" : `/next/projects/${encodeURIComponent(projectId)}/events`;
     const source = new EventSource(nextBase + path);
+    source.onopen = () => performance.mark("startup-stream-open");
     source.onmessage = event => { if (!stopped) callback(JSON.parse(event.data) as T); };
     return () => { stopped = true; source.close(); };
   }

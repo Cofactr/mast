@@ -353,6 +353,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       );
       const projects = Object.fromEntries(loaded.filter((e): e is [string, ProjectSnapshot] => !!e[1]));
       publish({ global: g, projects });
+      performance.mark("startup-snapshot-applied");
       stopGlobal = api.watchGlobal(onGlobal);
       if (typeof window !== "undefined") window.addEventListener("mast-next-workflow-changed", onWorkflowChanged);
     },
