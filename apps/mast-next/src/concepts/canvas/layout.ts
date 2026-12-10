@@ -109,7 +109,7 @@ export function defsOf(w: Domain): Record<string, WorkflowDef> {
   const out: Record<string, WorkflowDef> = {};
   for (const m of w.standIn.projectMeta) {
     const M = modelFor(w, m.id);
-    out[`flow-${m.id}`] = lin(`flow-${m.id}`, M.f.title ?? m.name, "drawn from the project's workflow", [
+    out[`flow-${m.id}`] = lin(`flow-${m.id}`, M.f.title ?? m.name, "", [
       ...M.pre.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
       ...(M.fan ? [[M.fan.id, "fanout", M.fan.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]] : []),
       ...M.post.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
