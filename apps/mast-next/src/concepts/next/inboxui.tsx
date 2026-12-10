@@ -254,6 +254,7 @@ export function InboxView({
       )}
       {groups.map((g) => {
         const isOpen = !collapsed.has(g.project);
+        const projectName = PROJECT_NAME[g.project] ?? projectOf(w, g.project)?.name ?? meta.get(g.project)?.label ?? "Other";
         const batches = [...new Set(g.items.filter((i) => !i.res && i.ask?.batch).map((i) => i.ask!.batch!))]
           .map((label) => ({ label, n: g.items.filter((i) => !i.res && i.ask?.batch === label).length }))
           .filter((b) => b.n > 1);
@@ -267,7 +268,7 @@ export function InboxView({
                 onClick={() => toggleGroup(g.project)}
               >
                 <Icon n="chevron" className={isOpen ? "open" : ""} />
-                <b>{PROJECT_NAME[g.project] ?? projectOf(w, g.project)?.name ?? meta.get(g.project)?.label ?? "Other"}</b>
+                <b title={projectName}>{projectName}</b>
                 {spaces > 1 && meta.get(g.project)?.space && meta.get(g.project)?.space !== meta.get(g.project)?.label && (
                   <small className="mn-pgs">{meta.get(g.project)!.space}</small>
                 )}
