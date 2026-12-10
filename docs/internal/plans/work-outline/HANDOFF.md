@@ -31,7 +31,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; e4584931a): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 8b0962091): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` e4584931a and installed 2026-12-10 11:23. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 8b0962091 and installed 2026-12-10 12:06. The
   previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -105,8 +105,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at e4584931a, installed, and not merged into `work-outline-implementation`.
-  Official gate 82/82, no retries, 1 skipped (`next-mock-queue`, which needs `MAST_NEXT_MOCK_TURN_DELAY_MS`); fixture
+- **Branch and install:** `mast-next-v1` is at 8b0962091, installed, and not merged into `work-outline-implementation`.
+  Official gate 83/83, no retries, 1 skipped (`next-mock-queue`, which needs `MAST_NEXT_MOCK_TURN_DELAY_MS`); fixture
   rebuilt from that sha. next-core, next-runner, harness mock, src-tauri lib and the JS unit tests are all green.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
   `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
@@ -156,7 +156,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     (friction 83d7fcd9); check `get_chat` for `awaitingInput`.
   - **Mock controls** (crates/harness/src/mock.rs, inert by default): `MAST_NEXT_MOCK_TURN_DELAY_MS`, and the
     `[mock:slow]` and `[mock:fail]` markers in a prompt.
-- **Done 12-10:** installed e4584931a at 11:23, the punch-list batch:
+- **Done 12-10:** installed 8b0962091 at 12:06: Map region headers stay 16 px in screen space and inside their region at
+  every zoom (fix for the 76 px titles in e4584931a). Before that, e4584931a at 11:23, the punch-list batch:
   - Run start opens the real planner chat, waiting on store changes with a 30 s cap.
   - Large imports keep Import and Close in view.
   - Reload keeps the current project.
