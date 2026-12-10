@@ -2,17 +2,18 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use ts_rs::TS;
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProposedTicket {
+pub struct ProposedTicket {
     pub key: String,
     pub title: String,
     pub description: String,
     pub depends_on: Vec<String>,
 }
 
-pub(crate) fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>, String> {
+pub fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>, String> {
     let payload: serde_json::Value = serde_json::from_str(result)
         .map_err(|_| "The planner response must be a JSON object.".to_owned())?;
     let tickets = payload
@@ -20,6 +21,11 @@ pub(crate) fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>,
         .ok_or("The planner response is missing tickets.")?;
     let tickets: Vec<ProposedTicket> = serde_json::from_value(tickets.clone())
         .map_err(|error| format!("Invalid tickets: {error}"))?;
+    validate_ticket_proposal(&tickets)?;
+    Ok(tickets)
+}
+
+pub fn validate_ticket_proposal(tickets: &[ProposedTicket]) -> Result<(), String> {
     if tickets.is_empty() {
         return Err("The ticket list must not be empty.".into());
     }
@@ -35,7 +41,7 @@ pub(crate) fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>,
             return Err(format!("Duplicate ticket key: {}.", ticket.key));
         }
     }
-    for ticket in &tickets {
+    for ticket in tickets {
         let mut dependencies = HashSet::new();
         for dependency in &ticket.depends_on {
             if !indices.contains_key(dependency.as_str())
@@ -49,32 +55,35 @@ pub(crate) fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>,
             }
         }
     }
-    fn visit(
-        index: usize,
-        tickets: &[ProposedTicket],
-        indices: &HashMap<&str, usize>,
-        marks: &mut [u8],
-    ) -> bool {
-        if marks[index] == 1 {
-            return false;
+    let mut remaining: Vec<usize> = tickets
+        .iter()
+        .map(|ticket| ticket.depends_on.len())
+        .collect();
+    let mut dependents = vec![Vec::new(); tickets.len()];
+    for (index, ticket) in tickets.iter().enumerate() {
+        for dependency in &ticket.depends_on {
+            dependents[indices[dependency.as_str()]].push(index);
         }
-        if marks[index] == 2 {
-            return true;
-        }
-        marks[index] = 1;
-        for dependency in &tickets[index].depends_on {
-            if !visit(indices[dependency.as_str()], tickets, indices, marks) {
-                return false;
+    }
+    let mut ready: Vec<usize> = remaining
+        .iter()
+        .enumerate()
+        .filter_map(|(index, count)| (*count == 0).then_some(index))
+        .collect();
+    let mut visited = 0;
+    while let Some(index) = ready.pop() {
+        visited += 1;
+        for &dependent in &dependents[index] {
+            remaining[dependent] -= 1;
+            if remaining[dependent] == 0 {
+                ready.push(dependent);
             }
         }
-        marks[index] = 2;
-        true
     }
-    let mut marks = vec![0; tickets.len()];
-    if (0..tickets.len()).any(|index| !visit(index, &tickets, &indices, &mut marks)) {
+    if visited != tickets.len() {
         return Err("Ticket dependencies contain a cycle.".into());
     }
-    Ok(tickets)
+    Ok(())
 }
 
 #[cfg(test)]

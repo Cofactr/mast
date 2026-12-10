@@ -39,6 +39,7 @@ fn ticket() -> Ticket {
         id: "ENG-1".into(),
         project_id: "p".into(),
         title: "Build dashboard".into(),
+        description: None,
         node_id: Some("implement".into()),
         group: "Building".into(),
         status: TicketStatus::Running,
@@ -52,6 +53,53 @@ fn ticket() -> Ticket {
         source: None,
         linear: None,
     }
+}
+#[test]
+fn ticket_description_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let mut item = ticket();
+    item.description = Some("Describe the planned work".into());
+    store.add_ticket("ticket-description", item, vec![]).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.project_snapshot("p").unwrap().tickets[0].description.as_deref(), Some("Describe the planned work"));
+}
+#[test]
+fn plan_approval_creates_all_tickets_atomically_and_replays() {
+    use mast_next_core::ticket_proposal::ProposedTicket;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let run: Run = serde_json::from_value(serde_json::json!({"id":"plan-run","projectId":"p","ticketId":null,"workflowVersionId":"v1","title":"Plan","state":"waiting","currentNode":"approve-plan"})).unwrap();
+    store.start_run("start-plan", run).unwrap();
+    let proposed = vec![
+        ProposedTicket { key: "a".into(), title: "Foundation".into(), description: "Build it".into(), depends_on: vec![] },
+        ProposedTicket { key: "b".into(), title: "Interface".into(), description: "Add it".into(), depends_on: vec!["a".into()] },
+    ];
+    let mut gate = ask();
+    gate.ticket_id = None;
+    gate.run_id = Some("plan-run".into());
+    gate.node_id = Some("approve-plan".into());
+    gate.proposed_tickets = Some(proposed.clone());
+    gate.options[0].key = "approved".into();
+    store.raise_ask("raise-plan", gate).unwrap();
+    let resolution = AskResolution { key: "approved".into(), label: "Approve".into(), by: "you".into() };
+    assert!(store.resolve_ask("bypass-plan", "a", resolution.clone()).is_err());
+    let mut invalid = proposed.clone();
+    invalid[0].depends_on.push("b".into());
+    assert!(store.approve_plan_tickets("invalid-plan", "a", proposed.clone(), invalid, resolution.clone()).is_err());
+    assert!(store.project_snapshot("p").unwrap().tickets.is_empty());
+    store.approve_plan_tickets("approve-plan", "a", proposed.clone(), proposed.clone(), resolution.clone()).unwrap();
+    store.approve_plan_tickets("approve-plan", "a", proposed.clone(), proposed, resolution).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    let snapshot = store.runner_snapshot("plan-run").unwrap();
+    assert_eq!(snapshot.tickets.len(), 2);
+    let foundation = snapshot.tickets.iter().find(|ticket| ticket.title == "Foundation").unwrap();
+    let interface = snapshot.tickets.iter().find(|ticket| ticket.title == "Interface").unwrap();
+    assert_eq!(interface.description.as_deref(), Some("Add it"));
+    assert_eq!(snapshot.dependencies, vec![TicketDependency { ticket_id: interface.id.clone(), depends_on_ticket_id: foundation.id.clone() }]);
+    assert!(snapshot.asks[0].resolution.is_some());
 }
 #[test]
 fn ticket_chat_choice_survives_restart_and_replays() {
@@ -122,6 +170,7 @@ fn ask() -> Ask {
         run_id: None,
         node_id: Some("ask-pr".into()),
         kind: AskKind::Approval,
+        proposed_tickets: None,
         owner_chat_id: None,
         owner_role: None,
         raised_at: None,
@@ -352,6 +401,7 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         command_id: None,
         checkout_base: None,
         outcome: None,
+        proposed_tickets: None,
         started_at: None,
         deadline_ms: None,
         child_run_ids: vec![],
@@ -533,6 +583,7 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         command_id: None,
         checkout_base: None,
         outcome: None,
+        proposed_tickets: None,
         started_at: None,
         deadline_ms: Some(1000),
         child_run_ids: vec![],
@@ -1065,6 +1116,7 @@ fn execution_checkout_base_is_set_once_across_restart() {
         command_id: None,
         checkout_base: Some("abc".into()),
         outcome: None,
+        proposed_tickets: None,
         started_at: None,
         deadline_ms: None,
         child_run_ids: vec![],

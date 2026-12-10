@@ -147,6 +147,9 @@ impl Runtime for UnavailableRuntime {
 pub struct AnswerAsk {pub ask_id:String,pub resolution:AskResolution,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
+pub struct ApprovePlan {pub ask_id:String,pub expected:Vec<mast_next_core::ticket_proposal::ProposedTicket>,pub tickets:Vec<mast_next_core::ticket_proposal::ProposedTicket>,pub resolution:AskResolution,pub operation_id:String}
+#[derive(Clone,Debug,Deserialize,Serialize,TS)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct StartRun {pub run:Run,pub operation_id:String,#[serde(default)] #[ts(optional = nullable)] pub config:Option<mast_next_core::ChatConfig>}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -209,7 +212,7 @@ pub struct StartSideChat {pub project_id:String,pub planner_chat_id:String,pub p
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(tag="type",content="input",rename_all="camelCase",deny_unknown_fields)]
 #[ts(rename="NextCommand")]
-pub enum Command {StartSideChat(StartSideChat),AnswerAsk(AnswerAsk),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation),QueueEdit(QueueEdit)}
+pub enum Command {StartSideChat(StartSideChat),AnswerAsk(AnswerAsk),ApprovePlan(ApprovePlan),StartRun(StartRun),SendMessage(SendMessage),Interrupt(Interrupt),RespondToInput(RespondToInput),RetryErroredTurn(RetryErroredTurn),ResumeInterruptedRun(InterruptedRunAction),DismissInterruptedRun(InterruptedRunAction),QueueMutation(QueueMutation),QueueEdit(QueueEdit)}
 #[derive(Debug,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct CommandError {pub code:&'static str,pub message:String}
@@ -360,7 +363,7 @@ impl NextBridge {
         let mut policy=self.policy.lock().await;
         let path=self.directory.clone();let _lock=tokio::task::spawn_blocking(move || WritePolicy::lock_directory(&path)).await.map_err(failed)?.map_err(failed)?;
         
-        let (name,op)=match &command {Command::StartSideChat(v)=>("startSideChat",&v.operation_id),Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
+        let (name,op)=match &command {Command::StartSideChat(v)=>("startSideChat",&v.operation_id),Command::AnswerAsk(v)=>("answerAsk",&v.operation_id),Command::ApprovePlan(v)=>("approvePlan",&v.operation_id),Command::StartRun(v)=>("startRun",&v.operation_id),Command::SendMessage(v)=>("sendMessage",&v.operation_id),Command::Interrupt(v)=>("interrupt",&v.operation_id),Command::RespondToInput(v)=>("respondToInput",&v.operation_id),Command::RetryErroredTurn(v)=>("retryErroredTurn",&v.operation_id),Command::ResumeInterruptedRun(v)=>("resumeInterruptedRun",&v.operation_id),Command::DismissInterruptedRun(v)=>("dismissInterruptedRun",&v.operation_id),Command::QueueMutation(v)=>("queueMutation",&v.operation_id),Command::QueueEdit(v)=>("queueEdit",&v.operation_id)};
         if op.is_empty() || op.len()>64 {return Err(failed("Invalid operation ID."))}
         let recovery=matches!(&command,Command::RetryErroredTurn(_)|Command::ResumeInterruptedRun(_)|Command::DismissInterruptedRun(_));
         let intent=if recovery {Some(serde_json::to_string(&command).map_err(failed)?)} else {None};
@@ -377,10 +380,19 @@ impl NextBridge {
                 if !policy.confirm(&v.ask_id,&intent,option.danger || ask.destructive) {return Ok(json!({"status":"confirmationRequired"}))}
             }
         }
+        if let Command::ApprovePlan(v)=&command {
+            let snapshot=self.global().map_err(failed)?;
+            if let Some(ask)=snapshot.inbox.groups.iter().flat_map(|group|group.asks.iter()).find(|ask|ask.id==v.ask_id) {
+                let option=ask.options.iter().find(|option|option.key==v.resolution.key && option.label==v.resolution.label).ok_or_else(||failed("Resolution is not an ask option."))?;
+                let intent=format!("{}:{}:{}",op,v.resolution.key,v.resolution.label);
+                if !policy.confirm(&v.ask_id,&intent,option.danger || ask.destructive) {return Ok(json!({"status":"confirmationRequired"}))}
+            }
+        }
         policy.audit(&json!({"event":"commandAttempt","command":name,"operationId":op})).map_err(failed)?;
         if let Some(intent)=intent.as_deref() {policy.record_recovery(op,intent,false).map_err(failed)?;}
         let mut result=json!({"status":"done"});match &command {
             Command::AnswerAsk(v)=>self.store.lock().map_err(failed)?.resolve_ask(op,&v.ask_id,v.resolution.clone()).map_err(failed)?,
+            Command::ApprovePlan(v)=>self.store.lock().map_err(failed)?.approve_plan_tickets(op,&v.ask_id,v.expected.clone(),v.tickets.clone(),v.resolution.clone()).map_err(failed)?,
             Command::StartRun(v)=>{let mut run=self.prepare_run(v.run.clone()).map_err(failed)?;if let Some(config)=&v.config {run.default_chat_config=Some(config.clone());}self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::StartSideChat(v)=>{result=self.start_side_chat(op,v).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,

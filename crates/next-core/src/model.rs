@@ -102,6 +102,9 @@ pub struct Ticket {
     pub id: String,
     pub project_id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub description: Option<String>,
     pub node_id: Option<String>,
     pub group: String,
     pub status: TicketStatus,
@@ -442,6 +445,9 @@ pub struct NodeExecution {
     pub checkout_base: Option<String>,
     #[serde(default)]
     pub outcome: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposed_tickets: Option<Vec<crate::ticket_proposal::ProposedTicket>>,
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
@@ -494,6 +500,9 @@ pub struct Ask {
     pub kind: AskKind,
     pub title: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposed_tickets: Option<Vec<crate::ticket_proposal::ProposedTicket>>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub owner_chat_id: Option<String>,

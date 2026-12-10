@@ -7,4 +7,4 @@ import type { TicketHold } from "./TicketHold";
 import type { TicketSource } from "./TicketSource";
 import type { TicketStatus } from "./TicketStatus";
 
-export type Ticket = { id: string, projectId: string, title: string, nodeId: string | null, group: string, status: TicketStatus, createdAt: string, updatedAt: string, chatConfig?: ChatConfig | null, hold?: TicketHold | null, flags?: Array<string>, pullRequest?: PullRequestRef | null, sideGate?: SideGate | null, source?: TicketSource | null, linear?: LinearReference | null, };
+export type Ticket = { id: string, projectId: string, title: string, description?: string | null, nodeId: string | null, group: string, status: TicketStatus, createdAt: string, updatedAt: string, chatConfig?: ChatConfig | null, hold?: TicketHold | null, flags?: Array<string>, pullRequest?: PullRequestRef | null, sideGate?: SideGate | null, source?: TicketSource | null, linear?: LinearReference | null, };

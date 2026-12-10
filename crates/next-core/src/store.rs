@@ -1953,6 +1953,9 @@ impl Store {
             if ask.resolution.is_some() {
                 return Err(Error::Invalid("ask already resolved".into()));
             }
+            if ask.proposed_tickets.is_some() && resolution.key == "approved" {
+                return Err(Error::Invalid("Plan approval must create its tickets.".into()));
+            }
             if !ask
                 .options
                 .iter()
@@ -1972,6 +1975,66 @@ impl Store {
                     .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
             }
             Ok(ask.project_id.clone())
+        })
+    }
+    /// Approve the currently displayed proposal and create its tickets in one operation.
+    pub fn approve_plan_tickets(
+        &mut self,
+        op: &str,
+        id: &str,
+        expected: Vec<crate::ticket_proposal::ProposedTicket>,
+        proposed: Vec<crate::ticket_proposal::ProposedTicket>,
+        resolution: AskResolution,
+    ) -> Result<()> {
+        let payload = ("approve_plan_tickets", id, &expected, &proposed, &resolution);
+        self.change(op, &payload, |state| {
+            use sha2::{Digest, Sha256};
+            crate::ticket_proposal::validate_ticket_proposal(&proposed).map_err(Error::Invalid)?;
+            let ask = state.asks.get(id).ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some() || ask.proposed_tickets.as_ref() != Some(&expected)
+                || resolution.key != "approved"
+                || !ask.options.iter().any(|option| option.key == resolution.key && option.label == resolution.label)
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let run_id = ask.run_id.as_ref().ok_or_else(|| Error::Invalid("plan ask has no run".into()))?.clone();
+            let project_id = ask.project_id.clone();
+            let run = state.runs.get(&run_id).ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+            if run.project_id != project_id || run.state != RunState::Waiting || run.ticket_id.is_some() {
+                return Err(Error::RunnerConflict);
+            }
+            let mut ids = BTreeMap::new();
+            for ticket in &proposed {
+                let mut hash = Sha256::new();
+                hash.update(id.as_bytes());
+                hash.update([0]);
+                hash.update(ticket.key.as_bytes());
+                let digest = hash.finalize();
+                let ticket_id = format!("plan-{}", &format!("{digest:x}")[..32]);
+                if state.tickets.contains_key(&ticket_id) || state.deleted_tickets.contains_key(&ticket_id) {
+                    return Err(Error::Invalid("duplicate plan ticket".into()));
+                }
+                ids.insert(ticket.key.as_str(), ticket_id);
+            }
+            let now = chrono::Utc::now().to_rfc3339();
+            for proposed_ticket in &proposed {
+                let ticket_id = ids[proposed_ticket.key.as_str()].clone();
+                let ticket = Ticket {
+                    id: ticket_id.clone(), project_id: project_id.clone(), title: proposed_ticket.title.clone(),
+                    description: Some(proposed_ticket.description.clone()), node_id: None, group: "Queued".into(),
+                    status: TicketStatus::Queued, created_at: now.clone(), updated_at: now.clone(),
+                    chat_config: None, hold: None, flags: vec![], pull_request: None, side_gate: None,
+                    source: None, linear: None,
+                };
+                state.tickets.insert(ticket_id.clone(), ticket);
+                for dependency in &proposed_ticket.depends_on {
+                    state.dependencies.push_back(TicketDependency { ticket_id: ticket_id.clone(), depends_on_ticket_id: ids[dependency.as_str()].clone() });
+                }
+            }
+            state.asks.get_mut(id).expect("ask validated").resolution = Some(resolution.clone());
+            let run = state.runs.get_mut(&run_id).expect("run validated");
+            run.generation = run.generation.checked_add(1).ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            Ok(project_id)
         })
     }
     pub fn append_event(&mut self, op: &str, event: Event) -> Result<()> {

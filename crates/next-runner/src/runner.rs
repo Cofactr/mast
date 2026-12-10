@@ -424,6 +424,7 @@ fn make_ask(
                 .map(|ask| ask.text.clone())
                 .unwrap_or_else(|| node.title.clone())
         },
+        proposed_tickets: None,
         options: choices
             .into_iter()
             .map(|(key, label)| AskOption {
@@ -503,6 +504,7 @@ fn execution(snapshot: &RunnerSnapshot, node_id: &str) -> NodeExecution {
         command_id: None,
         checkout_base: None,
         outcome: None,
+        proposed_tickets: None,
         started_at: Some(chrono::Utc::now().to_rfc3339()),
         deadline_ms: None,
         child_run_ids: vec![],
@@ -532,6 +534,43 @@ fn complete(
     transition.run.current_node = Some(target);
     transition.run.state = RunState::Running;
     Ok(transition)
+}
+
+fn complete_agent_result(
+    snapshot: &RunnerSnapshot,
+    current: &NodeExecution,
+    node: &Node,
+    outcome: &str,
+    result: Option<&str>,
+) -> Result<(RunnerTransition, bool), RunnerError> {
+    let mut transition = complete(snapshot, current, outcome)?;
+    let definition = &snapshot.definition.definition;
+    let target = transition.run.current_node.as_deref().unwrap_or("");
+    let plan_gate = snapshot.run.ticket_id.is_none()
+        && node.chat_key.as_deref() == Some("planner")
+        && definition.nodes.get(target).is_some_and(|next| next.kind == "gate")
+        && definition.edges.iter().any(|edge| edge.from == target && definition.nodes.get(&edge.to).is_some_and(|next| next.kind == "fanout"));
+    if !plan_gate { return Ok((transition, false)); }
+    match result.ok_or_else(|| "The planner response is missing tickets.".to_owned())
+        .and_then(mast_next_core::ticket_proposal::parse_ticket_proposal) {
+        Ok(tickets) => {
+            transition.executions[0].proposed_tickets = Some(tickets);
+            Ok((transition, false))
+        }
+        Err(error) => {
+            let mut transition = empty_transition(snapshot);
+            let mut waiting = current.clone();
+            waiting.state = NodeState::Waiting;
+            transition.executions.push(waiting);
+            let mut ask = make_ask(snapshot, current, node, true);
+            ask.title = "Ticket proposal needs changes".into();
+            ask.detail = format!("{error} Ask the planner for a corrected ticket list.");
+            ask.options.clear();
+            transition.asks.push(ask);
+            transition.run.state = RunState::Waiting;
+            Ok((transition, true))
+        }
+    }
 }
 
 fn update_ticket(snapshot: &RunnerSnapshot, transition: &mut RunnerTransition) {
@@ -1613,6 +1652,7 @@ impl Runner {
                     kind: AskKind::Approval,
                     title: "Approve plan change?".into(),
                     detail: question.into(),
+                    proposed_tickets: None,
                     owner_chat_id: Some(chat_id.0.clone()),
                     owner_role: Some("planner".into()),
                     raised_at: Some(chrono::Utc::now().to_rfc3339()),
@@ -2125,6 +2165,13 @@ impl Runner {
                 choices
             )
         };
+        if let Some(ticket) = snapshot.run.ticket_id.as_ref().and_then(|id| {
+            snapshot.tickets.iter().find(|ticket| &ticket.id == id)
+        }) {
+            if let Some(description) = &ticket.description {
+                prompt.push_str(&format!("\n\nTicket: {}\n{}", ticket.title, description));
+            }
+        }
         if snapshot.run.ticket_id.is_some()
             && snapshot
                 .definition
@@ -2444,14 +2491,16 @@ impl Runner {
                         }
                     }
                     if let Some(outcome) = selected_outcome(node, Some(result)) {
-                        let mut transition = complete(snapshot, current, &outcome)?;
+                        let (mut transition, invalid) = complete_agent_result(snapshot, current, node, &outcome, Some(result))?;
                         set_agent_summary(&mut transition.run, current, None);
-                        transition.chats.push(stored_chat(
+                        let mut chat = stored_chat(
                             snapshot,
                             current,
                             node,
-                            ChatState::Idle,
-                        )?);
+                            if invalid { ChatState::Needs } else { ChatState::Idle },
+                        )?;
+                        if invalid { chat.waiting_on_ask_id = transition.asks.first().map(|ask| ask.id.clone()); }
+                        transition.chats.push(chat);
                         return self.commit(snapshot, transition).await;
                     }
                     let mut transition = empty_transition(snapshot);
@@ -2533,10 +2582,10 @@ impl Runner {
                         .await;
                 }
                 if let Some(outcome) = selected_outcome(node, result.as_deref()) {
-                    let mut transition = complete(snapshot, current, &outcome)?;
-                    transition
-                        .chats
-                        .push(stored_chat(snapshot, current, node, ChatState::Idle)?);
+                    let (mut transition, invalid) = complete_agent_result(snapshot, current, node, &outcome, result.as_deref())?;
+                    let mut chat = stored_chat(snapshot, current, node, if invalid { ChatState::Needs } else { ChatState::Idle })?;
+                    if invalid { chat.waiting_on_ask_id = transition.asks.first().map(|ask| ask.id.clone()); }
+                    transition.chats.push(chat);
                     return self.commit(snapshot, transition).await;
                 }
                 let mut transition = empty_transition(snapshot);
@@ -3040,9 +3089,13 @@ impl Runner {
                 );
             }
             transition.executions.push(waiting);
-            transition
-                .asks
-                .push(make_ask(snapshot, current, node, false));
+            let mut ask = make_ask(snapshot, current, node, false);
+            ask.proposed_tickets = snapshot.executions.iter()
+                .filter(|previous| previous.state == NodeState::Completed && previous.proposed_tickets.is_some())
+                .filter(|previous| snapshot.definition.definition.edges.iter().any(|edge| edge.from == previous.node_id && edge.to == current.node_id && previous.outcome.as_deref() == Some(edge.on.as_str())))
+                .max_by_key(|previous| previous.visit)
+                .and_then(|previous| previous.proposed_tickets.clone());
+            transition.asks.push(ask);
             if let Some(ask) = transition.asks.last() {
                 transition.run.panels.push(RunPanel::Gate {
                     id: stable_id(&["panel", &current.id]),
@@ -5343,6 +5396,24 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![2]
         );
+    }
+
+    #[tokio::test]
+    async fn planning_outcome_requires_a_valid_ticket_proposal() {
+        let definition = mast_workflow::parse_definition(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let snapshot = store.snapshot("run").await.unwrap();
+        let current = execution(&snapshot, "planning");
+        let node = &snapshot.definition.definition.nodes["planning"];
+        let payload = r#"{"outcome":"plan_ready","tickets":[{"key":"a","title":"First","description":"Details","dependsOn":[]}]}"#;
+        let (completed, invalid) = complete_agent_result(&snapshot, &current, node, "plan_ready", Some(payload)).unwrap();
+        assert!(!invalid);
+        assert_eq!(completed.executions[0].proposed_tickets.as_ref().unwrap()[0].key, "a");
+        let (waiting, invalid) = complete_agent_result(&snapshot, &current, node, "plan_ready", Some(r#"{"outcome":"plan_ready"}"#)).unwrap();
+        assert!(invalid);
+        assert_eq!(waiting.run.state, RunState::Waiting);
+        assert!(waiting.asks[0].detail.contains("missing tickets"));
     }
 
     #[tokio::test]
