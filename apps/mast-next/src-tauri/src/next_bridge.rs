@@ -484,7 +484,8 @@ mod tests {
         for _ in 0..2 {
             let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
             let library=bridge.store.lock().unwrap().workflow_library().unwrap();
-            assert_eq!(library.versions.len(),3);
+            // Legacy seed plus the upgrades v2, v3 and v4; reopening must not add more.
+            assert_eq!(library.versions.len(),4);
             assert_eq!(library.versions.iter().find(|v|v.id==old.id),Some(&old));
             assert_eq!(library.versions.iter().find(|v|v.id=="cofactr-project-v2").unwrap().definition.version,2);
         }
