@@ -180,18 +180,18 @@ function Row({
               {row.editedAt ? " · edited" : ""}
             </small>
           </p>
-          {hold && <p className="mut">Someone is editing this. It will not send until they finish.</p>}
+          {hold && <p className="mut">Editing; delivery paused</p>}
           {row.gate?.kind === "reviewRequired" && (
             <p className="mut" data-testid={`review-${row.id}`}>
-              An edit was left open. Review this before it sends.
+              Review queued edit
             </p>
           )}
-          {row.gate?.kind === "contextReset" && <p className="mut">The agent needs a fresh session for this one. Use Mast to confirm.</p>}
+          {row.gate?.kind === "contextReset" && <p className="mut">Confirm in Mast</p>}
           {writable && (
             <span className="mn-composer-row">
               {q.canEdit === false ? (
                 <span className="mut mn-hint" data-testid={`queue-edit-mast-${row.id}`}>
-                  Not available in Mast Next yet
+                  Editing unavailable
                 </span>
               ) : (
                 <button className="btn sm" data-testid={`queue-edit-btn-${row.id}`} disabled={hold} onClick={() => void begin()}>
@@ -296,7 +296,7 @@ export function QueuePanel({ chatId, editLast = 0, useDraft }: { chatId: string;
           </h4>
           {blocked && (
             <span className="mut mn-hint" data-testid="use-mast-hint">
-              Changing the queue is not available in Mast Next yet.
+              Queue changes unavailable
             </span>
           )}
           <ul>

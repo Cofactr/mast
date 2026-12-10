@@ -58,7 +58,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   const pos = (id: string) => doc.layout[id] ?? auto[id] ?? { x: 0, y: 0 };
   const errors = problems.filter((p) => p.sev === "error");
   const warns = problems.length - errors.length;
-  const run = S.run && S.run.name === name ? S.run : null;
+  const run = w.source !== "next" && S.run && S.run.name === name ? S.run : null;
   const dry = S.dry;
   const startPos = pos(f.start);
   const trigY = startPos.y + 10;
@@ -164,7 +164,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       e.preventDefault();
       return;
     }
-    if (!viewOnly && (e.metaKey || e.ctrlKey) && k === "Enter") {
+    if (!viewOnly && w.source !== "next" && (e.metaKey || e.ctrlKey) && k === "Enter") {
       if (!errors.length) wf.runStart(name);
       e.preventDefault();
       return;
@@ -222,7 +222,6 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                 disabled={ro}
                 data-testid={`add-${k}`}
                 onClick={() => wf.addNode(name, k)}
-                title={`Add a ${k} step`}
               >
                 <Icon n={ICON[k]} />
                 {({ gate: "approval", code: "you edit", fanout: "per item" } as Record<string, string>)[k] ?? k}
@@ -250,14 +249,13 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
             className={`we-b${dry ? " on" : ""}`}
             disabled={!!errors.length}
             data-testid="wf-dry"
-            title={errors.length ? "Fix the errors first" : "Step through with made-up outcomes"}
             onClick={() => (dry ? wf.dryStop() : wf.dryStart(name))}
           >
             Dry run
           </button>
-          <button className="we-b p" disabled={!!errors.length} data-testid="wf-start" onClick={() => wf.runStart(name)}>
+          {w.source !== "next" && <button className="we-b p" disabled={!!errors.length} data-testid="wf-start" onClick={() => wf.runStart(name)}>
             Start run<kbd className="cc-kbd">⌘↵</kbd>
-          </button>
+          </button>}
           <button className={`we-b${S.textOpen ? " on" : ""}`} data-testid="wf-text-toggle" onClick={() => wf.toggleText()}>
             JSON<kbd className="cc-kbd">⌘J</kbd>
           </button>
@@ -270,7 +268,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       )}
       {doc.err && (
         <div className="we-ro" data-testid="canvas-readonly">
-          Canvas is read-only while the text has an error.
+          Fix text errors
         </div>
       )}
       <div className="we-main">
@@ -394,7 +392,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                         <b>{nd.title}</b>
                         {dIdx >= 0 && <em>{dIdx + 1}</em>}
                         {nd.kind === "agent" && nd.stayOpen && (
-                          <span className="open" title="stays open">
+                          <span className="open">
                             ⟳
                           </span>
                         )}
@@ -408,7 +406,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                               className="port"
                               data-testid={`port-${id}-${o}`}
                               data-connected={!!e}
-                              title={e ? `${o} → ${e.to}` : `${o} has no edge: drag to a node`}
+                              title={e ? `${o} → ${e.to}` : undefined}
                               onPointerDown={(ev) => startConnect(ev, id, o)}
                             />
                           </div>
@@ -420,7 +418,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                         </div>
                       )}
                       {badNode(id) && (
-                        <span className="errdot" title="problems">
+                        <span className="errdot">
                           !
                         </span>
                       )}
@@ -543,7 +541,7 @@ function LoopAsk({ name, f }: { name: string; f: WfFile }) {
       <b>
         {a.from}.{a.on} → {f.nodes[a.to].title} closes a loop
       </b>
-      <p>A loop needs a maximum count and a step to go to when the count runs out.</p>
+      <p>Set loop limit</p>
       <label>
         Cap <input type="number" min={1} max={20} value={cap} data-testid="loop-cap" onChange={(e) => setCap(Number(e.target.value))} />
       </label>
@@ -593,7 +591,7 @@ function DryPanel({ name, f }: { name: string; f: WfFile }) {
     <div className="we-dry" data-testid="dry-panel" data-done={d.done} data-at={d.at ?? ""}>
       <div className="dh">
         <b>Dry run</b>
-        <span className="mut">made-up outcomes; nothing runs</span>
+        <span className="mut">Simulation only</span>
         <span className="grow" />
         <button className="we-b" data-testid="dry-reset" onClick={() => wf.dryStart(name)}>
           Restart

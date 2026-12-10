@@ -7,7 +7,7 @@ export function ConnectionNote() {
   const status = snapshot.connection ?? "connected";
   if (status === "connected") return null;
   return (
-    <span className="mn-syn" data-testid="connection" data-status={status} title="Connection to Mast">
+    <span className="mn-syn" data-testid="connection" data-status={status}>
       {WORDS[status]}
     </span>
   );

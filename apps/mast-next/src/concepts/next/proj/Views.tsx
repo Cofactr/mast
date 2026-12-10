@@ -9,6 +9,7 @@ import { useDomain } from "../../../api/domain";
 import { runStatusesOf } from "../../../api/domain-next";
 import { tabs } from "../tabs";
 import { useProject, type Cell, type Stage } from "./mock";
+import { plannerState } from "./planner";
 
 /** Watching a running project: the board. Every place where the owner acts opens its inbox item. */
 type Open = (askId: string) => void;
@@ -28,18 +29,13 @@ export function StageStrip({ stages }: { stages: Stage[] }) {
     </ol>
   );
 }
-export function Coordinator({ text }: { text?: string }) {
-  const [a, ...b] = (text ?? "Orchestrator: watching, never approves for you").split(": ");
-  return (
-    <div
-      className="pj-coord"
-      data-testid="coordinator"
-      title="A chat on the project. It starts a worker on each section, and replies with one status line per section and per item, plus what needs you."
-    >
-      <i className="pj-dot" />
-      <b>{a}:</b> {b.join(": ")}
-    </div>
-  );
+export function Coordinator({ text, pid }: { text?: string; pid: string }) {
+  const domain = useDomain();
+  const planner = domain.standIn.planners[pid];
+  const state = plannerState(domain.core.global.chats, planner?.chatId);
+  const display = domain.source === "next" ? (state ? `Planner: ${state}` : "") : (text ?? "");
+  if (!display) return null;
+  return <div className="pj-coord" data-testid="coordinator"><i className="pj-dot" />{display}</div>;
 }
 
 /** The latest chat of a ticket: the worker whose name starts with its id. */
@@ -63,7 +59,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
         {p.source.text}
       </p>
       <button type="button" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button>
-      <StageStrip stages={p.stages} />
+      {domain.source !== "next" && <StageStrip stages={p.stages} />}
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {runStatuses.length > 0 && (
         <section aria-label="Run status" data-testid="run-statuses">
@@ -77,7 +73,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
       )}
       {empty && (
         <p className="pj-empty" data-testid="board-empty">
-          {showArchived ? "No archived tickets." : "No items yet. They appear here when the plan is approved."}
+          {showArchived ? "No archived tickets." : "No tickets."}
         </p>
       )}
       {!empty && (
@@ -121,15 +117,15 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                     <tr key={t.id} data-testid={`row-${t.id}`}>
                       <th scope="row">
                         {/* the store has no tracker address for a ticket, so its id is not a link */}
-                        <b className="pj-idl" title={p.source.link || undefined}>
+                        <b className="pj-idl">
                           {t.id}
                         </b>{" "}
                         <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}
                         <TicketChoice projectId={pid} ticketId={t.id} />{" "}
                         {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
                         <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />{" "}
-                        {chatOf(t.id) ? (
-                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
+                        {(domain.source === "next" ? t.chatId : chatOf(t.id)) ? (
+                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${domain.source === "next" ? t.chatId : chatOf(t.id)}`)}>
                             {t.title}
                           </button>
                         ) : (

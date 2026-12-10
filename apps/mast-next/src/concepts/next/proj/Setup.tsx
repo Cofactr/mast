@@ -1,5 +1,5 @@
-import { renderProse } from "../../../workflow/index.ts";
-import { toDefinition } from "../../../workflow/adapter.ts";
+
+import { workflowSummary } from "./summary.ts";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "./model";
@@ -148,7 +148,7 @@ export function Preview({ name }: { name: string }) {
       <ol className="pj-prev" data-testid="preview-strip">
         {out}
       </ol>
-      <p className="mut">An orange dot means I am asked first.</p>
+      <p className="mut">Approval required</p>
     </div>
   );
 }
@@ -320,14 +320,13 @@ export function SetupForm({ name }: { name: string }) {
 export function SetupProse({ name }: { name: string }) {
   const f = doc(name);
   if (!f) return <div className="we-empty">No such workflow.</div>;
-  const definition = toDefinition(f);
   return (
     <div className="su-body">
       <div className="su-main" data-testid="setup-prose" data-wf={name}>
         <label className="su-prose">
-          <b>{f.title}, in plain words</b>
+          <b>{f.title}</b>
           <pre className="su-prose-text" data-testid="prose-text">
-            {renderProse(definition)}
+            {workflowSummary(f)}
           </pre>
         </label>
         {rowsOf(f).rows.map(({ id, node }) => (

@@ -34,10 +34,10 @@ export function useRun(doneMs = 4000) {
         const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
         const text =
           code === "unknown"
-              ? "Mast couldn’t confirm this saved. Check and try again."
+              ? "Save unconfirmed; retry"
               : typeof message === "string" && message
                 ? message
-                : "Mast could not do that. Try again.";
+                : "Action failed; retry";
         setRun({ t: "failed", text });
         return { ok: false };
       }

@@ -33,7 +33,7 @@ export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pi
 // The project record does not currently carry a project-wide source.
 export const sourceFor = (w: Domain, pid: string): Source => w.source === "next" ? { kind: "none", text: "" } : sourceOf(fileFor(w, pid));
 // the model the item's position is measured against: the preset the project started from, or its own file when that preset is not one of ours
-const presetModel = (w: Domain, pid: string) => modelOf(PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid));
+const presetModel = (w: Domain, pid: string) => modelOf(w.source === "next" ? fileFor(w, pid) : (PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid)));
 
 /* ---------- ids and asks ---------- */
 const n3 = (id: string) => {
@@ -254,6 +254,7 @@ export interface Ticket {
   dep?: string;
   cells: Record<string, Cell>;
   group: string;
+  chatId?: string;
 }
 export interface Stage {
   id: string;
@@ -262,9 +263,60 @@ export interface Stage {
   count: string;
 }
 const fill = (t: string | undefined, seed: ItemSeed, fb: string) => (t ?? fb).replace("{pr}", String(seed.pr ?? 480));
+const realBoards = new WeakMap<object, WeakMap<WfFile, { cols: Col[]; tickets: Ticket[] }>>();
 export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticket[] } {
   const M = modelFor(w, pid);
   const cols = columnsOf(M);
+  if (w.source === "next") {
+    const snapshot = w.core.projects[pid];
+    const cached = snapshot && realBoards.get(snapshot)?.get(M.f);
+    if (cached) return cached;
+    const runs = new Map<string, (typeof snapshot.runs)[number]>();
+    for (const run of snapshot?.runs ?? []) {
+      if (!run.ticketId) continue;
+      const current = runs.get(run.ticketId);
+      if (!current || (run.startedAt ?? "") > (current.startedAt ?? "")) runs.set(run.ticketId, run);
+    }
+    const executions = new Map<string, Map<string, (typeof snapshot.nodeExecutions)[number]>>();
+    for (const execution of snapshot?.nodeExecutions ?? []) {
+      let byNode = executions.get(execution.runId);
+      if (!byNode) executions.set(execution.runId, byNode = new Map());
+      const previous = byNode.get(execution.nodeId);
+      if (!previous || execution.visit > previous.visit) byNode.set(execution.nodeId, execution);
+    }
+    const asks = new Map<string, (typeof snapshot.asks)[number]>();
+    for (const ask of snapshot?.asks ?? []) if (!ask.resolution && ask.ticketId && ask.nodeId) asks.set(`${ask.ticketId}\0${ask.nodeId}`, ask);
+    const sessions = new Map<string, string>();
+    for (const session of snapshot?.chatSessions ?? []) {
+      if (!sessions.has(session.runId) || session.chatKey === "ticket") sessions.set(session.runId, session.chatId);
+    }
+    const dependencies = new Map((snapshot?.dependencies ?? []).map((entry) => [entry.ticketId, entry.dependsOnTicketId]));
+    const columnIds = new Set(cols.map((col) => col.id));
+    const tickets = (snapshot?.tickets ?? []).map((ticket): Ticket => {
+      const run = runs.get(ticket.id);
+      const byNode = run && executions.get(run.id);
+      const cells: Record<string, Cell> = {};
+      for (const col of cols) {
+        const execution = byNode?.get(col.id);
+        const ask = asks.get(`${ticket.id}\0${col.id}`);
+        if (ask) cells[col.id] = { state: "needs", text: ask.title, ask: ask.id };
+        else if (execution) {
+          const state = execution.state === "done" || execution.state === "completed" || execution.state === "auto" ? "done"
+            : execution.state === "running" ? "working" : execution.state === "waiting" ? "waiting" : "future";
+          cells[col.id] = { state, text: execution.state };
+        } else cells[col.id] = { state: "future", text: "—" };
+      }
+      const group = ticket.status === "done" ? "merged" : ticket.nodeId && columnIds.has(ticket.nodeId) ? ticket.nodeId : "queued";
+      return { id: ticket.id, title: ticket.title, hold: ticket.hold?.reason, flags: Object.fromEntries((ticket.flags ?? []).map((flag) => [flag, true])), dep: dependencies.get(ticket.id), cells, group, chatId: run ? sessions.get(run.id) : undefined };
+    });
+    const result = { cols: cols.map((col) => ({ id: col.id, label: col.node.board!.col, group: col.node.board!.group ?? col.node.board!.col })), tickets };
+    if (snapshot) {
+      let byWorkflow = realBoards.get(snapshot);
+      if (!byWorkflow) realBoards.set(snapshot, byWorkflow = new WeakMap());
+      byWorkflow.set(M.f, result);
+    }
+    return result;
+  }
   const memo: Record<string, ItemState> = {};
   const tickets = seedsOf(w, pid).map((seed): Ticket => {
     const st = stateOf(w, pid, M, seed, memo);
@@ -399,7 +451,7 @@ export function project(w: Domain, pid: string): Project {
   const groups = [
     ...[...cols].reverse().map((c) => ({ id: c.id, label: c.group })),
     { id: "queued", label: "Waiting" },
-    { id: "merged", label: "Merged" },
+    { id: "merged", label: w.source === "next" ? "Done" : "Merged" },
   ];
   return {
     pid,

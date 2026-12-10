@@ -32,9 +32,9 @@ const wfPos = (G: Geo, wf: string) => {
   const p = r.wfs.find((x) => x.id === wf)!;
   return { x: r.x + p.x, y: r.y + p.y };
 };
-function camFor(G: Geo, nav: Nav, vw: number, vh: number) {
+function camFor(G: Geo, nav: Nav, vw: number, vh: number, hudReserve: number) {
   const { DEFS, REGIONS, RW, RH, WORLD } = { DEFS: G.defs, REGIONS: G.regions, RW: G.RW, RH: G.RH, WORLD: G.WORLD };
-  if (nav.level === 1) return fit(0, 0, WORLD.w, WORLD.h, vw, vh, 40, 1);
+  if (nav.level === 1) return fit(0, 0, WORLD.w, WORLD.h, vw, Math.max(1, vh - hudReserve), 40, 1);
   const r = REGIONS.find((x) => x.id === nav.project) ?? REGIONS[0];
   if (!r) return fit(0, 0, WORLD.w, WORLD.h, vw, vh, 40, 1);
   if (nav.level === 2 || !nav.wf) return fit(r.x, r.y, r.w ?? RW, r.h ?? RH, vw, vh, G.spacious ? 64 : 20, 1.3);
@@ -133,7 +133,8 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   const w = useDomain();
   const pl = usePlayer();
   const stage = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 1200, h: 700 });
+  const hud = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 1200, h: 700, hudReserve: 72 });
   const [nav, setNav] = useState<Nav>({
     level: 1,
     project: w.source === "stand-in" ? "mast" : (REGIONS[0]?.id ?? ""),
@@ -148,9 +149,15 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    const measure = () => {
+      const bar = hud.current;
+      const hudReserve = bar ? Math.max(0, el.getBoundingClientRect().bottom - bar.getBoundingClientRect().top) + 8 : 72;
+      setSize({ w: el.clientWidth, h: el.clientHeight, hudReserve });
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setSize({ w: el.clientWidth, h: el.clientHeight });
+    if (hud.current) ro.observe(hud.current);
+    measure();
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
@@ -300,7 +307,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
     if (used) e.preventDefault();
   };
 
-  const cam = camFor(G, nav, size.w, size.h);
+  const cam = camFor(G, nav, size.w, size.h, size.hudReserve);
   const cx = cam.x + pan.x,
     cy = cam.y + pan.y;
   const selWf = nav.wf;
@@ -404,7 +411,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
             {needs.length > 0 && <small className="mut">G jumps to the next</small>}
           </div>
         )}
-        <div className="cv-hud" data-testid="hud">
+        <div className="cv-hud" data-testid="hud" ref={hud}>
           <button aria-label="Zoom out" data-testid="zoom-out" onClick={zoomOut} disabled={nav.level === 1}>
             −
           </button>

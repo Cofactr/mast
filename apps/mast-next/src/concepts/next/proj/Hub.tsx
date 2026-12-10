@@ -52,12 +52,12 @@ export function ProjectHub({ onOpenAsk, pid }: { onOpenAsk: (id: string) => void
     >
       <header className="pj-head">
         <div className="pj-title">
-          <h2 data-testid="project-title" title="A Northwind project. It starts from a Linear project, and its brief is the Human Doc.">
+          <h2 data-testid="project-title">
             {PROJECT}
           </h2>
           <VersionLine pid={pid} />
         </div>
-        {!(mode === "watch" && view === "graph") && <Coordinator text={W.docs[doc]?.good.orchestrator} />}
+        {!(mode === "watch" && view === "graph") && <Coordinator text={domain.source === "next" ? undefined : W.docs[doc]?.good.orchestrator} pid={pid} />}
         <span className="grow" />
         <PlannerLink pid={pid} />
         <NewChatOnPlan pid={pid} />

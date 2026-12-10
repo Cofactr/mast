@@ -1767,16 +1767,21 @@ body:has(.mn) .cmenu {
 /* ---------- scale: inbox groups, board groups, many tabs ---------- */
 .mn .mn-pg {
   margin: 0 0 14px;
+  min-width: 0;
 }
 .mn .mn-pg > header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   margin: 0 0 8px;
 }
 .mn .mn-pgt {
   display: inline-flex;
   align-items: center;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
   gap: 6px;
   border: 0;
   background: none;
@@ -1790,6 +1795,7 @@ body:has(.mn) .cmenu {
   background: var(--mn-pill);
 }
 .mn .mn-pgt .i {
+  flex: none;
   width: 12px;
   height: 12px;
   transform: rotate(0deg);
@@ -1802,6 +1808,22 @@ body:has(.mn) .cmenu {
 .mn .mn-pgt span {
   color: var(--mn-ink-3);
   font-weight: 500;
+}
+.mn .mn-pgt b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mn .mn-pgt .pl-count,
+.mn .mn-pgt > span {
+  flex: none;
+  white-space: nowrap;
+}
+.mn .mn-pgs {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mn .mn-pgt[aria-expanded="false"] + .mn-batch {
   display: none;

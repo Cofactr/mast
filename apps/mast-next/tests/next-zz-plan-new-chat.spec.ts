@@ -72,10 +72,10 @@ test("New chat on this plan opens a chat beside the planner with the prompt and 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("side-chat-note")).toContainText("no plan or decision sheet records");
   await dialog.getByTestId("start-prompt").fill("Rethink the cases column");
-  if (await dialog.getByText("Set the project folder before starting a run.").isVisible()) {
+  if (await dialog.getByText("Project folder required").isVisible()) {
     await dialog.getByLabel("Project folder").fill(process.cwd());
     await dialog.getByRole("button", { name: "Save folder" }).click();
-    await expect(dialog.getByText("Set the project folder before starting a run.")).toHaveCount(0);
+    await expect(dialog.getByText("Project folder required")).toHaveCount(0);
   }
   await dialog.getByTestId("start-submit").click();
   await expect(dialog).toHaveCount(0);

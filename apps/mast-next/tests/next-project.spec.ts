@@ -15,8 +15,8 @@ test.describe("project hub and board", () => {
     const merged = t.filter((x) => x.status === "done").length;
     await open(page);
     await openProject(page, busiest.id);
-    await expect(page.getByTestId("stage-strip")).toContainText(`${merged} of ${t.length}`);
-    await expect(page.getByTestId("group-merged")).toBeVisible();
+    await expect(page.getByTestId("view-board")).toHaveAttribute("data-count", String(t.length));
+    await expect(page.getByTestId("group-merged")).toContainText(`Done ${merged}`);
   });
   test("the project says how many decisions are waiting", async ({ page, request }) => {
     const n = (await counts(request)).byProject[busiest.id];

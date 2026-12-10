@@ -178,7 +178,7 @@ function UsageCard({ accounts }: { accounts: Acct[] }) {
   return (
     <div className="vt-card vt-usage" data-testid="usage-card">
       <b>Usage by account</b>
-      <span className="mut">Bars show the share of each account’s usage limit that is used.</span>
+      <span className="mut">Usage limit</span>
       {accounts.some((a) => a.series.length > 1) && <UsageChart accounts={accounts} />}
       {providers.map((p) => (
         <div key={p} className="vu-prov">
@@ -199,7 +199,7 @@ function UsageCard({ accounts }: { accounts: Acct[] }) {
             ))}
         </div>
       ))}
-      {accounts.length === 0 && <span className="mut">Mast reports no accounts.</span>}
+      {accounts.length === 0 && <span className="mut">No accounts.</span>}
     </div>
   );
 }
@@ -235,7 +235,7 @@ function Item({
 }
 /** Disk card: the live figure, with the history the mock world has when it has one. */
 const diskMetric = (w: Domain, gb: number): Metric => ({
-  ...(w.standIn.metrics.disk ?? {
+  ...((w.source !== "next" ? w.standIn.metrics.disk : undefined) ?? {
     id: "disk",
     title: "Disk free",
     icon: "cube",
@@ -254,12 +254,10 @@ const cpuMetric = (w: Domain, cpu: number): Metric => ({
   hue: "cobalt",
   value: String(cpu),
   unit: "%",
-  delta: { text: `${w.standIn.chats.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
-  context: "Mast and the agent processes, on 8 cores",
+  delta: { text: `${w.core.global.chats.filter((a) => a.state === "working").length} agents working`, tone: "idle" },
+  context: "",
   range: "20 min",
-  band: [10, 45],
-  bandLabel: "normal",
-  series: { "20 min": [22, 24, 21, 27, 31, 29, 33, 30, cpu - 2, cpu] },
+  series: { "20 min": [cpu] },
 });
 
 /** One row per agent that is waiting or working: dot, name, one line of state, project. Click opens its chat. Idle agents are a count. */
@@ -282,7 +280,7 @@ function WorkersPopover({ onInbox, onClose }: { onInbox: () => void; onClose: ()
   const shown = working.slice(0, 20);
   return (
     <div className="vt-card mn-workers" data-testid="workers-popover">
-      {working.length === 0 && <span className="mut">No agents are working.</span>}
+      {working.length === 0 && <span className="mut">No active agents.</span>}
       {shown.map(({ c, project, line }) => (
         <button
           key={c.id}
@@ -367,14 +365,14 @@ export function Vitals() {
           open={open === "disk"}
           onToggle={() => toggle("disk")}
           tone={dTone === "err" ? "err" : "idle"}
-          pop={<MetricCard m={diskMetric(w, diskGb)} />}
+          pop={w.source === "next" ? <div className="vt-card"><b>Disk free</b> {diskGb} GB</div> : <MetricCard m={diskMetric(w, diskGb)} />}
         >
           <Icon n="cube" />
           <b data-testid="v-disk">{diskGb} GB</b>
         </Item>
       )}
       {cpu !== null && (
-        <Item id="cpu" open={open === "cpu"} onToggle={() => toggle("cpu")} pop={<MetricCard m={cpuMetric(w, cpu)} />}>
+        <Item id="cpu" open={open === "cpu"} onToggle={() => toggle("cpu")} pop={w.source === "next" ? <div className="vt-card"><b>CPU</b> {cpu}%</div> : <MetricCard m={cpuMetric(w, cpu)} />}>
           <Icon n="chart" />
           cpu <b>{cpu}%</b>
           {mem !== null && (

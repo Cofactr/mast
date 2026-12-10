@@ -112,9 +112,7 @@ export function NextTabs({
               aria-controls={active === t.id ? (t.id === "map" ? "tabpanel-map" : "tabpanel") : undefined}
               aria-keyshortcuts={t.fixed ? undefined : "Delete P"}
               tabIndex={active === t.id ? 0 : -1}
-              title={
-                t.pinned ? `${t.title} · pinned. P unpins it; right-click for Unpin or Close` : t.fixed ? t.title : `${t.title} · P pins it`
-              }
+              title={t.title}
               onClick={() => onPick(t.id)}
               onKeyDown={(e) => onTabKey(e, t)}
             >
@@ -131,7 +129,6 @@ export function NextTabs({
                 className={`mn-pin${t.pinned ? " on" : ""}`}
                 aria-hidden="true"
                 tabIndex={-1}
-                title={t.pinned ? "Unpin tab" : "Pin tab"}
                 data-testid={`pin-${t.id}`}
                 onClick={() => onTogglePin(t.id)}
               >
@@ -184,7 +181,6 @@ export function NextTabs({
           className="mn-newtab"
           data-testid="tab-new"
           aria-label="New chat, or open a chat, project or workflow"
-          title="New chat… (⌘K opens anything). Pinned tabs stay after a reload; the others do not."
           onClick={onNew}
         >
           +

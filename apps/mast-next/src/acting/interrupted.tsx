@@ -35,9 +35,9 @@ export function useInterrupted(): InterruptedRun[] {
   );
 }
 const WHY: Record<InterruptedRun["outcome"], string> = {
-  resumed: "Mast resumed this after a restart.",
-  exhausted: "A restart cut this run off and Mast ran out of resume attempts.",
-  stale: "A restart cut this run off a while ago.",
+  resumed: "Resumed after restart",
+  exhausted: "Resume attempts exhausted",
+  stale: "Interrupted by restart",
 };
 
 /** Resume and Dismiss for one interrupted run. */
@@ -56,7 +56,7 @@ export function RunActions({ run }: { run: InterruptedRun }) {
             void res
               .go(
                 () => api.resumeRun(run.chatId),
-                (r) => (r.resumed ? "Resumed." : "Mast can’t resume this run."),
+                (r) => (r.resumed ? "Resumed." : "Resume unavailable"),
               )
               .then((r) => r.ok && r.value.resumed && void refreshInterrupted())
           }

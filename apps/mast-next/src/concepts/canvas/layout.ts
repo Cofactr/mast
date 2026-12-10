@@ -109,7 +109,7 @@ export function defsOf(w: Domain): Record<string, WorkflowDef> {
   const out: Record<string, WorkflowDef> = {};
   for (const m of w.standIn.projectMeta) {
     const M = modelFor(w, m.id);
-    out[`flow-${m.id}`] = lin(`flow-${m.id}`, M.f.title ?? m.name, "drawn from the project's workflow", [
+    out[`flow-${m.id}`] = lin(`flow-${m.id}`, M.f.title ?? m.name, "", [
       ...M.pre.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
       ...(M.fan ? [[M.fan.id, "fanout", M.fan.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]] : []),
       ...M.post.map((s) => [s.id, kindOf(s.node), s.node.short ?? s.node.title] as [string, WorkflowDef["nodes"][0]["kind"], string]),
@@ -257,6 +257,7 @@ export function wfView(id: string, w: Domain): WfView {
         runTitle: live.title,
       });
     }
+    if (w.source === "next") return base(def, {}, { runTitle: "", live: false });
     const p = project(w, pid);
     const M = p.model;
     const ns: Record<string, NS> = {};
@@ -271,7 +272,7 @@ export function wfView(id: string, w: Domain): WfView {
     const v = base(def, ns, {
       cur: p.started && M.fan ? M.fan.id : null,
       live: p.started,
-      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : w.source === "next" ? "Not started" : "Linear project · not started",
+      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : "Linear project · not started",
     });
     return v;
   }

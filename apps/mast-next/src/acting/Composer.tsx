@@ -62,7 +62,7 @@ export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; o
     if ((!t && !files.length) || !api) return;
     const r = await send.go(
       () => api.sendMessage(chat.id, t, files),
-      (x) => (x.status === "queued" ? "Queued. The agent reads it after its current turn." : "Sent."),
+      (x) => (x.status === "queued" ? "Queued" : "Sent."),
     );
     if (r.ok && activeChat.current === chat.id) {
       setText((current) => {
@@ -78,8 +78,8 @@ export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; o
   const attach = async (list: File[]) => {
     const targetChat = chat.id;
     const images = list.filter((f) => f.type.startsWith("image/"));
-    if (list.length && !images.length) return setFileError("Only images can be attached.");
-    if (images.some((f) => f.size > MAX_BYTES)) return setFileError("That image is over 24 MB.");
+    if (list.length && !images.length) return setFileError("Images only");
+    if (images.some((f) => f.size > MAX_BYTES)) return setFileError("Image exceeds 24 MB");
     setFileError(null);
     try {
       const staged = await Promise.all(
@@ -87,7 +87,7 @@ export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; o
       );
       if (activeChat.current === targetChat) setFiles((cur) => [...cur, ...staged]);
     } catch {
-      if (activeChat.current === targetChat) setFileError("The image could not be read.");
+      if (activeChat.current === targetChat) setFileError("Image unreadable");
     }
   };
   if (!api)
@@ -154,7 +154,7 @@ export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; o
         rows={2}
         aria-label="Message"
         data-testid="composer-input"
-        placeholder={busy(chat) ? "Message this chat. It is read after the current turn." : "Message this chat. / for cards."}
+        placeholder={busy(chat) ? "Queue message" : "Message or /"}
         value={text}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
