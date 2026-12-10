@@ -23,7 +23,7 @@ function touchpoint(node: NodeF) {
 }
 
 /** Measure the same title styles used by the graph, once per definition and width. */
-function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
+function measure(f: WfFile, seeds: ItemSeed[], width: number, problems: Problem[]): LaneSizes {
   const sizes: LaneSizes = {};
   const host = document.createElement("div");
   host.className = "mn lc lc-measure";
@@ -33,7 +33,9 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
   const nodeWidth = Math.max(150, Math.min(220, Math.floor((width - 100) / 4)));
   const docsByStep = new Map<string, NonNullable<WfFile["docs"]>>();
   for (const doc of f.docs ?? []) docsByStep.set(doc.step, [...(docsByStep.get(doc.step) ?? []), doc]);
-  const title = (className: string, text: string, w: number, subtitle?: string, docs: NonNullable<WfFile["docs"]> = []) => {
+  const errorsByNode = new Map<string, string[]>();
+  for (const problem of problems) if (problem.node) errorsByNode.set(problem.node, [...(errorsByNode.get(problem.node) ?? []), problem.msg]);
+  const title = (className: string, text: string, w: number, subtitle?: string, docs: NonNullable<WfFile["docs"]> = [], errors: string[] = []) => {
     const el = document.createElement("div");
     el.className = className;
     el.style.cssText = `position:static;box-sizing:border-box;width:${w}px;height:auto;min-height:42px;flex:none`;
@@ -63,13 +65,14 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
       detail.textContent = subtitle;
       el.appendChild(detail);
     }
+    for (const message of errors) { const detail = document.createElement("span"); detail.className = "lc-node-error"; detail.textContent = message; el.appendChild(detail); }
     host.appendChild(el);
     const height = Math.ceil(el.getBoundingClientRect().height);
     el.remove();
     return { width: w, height };
   };
   for (const [id, node] of Object.entries(f.nodes))
-    sizes[`node:${id}`] = title(`lcn${touchpoint(node) ? " tp" : ""}`, node.title, nodeWidth, undefined, docsByStep.get(id));
+    sizes[`node:${id}`] = title(`lcn${touchpoint(node) ? " tp" : ""}`, node.title, nodeWidth, undefined, docsByStep.get(id), errorsByNode.get(id));
   seeds.forEach((seed, index) => {
     sizes[`item:${index}`] = title("lc-lane", seed.id, nodeWidth, seed.title);
   });
@@ -199,12 +202,14 @@ export function LaneGraph({
   problems,
   onOpenAsk,
   edit,
+  realProject = false,
 }: {
   name: string;
   f: WfFile;
   problems: Problem[];
   onOpenAsk?: (id: string) => void;
   edit?: boolean;
+  realProject?: boolean;
 }) {
   const selection = useWf().sel;
   const domain = useDomain();
@@ -220,12 +225,18 @@ export function LaneGraph({
     return { inflight, visible, shapeKey: JSON.stringify(visible.map(({ id, title, flags }) => ({ id, title, flags }))) };
   }, [seeds]);
   const definitionKey = useMemo(() => JSON.stringify(f), [f]);
+  const problemKey = useMemo(() => JSON.stringify(problems), [problems]);
   const docsByStep = useMemo(() => {
     const result = new Map<string, NonNullable<WfFile["docs"]>>();
     for (const doc of f.docs ?? []) result.set(doc.step, [...(result.get(doc.step) ?? []), doc]);
     return result;
   }, [f]);
   const problemNodes = useMemo(() => new Set(problems.map((problem) => problem.node)), [problems]);
+  const problemsByNode = useMemo(() => {
+    const result = new Map<string, Problem[]>();
+    for (const problem of problems) if (problem.node) result.set(problem.node, [...(result.get(problem.node) ?? []), problem]);
+    return result;
+  }, [problems]);
   const itemStates = useMemo(() => {
     const memo: Record<string, ItemState> = {};
     if (pid) visible.forEach((seed) => stateOf(domain, pid, model, seed, memo));
@@ -253,12 +264,12 @@ export function LaneGraph({
         : plannerChat?.state === "error"
           ? "error"
           : "idle";
-  const source = pid && domain.source === "next" ? undefined : f.trigger.source;
+  const source = (pid || realProject) && domain.source === "next" ? undefined : f.trigger.source;
   useEffect(() => {
     let cancelled = false;
     setResult(undefined);
     const start = performance.now();
-    const model = laneGraphModel(f, visible, measure(f, visible, width), width, !!pid, source);
+    const model = laneGraphModel(f, visible, measure(f, visible, width, edit ? problems : []), width, !!pid, source);
     layoutLanes(model.graph)
       .then((layout) => {
         if (!cancelled) setResult({ model, layout, calls: laneLayoutCalls(), duration: performance.now() - start, width });
@@ -269,7 +280,7 @@ export function LaneGraph({
     };
     // The serialized keys contain all shape-changing definition and item data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [definitionKey, shapeKey, width, pid, source]);
+  }, [definitionKey, shapeKey, width, pid, source, problemKey, edit]);
   const view = useMemo(() => {
     if (!result) return undefined;
     const groups = new Map<string, ReturnType<typeof laidOutEdges>>();
@@ -496,7 +507,7 @@ export function LaneGraph({
                       data-state={status.st}
                       data-tp={tp}
                       data-bad={bad}
-                      title={problems.filter((problem) => problem.node === nodeId).map((problem) => problem.msg).join("\n") || node.title}
+                      title={problemsByNode.get(nodeId)?.map((problem) => problem.msg).join("\n") || node.title}
                       onClick={() => {
                         wf.select({ t: "node", id: nodeId });
                         if (status.st === "needs" && status.ask) onOpenAsk?.(status.ask);
@@ -519,6 +530,7 @@ export function LaneGraph({
                           ))}
                         </div>
                       )}
+                      {edit && problemsByNode.get(nodeId)?.map((problem) => <span className="lc-node-error" key={problem.id}>{problem.msg}</span>)}
                     </button>
                     {edit && selection?.t === "node" && selection.id === nodeId && element.primary !== false && (
                       <input

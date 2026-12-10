@@ -86,6 +86,13 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
       await page.getByTestId(view === "board" || view === "graph" ? `wf-${view}` : `setupsw-${view}`).click();
       await check(page, info, `project-${view}`, undefined);
     });
+    test("project graph editing", async ({ page }, info) => {
+      await open(page); await openProject(page, busiest.id);
+      await page.getByTestId("wf-graph").click();
+      await page.getByTestId("graph-edit").click();
+      await expect(page.getByTestId("graph-editor").getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
+      await check(page, info, "project-graph-edit");
+    });
     for (const screen of ["layers", "inbox", "palette", "library", "recently-deleted"] as const) test(screen, async ({ page }, info) => {
       await open(page);
       if (screen === "layers") await page.getByRole("button", { name: "Layers", exact: true }).click();

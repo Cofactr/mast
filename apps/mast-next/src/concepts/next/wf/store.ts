@@ -268,6 +268,7 @@ export const wf = {
     wf.edit(name, (f) => {
       delete f.nodes[id];
       f.edges = f.edges.filter((e) => e.from !== id && e.to !== id && e.loop?.onCap !== id);
+      if (f.docs) f.docs = f.docs.filter((doc) => doc.step !== id);
       if (f.start === id) f.start = Object.keys(f.nodes)[0] ?? "";
     });
     set({ sel: null });

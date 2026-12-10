@@ -6,3 +6,5 @@
 .graph-editor-panel label { display: flex; flex-direction: column; gap: 4px; }
 .graph-editor-panel select, .graph-editor-panel input { max-width: 100%; }
 .lc-inline-title { position: absolute; z-index: 3; box-sizing: border-box; }
+.lc .lcn .lc-node-error { display: block; white-space: normal; overflow-wrap: anywhere; color: var(--err); font-size: 10px; }
+.graph-edge-error { display: block; color: var(--err); }

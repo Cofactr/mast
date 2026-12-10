@@ -172,7 +172,7 @@ export function VersionLine({ pid }: { pid: string }) {
   const [busy, setBusy] = useState(false);
   const operationId = useRef("");
   const effectiveVersionId = useRef("");
-  const [upgradeRequested, setUpgradeRequested] = useState(false);
+  const [upgradeRequested, setUpgradeRequested] = useState<string>();
   const effectiveId = domain.core.projects[pid]?.projectWorkflow?.effectiveVersionId;
   useEffect(() => {
     if (domain.source !== "next") return;
@@ -184,9 +184,10 @@ export function VersionLine({ pid }: { pid: string }) {
   }, [pid, domain.source, effectiveId, domain.core.global.revision]);
   useEffect(() => {
     const request = (event: Event) => {
-      if ((event as CustomEvent<string>).detail !== pid) return;
+      const detail = (event as CustomEvent<{ projectId: string; versionId: string }>).detail;
+      if (detail.projectId !== pid) return;
       void Promise.all([workflowRepository.project(pid), workflowRepository.library()]).then(([value, list]) => {
-        setWorkflow(value); setLibrary(list); setUpgradeRequested(true);
+        setWorkflow(value); setLibrary(list); setUpgradeRequested(detail.versionId);
       }, (reason: unknown) => setError(reason));
     };
     window.addEventListener("mast-workflow-upgrade-requested", request);
@@ -194,22 +195,22 @@ export function VersionLine({ pid }: { pid: string }) {
   }, [pid]);
   useEffect(() => {
     if (!upgradeRequested || !workflow || !library) return;
-    setUpgradeRequested(false);
-    const latest = workflowVersions(library).find((entry) => entry.latest && entry.version.workflowId === workflow.workflowId);
-    if (!latest) return;
-    void prepareUpgrade(workflow, latest.version.id);
+    setUpgradeRequested(undefined);
+    const version = library.versions.find((item) => item.id === upgradeRequested && item.workflowId === workflow.workflowId);
+    if (!version) { setError("The saved workflow version is unavailable."); return; }
+    void prepareUpgrade(workflow, version.id, true);
   }, [upgradeRequested, workflow, library]); // eslint-disable-line react-hooks/exhaustive-deps
   if (domain.source !== "next") return <PrototypeVersionLine pid={pid} />;
   const versions = library ? workflowVersions(library).filter((entry) => entry.version.workflowId === workflow?.workflowId) : [];
   const latest = versions.find((entry) => entry.latest);
   const current = versions.find((entry) => entry.version.id === workflow?.versionId);
-  const prepareUpgrade = async (workflow: ProjectWorkflow, latestVersionId: string) => {
+  const prepareUpgrade = async (workflow: ProjectWorkflow, latestVersionId: string, draftIncludesOverrides = false) => {
     setBusy(true); setError(null); setDropped([]);
     try {
       let result: WorkflowUpgradePreview;
       const latestVersion = library?.versions.find((version) => version.id === latestVersionId);
       if (!latestVersion) throw new Error("The workflow version is unavailable.");
-      const applicable = applicableOverrides(latestVersion.definition, workflow.overrides);
+      const applicable = draftIncludesOverrides ? { retained: [], dropped: workflow.overrides } : applicableOverrides(latestVersion.definition, workflow.overrides);
       const removed = [...applicable.dropped];
       try { result = await workflowRepository.preview(pid, latestVersionId, applicable.retained); }
       catch (original) {

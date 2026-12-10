@@ -80,7 +80,7 @@ export function StoreLibraryPage() {
       {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows</p> : <table className="mn-libt"><tbody>
         {library.workflows.filter((workflow) => archivedWorkflows.has(workflow.id) === showArchived || (showArchived && (versionsById.get(workflow.id) ?? []).some((version) => archivedVersions.has(version.id)))).map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
           <th>{workflow.name}</th><td>
-            <button onClick={() => { const version = versionsById.get(workflow.id)?.[0]; if (version) setEditing(version); }}>Edit workflow</button>
+            <button onClick={() => { const version = versionsById.get(workflow.id)?.filter((item) => !archivedVersions.has(item.id)).at(-1); if (version) setEditing(version); }}>Edit workflow</button>
             <button onClick={() => void change(workflow.id, false, !archivedWorkflows.has(workflow.id), workflow.name)}>{archivedWorkflows.has(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
             <button onClick={() => void change(workflow.id, false, null, workflow.name)}>{confirmation === `false:${workflow.id}:null` ? "Press again to delete workflow" : "Delete workflow"}</button>
             <ul>{(versionsById.get(workflow.id) ?? []).filter((version) => archivedVersions.has(version.id) === showArchived || archivedWorkflows.has(workflow.id)).map((version) => <li key={version.id} data-testid={`lib-version-${version.id}`}>
