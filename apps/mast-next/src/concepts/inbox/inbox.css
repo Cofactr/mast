@@ -2,6 +2,12 @@
   outline: none;
   background: var(--bg);
 }
+.ix-plan-tickets { display: grid; gap: 8px; margin-top: 12px; }
+.ix-plan-tickets fieldset { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 10px; }
+.ix-plan-tickets fieldset > label { display: grid; gap: 4px; }
+.ix-plan-tickets input:not([type="checkbox"]), .ix-plan-tickets textarea { width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 5px; padding: 6px; }
+.ix-plan-tickets fieldset div label { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+.ix-plan-tickets button { justify-self: start; }
 .ix-count {
   font: 600 11.5px var(--mono);
   color: var(--gate);

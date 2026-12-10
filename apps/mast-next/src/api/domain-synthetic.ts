@@ -332,6 +332,7 @@ export function createSyntheticDomain(): DomainStore {
       };
     },
     actions: {
+      approvePlan: async () => { throw new Error("Plan approval is unavailable."); },
       resolveDecision: async (id, key, by) => {
         store.mutate((w) => applyResolve(w, id, key, by));
         return { status: "done" as const };

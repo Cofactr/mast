@@ -13,6 +13,15 @@ pub struct ProposedTicket {
     pub depends_on: Vec<String>,
 }
 
+pub fn plan_ticket_id(ask_id: &str, key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(ask_id.as_bytes());
+    hash.update([0]);
+    hash.update(key.as_bytes());
+    format!("plan-{}", &format!("{:x}", hash.finalize())[..32])
+}
+
 pub fn parse_ticket_proposal(result: &str) -> Result<Vec<ProposedTicket>, String> {
     let payload: serde_json::Value = serde_json::from_str(result)
         .map_err(|_| "The planner response must be a JSON object.".to_owned())?;

@@ -60,3 +60,7 @@ path = "tests/next_bridge.rs"
 [[test]]
 name = "startup"
 path = "tests/startup.rs"
+
+[[test]]
+name = "export_bridge_types"
+path = "tests/export_bridge_types.rs"

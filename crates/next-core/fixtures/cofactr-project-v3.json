@@ -1,0 +1,496 @@
+{
+  "version": 2,
+  "name": "cofactr-project",
+  "template": "cofactr-project@6",
+  "title": "Cofactr project",
+  "trigger": {
+    "kind": "linear",
+    "source": "Warehouse dashboard display critical info",
+    "into": "project"
+  },
+  "state": {
+    "project": {
+      "type": "json",
+      "merge": "setOnce"
+    },
+    "tickets": {
+      "type": "list",
+      "merge": "replace"
+    }
+  },
+  "start": "planning",
+  "nodes": {
+    "planning": {
+      "kind": "agent",
+      "title": "Planning",
+      "short": "Planning",
+      "sub": "project-planner skill",
+      "harness": "${plannerHarness}",
+      "model": "${plannerModel}",
+      "perm": "safe",
+      "prompt": "Read the Human Doc. Own the plan and decision sheet, orchestrate the project, and run the Storybook design loop during planning. Ask Michael to choose a design when needed. Incorporate answers and design decisions, revise the plan and sheet, and after plan approval create tickets from the chosen designs. Stay open to receive plan changes from ticket chats.",
+      "outcomes": [
+        "plan_ready",
+        "has_questions",
+        "design_ready"
+      ],
+      "stayOpen": true,
+      "chatKey": "planner",
+      "chatLifetime": "project"
+    },
+    "answer-questions": {
+      "kind": "gate",
+      "title": "Answer the Human Doc questions",
+      "short": "Answer questions",
+      "tp": "answer",
+      "ask": {
+        "kind": "answer",
+        "text": "Answer the “Open questions (planning agent)” block in the Human Doc, in Linear."
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "answered"
+      ]
+    },
+    "approve-plan": {
+      "kind": "gate",
+      "title": "Approve plan and create tickets?",
+      "short": "Approve plan",
+      "tp": "approve",
+      "ask": {
+        "kind": "approve",
+        "text": "Approve plan and create tickets?"
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "approved"
+      ]
+    },
+    "tickets": {
+      "kind": "fanout",
+      "title": "Tickets",
+      "note": "One child item per Linear ticket, “<ID> <title>”. Tickets follow their dependencies; independent ones run in parallel.",
+      "over": "tickets",
+      "as": "ticket",
+      "concurrency": 4,
+      "body": {
+        "entry": "design",
+        "scope": "ticket"
+      },
+      "outcomes": [
+        "all_merged"
+      ]
+    },
+    "choose-design": {
+      "kind": "gate",
+      "title": "Choose a design",
+      "short": "Choose design",
+      "tp": "choose",
+      "inputs": [
+        "options"
+      ],
+      "ask": {
+        "kind": "choose",
+        "text": "Choose the project design.",
+        "options": [
+          {
+            "id": "a",
+            "label": "Mock A"
+          },
+          {
+            "id": "b",
+            "label": "Mock B"
+          }
+        ]
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "chosen"
+      ]
+    },
+    "implement": {
+      "kind": "agent",
+      "title": "Build the ticket",
+      "short": "Build",
+      "sub": "implement-ticket",
+      "board": {
+        "col": "Build",
+        "group": "Building",
+        "work": "Building",
+        "done": "Built"
+      },
+      "harness": "${ticketHarness}",
+      "model": "${ticketModel}",
+      "perm": "auto",
+      "workspace": "worktree",
+      "prompt": "Build the ticket in this chat. Leave UI details open for the chosen design. You may start sub-agents. Send a plan-change signal to the planner when the plan needs to change. Commit and push; ask Michael before opening a PR.",
+      "outcomes": [
+        "pushed",
+        "needs_row"
+      ],
+      "chatKey": "ticket"
+    },
+    "ask-row": {
+      "kind": "gate",
+      "title": "Answer a row ask",
+      "short": "Row ask?",
+      "tp": "ask",
+      "side": true,
+      "inputs": [
+        "row"
+      ],
+      "ask": {
+        "kind": "ask",
+        "text": "A needed sheet row is undecided. Decide it.",
+        "options": [
+          {
+            "id": "cases",
+            "label": "Cases"
+          },
+          {
+            "id": "each",
+            "label": "Each"
+          }
+        ]
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "answered"
+      ]
+    },
+    "ask-pr": {
+      "kind": "gate",
+      "title": "Open PR: <ID>?",
+      "short": "Open PR?",
+      "tp": "approve",
+      "inputs": [
+        "diff",
+        "tests"
+      ],
+      "act": "Open draft PR",
+      "board": {
+        "col": "Open PR?",
+        "group": "Open PR",
+        "done": "Draft PR #{pr}",
+        "need": "OK to open a PR?"
+      },
+      "ask": {
+        "kind": "approve",
+        "text": "Open PR: <ID>?"
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "approved"
+      ]
+    },
+    "open-pr": {
+      "kind": "agent",
+      "title": "Open a draft PR in the ticket chat",
+      "short": "Draft PR",
+      "sub": "open-pr",
+      "makes": "pr",
+      "harness": "${ticketHarness}",
+      "model": "${ticketModel}",
+      "perm": "auto",
+      "prompt": "Continue the ticket chat and open a draft PR after Michael approves. For UI PRs, attach headless screenshots of each UI state.",
+      "outcomes": [
+        "opened"
+      ],
+      "chatKey": "ticket"
+    },
+    "review": {
+      "kind": "review",
+      "title": "Ready for review: <PR>",
+      "short": "Review",
+      "tp": "review",
+      "inputs": [
+        "work",
+        "diff",
+        "tests"
+      ],
+      "board": {
+        "col": "Review",
+        "group": "In review",
+        "done": "Approved",
+        "need": "Needs your review"
+      },
+      "reviewer": {
+        "type": "agent-then-human"
+      },
+      "ask": {
+        "kind": "review",
+        "text": "Ready for review: <PR>"
+      },
+      "outcomes": [
+        "approved",
+        "changes_requested"
+      ]
+    },
+    "ready": {
+      "kind": "gate",
+      "title": "Ready to merge: <PR>",
+      "short": "Merge",
+      "tp": "handoff",
+      "inputs": [
+        "diff",
+        "ci"
+      ],
+      "act": "Merge",
+      "board": {
+        "col": "Merge",
+        "group": "Ready to merge",
+        "done": "Merged",
+        "need": "Ready to merge"
+      },
+      "ask": {
+        "kind": "handoff",
+        "text": "Ready to merge: <PR>. Approved and CI is green. You merge; the worker never does."
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "merged"
+      ]
+    },
+    "ticket-done": {
+      "kind": "end",
+      "title": "Ticket merged",
+      "short": "Merged",
+      "result": "success"
+    },
+    "done": {
+      "kind": "end",
+      "title": "All tickets merged",
+      "short": "All tickets merged",
+      "result": "success"
+    },
+    "design": {
+      "kind": "agent",
+      "title": "Design remaining ticket details",
+      "short": "Design details",
+      "harness": "${ticketHarness}",
+      "model": "${ticketModel}",
+      "perm": "auto",
+      "workspace": "worktree",
+      "prompt": "Continue the ticket chat. Design the UI details left open by project planning, then ask Michael to choose a design before building.",
+      "outcomes": [
+        "designed",
+        "no_ui"
+      ],
+      "chatKey": "ticket",
+      "when": {
+        "flag": "ui",
+        "text": "Tickets with UI details left open by planning"
+      }
+    },
+    "ticket-choose-design": {
+      "kind": "gate",
+      "title": "Choose a design",
+      "short": "Choose design",
+      "tp": "choose",
+      "inputs": [
+        "options"
+      ],
+      "ask": {
+        "kind": "choose",
+        "text": "Choose the ticket design.",
+        "options": [
+          {
+            "id": "a",
+            "label": "Mock A"
+          },
+          {
+            "id": "b",
+            "label": "Mock B"
+          }
+        ]
+      },
+      "approve": {
+        "by": "you"
+      },
+      "outcomes": [
+        "chosen"
+      ]
+    }
+  },
+  "edges": [
+    {
+      "from": "planning",
+      "on": "plan_ready",
+      "to": "approve-plan"
+    },
+    {
+      "from": "planning",
+      "on": "has_questions",
+      "to": "answer-questions"
+    },
+    {
+      "from": "planning",
+      "on": "design_ready",
+      "to": "choose-design"
+    },
+    {
+      "from": "answer-questions",
+      "on": "answered",
+      "to": "planning",
+      "loop": {
+        "open": true
+      }
+    },
+    {
+      "from": "choose-design",
+      "on": "chosen",
+      "to": "planning",
+      "loop": {
+        "open": true
+      }
+    },
+    {
+      "from": "approve-plan",
+      "on": "approved",
+      "to": "tickets"
+    },
+    {
+      "from": "tickets",
+      "on": "all_merged",
+      "to": "done"
+    },
+    {
+      "from": "implement",
+      "on": "pushed",
+      "to": "ask-pr"
+    },
+    {
+      "from": "implement",
+      "on": "needs_row",
+      "to": "ask-row"
+    },
+    {
+      "from": "ask-row",
+      "on": "answered",
+      "to": "implement",
+      "loop": {
+        "open": true
+      }
+    },
+    {
+      "from": "ask-pr",
+      "on": "approved",
+      "to": "open-pr"
+    },
+    {
+      "from": "open-pr",
+      "on": "opened",
+      "to": "review"
+    },
+    {
+      "from": "review",
+      "on": "approved",
+      "to": "ready"
+    },
+    {
+      "from": "review",
+      "on": "changes_requested",
+      "to": "implement",
+      "loop": {
+        "open": true
+      }
+    },
+    {
+      "from": "ready",
+      "on": "merged",
+      "to": "ticket-done"
+    },
+    {
+      "from": "design",
+      "on": "designed",
+      "to": "ticket-choose-design"
+    },
+    {
+      "from": "design",
+      "on": "no_ui",
+      "to": "implement"
+    },
+    {
+      "from": "ticket-choose-design",
+      "on": "chosen",
+      "to": "implement"
+    }
+  ],
+  "docs": [
+    {
+      "id": "doc-human",
+      "title": "Human Doc",
+      "note": "Your brief · “Open questions (planning agent)”",
+      "step": "planning",
+      "mode": "both"
+    },
+    {
+      "id": "doc-spec",
+      "title": "Planning Specification",
+      "note": "Written by the agent, synced with the plan",
+      "step": "planning",
+      "mode": "write"
+    },
+    {
+      "id": "art-plan",
+      "title": "Plan + decision sheet",
+      "note": "Artifact · workers read decided rows only",
+      "step": "approve-plan",
+      "mode": "write",
+      "art": true
+    }
+  ],
+  "parameters": {
+    "plannerHarness": {
+      "choices": [
+        "claude",
+        "codex"
+      ],
+      "default": "claude"
+    },
+    "plannerModel": {
+      "choices": [
+        "opus",
+        "sonnet",
+        "terra"
+      ],
+      "default": "opus"
+    },
+    "ticketHarness": {
+      "choices": [
+        "codex",
+        "claude"
+      ],
+      "default": "codex"
+    },
+    "ticketModel": {
+      "choices": [
+        "terra",
+        "sonnet",
+        "opus"
+      ],
+      "default": "terra"
+    }
+  },
+  "signals": [
+    {
+      "from": "implement",
+      "to": "planning",
+      "payload": {
+        "type": "planChange"
+      }
+    }
+  ]
+}

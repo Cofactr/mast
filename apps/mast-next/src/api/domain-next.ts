@@ -162,6 +162,7 @@ const askRecord = (a: Ask, now: number, review?: Review): StandIn["decisions"][n
   kind: ASK_KIND[a.kind],
   title: a.title,
   detail: a.detail,
+  ...(a.proposedTickets ? { proposedTickets: a.proposedTickets } : {}),
   owner: a.ownerRole ?? a.ownerChatId ?? "",
   age: ago(a.raisedAt ?? null, now),
   project: a.projectId,
@@ -325,6 +326,18 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       return () => void listeners.delete(f);
     },
     actions: {
+      approvePlan: async (id, expected, tickets) => {
+        const ask = Object.values(core.projects).flatMap((project) => project.asks).find((entry) => entry.id === id);
+        if (!ask) throw new Error("This request is no longer available.");
+        const option = ask.options.find((entry) => entry.key === "approved");
+        if (!option) throw new Error("Plan approval is unavailable.");
+        const key = `${id}\napprovePlan\n${JSON.stringify([expected, tickets])}`;
+        const operationId = ops.get(key) ?? newId();
+        ops.set(key, operationId);
+        const result = await api.command({ type: "approvePlan", input: { askId: id, expected, tickets, resolution: { key: option.key, label: option.label, by: "you" }, operationId } });
+        if (result.status === "done") { ops.delete(key); await refresh(ask.projectId).catch(() => {}); }
+        return result;
+      },
       resolveDecision: async (id, optionKey, by) => {
         const ask = Object.values(core.projects)
           .flatMap((p) => p.asks)

@@ -3158,6 +3158,14 @@ impl Runner {
         current: &NodeExecution,
         node: &Node,
     ) -> Result<Advance, RunnerError> {
+        let approved = snapshot.asks.iter().find(|ask| {
+            ask.run_id.as_deref() == Some(snapshot.run.id.as_str())
+                && ask.resolution.as_ref().is_some_and(|answer| answer.key == "approved")
+                && ask.proposed_tickets.is_some()
+                && ask.node_id.as_ref().is_some_and(|node_id| snapshot.definition.definition.edges.iter().any(|edge| &edge.from == node_id && edge.to == current.node_id && edge.on == "approved"))
+        });
+        let approved_ids = approved.map(|ask| ask.proposed_tickets.as_ref().unwrap().iter().map(|ticket| mast_next_core::ticket_proposal::plan_ticket_id(&ask.id, &ticket.key)).collect::<HashSet<_>>());
+        let tickets: Vec<_> = snapshot.tickets.iter().filter(|ticket| approved_ids.as_ref().is_none_or(|ids| ids.contains(&ticket.id))).collect();
         let entry = node
             .body
             .as_ref()
@@ -3168,8 +3176,7 @@ impl Runner {
             let mut transition = empty_transition(snapshot);
             let mut waiting = current.clone();
             waiting.state = NodeState::Waiting;
-            waiting.child_run_ids = snapshot
-                .tickets
+            waiting.child_run_ids = tickets
                 .iter()
                 .map(|ticket| stable_id(&["child", &current.id, &ticket.id]))
                 .collect();
@@ -3218,7 +3225,7 @@ impl Runner {
         }
         let slots = node.concurrency.unwrap_or(1).max(1) as usize;
         let mut transition = empty_transition(snapshot);
-        for ticket in &snapshot.tickets {
+        for ticket in tickets {
             if transition.child_runs.len() + active >= slots {
                 break;
             }
@@ -7040,7 +7047,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"planning","cwd":directory.path().to_str().unwrap(),"defaultChatConfig":{"harness":"mock","model":"dialog-model"}})).unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"tickets","cwd":directory.path().to_str().unwrap(),"defaultChatConfig":{"harness":"mock","model":"dialog-model"}})).unwrap();
         store.start_run("start", run).unwrap();
         let store = Arc::new(CoreStore::new(store));
         let runtime = Arc::new(FakeRuntime::default());
@@ -7141,9 +7148,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(snapshot.child_runs.len(), 6);
-        assert_eq!(snapshot.chat_sessions.len(), 1);
-        assert_eq!(snapshot.chat_sessions[0].chat_key, "planner");
-        assert!(snapshot.chat_sessions[0].ended);
+        assert!(snapshot.chat_sessions.is_empty());
         assert!(snapshot
             .child_runs
             .iter()
@@ -7155,7 +7160,7 @@ mod tests {
         assert!(review_requested_changes);
         assert!(restarted_before_checkout_commit);
         assert!(runtime.retries.load(std::sync::atomic::Ordering::SeqCst) > 0);
-        assert_eq!(runtime.commands.lock().unwrap().len(), 23);
+        assert_eq!(runtime.commands.lock().unwrap().len(), 22);
         let dispatches = runtime.dispatches.lock().unwrap().clone();
         assert_eq!(
             dispatches.iter().filter(|(_, _, creates)| *creates).count(),

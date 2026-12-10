@@ -1988,7 +1988,6 @@ impl Store {
     ) -> Result<()> {
         let payload = ("approve_plan_tickets", id, &expected, &proposed, &resolution);
         self.change(op, &payload, |state| {
-            use sha2::{Digest, Sha256};
             crate::ticket_proposal::validate_ticket_proposal(&proposed).map_err(Error::Invalid)?;
             let ask = state.asks.get(id).ok_or_else(|| Error::Invalid("ask not found".into()))?;
             if ask.resolution.is_some() || ask.proposed_tickets.as_ref() != Some(&expected)
@@ -2005,12 +2004,7 @@ impl Store {
             }
             let mut ids = BTreeMap::new();
             for ticket in &proposed {
-                let mut hash = Sha256::new();
-                hash.update(id.as_bytes());
-                hash.update([0]);
-                hash.update(ticket.key.as_bytes());
-                let digest = hash.finalize();
-                let ticket_id = format!("plan-{}", &format!("{digest:x}")[..32]);
+                let ticket_id = crate::ticket_proposal::plan_ticket_id(id, &ticket.key);
                 if state.tickets.contains_key(&ticket_id) || state.deleted_tickets.contains_key(&ticket_id) {
                     return Err(Error::Invalid("duplicate plan ticket".into()));
                 }
@@ -2031,7 +2025,9 @@ impl Store {
                     state.dependencies.push_back(TicketDependency { ticket_id: ticket_id.clone(), depends_on_ticket_id: ids[dependency.as_str()].clone() });
                 }
             }
-            state.asks.get_mut(id).expect("ask validated").resolution = Some(resolution.clone());
+            let ask = state.asks.get_mut(id).expect("ask validated");
+            ask.proposed_tickets = Some(proposed.clone());
+            ask.resolution = Some(resolution.clone());
             let run = state.runs.get_mut(&run_id).expect("run validated");
             run.generation = run.generation.checked_add(1).ok_or_else(|| Error::Invalid("generation overflow".into()))?;
             Ok(project_id)
@@ -2311,7 +2307,8 @@ impl Store {
     /// Upgrade only the untouched, originally seeded Cofactr preset.
     pub fn upgrade_seeded_cofactr(&mut self) -> Result<()> {
         self.upgrade_seeded_cofactr_v2()?;
-        self.upgrade_seeded_cofactr_v3()
+        self.upgrade_seeded_cofactr_v3()?;
+        self.upgrade_seeded_cofactr_v4()
     }
     fn upgrade_seeded_cofactr_v2(&mut self) -> Result<()> {
         const WORKFLOW_ID: &str = "cofactr-project";
@@ -2392,7 +2389,7 @@ impl Store {
         let old =
             mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v2.json"))
                 .map_err(|problem| Error::Invalid(problem.message))?;
-        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+        let definition = mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v3.json"))
             .map_err(|problem| Error::Invalid(problem.message))?;
         let version = WorkflowVersion {
             id: "cofactr-project-v3".into(),
@@ -2419,6 +2416,23 @@ impl Store {
                     != 2
                 || state.versions.contains_key(&version.id)
             {
+                return Err(Error::NoChange);
+            }
+            State::validate_definition(&version.definition)?;
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
+    fn upgrade_seeded_cofactr_v4(&mut self) -> Result<()> {
+        let previous = mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v3.json"))
+            .map_err(|problem| Error::Invalid(problem.message))?;
+        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+            .map_err(|problem| Error::Invalid(problem.message))?;
+        let version = WorkflowVersion { id: "cofactr-project-v4".into(), workflow_id: "cofactr-project".into(), definition, layout: None };
+        let payload = ("save_workflow_version", &version);
+        self.change("upgrade-seeded-cofactr-v4", &payload, |state| {
+            let untouched = state.versions.get("cofactr-project-v3").is_some_and(|old| old.workflow_id == "cofactr-project" && old.definition == previous && old.layout.is_none());
+            if !untouched || state.versions.values().filter(|entry| entry.workflow_id == "cofactr-project").count() != 3 || state.versions.contains_key(&version.id) {
                 return Err(Error::NoChange);
             }
             State::validate_definition(&version.definition)?;
