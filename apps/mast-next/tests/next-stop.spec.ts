@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { testBridge, testOrigin } from "./next-helpers";
 import { prepareImportFixture } from "./import-fixture";
 
@@ -7,6 +10,11 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   const directory = process.env.MAST_NEXT_IMPORT_SOURCE!;
   const sourceId = `stop-import-${Date.now()}`;
   prepareImportFixture(directory, sourceId);
+  const registry = join(directory, "registry.json");
+  const fixture = JSON.parse(readFileSync(registry, "utf8"));
+  fixture.rows.find((row: { id: string }) => row.id === sourceId).fields.path = "Stop spec import";
+  writeFileSync(registry, JSON.stringify(fixture));
+  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `UPDATE snapshots SET bytes = readfile('${registry.replaceAll("'", "''")}') WHERE doc_id = 'registry1';`]);
   const headers = { Origin: testOrigin };
   const library = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
   await page.goto("/");
@@ -18,14 +26,14 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await dialog.getByRole("button", { name: "Read from Mast" }).click();
   await dialog.getByLabel("Show empty").check();
   await dialog.getByLabel("Project").selectOption(`space:${sourceId}`);
+  const preview = page.waitForResponse((response) => response.url().endsWith("/next/import/preview") && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Preview" }).click();
+  const projectId = (await (await preview).json()).plan.project.id as string;
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(dialog.getByText("Project imported.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
-  const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
-  const project = global.map.projects.find((entry: { project: { name: string } }) => entry.project.name === "Workflow import test").project;
-  await page.getByTestId(`region-title-${project.id}`).dispatchEvent("click");
-  await page.getByTestId(`actions-btn-${project.id}`).click();
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
   await page.getByTestId("act-start-chat").click();
   const start = page.getByTestId("start-chat");
   await start.getByLabel("Project folder").fill(directory);
@@ -33,6 +41,15 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await start.getByRole("button", { name: "Use workflow" }).click();
   await start.getByLabel("Workflow").selectOption(library.versions.filter((version: { workflowId: string }) => version.workflowId === "cofactr-project").at(-1).id);
   await start.getByRole("button", { name: "Use workflow" }).last().click();
+  await start.getByTestId("start-cancel").click();
+  await page.getByTestId("setupsw-tree").click();
+  await page.getByTestId("ins-planning").fill("[mock:slow] Plan the project.");
+  await page.getByRole("button", { name: "Keep in this project" }).click();
+  await expect(page.getByTestId("workflow-preview")).toBeVisible();
+  await page.getByRole("button", { name: "Confirm project change" }).click();
+  await expect(page.getByTestId("workflow-preview")).toHaveCount(0);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-start-chat").click();
   await start.getByTestId("start-prompt").fill("Plan the project");
   await start.getByTestId("start-submit").click();
   await expect(start).toHaveCount(0);
@@ -42,7 +59,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await expect(stop).toHaveText("Press again to stop");
   await stop.click();
   await expect.poll(async () => {
-    const snapshot = await (await request.get(`${testBridge}/next/projects/${project.id}`, { headers })).json();
+    const snapshot = await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
     return snapshot.nodeExecutions.find((entry: { nodeId: string }) => entry.nodeId === "planning")?.state;
   }).toBe("stopped");
   await expect(page.getByTestId("chat-line")).toContainText("Stopped by you");
@@ -57,7 +74,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await expect(confirm).toBeVisible();
   await confirm.click();
   await expect.poll(async () => {
-    const snapshot = await (await request.get(`${testBridge}/next/projects/${project.id}`, { headers })).json();
+    const snapshot = await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
     return snapshot.nodeExecutions.find((entry: { nodeId: string }) => entry.nodeId === "planning")?.state;
   }, { timeout: 30_000 }).toBe("waiting");
 });

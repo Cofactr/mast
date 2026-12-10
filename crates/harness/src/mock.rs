@@ -538,6 +538,8 @@ impl Harness for MockHarness {
             .into_iter()
             .flatten();
         let fail_turn = request.prompt.contains("[mock:fail]");
+        // Keep this turn active long enough for an intentional Stop in headless tests.
+        let slow_turn = request.prompt.contains("[mock:slow]");
         let terminal = if fail_turn {
             vec![AgentEvent::Done {
                 status: DoneStatus::Errored,
@@ -615,12 +617,13 @@ impl Harness for MockHarness {
         let sub_delay_ms = mast_proto::env::var("MAST_MOCK_SUBAGENT_DELAY_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok());
-        if delay_ms == 0 && sub_delay_ms.is_none() {
+        if delay_ms == 0 && sub_delay_ms.is_none() && !slow_turn {
             return Ok(futures::stream::iter(events).boxed());
         }
         Ok(futures::stream::iter(events)
             .then(move |event| async move {
                 let pause = match (&event, sub_delay_ms) {
+                    (Ok(AgentEvent::Done { .. }), _) if slow_turn => delay.max(std::time::Duration::from_secs(10)),
                     (Ok(AgentEvent::Subagent { .. }), Some(ms)) => {
                         std::time::Duration::from_millis(ms)
                     }
@@ -953,6 +956,19 @@ mod instruction_mock_tests {
             let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
             assert!(matches!(&events[..], [Ok(AgentEvent::Done { status, .. })] if *status == expected));
         }
+    }
+
+    #[tokio::test]
+    async fn mock_slow_marker_delays_only_the_requested_turn() {
+        let mock = MockHarness { script: vec![AgentEvent::Done { status: DoneStatus::Completed, result: None, error: None, session_id: None }] };
+        let (ordinary_controls, _steer) = controls();
+        let mut ordinary = mock.run(request(false), ordinary_controls).await.unwrap();
+        assert!(tokio::time::timeout(std::time::Duration::from_secs(1), ordinary.next()).await.is_ok());
+        let mut input = request(false);
+        input.prompt = "[mock:slow]".into();
+        let (controls, _steer) = controls();
+        let mut slow = mock.run(input, controls).await.unwrap();
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), slow.next()).await.is_err());
     }
 
     #[tokio::test]
