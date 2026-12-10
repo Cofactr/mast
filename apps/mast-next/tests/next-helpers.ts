@@ -58,6 +58,11 @@ export async function open(page: Page, path = "/") {
   return { clean: () => expect(errors, errors.join("\n")).toEqual([]) };
 }
 /** Open a project from the Map. With eight projects the whole map is small, so the title is pressed in place rather than scrolled to. */
+export async function projectControl(page: Page, id: string) {
+  const title = page.getByTestId(`region-title-${id}`);
+  return await title.isVisible() ? title : page.getByTestId(`region-overview-${id}`);
+}
+
 export async function openProject(page: Page, id: string) {
   await page.getByTestId(`region-title-${id}`).dispatchEvent("click");
   await expect(page.getByTestId("project-hub")).toBeVisible();

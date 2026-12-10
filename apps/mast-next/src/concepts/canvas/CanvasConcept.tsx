@@ -604,7 +604,7 @@ function Region({
           </button>
         )}
       </header>
-      {w.source === "next" && onOpenProject && <button className="rg-overview" data-testid={`region-overview-${r.id}`} aria-label={r.name} title={r.name}
+      {w.source === "next" && onOpenProject && <button className="rg-overview" data-testid={`region-overview-${r.id}`} title={r.name}
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.stopPropagation(); onOpenProject(r.id); }}>
         <span className="rg-overview-name">{r.name}</span>

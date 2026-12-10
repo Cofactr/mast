@@ -1,11 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { activeRunOf, busiest, counts, fixture, open, openProject, scenario, ticketsOf } from "./next-helpers";
-import type { Page } from "@playwright/test";
+import { activeRunOf, busiest, counts, fixture, open, openProject, projectControl, scenario, ticketsOf } from "./next-helpers";
 
-async function projectControl(page: Page, id: string) {
-  const title = page.getByTestId(`region-title-${id}`);
-  return await title.isVisible() ? title : page.getByTestId(`region-overview-${id}`);
-}
+const projectName = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$| )`);
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
@@ -15,7 +11,7 @@ test.describe("map", () => {
     for (const p of fixture.projects) {
       const control = await projectControl(page, p.id);
       await expect(control).toBeVisible();
-      await expect(control).toHaveAccessibleName(p.name);
+      await expect(control).toHaveAccessibleName(projectName(p.name));
       const font = await control.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.rg-overview-name') ?? element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
       expect(font).toBeGreaterThanOrEqual(11);
     }
@@ -67,7 +63,7 @@ test("project titles are readable and clickable at 1100 pixels with Inbox open",
   await open(page);
   const title = await projectControl(page, busiest.id);
   await expect(title).toBeVisible();
-  await expect(title).toHaveAccessibleName(busiest.name);
+  await expect(title).toHaveAccessibleName(projectName(busiest.name));
   const fontSize = await title.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.rg-overview-name') ?? element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
   expect(fontSize).toBeGreaterThanOrEqual(10);
   await title.click();
@@ -79,7 +75,7 @@ test("a project summary opens its project with Enter", async ({ page }) => {
   await open(page);
   const card = page.getByTestId(`region-overview-${busiest.id}`);
   await expect(card).toBeVisible();
-  await expect(card).toHaveAccessibleName(busiest.name);
+  await expect(card).toHaveAccessibleName(projectName(busiest.name));
   await card.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("project-hub")).toBeVisible();
