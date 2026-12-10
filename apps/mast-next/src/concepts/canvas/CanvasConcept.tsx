@@ -249,6 +249,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   const onKey = (e: React.KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (t.matches("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (t.closest("button") && (e.key === "Enter" || e.key === " ")) return;
     const k = e.key;
     let used = true;
     if (k === "+" || k === "=" || k === "Enter") zoomIn();
@@ -603,9 +604,12 @@ function Region({
           </button>
         )}
       </header>
-      {w.source === "next" && <div className="rg-overview" data-testid={`region-overview-${r.id}`} title={`${r.wfs.length} workflows · ${st.needs} decisions`}>
-        {r.wfs.length} {r.wfs.length === 1 ? "workflow" : "workflows"} · {st.needs} {st.needs === 1 ? "decision" : "decisions"}
-      </div>}
+      {w.source === "next" && onOpenProject && <button className="rg-overview" data-testid={`region-overview-${r.id}`} aria-label={r.name} title={r.name}
+        onKeyDown={(event) => event.stopPropagation()}
+        onClick={(event) => { event.stopPropagation(); onOpenProject(r.id); }}>
+        <span className="rg-overview-name">{r.name}</span>
+        <span className="rg-overview-meta">{label} · {r.wfs.length} {r.wfs.length === 1 ? "workflow" : "workflows"} · {st.needs} {st.needs === 1 ? "decision" : "decisions"}</span>
+      </button>}
       <div className="rg-cover" aria-hidden="true">
         <span className="rg-n">{r.name}</span>
         <span className="rg-s">{r.sub}</span>

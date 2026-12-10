@@ -2183,6 +2183,7 @@ body:has(.mn) .cmenu {
   display: none;
 }
 .mn .lv1 .mn-real-region .wfb,
+.mn .lv1 .mn-real-region .rg-head,
 .mn .lv1 .mn-real-region .rg-workflow,
 .mn .lv1 .mn-real-region .rg-roster,
 .mn .lv1 .mn-real-region .rg-note {
@@ -2193,14 +2194,32 @@ body:has(.mn) .cmenu {
   max-width: none;
 }
 .mn .lv1 .mn-real-region .rg-overview {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--region-gap);
   position: absolute;
-  top: var(--region-content-top);
-  left: var(--region-inset);
-  right: var(--region-inset);
+  inset: 0;
+  padding: var(--region-head-top) var(--region-inset);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  color: var(--mn-ink);
+}
+.mn .lv1 .mn-real-region .rg-overview-name,
+.mn .lv1 .mn-real-region .rg-overview-meta {
+  flex: none;
+  width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mn .lv1 .mn-real-region .rg-overview-name {
+  font: 600 var(--region-title-size) / 1.2 var(--font);
+}
+.mn .lv1 .mn-real-region .rg-overview-meta {
   color: var(--mn-ink-3);
   font: 400 var(--region-meta-size) / 1.2 var(--font);
 }
