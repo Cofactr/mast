@@ -540,11 +540,29 @@ impl Harness for MockHarness {
         let fail_turn = request.prompt.contains("[mock:fail]");
         // Keep this turn active long enough for an intentional Stop in headless tests.
         let slow_turn = request.prompt.contains("[mock:slow]");
+        let outcome = request.prompt.split("[mock:outcome=").nth(1)
+            .and_then(|rest| rest.split_once(']'))
+            .map(|(value, _)| value)
+            .filter(|value| !value.is_empty());
         let terminal = if fail_turn {
             vec![AgentEvent::Done {
                 status: DoneStatus::Errored,
                 result: None,
                 error: Some("Requested mock failure".into()),
+                session_id: None,
+            }]
+        } else if let Some(outcome) = outcome {
+            let mut result = serde_json::json!({"outcome": outcome});
+            if request.prompt.contains("[mock:plan-change]") {
+                result["planChanges"] = serde_json::json!([{
+                    "summary": "Fixture plan change",
+                    "proposedChange": "Update the fixture plan"
+                }]);
+            }
+            vec![AgentEvent::Done {
+                status: DoneStatus::Completed,
+                result: Some(result.to_string()),
+                error: None,
                 session_id: None,
             }]
         } else {
@@ -955,6 +973,24 @@ mod instruction_mock_tests {
             let (controls, _steer) = controls();
             let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
             assert!(matches!(&events[..], [Ok(AgentEvent::Done { status, .. })] if *status == expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn mock_outcome_marker_preserves_unmarked_terminal() {
+        let mock = MockHarness { script: vec![AgentEvent::Done {
+            status: DoneStatus::Completed, result: Some("original".into()), error: None, session_id: None,
+        }] };
+        for (prompt, expected) in [
+            ("ordinary", "original"),
+            ("[mock:outcome=ready]", r#"{"outcome":"ready"}"#),
+            ("[mock:outcome=done] [mock:plan-change]", r#"{"outcome":"done","planChanges":[{"proposedChange":"Update the fixture plan","summary":"Fixture plan change"}]}"#),
+        ] {
+            let mut input = request(false);
+            input.prompt = prompt.into();
+            let (controls, _steer) = controls();
+            let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
+            assert!(matches!(&events[..], [Ok(AgentEvent::Done { result: Some(result), .. })] if result == expected));
         }
     }
 
