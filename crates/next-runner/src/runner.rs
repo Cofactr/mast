@@ -576,10 +576,32 @@ fn complete_agent_result(
             if value.get("outcome").and_then(|outcome| outcome.as_str()) != Some(outcome) {
                 return Err("The planner did not declare the selected outcome.".into());
             }
-            mast_next_core::ticket_proposal::parse_ticket_proposal(text)
+            let no_proposal = match value.get("tickets") {
+                None => true,
+                Some(serde_json::Value::Array(tickets)) => tickets.is_empty(),
+                _ => false,
+            };
+            if no_proposal {
+                if snapshot
+                    .tickets
+                    .iter()
+                    .any(|ticket| ticket.status != TicketStatus::Done)
+                {
+                    return Ok(None);
+                }
+                return Err(
+                    "The planner response is missing tickets, and the project has no open tickets."
+                        .into(),
+                );
+            }
+            mast_next_core::ticket_proposal::parse_ticket_proposal(text).map(Some)
         }) {
-        Ok(tickets) => {
+        Ok(Some(tickets)) => {
             transition.executions[0].proposed_tickets = Some(tickets);
+            transition.executions[0].proposal_turn_id = turn_id.map(str::to_owned);
+            Ok((transition, false))
+        }
+        Ok(None) => {
             transition.executions[0].proposal_turn_id = turn_id.map(str::to_owned);
             Ok((transition, false))
         }
@@ -3127,6 +3149,22 @@ impl Runner {
                 .filter(|previous| snapshot.definition.definition.edges.iter().any(|edge| edge.from == previous.node_id && edge.to == current.node_id && previous.outcome.as_deref() == Some(edge.on.as_str())))
                 .max_by_key(|previous| previous.visit)
                 .and_then(|previous| previous.proposal_error.clone());
+            if ask.proposed_tickets.is_none()
+                && snapshot.executions.iter().any(|previous| {
+                    previous.state == NodeState::Completed
+                        && snapshot.definition.definition.nodes.get(&previous.node_id).is_some_and(|node| node.chat_key.as_deref() == Some("planner"))
+                        && snapshot.definition.definition.edges.iter().any(|edge| edge.from == previous.node_id && edge.to == current.node_id && previous.outcome.as_deref() == Some(edge.on.as_str()))
+                })
+                && snapshot.definition.definition.edges.iter().any(|edge| edge.from == current.node_id && snapshot.definition.definition.nodes.get(&edge.to).is_some_and(|node| node.kind == "fanout"))
+            {
+                ask.category = Some("existingTickets".into());
+                ask.proposal_turn_id = snapshot.executions.iter()
+                    .filter(|previous| previous.state == NodeState::Completed
+                        && snapshot.definition.definition.nodes.get(&previous.node_id).is_some_and(|node| node.chat_key.as_deref() == Some("planner"))
+                        && snapshot.definition.definition.edges.iter().any(|edge| edge.from == previous.node_id && edge.to == current.node_id && previous.outcome.as_deref() == Some(edge.on.as_str())))
+                    .max_by_key(|previous| previous.visit)
+                    .and_then(|previous| previous.proposal_turn_id.clone());
+            }
             transition.asks.push(ask);
             if let Some(ask) = transition.asks.last() {
                 transition.run.panels.push(RunPanel::Gate {
@@ -3141,7 +3179,15 @@ impl Runner {
             return self.commit(snapshot, transition).await;
         }
         let ask_id = make_ask(snapshot, current, node, false).id;
-        if let Some(ask) = snapshot.asks.iter().find(|ask| ask.id == ask_id && ask.resolution.is_none() && ask.proposed_tickets.is_some()) {
+        if let Some(ask) = snapshot.asks.iter().find(|ask| ask.id == ask_id && ask.resolution.is_none() && (ask.proposed_tickets.is_some() || ask.category.as_deref() == Some("existingTickets"))) {
+            if ask.plan_feedback.is_none()
+                && ask.proposed_tickets.as_ref().is_some_and(Vec::is_empty)
+                && ask.proposal_error.as_deref().is_some_and(mast_next_core::ticket_proposal::is_missing_proposal)
+                && snapshot.tickets.iter().any(|ticket| ticket.status != TicketStatus::Done)
+            {
+                let op = stable_id(&["use-existing-plan-tickets", &ask.id, &snapshot.run.generation.to_string()]);
+                return self.store.use_existing_plan_tickets(&op, &ask.id, snapshot.run.generation).await.map_err(RunnerError::Store);
+            }
             return self.refresh_plan_proposal(snapshot, ask).await;
         }
         self.resolve_ask(snapshot, current, node, false).await
@@ -3285,7 +3331,10 @@ impl Runner {
                 &answer.key
             };
             let mut transition = if outcome_question {
-                complete_agent_result(snapshot, current, node, outcome, None, None)?.0
+                let turn = if let Some(chat) = current.chat.as_ref().filter(|_| node.chat_key.as_deref() == Some("planner")) {
+                    self.runtime.session(&ChatId(chat.chat_id.clone())).await.ok().flatten().and_then(|session| session.last_completed_turn)
+                } else { None };
+                complete_agent_result(snapshot, current, node, outcome, None, turn.as_deref())?.0
             } else {
                 complete(snapshot, current, outcome)?
             };
@@ -3320,9 +3369,10 @@ impl Runner {
             .filter(|execution| execution.state == NodeState::Completed && execution.outcome.as_deref() == Some("approved"))
             .filter(|execution| snapshot.definition.definition.edges.iter().any(|edge| edge.from == execution.node_id && edge.to == current.node_id && edge.on == "approved"))
             .max_by_key(|execution| execution.visit)
-            .and_then(|execution| snapshot.asks.iter().find(|ask| ask.id == stable_id(&["ask", &execution.id, "gate"]) && ask.proposed_tickets.is_some()));
-        let approved_ids = approved.map(|ask| ask.proposed_tickets.as_ref().unwrap().iter().map(|ticket| mast_next_core::ticket_proposal::plan_ticket_id(&ask.id, &ticket.key)).collect::<HashSet<_>>());
-        let tickets: Vec<_> = snapshot.tickets.iter().filter(|ticket| approved_ids.as_ref().is_none_or(|ids| ids.contains(&ticket.id))).collect();
+            .and_then(|execution| snapshot.asks.iter().find(|ask| ask.id == stable_id(&["ask", &execution.id, "gate"])));
+        let approved_ids = approved.and_then(|ask| ask.proposed_tickets.as_ref().map(|proposed| proposed.iter().map(|ticket| mast_next_core::ticket_proposal::plan_ticket_id(&ask.id, &ticket.key)).collect::<HashSet<_>>()));
+        let existing_only = approved.is_some_and(|ask| ask.category.as_deref() == Some("existingTickets"));
+        let tickets: Vec<_> = snapshot.tickets.iter().filter(|ticket| approved_ids.as_ref().is_none_or(|ids| ids.contains(&ticket.id)) && (!existing_only || ticket.status != TicketStatus::Done)).collect();
         let entry = node
             .body
             .as_ref()
@@ -3456,6 +3506,9 @@ mod tests {
     }
     #[async_trait]
     impl RunnerStore for MeteredStore {
+        async fn use_existing_plan_tickets(&self, op: &str, id: &str, generation: u64) -> Result<(), String> {
+            self.inner.use_existing_plan_tickets(op, id, generation).await
+        }
         async fn revise_plan_proposal(&self, op: &str, id: &str, generation: u64, expected_turn: Option<String>, expected_feedback: Option<String>, turn: String, tickets: Option<Vec<mast_next_core::ticket_proposal::ProposedTicket>>, error: Option<String>) -> Result<(), String> {
             self.inner.revise_plan_proposal(op, id, generation, expected_turn, expected_feedback, turn, tickets, error).await
         }
@@ -5570,6 +5623,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn existing_ticket_approval_shows_a_later_planner_proposal() {
+        let definition = mast_workflow::parse_definition(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"existing","projectId":"project","title":"Existing","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        store.0.lock().unwrap().add_ticket("existing", ticket, vec![]).unwrap();
+        let runtime = Arc::new(FakeRuntime::default());
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..20 {
+            runner.advance("run").await.unwrap();
+            if store.snapshot("run").await.unwrap().asks.iter().any(|ask| ask.category.as_deref() == Some("existingTickets")) { break; }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask_id = snapshot.asks.iter().find(|ask| ask.category.as_deref() == Some("existingTickets")).unwrap().id.clone();
+        let chat = ChatId(snapshot.chat_sessions.iter().find(|session| session.chat_key == "planner").unwrap().chat_id.clone());
+        let sessions = runtime.session_watch_count.load(std::sync::atomic::Ordering::SeqCst);
+        let transcripts = runtime.transcript_watch_count.load(std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..3 { runner.advance("run").await.unwrap(); }
+        assert!(runtime.session_watch_count.load(std::sync::atomic::Ordering::SeqCst) - sessions <= 3, "at most one session read per safety sweep");
+        assert_eq!(runtime.transcript_watch_count.load(std::sync::atomic::Ordering::SeqCst), transcripts, "unchanged proposals do not reread transcripts");
+        *runtime.review_result.lock().unwrap() = Some(r#"{"outcome":"plan_ready","tickets":[{"key":"new","title":"Proposed","description":"Details","dependsOn":[]}]}"#.into());
+        runtime.queue_message_with_id(&chat, "later-proposal", "Propose a ticket").await.unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot.asks.iter().find(|ask| ask.id == ask_id).unwrap();
+        assert_eq!(ask.proposed_tickets.as_ref().unwrap()[0].title, "Proposed");
+        assert!(ask.category.is_none());
+        assert_eq!(snapshot.run.state, RunState::Waiting);
+    }
+
+    #[tokio::test]
+    async fn adding_ticket_to_empty_plan_ask_enables_existing_ticket_approval() {
+        let definition = mast_workflow::parse_definition(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        for _ in 0..20 {
+            runner.advance("run").await.unwrap();
+            if store.snapshot("run").await.unwrap().asks.iter().any(|ask| ask.proposal_error.is_some()) { break; }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot.asks.iter().find(|ask| ask.proposal_error.is_some()).unwrap();
+        let id = ask.id.clone();
+        assert!(ask.proposal_error.as_deref().unwrap().contains("no open tickets"));
+        let ticket = serde_json::from_value(serde_json::json!({"id":"added","projectId":"project","title":"Added","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        store.0.lock().unwrap().add_ticket("add-ticket", ticket, vec![]).unwrap();
+        runner.advance("run").await.unwrap();
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot.asks.iter().find(|ask| ask.id == id).unwrap();
+        assert_eq!(ask.category.as_deref(), Some("existingTickets"));
+        assert!(ask.proposed_tickets.is_none());
+        assert!(ask.proposal_error.is_none());
+        let option = ask.options.iter().find(|option| option.key == "approved").unwrap();
+        let generation = snapshot.run.generation;
+        runner.advance("run").await.unwrap();
+        assert_eq!(store.snapshot("run").await.unwrap().run.generation, generation, "the conversion is not repeated on an idle pass");
+        store.0.lock().unwrap().resolve_ask("approve-existing", &ask.id, AskResolution { key: option.key.clone(), label: option.label.clone(), by: "you".into() }).unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_ticket_proposal_approves_and_fans_out_existing_open_tickets() {
+        let definition = mast_workflow::parse_definition(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition);
+        for (id, status) in [("open-ticket", "queued"), ("completed-ticket", "done")] {
+            let ticket = serde_json::from_value(serde_json::json!({"id":id,"projectId":"project","title":id,"group":"Queued","status":status,"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            store.0.lock().unwrap().add_ticket(id, ticket, vec![]).unwrap();
+        }
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        for _ in 0..20 {
+            runner.advance("run").await.unwrap();
+            if store.snapshot("run").await.unwrap().asks.iter().any(|ask| ask.category.as_deref() == Some("existingTickets")) { break; }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let ask = snapshot.asks.iter().find(|ask| ask.category.as_deref() == Some("existingTickets")).unwrap();
+        assert!(ask.proposed_tickets.is_none());
+        assert!(ask.proposal_error.is_none());
+        let planning = snapshot.executions.iter().find(|execution| execution.node_id == "planning").unwrap();
+        let node = &snapshot.definition.definition.nodes["planning"];
+        let (invalid, _) = complete_agent_result(&snapshot, planning, node, "plan_ready", Some(r#"{"outcome":"plan_ready","tickets":null}"#), Some("invalid-turn")).unwrap();
+        assert!(invalid.executions[0].proposal_error.is_some());
+        let mut completed_only = snapshot.clone();
+        completed_only.tickets.retain(|ticket| ticket.status == TicketStatus::Done);
+        let (empty, _) = complete_agent_result(&completed_only, planning, node, "plan_ready", Some(r#"{"outcome":"plan_ready"}"#), Some("empty-turn")).unwrap();
+        assert!(empty.executions[0].proposal_error.as_deref().unwrap().contains("no open tickets"));
+        let option = ask.options.iter().find(|option| option.key == "approved").unwrap();
+        store.0.lock().unwrap().resolve_ask("approve-existing", &ask.id, AskResolution { key: option.key.clone(), label: option.label.clone(), by: "you".into() }).unwrap();
+        for _ in 0..5 {
+            runner.advance("run").await.unwrap();
+            let snapshot = store.snapshot("run").await.unwrap();
+            if let Some(fanout) = snapshot.executions.iter().find(|execution| execution.node_id == "tickets" && execution.state == NodeState::Waiting) {
+                assert_eq!(fanout.child_run_ids, vec![stable_id(&["child", &fanout.id, "open-ticket"])]);
+                return;
+            }
+        }
+        panic!("existing tickets did not reach fan-out");
+    }
+
+    #[tokio::test]
     async fn choosing_a_missing_planning_outcome_still_requires_tickets() {
         let definition = mast_workflow::parse_definition(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
         let directory = tempfile::tempdir().unwrap();
@@ -5593,6 +5745,11 @@ mod tests {
         assert!(snapshot.asks.iter().any(|ask| ask.proposal_error.as_deref().is_some_and(|error| error.contains("missing tickets"))));
         assert!(snapshot.tickets.is_empty());
         assert_eq!(snapshot.run.state, RunState::Waiting);
+        let ticket = serde_json::from_value(serde_json::json!({"id":"later","projectId":"project","title":"Later","group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+        store.0.lock().unwrap().add_ticket("later", ticket, vec![]).unwrap();
+        runner.advance("run").await.unwrap();
+        runner.advance("run").await.unwrap();
+        assert!(store.snapshot("run").await.unwrap().asks.iter().any(|ask| ask.resolution.is_none() && ask.category.as_deref() == Some("existingTickets")));
     }
 
     #[tokio::test]

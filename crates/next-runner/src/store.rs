@@ -7,6 +7,7 @@ pub use mast_next_core::{Run, RunnerSnapshot, RunnerTransition, TransitionResult
 /// timeout and a human answer compete in the same transaction.
 #[async_trait]
 pub trait RunnerStore: Send + Sync {
+    async fn use_existing_plan_tickets(&self, op: &str, id: &str, generation: u64) -> Result<(), String>;
     async fn revise_plan_proposal(&self, op: &str, id: &str, generation: u64, expected_turn: Option<String>, expected_feedback: Option<String>, turn: String, tickets: Option<Vec<mast_next_core::ticket_proposal::ProposedTicket>>, error: Option<String>) -> Result<(), String>;
     async fn project_snapshot(
         &self,
@@ -116,6 +117,12 @@ impl CoreStore {
 
 #[async_trait]
 impl RunnerStore for CoreStore {
+    async fn use_existing_plan_tickets(&self, op: &str, id: &str, generation: u64) -> Result<(), String> {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).use_existing_plan_tickets(op, id, generation) {
+            Ok(()) | Err(mast_next_core::Error::RunnerConflict) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
     async fn revise_plan_proposal(&self, op: &str, id: &str, generation: u64, expected_turn: Option<String>, expected_feedback: Option<String>, turn: String, tickets: Option<Vec<mast_next_core::ticket_proposal::ProposedTicket>>, error: Option<String>) -> Result<(), String> {
         match self.0.lock().unwrap_or_else(|e| e.into_inner()).revise_plan_proposal(op, id, generation, expected_turn, expected_feedback, turn, tickets, error) {
             Ok(()) | Err(mast_next_core::Error::RunnerConflict) => Ok(()),

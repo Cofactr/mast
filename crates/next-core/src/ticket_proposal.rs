@@ -13,6 +13,17 @@ pub struct ProposedTicket {
     pub depends_on: Vec<String>,
 }
 
+/// Errors that mean the planner supplied no proposal, including older persisted asks.
+pub fn is_missing_proposal(error: &str) -> bool {
+    matches!(
+        error,
+        "The planner response is missing tickets."
+            | "The ticket list must not be empty."
+            | "The planner response is missing tickets, and the project has no open tickets."
+            | "The planner proposed no tickets, and the project has no open tickets."
+    )
+}
+
 pub fn plan_ticket_id(ask_id: &str, key: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
