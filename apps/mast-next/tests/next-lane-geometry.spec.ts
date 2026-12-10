@@ -41,6 +41,8 @@ for (const width of [1100, 1440]) {
       await page.getByTestId("wf-graph").click();
       const graph = page.getByTestId("lane-canvas");
       await expect(graph).toBeVisible();
+      await expect(graph).toHaveAttribute("data-layout-ready", "true");
+      if (version === "v3" && width === 1440) await graph.screenshot({ path: "/private/tmp/next-lane-layout-work.png" });
       const geometry = await graph.evaluate((root) => {
         const rect = (el: Element) => {
           const r = el.getBoundingClientRect();
@@ -61,6 +63,8 @@ for (const width of [1100, 1440]) {
         const legend = root.querySelector('[data-testid="lane-legend"]');
         return { frames, objects, legend: legend && visible(legend) ? describe(legend) : null };
       });
+      expect(geometry.frames.length).toBeGreaterThan(0);
+      expect(geometry.objects.length).toBeGreaterThan(0);
       const intersects = (a: (typeof geometry.objects)[number], b: (typeof geometry.objects)[number]) =>
         Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1;
       for (const [i, object] of geometry.objects.entries()) {

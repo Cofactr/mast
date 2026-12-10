@@ -1284,3 +1284,18 @@
 .we.we-view .we-surf {
   border: 0;
 }
+
+/* Lane-graph node sizes match the offscreen measurement. */
+.lc .lcn b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+}
+.lc .lc-empty {
+  display: block;
+  padding: 4px 12px 12px;
+  color: var(--ink-3);
+  font-size: 11px;
+}
