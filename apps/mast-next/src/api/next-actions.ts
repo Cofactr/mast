@@ -6,7 +6,8 @@ import type { HarnessCatalogEntry, InterruptedRun as BridgeInterruptedRun, Model
 /** The agent and model lists the runtime offers. */
 export interface Catalog {
   projectWorkflow?(projectId: string): Promise<{ effectiveVersionId: string } | null>;
-  projectSnapshot?(projectId: string): Promise<Domain["core"]["projects"][string]>;
+  watchProject?(projectId: string, callback: (snapshot: Domain["core"]["projects"][string]) => void): () => void;
+  subscribeCore?(callback: () => void): () => void;
   listHarnesses(): Promise<HarnessCatalogEntry[]>;
   listModels(harness: string): Promise<ModelCatalogEntry[]>;
   /** Runs a restart cut off. */
@@ -97,18 +98,34 @@ export function nextActions(
         },
       }));
       pending.started = true;
-      // The runner creates the session asynchronously. Bound the wait and retain the run id on timeout,
-      // so retrying the same request cannot start a second run.
-      for (let attempt = 0; attempt < 60; attempt++) {
-        const project = catalog?.projectSnapshot ? await catalog.projectSnapshot(snap.project.id) : core().projects[snap.project.id];
-        const session = project?.chatSessions?.find((s) => s.runId === id && (req.target.kind !== "project" || s.chatKey === "planner"));
-        const chatId = session?.chatId ?? (req.target.kind === "item" ? project?.nodeExecutions?.find((e) => e.runId === id && e.chat)?.chat?.chatId : undefined);
-        if (chatId && core().global.chats.some((chat) => chat.id === chatId)) { pendingRuns.delete(key); return { chatId }; }
-        const run = project?.runs?.find((r) => r.id === id);
-        if (run && ["failed", "stopped", "completed", "done"].includes(run.state)) throw new Error("The run ended before its chat was created.");
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      throw new Error("The run started, but its chat is still being created. Retry to open it.");
+      // The project stream reports the session; the domain stream reports when the chat itself is visible.
+      // Retain the run id on timeout so a retry cannot start a second run.
+      const chatId = await new Promise<string>((resolve, reject) => {
+        let project = core().projects[snap.project.id];
+        let stopProject = () => {};
+        let stopCore = () => {};
+        let settled = false;
+        const finish = (error?: Error, chat?: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          stopProject(); stopCore();
+          if (error) reject(error); else resolve(chat!);
+        };
+        const check = () => {
+          const session = project?.chatSessions?.find((s) => s.runId === id && (req.target.kind !== "project" || s.chatKey === "planner"));
+          const chat = session?.chatId ?? (req.target.kind === "item" ? project?.nodeExecutions?.find((e) => e.runId === id && e.chat)?.chat?.chatId : undefined);
+          if (chat && core().global.chats.some((c) => c.id === chat)) return finish(undefined, chat);
+          const run = project?.runs?.find((r) => r.id === id);
+          if (run && ["failed", "stopped", "completed", "done"].includes(run.state) && !chat) finish(new Error("The run ended before its chat was created."));
+        };
+        const timer = setTimeout(() => finish(new Error("The run started, but its chat is still being created. Retry to open it.")), 30_000);
+        stopCore = catalog?.subscribeCore?.(check) ?? (() => {});
+        stopProject = catalog?.watchProject?.(snap.project.id, (next) => { project = next; check(); }) ?? (() => {});
+        if (settled) { stopProject(); stopCore(); } else check();
+      });
+      pendingRuns.delete(key);
+      return { chatId };
     },
     startSideChat: async (req) => {
       const r = await once(`side\n${req.projectId}\n${req.plannerChatId}\n${req.prompt}\n${req.harness}\n${req.model}`, (operationId) => ({

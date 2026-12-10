@@ -285,7 +285,7 @@ test.describe("queue", () => {
 test("starting a project run opens its planner chat after the session appears", async ({ page, request }) => {
   const chat = (await scenario(request)).chats[0];
   let runId = "";
-  let reads = 0;
+  let watches = 0;
   await catalogue(page);
   await page.route("**/next/command", async (route) => {
     const command = route.request().postDataJSON();
@@ -295,11 +295,12 @@ test("starting a project run opens its planner chat after the session appears", 
     }
     return route.continue();
   });
-  await page.route(`**/next/projects/${busiest.id}`, async (route) => {
-    const response = await route.fetch();
+  await page.route(`**/next/projects/${busiest.id}/events`, async (route) => {
+    watches++;
+    const response = await request.get(`${testBridge}/next/projects/${busiest.id}`, { headers: { Origin: testOrigin } });
     const project = await response.json();
-    if (runId && ++reads >= 2) project.chatSessions.push({ runId, chatKey: "planner", chatId: chat.id });
-    await route.fulfill({ response, json: project });
+    project.chatSessions.push({ runId, chatKey: "planner", chatId: chat.id });
+    await route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: `data: ${JSON.stringify(project)}\n\n` });
   });
   await open(page);
   const dialog = await openStart(page);
@@ -312,5 +313,5 @@ test("starting a project run opens its planner chat after the session appears", 
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId("next-app")).not.toContainText("This chat is no longer available");
   await expect(page.getByRole("tab", { name: chat.name })).toHaveAttribute("aria-selected", "true");
-  expect(reads).toBeGreaterThanOrEqual(2);
+  expect(watches).toBe(1);
 });
