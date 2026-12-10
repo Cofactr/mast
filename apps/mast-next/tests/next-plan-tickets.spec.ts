@@ -5,7 +5,7 @@ test("approving a plan creates tickets and their dependencies", async ({ page, r
   test.setTimeout(90_000);
   const headers = { Origin: testOrigin };
   const library = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
-  const preset = library.versions.find((version: { id: string }) => version.id === "cofactr-project-v3");
+  const preset = library.versions.find((version: { id: string }) => version.id === "fixture-cofactr-version");
   expect(preset).toBeTruthy();
   const version = structuredClone(preset);
   version.id = `plan-ticket-test-${crypto.randomUUID()}`;
