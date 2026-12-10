@@ -40,7 +40,7 @@ function OutRow({ name, f, id, o }: { name: string; f: WfFile; id: string; o: st
         <option value="+">+ new step</option>
       </select>
       {e && (
-        <label className="loopck" title="A loop goes back to an earlier step. It needs a cap and a step to go to when the cap runs out.">
+        <label className="loopck">
           <input
             type="checkbox"
             data-testid={`loopck-${o}`}
@@ -61,7 +61,7 @@ function OutRow({ name, f, id, o }: { name: string; f: WfFile; id: string; o: st
       )}
       {e?.loop?.open && (
         <div className="in-loop" data-testid={`openloop-${o}`}>
-          <span>open loop: you are in it, so it has no cap</span>
+          <span>Unlimited loop</span>
         </div>
       )}
       {e?.loop && !e.loop.open && (
@@ -152,7 +152,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
             <option value="manual">manual</option>
             <option value="github">GitHub issues</option>
             <option value="list">a typed list</option>
-            <option value="none">none (a coordinator splits the work)</option>
+            <option value="none">No source</option>
             <option value="linear">a Linear project</option>
             <option value="ticket">a Linear ticket</option>
             <option value="schedule">a schedule</option>
@@ -164,11 +164,6 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           <Row label="Linear project">
             <input value={t.source ?? ""} data-testid="trig-source" onChange={(e) => wf.setTrigger(name, { source: e.target.value })} />
           </Row>
-        )}
-        {t.kind === "linear" && (
-          <p className="mut" data-testid="trig-brief">
-            The project’s brief is the Human Doc.
-          </p>
         )}
         {t.kind === "ticket" && (
           <Row label="Linear ticket">
@@ -205,7 +200,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
             ))}
           </select>
         </Row>
-        <p className="mut">The trigger starts a run. Drag from its dot to choose the first step.</p>
+        <p className="mut">Connect first step</p>
       </div>
     );
   }
@@ -323,7 +318,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
                 checked={!!n.stayOpen}
                 onChange={(e) => set(id, { stayOpen: e.target.checked || undefined })}
               />
-              one continuous chat (the coordinator)
+              Shared chat
             </span>
           </Row>
           <Row label="Prompt">
@@ -340,7 +335,6 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
               <button
                 key={k}
                 className="chip"
-                title={`Insert {{${k}}}`}
                 onClick={() => set(id, { prompt: `${n.prompt ?? ""} {{${k}}}` })}
               >{`{{${k}}}`}</button>
             ))}
@@ -378,7 +372,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
                 checked={!!n.approve?.destructive}
                 onChange={(e) => set(id, { approve: { by: n.approve?.by ?? "you", destructive: e.target.checked } })}
               />
-              needs two presses{n.approve?.by !== "you" && n.approve?.destructive ? " (a rule cannot approve it)" : ""}
+              Manual approval required
             </span>
           </Row>
           <Row label="Timeout">

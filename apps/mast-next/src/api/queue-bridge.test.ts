@@ -67,11 +67,11 @@ test("move, remove, send now and steer are queue mutations with one operation id
   assert.deepEqual(await q.remove("c", "m"), { status: "done" });
   assert.equal(sent[0].operationId, sent[1].operationId);
   assert.deepEqual(await q.sendNow("c", "m"), { status: "confirmationRequired" });
-  await assert.rejects(q.move("c", "m", 2), /queue changed/);
+  await assert.rejects(q.move("c", "m", 2), /Queue changed/);
   assert.equal(sent.find((x) => x.action === "move")?.toIndex, 2);
   await q.steer("c", "m");
   assert.equal(sent[sent.length - 1].action, "steerNow");
-  await assert.rejects(q.beginEdit("c", "m"), /Not available in Mast Next yet/);
+  await assert.rejects(q.beginEdit("c", "m"), /Editing unavailable/);
 });
 test("the queue reads through the bridge and says it is not available for changes", async () => {
   const seen: unknown[] = [];
@@ -88,7 +88,7 @@ test("the queue reads through the bridge and says it is not available for change
     () => q.sendNow("c", "m"),
     () => q.beginEdit("c", "m"),
   ])
-    await assert.rejects(call(), /Not available in Mast Next yet/);
+    await assert.rejects(call(), /Editing unavailable/);
 });
 test("edits use guarded operations and reject an already dispatched message", async () => {
   const sent: import("./generated/bridge/commands").QueueEdit[] = [];

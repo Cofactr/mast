@@ -155,7 +155,7 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
           <h3>{preset ? "New chat on this plan" : "Start a chat"}{name ? ` on ${name}` : ""}</h3>
           {preset && (
             <p className="mut" data-testid="side-chat-note">
-              Mast Next has no plan or decision sheet records yet, so this chat starts with a pointer to the planner chat. The planner chat keeps running.
+              Separate plan chat
             </p>
           )}
           {!initial && (
@@ -179,7 +179,7 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
             <textarea ref={area} rows={4} data-testid="start-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
           </label>
           <div className="mn-dialog-row">
-            {!preset && target?.kind === "project" && <p className="mut">These choices are the project run default. Individual tickets can override them.</p>}
+            {!preset && target?.kind === "project" && <p className="mut">Project defaults</p>}
             <label>
               Agent
               <select data-testid="start-harness" value={harness} onChange={(e) => setHarness(e.target.value)}>
@@ -238,9 +238,9 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
               </select>
             </label>
           </div>
-          {workflowState === "unattached" && <div role="status">Attach a workflow to this project before starting a run. <button type="button" onClick={() => setChoosingWorkflow(true)}>Use workflow</button></div>}
-          {domain.source === "next" && projectId && !folderPath && <><p role="status">Set the project folder before starting a run.</p><ProjectFolder projectId={projectId} initialPath={existingFolder} onSaved={setFolderPath} /></>}
-          {workflowState === "error" && <p role="alert">Could not load the project workflow.</p>}
+          {workflowState === "unattached" && <div role="status">Workflow required <button type="button" onClick={() => setChoosingWorkflow(true)}>Use workflow</button></div>}
+          {domain.source === "next" && projectId && !folderPath && <><p role="status">Project folder required</p><ProjectFolder projectId={projectId} initialPath={existingFolder} onSaved={setFolderPath} /></>}
+          {workflowState === "error" && <p role="alert">Workflow unavailable</p>}
           {choosingWorkflow && projectId && <UseWorkflow projectId={projectId} onAttached={() => { setWorkflowState("attached"); setChoosingWorkflow(false); }} />}
           <div className="mn-dialog-foot">
             {!api ? (

@@ -15,25 +15,25 @@ export const LAYER_INFO: { key: keyof Layers; name: string; hint: string; testid
   {
     key: "agentCards",
     name: "Agent cards",
-    hint: "A small card next to each working step on the map: what the agent is doing, how far along it is, and what it may do.",
+    hint: "Agent activity",
     testid: "layer-agent-cards",
   },
   {
     key: "verbPills",
     name: "Activity pills",
-    hint: "A pill with animated dots and a short verb (“Reading”, “Editing”) on steps and agents that are working. Off: a plain line of text.",
+    hint: "Activity labels",
     testid: "layer-verb-pills",
   },
   {
     key: "eventTail",
     name: "Recent events",
-    hint: "A strip along the bottom with the latest events: approvals raised, workers finished, decisions made.",
+    hint: "Recent events",
     testid: "layer-event-tail",
   },
   {
     key: "cardStyle",
     name: "Detailed cards",
-    hint: "Big-number cards for metrics and step-by-step cards for jobs, in sheets and the inbox. Off: one line per item.",
+    hint: "Detailed cards",
     testid: "layer-card-style",
   },
 ];

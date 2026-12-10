@@ -84,7 +84,7 @@ test("chooses the latest workflow version and previews upgrades", async ({ page,
   await page.getByRole("button", { name: "Use latest version (v2)" }).click();
   const preview = page.getByRole("dialog", { name: "Preview workflow upgrade" });
   await expect(preview).toContainText("Changes");
-  await expect(preview).toContainText("Runs in progress keep their current workflow");
+  await expect(preview).toContainText("New runs only");
   await preview.getByRole("button", { name: "Confirm upgrade" }).click();
   await expect(preview).toHaveCount(0);
   const upgraded = await (await request.get(`${bridge}/next/projects/${olderProject}/workflow`, { headers: origin })).json();

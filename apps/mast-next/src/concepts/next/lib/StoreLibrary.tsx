@@ -72,7 +72,7 @@ export function StoreLibraryPage() {
     <header className="mn-libh"><h2>Workflows</h2><button onClick={() => wf.dialog(true)}>New workflow</button><button aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active workflows" : "Archived"}</button></header>
     <FailLine error={error} />
     {!library ? <p>Loading workflows…</p> : <>
-      {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows in the store yet.</p> : <table className="mn-libt"><tbody>
+      {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows</p> : <table className="mn-libt"><tbody>
         {library.workflows.filter((workflow) => archivedWorkflows.has(workflow.id) === showArchived || (showArchived && (versionsById.get(workflow.id) ?? []).some((version) => archivedVersions.has(version.id)))).map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
           <th>{workflow.name}</th><td>
             <button onClick={() => void change(workflow.id, false, !archivedWorkflows.has(workflow.id), workflow.name)}>{archivedWorkflows.has(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
@@ -95,7 +95,7 @@ export function StoreLibraryPage() {
             if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
             return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
           })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
-          <p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use the selected version on their next run.</p>
+          <p>Pinned runs: {preview.pinnedRuns.length} · Affected tickets: {preview.affectedTickets.length}</p>
           <ul>{preview.pinnedRuns.map((run) => <li key={run.runId}>{run.ticketId ?? run.runId}: {run.state}</li>)}</ul><button disabled={busy} onClick={() => void attach()}>Attach version</button> <button onClick={() => setPreview(null)}>Cancel</button></div>}
       </section>
     </>}

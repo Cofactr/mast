@@ -76,13 +76,13 @@ export function SearchSections({ chatId, query }: { chatId: string | null; query
   if (!s.available)
     return (
       <p className="mut mn-search-hint" data-testid="search-not-yet">
-        Workspace search is not available in Mast Next yet.
+        Search unavailable
       </p>
     );
   if (!chatId)
     return (
       <p className="mut mn-search-hint" data-testid="search-no-chat">
-        Open a chat to search its workspace.
+        Open a chat
       </p>
     );
   return (

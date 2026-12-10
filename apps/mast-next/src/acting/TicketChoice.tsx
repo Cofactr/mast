@@ -32,7 +32,7 @@ export function TicketChoice({ projectId, ticketId }: { projectId: string; ticke
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Agent choice</button>{" "}
     {expanded && <><label>Agent <select aria-label={`Agent for ${ticket.title}`} value={harness} onChange={(event) => void save(event.target.value, "")}><option value="">Project default</option>{harnesses.map((value) => <option key={value.id} value={value.id}>{value.label}</option>)}</select></label>{" "}
     {harness && <label>Model <select aria-label={`Model for ${ticket.title}`} value={model} onChange={(event) => void save(harness, event.target.value)}><option value="">Project default</option>{models.map((value) => <option key={value.id} value={value.id}>{value.label}</option>)}</select></label>}</>}
-    {chat && <span role="status" data-testid={`ticket-choice-pinned-${ticketId}`}> This ticket's current chat keeps {chat.harness} · {chat.model}; changes apply to a new chat.</span>}
+    {chat && <span role="status" data-testid={`ticket-choice-pinned-${ticketId}`}> Current: {chat.harness} · {chat.model}</span>}
     {error && <span role="alert"> {error}</span>}
   </span>;
 }

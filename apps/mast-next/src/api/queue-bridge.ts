@@ -8,7 +8,7 @@ export interface QueueReads {
   editQueue?(input: QueueEdit): Promise<QueueEditResult | { status: "confirmationRequired" }>;
   mutateQueue?(input: QueueMutation): Promise<{ status: "done" | "confirmationRequired"; applied?: boolean }>;
 }
-const NOT_YET = "Not available in Mast Next yet.";
+const NOT_YET = "Editing unavailable";
 const notYet = () => Promise.reject(new Error(NOT_YET));
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -42,7 +42,7 @@ export function adaptQueue(q: QueueSnapshot) {
           {
             id: String(o.commandId || o.messageId || `rejected-${i}`),
             issuedAt: Number(o.issuedAt ?? 0),
-            message: String(o.message ?? "This message was not sent."),
+            message: String(o.message ?? "Message not sent"),
           },
         ]
       : [];
@@ -61,7 +61,7 @@ export function queueFromBridge(reads: QueueReads): QueueApi {
     if (r.status === "done") {
       ops.delete(key);
       // the queue moved on under the change: say so rather than pretend it applied
-      if (r.applied === false) throw new Error("The queue changed. Look again and retry.");
+      if (r.applied === false) throw new Error("Queue changed; retry");
     }
     return r;
   };

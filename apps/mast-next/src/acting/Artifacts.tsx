@@ -41,7 +41,7 @@ const same = (a: Choice | undefined, b: Choice) => !!a && a.outcome === b.outcom
 
 /** The bridge's `stale` refusal reads as the same message the mock gives for a changed sheet or plan. */
 /** What to say after a save: the owner chat not being told is mentioned quietly. */
-const saved = (r: { notified?: boolean }, text: string) => (r.notified === false ? "Saved; the owner chat wasn’t notified." : text);
+const saved = (r: { notified?: boolean }, text: string) => (r.notified === false ? "Owner not notified" : text);
 const stale = <T,>(p: Promise<T>, kind: "sheet" | "plan") =>
   p.catch((e) => {
     throw (e as { code?: string } | null)?.code === "stale" ? new DriftError(kind) : e;
@@ -431,7 +431,7 @@ export function ArtifactView({ id, label, api, spaceId }: { id: string; label: s
     <section className="mn-evs mn-artifact" data-testid="linked-artifact" data-kind={art?.kind}>
       <h3>{art?.title ?? label}</h3>
       {error ? (
-        <p>Artifact content is unavailable.</p>
+        <p>Artifact unavailable</p>
       ) : !art ? (
         <p>Loading artifact…</p>
       ) : art.kind === "sheet" ? (
@@ -445,7 +445,7 @@ export function ArtifactView({ id, label, api, spaceId }: { id: string; label: s
       ) : art.text ? (
         <pre>{art.text}</pre>
       ) : (
-        <p>Open this artifact in Mast.</p>
+        <p>Open in Mast</p>
       )}
     </section>
   );

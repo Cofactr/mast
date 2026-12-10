@@ -89,7 +89,6 @@ function PrototypeVersionLine({ pid }: { pid: string }) {
         data-testid="proj-version"
         aria-expanded={open}
         onClick={() => lib.setOpen(open ? null : pid)}
-        title="What is different from the workflow"
       >
         {projectLabel(pid)} v{l.v}
         {ch.length ? ` · ${ch.length} change${ch.length === 1 ? "" : "s"}` : ""}
@@ -230,8 +229,8 @@ export function VersionLine({ pid }: { pid: string }) {
         if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
         return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
       })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
-      <p>Runs in progress keep their current workflow. This version applies to new runs only.</p>
-      {dropped.length > 0 && <><p>These project changes no longer apply and will be dropped:</p><ul>{dropped.map((operation, index) => <li key={`${operation.path}-${index}`}>{operation.op} {operation.path}</li>)}</ul></>}
+      <p>New runs only</p>
+      {dropped.length > 0 && <><p>Overrides will be removed</p><ul>{dropped.map((operation, index) => <li key={`${operation.path}-${index}`}>{operation.op} {operation.path}</li>)}</ul></>}
       <button disabled={busy} onClick={() => void confirm()}>Confirm upgrade</button>{" "}<button disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
     </div>}
   </div>;

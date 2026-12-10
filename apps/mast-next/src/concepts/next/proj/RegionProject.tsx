@@ -5,7 +5,7 @@ import { askHome, defsOf, regionsOf, regionStatus, wfView } from "../../canvas/l
 export function RegionProject({ id, onOpenAsk }: { id: string; onOpenAsk: (id: string) => void }) {
   const w = useDomain();
   const r = regionsOf(w).find((x) => x.id === id);
-  if (!r) return <div className="mn-empty">This project is no longer on the map.</div>;
+  if (!r) return <div className="mn-empty">Project unavailable</div>;
   const st = regionStatus(r, w);
   const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id);
   return (

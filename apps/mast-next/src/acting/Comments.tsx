@@ -40,7 +40,7 @@ export function Comments({
                 void run
                   .go(
                     () => api.resolveComment(artifactId, c.id, !c.resolved),
-                    (w) => (w.notified === false ? "Saved; the owner chat wasn’t notified." : c.resolved ? "Reopened." : "Resolved."),
+                    (w) => (w.notified === false ? "Owner not notified" : c.resolved ? "Reopened." : "Resolved."),
                   )
                   .then((r) => r.ok && onChange())
               }

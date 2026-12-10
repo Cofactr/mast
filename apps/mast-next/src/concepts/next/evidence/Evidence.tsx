@@ -76,6 +76,20 @@ export function EvidencePane({ id }: { id: string }) {
     );
   if (w.source === "next" && (a.cat === "review" || a.kind === "Ready to merge" || inp.includes("diff") || inp.includes("pr") || inp.includes("branch") || inp.includes("theirpr"))) return <StoredReview key={id} ask={a} close={close} kind={kind} />;
   if (w.source !== "next" && a.cat === "review" && !inp.includes("theirpr")) return <StoredReview key={id} ask={a} close={close} kind={kind} />;
+  if (w.source === "next") return (
+    <div className="mn-ev" data-testid="evidence-pane" data-kind={kind} data-ask={id} data-inputs={inp.join(",")}>
+      <header className="mn-evh"><div><small>{EV_TAB[kind]}{a.ticket ? ` · ${a.ticket}` : ""}</small><h2>{a.title}</h2></div><span className="grow" /><button className="btn sm" data-testid="ev-close" onClick={close}>Close</button></header>
+      <div className="mn-evb" data-testid="evidence-body">
+        {a.detail && <p>{a.detail}</p>}
+        {!!rec?.planSteps?.length && <Sec title="Plan" id="ev-plan"><ul>{rec.planSteps.map((step, index) => <li key={index}>{step}</li>)}</ul></Sec>}
+        {!!rec?.sheetRows?.length && <Sec title="Decision sheet" id="ev-sheet"><Checks rows={rec.sheetRows} /></Sec>}
+        {!!rec?.tests?.length && <Sec title="Tests" id="ev-tests"><Checks rows={rec.tests} /></Sec>}
+        {!!rec?.ci?.length && <Sec title="CI" id="ev-ci"><Checks rows={rec.ci} /></Sec>}
+        {!!rec?.findings?.length && <Sec title="Findings" id="ev-findings"><ul>{rec.findings.map((finding) => <li key={finding.id}>{finding.file}{finding.line ? `:${finding.line}` : ""} {finding.text}</li>)}</ul></Sec>}
+        <Decide a={a} />
+      </div>
+    </div>
+  );
   const ticket = a?.ticket ?? a?.owner ?? "Mast";
   const head = a?.title ?? "";
   const seed = a?.project && a.ticket ? itemOf(w, a.project, a.ticket) : undefined;
