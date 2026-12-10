@@ -5,7 +5,6 @@ import type { NodeF, WfFile } from "./schema";
 
 export type LaneElement =
   | { type: "node"; nodeId: string; node: NodeF; seed?: ItemSeed; step?: Step; primary?: boolean; extra?: boolean }
-  | { type: "doc"; doc: NonNullable<WfFile["docs"]>[number] }
   | { type: "item"; seed: ItemSeed }
   | { type: "orchestrator" }
   | { type: "empty" };
@@ -29,6 +28,8 @@ export interface LaneGraphModel {
       docFrom?: string;
       docMode?: string;
       part?: string;
+      fromNode?: string;
+      toNode?: string;
     }
   >;
 }
@@ -55,7 +56,12 @@ export function laneGraphModel(
   let edgeNumber = 0;
   const addNode = (group: ElkNode, id: string, element: LaneElement, sizeKey: string) => {
     elements[id] = element;
-    group.children!.push({ id, ...(sizes[sizeKey] ?? { width: 190, height: 42 }) });
+    group.children!.push({
+      id,
+      ...(sizes[sizeKey] ?? { width: 190, height: 42 }),
+      ports: [],
+      layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
+    });
     owner.set(id, group);
     if (element.type === "node") nodeGroups.set(element.nodeId, [...(nodeGroups.get(element.nodeId) ?? []), id]);
   };
@@ -69,6 +75,10 @@ export function laneGraphModel(
       layoutOptions: {
         "elk.algorithm": "layered",
         "elk.direction": "DOWN",
+        "elk.hierarchyHandling": "SEPARATE_CHILDREN",
+        "elk.spacing.edgeNode": "16",
+        "elk.spacing.edgeEdge": "16",
+        "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
         "elk.alignment": "TOP",
         "elk.edgeRouting": "ORTHOGONAL",
         "elk.portConstraints": "FIXED_SIDE",
@@ -105,11 +115,13 @@ export function laneGraphModel(
     ...(model.fan ? [model.fan.id] : []),
   ]);
   const extras = Object.keys(f.nodes).filter((id) => !known.has(id) && f.nodes[id].kind !== "end");
-  const side = sideIds.length || extras.length || f.docs?.length ? lane("side-lane", undefined, "frame-side") : undefined;
+  const side =
+    sideIds.length || extras.length
+      ? lane("side-lane", model.pre[0] ? `Beside ${model.pre[0].node.title}` : "Beside Planning", "frame-side")
+      : undefined;
   for (const id of sideIds) if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
   for (const id of extras)
     if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id], extra: true }, `node:${id}`);
-  for (const doc of f.docs ?? []) if (side) addNode(side, `doc:${doc.id}`, { type: "doc", doc }, `doc:${doc.id}`);
   const items = lane("items-lane", model.fan?.node.title, "frame-items");
   if (model.fan) {
     const anchor = "fan-anchor";
@@ -168,9 +180,16 @@ export function laneGraphModel(
     const a = owner.get(from),
       b = owner.get(to);
     if (!a || !b) return;
-    if (a === b) return segment(a, from, to, { ...info, terminal: !(info.doc && info.docMode === "read"), part: "whole" }, label);
+    const meta = { ...info, fromNode: from, toNode: to };
+    if (a === b) return segment(a, from, to, { ...meta, terminal: true, part: "whole" }, label);
     const forward = children.indexOf(a) < children.indexOf(b);
     const suffix = edgeNumber++;
+    const fromNode = a.children!.find((node) => node.id === from)!;
+    const toNode = b.children!.find((node) => node.id === to)!;
+    const fromPort: ElkPort = { id: `node-out-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "EAST" } };
+    const toPort: ElkPort = { id: `node-in-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "WEST" } };
+    (fromNode.ports ??= []).push(fromPort);
+    (toNode.ports ??= []).push(toPort);
     const aPort: ElkPort = {
       id: `port-out-${suffix}`,
       width: 2,
@@ -185,9 +204,9 @@ export function laneGraphModel(
     };
     a.ports!.push(aPort);
     b.ports!.push(bPort);
-    segment(a, from, aPort.id!, { ...info, part: "source" }, label);
-    segment(undefined, aPort.id!, bPort.id!, { ...info, part: "bridge" });
-    segment(b, bPort.id!, to, { ...info, terminal: !(info.doc && info.docMode === "read"), part: "target" });
+    segment(a, fromPort.id!, aPort.id!, { ...meta, part: "source" }, label);
+    segment(undefined, aPort.id!, bPort.id!, { ...meta, part: "bridge" });
+    segment(b, bPort.id!, toPort.id!, { ...meta, terminal: true, part: "target" });
   };
   if (elements["items-empty"] && owner.has("fan-anchor")) segment(items, "fan-anchor", "items-empty", { hidden: true });
   // Keep auxiliary steps and documents in a single, stable vertical sequence.
@@ -198,7 +217,8 @@ export function laneGraphModel(
       to = global(edge.to);
     if (from && to) {
       const label = source && edge.to === model.fan?.id ? `${model.fan.node.title} come from ${source}` : edge.on;
-      connect(from, to, { outcome: edge.on, loop: !!edge.loop }, label);
+      if (edge.loop && from.startsWith("side:") && to.startsWith("pre:")) connect(from, from, { outcome: edge.on, loop: true }, label);
+      else connect(from, to, { outcome: edge.on, loop: !!edge.loop }, label);
     }
     seeds.forEach((seed, index) => {
       const a = `item:${index}:${edge.from}`,
@@ -210,58 +230,23 @@ export function laneGraphModel(
     const step = model.body.find((item) => !item.node.when || seed.flags?.[item.node.when.flag]);
     if (showItems && step) connect(`item:${index}`, `item:${index}:${step.id}`, { lane: seed.id });
   });
-  for (const doc of f.docs ?? []) {
-    const from = global(doc.step);
-    if (from && elements[`doc:${doc.id}`])
-      connect(from, `doc:${doc.id}`, { doc: true, docId: doc.id, docFrom: doc.step, docMode: doc.mode });
-  }
   // Non-rendered ordering edges keep otherwise disconnected compound lanes in columns.
   children.slice(0, -1).forEach((group, index) => segment(undefined, group.id, children[index + 1].id, { hidden: true }));
-  const wrapperPorts: ElkPort[] = [];
-  const headerPorts: ElkPort[] = [];
-  const outerEdges: ElkExtendedEdge[] = [];
-  const header: ElkNode = {
-    id: "orchestrator",
-    width: Math.max(260, viewport - 48),
-    height: 38,
-    ports: headerPorts,
-    layoutOptions: { "elk.portConstraints": "FIXED_SIDE" },
-  };
+  const outerEdges: ElkExtendedEdge[] = [{ id: "header-order", sources: ["orchestrator"], targets: ["lanes-wrapper"] }];
+  edgeInfo["header-order"] = { hidden: true };
+  const header: ElkNode = { id: "orchestrator", width: Math.max(260, viewport - 48), height: 38 };
   elements.orchestrator = { type: "orchestrator" };
-  const spoke = (target: string, returning: boolean) => {
-    const group = owner.get(target);
-    if (!group) return;
-    const suffix = edgeNumber++;
-    const hp: ElkPort = { id: `header-port-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "SOUTH" } };
-    const wp: ElkPort = { id: `wrapper-port-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "NORTH" } };
-    const gp: ElkPort = { id: `lane-port-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "NORTH" } };
-    headerPorts.push(hp);
-    wrapperPorts.push(wp);
-    group.ports!.push(gp);
-    const info = { spoke: true, reverse: returning, spokeLane: target === "fan-anchor" ? "items" : "planning" };
-    segment(undefined, wp.id!, gp.id!, info);
-    segment(group, gp.id!, target, { ...info, terminal: !returning });
-    const id = `edge-${edgeNumber++}`;
-    edgeInfo[id] = { ...info, terminal: returning };
-    outerEdges.push({ id, sources: [hp.id!], targets: [wp.id!] });
-  };
-  const first = model.pre[0] ? `pre:${model.pre[0].id}` : model.fan ? "fan-anchor" : undefined;
-  if (first) {
-    spoke(first, false);
-    spoke(first, true);
-  }
-  if (model.fan && first !== "fan-anchor") {
-    spoke("fan-anchor", false);
-    spoke("fan-anchor", true);
-  }
   const wrapper: ElkNode = {
     id: "lanes-wrapper",
     children,
     edges: rootEdges,
-    ports: wrapperPorts,
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+      "elk.spacing.edgeNode": "16",
+      "elk.spacing.edgeEdge": "16",
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.portConstraints": "FIXED_SIDE",
       "elk.spacing.nodeNode": "24",
@@ -278,6 +263,7 @@ export function laneGraphModel(
       layoutOptions: {
         "elk.algorithm": "layered",
         "elk.direction": "DOWN",
+        "elk.hierarchyHandling": "SEPARATE_CHILDREN",
         "elk.edgeRouting": "ORTHOGONAL",
         "elk.spacing.nodeNode": "20",
         "elk.padding": "[top=12,left=12,bottom=12,right=12]",

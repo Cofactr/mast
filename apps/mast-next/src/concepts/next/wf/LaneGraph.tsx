@@ -31,7 +31,9 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
     "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;display:block;width:max-content;height:auto;min-height:0";
   document.body.appendChild(host);
   const nodeWidth = Math.max(150, Math.min(220, Math.floor((width - 100) / 4)));
-  const title = (className: string, text: string, w: number, subtitle?: string) => {
+  const docsByStep = new Map<string, NonNullable<WfFile["docs"]>>();
+  for (const doc of f.docs ?? []) docsByStep.set(doc.step, [...(docsByStep.get(doc.step) ?? []), doc]);
+  const title = (className: string, text: string, w: number, subtitle?: string, docs: NonNullable<WfFile["docs"]> = []) => {
     const el = document.createElement("div");
     el.className = className;
     el.style.cssText = `position:static;box-sizing:border-box;width:${w}px;height:auto;min-height:42px;flex:none`;
@@ -43,6 +45,19 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
     const bold = document.createElement("b");
     bold.textContent = text;
     el.appendChild(bold);
+    if (docs.length) {
+      const chips = document.createElement("div");
+      chips.className = "lc-docs";
+      for (const doc of docs) {
+        const chip = document.createElement("span");
+        chip.className = "lc-doc-chip";
+        const icon = document.createElement("i");
+        icon.className = "lc-doc-icon";
+        chip.append(icon, document.createTextNode(doc.title));
+        chips.appendChild(chip);
+      }
+      el.appendChild(chips);
+    }
     if (subtitle !== undefined) {
       const detail = document.createElement("span");
       detail.textContent = subtitle;
@@ -54,8 +69,7 @@ function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
     return { width: w, height };
   };
   for (const [id, node] of Object.entries(f.nodes))
-    sizes[`node:${id}`] = title(`lcn${touchpoint(node) ? " tp" : ""}`, node.title, nodeWidth);
-  for (const doc of f.docs ?? []) sizes[`doc:${doc.id}`] = title("lc-doc", doc.title, nodeWidth);
+    sizes[`node:${id}`] = title(`lcn${touchpoint(node) ? " tp" : ""}`, node.title, nodeWidth, undefined, docsByStep.get(id));
   seeds.forEach((seed, index) => {
     sizes[`item:${index}`] = title("lc-lane", seed.id, nodeWidth, seed.title);
   });
@@ -121,6 +135,11 @@ export function LaneGraph({
     return { inflight, visible, shapeKey: JSON.stringify(visible.map(({ id, title, flags }) => ({ id, title, flags }))) };
   }, [seeds]);
   const definitionKey = useMemo(() => JSON.stringify(f), [f]);
+  const docsByStep = useMemo(() => {
+    const result = new Map<string, NonNullable<WfFile["docs"]>>();
+    for (const doc of f.docs ?? []) result.set(doc.step, [...(result.get(doc.step) ?? []), doc]);
+    return result;
+  }, [f]);
   const problemNodes = useMemo(() => new Set(problems.map((problem) => problem.node)), [problems]);
   const itemStates = useMemo(() => {
     const memo: Record<string, ItemState> = {};
@@ -279,6 +298,8 @@ export function LaneGraph({
                     <g
                       key={edge.id}
                       data-testid={info?.doc && (info.part === "source" || info.part === "whole") ? "doclink" : undefined}
+                      data-edge-from={info?.fromNode}
+                      data-edge-to={info?.toNode}
                       data-from={info?.docFrom}
                       data-to={info?.docId}
                       data-mode={info?.docMode}
@@ -338,18 +359,6 @@ export function LaneGraph({
                       No steps yet
                     </small>
                   );
-                if (element.type === "doc")
-                  return (
-                    <div
-                      key={id}
-                      className={`lc-doc${element.doc.art ? " art" : ""}`}
-                      data-testid={element.doc.id.startsWith("doc-") ? element.doc.id : `doc-${element.doc.id}`}
-                      style={rectStyle(rect)}
-                    >
-                      <Icon n="file" />
-                      <b>{element.doc.title}</b>
-                    </div>
-                  );
                 if (element.type === "item")
                   return (
                     <div key={id} className="lc-lane" style={rectStyle(rect)}>
@@ -367,6 +376,7 @@ export function LaneGraph({
                       className={`lcn k-${node.kind}${tp ? " tp" : ""} st-${status.st}${selection?.t === "node" && selection.id === nodeId ? " sel" : ""}${bad ? " bad" : ""}`}
                       style={rectStyle(rect)}
                       data-testid={element.primary === false ? `wn-${nodeId}@${seed?.id}` : `wn-${nodeId}`}
+                      data-graph-id={id}
                       data-node={nodeId}
                       data-lane={seed?.id ?? ""}
                       data-state={status.st}
@@ -380,6 +390,21 @@ export function LaneGraph({
                     >
                       {tp && <i className="mn-wdot lc-flag" title="You act here" />}
                       <b>{node.title}</b>
+                      {!!docsByStep.get(nodeId)?.length && (
+                        <div className="lc-docs">
+                          {docsByStep.get(nodeId)!.map((doc) => (
+                            <span
+                              key={doc.id}
+                              className="lc-doc-chip"
+                              data-testid={doc.id.startsWith("doc-") ? doc.id : `doc-${doc.id}`}
+                              title={doc.title}
+                            >
+                              <Icon n="file" />
+                              {doc.title}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </button>
                     {edit && step && seed && element.primary && (
                       <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 14 }}>

@@ -1312,3 +1312,10 @@
   font-size: 12px;
   color: var(--ink-3);
 }
+
+/* Workflow lane chips and state typography. */
+.mn .lc .lcn.st-future,
+.mn .lc .lcn.st-done { opacity: 1; }
+.lc .lc-docs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.lc .lc-doc-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; padding: 2px 5px; border: 1px solid var(--line-2); border-radius: 5px; font-size: 10px; line-height: 1.2; color: var(--ink-2); }
+.lc .lc-doc-chip .i, .lc .lc-doc-icon { width: 10px; height: 10px; flex: 0 0 10px; }
