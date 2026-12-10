@@ -69,6 +69,25 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
       }
       await check(page, info, screen);
     });
+    test("inbox side panel", async ({ page }, info) => {
+      await open(page);
+      const panel = page.getByTestId("inbox-panel-wrap");
+      await expect(panel).toBeVisible();
+      await check(page, info, "inbox-panel");
+      const group = panel.getByTestId(`ix-group-${busiest.id}`);
+      const name = group.locator(".mn-pgt b");
+      await expect(name).toHaveAttribute("title", busiest.name);
+      const bounds = await group.evaluate((el) => {
+        const list = el.closest(".mn-ixb")!.getBoundingClientRect();
+        const targets = [...el.querySelectorAll(".mn-pgt, .pl-count, .mn-tgh, .mn-rowwrap")];
+        return targets.map((target) => {
+          const r = target.getBoundingClientRect();
+          return { kind: target.className, left: r.left - list.left, right: list.right - r.right };
+        });
+      });
+      expect(bounds.length).toBeGreaterThan(2);
+      expect(bounds.filter((r) => r.left < 8 || r.right < 8)).toEqual([]);
+    });
     test("chat with tool log and image", async ({ page, request }, info) => {
       const chat = (await scenario(request)).chats.find((c) => c.role === "reviewer")!;
       await open(page); await page.keyboard.press("Control+k"); await page.getByTestId("palette-input").fill(chat.name); await page.getByTestId(`cmd-chat-${chat.id}`).click();
