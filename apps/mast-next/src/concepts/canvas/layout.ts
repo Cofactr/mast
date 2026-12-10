@@ -272,7 +272,7 @@ export function wfView(id: string, w: Domain): WfView {
     const v = base(def, ns, {
       cur: p.started && M.fan ? M.fan.id : null,
       live: p.started,
-      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : w.source === "next" ? "Not started" : "Linear project · not started",
+      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : "Linear project · not started",
     });
     return v;
   }
