@@ -65,6 +65,31 @@ fn seed(path:&std::path::Path) {
     store.raise_ask("ask",serde_json::from_value::<Ask>(json!({"id":"ask-a","projectId":"project-a","ticketId":null,"runId":null,"nodeId":null,"kind":"choose","title":"Proceed?","detail":"Choose","options":[{"key":"yes","label":"Yes","danger":false,"primary":true},{"key":"stop","label":"Stop","danger":true,"primary":false}],"resolution":null})).unwrap()).unwrap();
 }
 #[tokio::test]
+async fn plan_approval_uses_guard_and_audit() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let mut store = mast_next_core::Store::open(dir.path()).unwrap();
+    let run = serde_json::from_value(json!({"id":"plan-run","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Plan","state":"waiting","currentNode":"gate"})).unwrap();
+    store.start_run("start-plan", run).unwrap();
+    let proposal = json!([{"key":"a","title":"A","description":"Details","dependsOn":[]}]);
+    let ask = serde_json::from_value::<Ask>(json!({"id":"plan-ask","projectId":"project-a","ticketId":null,"runId":"plan-run","nodeId":"gate","kind":"approval","title":"Approve","detail":"Approve","proposedTickets":proposal,"options":[{"key":"approved","label":"Approve","danger":true,"primary":true}],"resolution":null})).unwrap();
+    store.raise_ask("raise-plan", ask).unwrap();
+    drop(store);
+    let bridge = NextBridge::open(dir.path(), Arc::new(FakeRuntime::default())).unwrap();
+    let input = json!({"type":"approvePlan","input":{"askId":"plan-ask","expected":proposal,"tickets":proposal,"resolution":{"key":"approved","label":"Approve","by":"you"},"operationId":"approve-plan"}});
+    let command: Command = serde_json::from_value(input.clone()).unwrap();
+    assert_eq!(bridge.execute(command.clone()).await.unwrap()["status"], "confirmationRequired");
+    let mut changed = input;
+    changed["input"]["tickets"][0]["title"] = json!("Changed");
+    assert_eq!(bridge.execute(serde_json::from_value(changed).unwrap()).await.unwrap()["status"], "confirmationRequired");
+    assert_eq!(bridge.execute(command.clone()).await.unwrap()["status"], "confirmationRequired");
+    assert_eq!(bridge.execute(command.clone()).await.unwrap()["status"], "done");
+    assert_eq!(bridge.execute(command).await.unwrap()["status"], "done");
+    assert_eq!(bridge.project("project-a").unwrap().tickets.len(), 1);
+    let audit = std::fs::read_to_string(dir.path().join("actions.jsonl")).unwrap();
+    assert!(audit.contains("approvePlan") && audit.contains("commandCompleted"));
+}
+#[tokio::test]
 async fn snapshots_and_guarded_commands_use_the_independent_store() {
     let dir=tempfile::tempdir().unwrap();seed(dir.path());
     let runtime=Arc::new(FakeRuntime::default());let bridge=NextBridge::open(dir.path(),runtime.clone()).unwrap();

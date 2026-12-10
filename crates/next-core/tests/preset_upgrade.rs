@@ -44,9 +44,10 @@ fn upgrade_records_a_normal_version_operation_and_preserves_other_workflows() {
             .iter()
             .filter(|v| v.workflow_id == "cofactr-project")
             .count(),
-        3
+        4
     );
     assert!(library.versions.iter().any(|version| version.id == "cofactr-project-v3"));
+    assert!(library.versions.iter().any(|version| version.id == "cofactr-project-v4"));
     let db = rusqlite::Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
     let command: String = db
         .query_row(
@@ -141,10 +142,10 @@ fn preset_upgrade_and_later_versions_follow_creation_order() {
     store.upgrade_seeded_cofactr().unwrap();
     let library = store.workflow_library().unwrap();
     let versions: Vec<_> = library.versions.iter().filter(|v| v.workflow_id == "cofactr-project").collect();
-    assert_eq!(versions.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), vec!["cofactr-project-initial", "cofactr-project-v2", "cofactr-project-v3"]);
+    assert_eq!(versions.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), vec!["cofactr-project-initial", "cofactr-project-v2", "cofactr-project-v3", "cofactr-project-v4"]);
     let latest = versions.last().unwrap();
     store.create_project_record("latest-project", "Latest", root.path().to_str().unwrap(), Some(&latest.id), "create-latest").unwrap();
-    assert_eq!(store.project_workflow("latest-project").unwrap().unwrap().version_id, "cofactr-project-v3");
+    assert_eq!(store.project_workflow("latest-project").unwrap().unwrap().version_id, "cofactr-project-v4");
     store.create_project_record("older-project", "Older", root.path().to_str().unwrap(), Some(&initial.id), "create-older").unwrap();
     let preview = store.preview_project_workflow("older-project", &latest.id, vec![]).unwrap();
     assert_eq!(preview.current.as_ref().unwrap().version_id, initial.id);

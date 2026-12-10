@@ -64,6 +64,9 @@ fn scenario_definition() -> Result<Value, String> {
     }
     nodes.get_mut("ready").ok_or("Missing merge gate")?["approve"] =
         json!({"by":"you","destructive":true});
+    // This scenario exercises pre-existing fixture tickets. Plan-ticket specs
+    // restore the planner key on their own workflow copy.
+    nodes.get_mut("planning").ok_or("Missing planning node")?["chatKey"] = json!("fixture-planner");
     Ok(value)
 }
 fn git(directory: &Path, args: &[&str]) -> Result<(), String> {

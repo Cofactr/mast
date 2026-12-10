@@ -1953,6 +1953,9 @@ impl Store {
             if ask.resolution.is_some() {
                 return Err(Error::Invalid("ask already resolved".into()));
             }
+            if ask.proposed_tickets.is_some() && resolution.key == "approved" {
+                return Err(Error::Invalid("Plan approval must create its tickets.".into()));
+            }
             if !ask
                 .options
                 .iter()
@@ -1972,6 +1975,229 @@ impl Store {
                     .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
             }
             Ok(ask.project_id.clone())
+        })
+    }
+    /// Approve the currently displayed proposal and create its tickets in one operation.
+    pub fn approve_plan_tickets(
+        &mut self,
+        op: &str,
+        id: &str,
+        expected: Vec<crate::ticket_proposal::ProposedTicket>,
+        expected_turn: Option<String>,
+        proposed: Vec<crate::ticket_proposal::ProposedTicket>,
+        resolution: AskResolution,
+    ) -> Result<()> {
+        let payload = (
+            "approve_plan_tickets",
+            id,
+            &expected,
+            &expected_turn,
+            &proposed,
+            &resolution,
+        );
+        self.change(op, &payload, |state| {
+            crate::ticket_proposal::validate_ticket_proposal(&proposed).map_err(Error::Invalid)?;
+            let ask = state
+                .asks
+                .get(id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some()
+                || ask.plan_feedback.is_some()
+                || ask.proposal_error.is_some()
+                || ask.proposed_tickets.as_ref() != Some(&expected)
+                || ask.proposal_turn_id != expected_turn
+                || resolution.key != "approved"
+                || !ask
+                    .options
+                    .iter()
+                    .any(|option| option.key == resolution.key && option.label == resolution.label)
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let run_id = ask
+                .run_id
+                .as_ref()
+                .ok_or_else(|| Error::Invalid("plan ask has no run".into()))?
+                .clone();
+            let project_id = ask.project_id.clone();
+            let run = state
+                .runs
+                .get(&run_id)
+                .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+            if run.project_id != project_id
+                || run.state != RunState::Waiting
+                || run.ticket_id.is_some()
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let mut ids = BTreeMap::new();
+            for ticket in &proposed {
+                let ticket_id = crate::ticket_proposal::plan_ticket_id(id, &ticket.key);
+                if state.tickets.contains_key(&ticket_id)
+                    || state.deleted_tickets.contains_key(&ticket_id)
+                {
+                    return Err(Error::Invalid("duplicate plan ticket".into()));
+                }
+                ids.insert(ticket.key.as_str(), ticket_id);
+            }
+            let now = chrono::Utc::now().to_rfc3339();
+            for proposed_ticket in &proposed {
+                let ticket_id = ids[proposed_ticket.key.as_str()].clone();
+                let ticket = Ticket {
+                    id: ticket_id.clone(),
+                    project_id: project_id.clone(),
+                    title: proposed_ticket.title.clone(),
+                    description: Some(proposed_ticket.description.clone()),
+                    node_id: None,
+                    group: "Queued".into(),
+                    status: TicketStatus::Queued,
+                    created_at: now.clone(),
+                    updated_at: now.clone(),
+                    chat_config: None,
+                    hold: None,
+                    flags: vec![],
+                    pull_request: None,
+                    side_gate: None,
+                    source: None,
+                    linear: None,
+                };
+                state.tickets.insert(ticket_id.clone(), ticket);
+                for dependency in &proposed_ticket.depends_on {
+                    state.dependencies.push_back(TicketDependency {
+                        ticket_id: ticket_id.clone(),
+                        depends_on_ticket_id: ids[dependency.as_str()].clone(),
+                    });
+                }
+            }
+            let ask = state.asks.get_mut(id).expect("ask validated");
+            ask.proposed_tickets = Some(proposed.clone());
+            ask.resolution = Some(resolution.clone());
+            let run = state.runs.get_mut(&run_id).expect("run validated");
+            run.generation = run
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            Ok(project_id)
+        })
+    }
+    pub fn request_plan_revision(
+        &mut self,
+        op: &str,
+        id: &str,
+        expected: Vec<crate::ticket_proposal::ProposedTicket>,
+        expected_turn: Option<String>,
+        action: &str,
+        note: &str,
+    ) -> Result<()> {
+        let payload = ("request_plan_revision", id, &expected, &expected_turn, action, note);
+        self.change(op, &payload, |state| {
+            if !matches!(action, "reject" | "changes") || note.trim().is_empty() {
+                return Err(Error::Invalid(
+                    "Choose an action and provide a note.".into(),
+                ));
+            }
+            let ask = state
+                .asks
+                .get_mut(id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some()
+                || ask.plan_feedback.is_some()
+                || ask.proposed_tickets.as_ref() != Some(&expected)
+                || ask.proposal_turn_id != expected_turn
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let project_id = ask.project_id.clone();
+            let run_id = ask
+                .run_id
+                .clone()
+                .ok_or_else(|| Error::Invalid("plan ask has no run".into()))?;
+            ask.plan_feedback = Some(PlanFeedback {
+                id: op.into(),
+                action: action.into(),
+                note: note.into(),
+            });
+            let run = state
+                .runs
+                .get_mut(&run_id)
+                .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+            if run.state != RunState::Waiting || run.project_id != project_id || run.ticket_id.is_some() {
+                return Err(Error::RunnerConflict);
+            }
+            run.generation = run
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            Ok(project_id)
+        })
+    }
+    pub fn revise_plan_proposal(
+        &mut self,
+        op: &str,
+        id: &str,
+        expected_generation: u64,
+        expected_turn: Option<String>,
+        expected_feedback: Option<String>,
+        turn: String,
+        tickets: Option<Vec<crate::ticket_proposal::ProposedTicket>>,
+        error: Option<String>,
+    ) -> Result<()> {
+        let payload = (
+            "revise_plan_proposal",
+            id,
+            expected_generation,
+            &expected_turn,
+            &expected_feedback,
+            &turn,
+            &tickets,
+            &error,
+        );
+        self.change(op, &payload, |state| {
+            if turn.is_empty() || tickets.is_some() == error.is_some() {
+                return Err(Error::Invalid("invalid proposal revision".into()));
+            }
+            if let Some(tickets) = &tickets {
+                crate::ticket_proposal::validate_ticket_proposal(tickets)
+                    .map_err(Error::Invalid)?;
+            }
+            let ask = state
+                .asks
+                .get_mut(id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some()
+                || ask.proposed_tickets.is_none()
+                || ask.proposal_turn_id != expected_turn
+                || ask
+                    .plan_feedback
+                    .as_ref()
+                    .map(|feedback| feedback.id.clone())
+                    != expected_feedback
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let run_id = ask
+                .run_id
+                .clone()
+                .ok_or_else(|| Error::Invalid("plan ask has no run".into()))?;
+            let project_id = ask.project_id.clone();
+            let run = state
+                .runs
+                .get_mut(&run_id)
+                .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+            if run.generation != expected_generation || run.state != RunState::Waiting || run.project_id != project_id || run.ticket_id.is_some() {
+                return Err(Error::RunnerConflict);
+            }
+            if let Some(tickets) = &tickets {
+                ask.proposed_tickets = Some(tickets.clone());
+            }
+            ask.proposal_turn_id = Some(turn.clone());
+            ask.proposal_error = error.clone();
+            ask.plan_feedback = None;
+            run.generation = run
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            Ok(project_id)
         })
     }
     pub fn append_event(&mut self, op: &str, event: Event) -> Result<()> {
@@ -2248,7 +2474,8 @@ impl Store {
     /// Upgrade only the untouched, originally seeded Cofactr preset.
     pub fn upgrade_seeded_cofactr(&mut self) -> Result<()> {
         self.upgrade_seeded_cofactr_v2()?;
-        self.upgrade_seeded_cofactr_v3()
+        self.upgrade_seeded_cofactr_v3()?;
+        self.upgrade_seeded_cofactr_v4()
     }
     fn upgrade_seeded_cofactr_v2(&mut self) -> Result<()> {
         const WORKFLOW_ID: &str = "cofactr-project";
@@ -2329,7 +2556,7 @@ impl Store {
         let old =
             mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v2.json"))
                 .map_err(|problem| Error::Invalid(problem.message))?;
-        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+        let definition = mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v3.json"))
             .map_err(|problem| Error::Invalid(problem.message))?;
         let version = WorkflowVersion {
             id: "cofactr-project-v3".into(),
@@ -2354,6 +2581,41 @@ impl Store {
                     .filter(|entry| entry.workflow_id == "cofactr-project")
                     .count()
                     != 2
+                || state.versions.contains_key(&version.id)
+            {
+                return Err(Error::NoChange);
+            }
+            State::validate_definition(&version.definition)?;
+            state.versions.insert(version.id.clone(), version.clone());
+            Ok(String::new())
+        })
+    }
+    fn upgrade_seeded_cofactr_v4(&mut self) -> Result<()> {
+        let previous =
+            mast_workflow::parse_definition(include_str!("../fixtures/cofactr-project-v3.json"))
+                .map_err(|problem| Error::Invalid(problem.message))?;
+        let definition = mast_workflow::parse_definition(crate::workflows::storage::COFACTR_PRESET)
+            .map_err(|problem| Error::Invalid(problem.message))?;
+        let version = WorkflowVersion {
+            id: "cofactr-project-v4".into(),
+            workflow_id: "cofactr-project".into(),
+            definition,
+            layout: None,
+        };
+        let payload = ("save_workflow_version", &version);
+        self.change("upgrade-seeded-cofactr-v4", &payload, |state| {
+            let untouched = state.versions.get("cofactr-project-v3").is_some_and(|old| {
+                old.workflow_id == "cofactr-project"
+                    && old.definition == previous
+                    && old.layout.is_none()
+            });
+            if !untouched
+                || state
+                    .versions
+                    .values()
+                    .filter(|entry| entry.workflow_id == "cofactr-project")
+                    .count()
+                    != 3
                 || state.versions.contains_key(&version.id)
             {
                 return Err(Error::NoChange);

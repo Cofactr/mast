@@ -36,6 +36,10 @@ export interface AskOpt {
   primary?: boolean;
 }
 export interface Ask {
+  proposedTickets?: import("./api/generated/ProposedTicket").ProposedTicket[];
+  proposalTurnId?: string;
+  proposalError?: string;
+  planFeedbackPending?: boolean;
   reviewComments?: string[];
   /** Built from the bridge contract alone: no workflow step, no evidence content. */ bare?: boolean;
   /** When the request was raised, in milliseconds; only for requests from the bridge. */ createdAt?: number;

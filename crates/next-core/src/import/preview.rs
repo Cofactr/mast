@@ -118,6 +118,7 @@ pub fn build_import_plan(
             id: ticket_id(&item.source_id),
             project_id: project_id.clone(),
             title: item.title.clone(),
+            description: None,
             node_id: None,
             group: item.status.clone(),
             status: match item.status.as_str() {
