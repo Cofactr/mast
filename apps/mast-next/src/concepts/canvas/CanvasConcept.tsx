@@ -343,7 +343,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
           dragRef.current = null;
           setTimeout(() => setDrag(false), 0);
         }}
-        style={{ ["--gx" as string]: `${cx}px`, ["--gy" as string]: `${cy}px`, ["--gk" as string]: cam.k }}
+        style={{ ["--gx" as string]: `${cx}px`, ["--gy" as string]: `${cy}px`, ["--gk" as string]: cam.k, ["--region-title-size" as string]: `${Math.max(76, 11 / cam.k)}px` }}
       >
         <div
           className={`cv-world${drag ? " drag" : ""}`}

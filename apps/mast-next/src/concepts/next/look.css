@@ -2114,7 +2114,7 @@ body:has(.mn) .cmenu {
 }
 .mn .lv1 .rg-head b,
 .mn .lv1 .rg-head .mn-region-title {
-  font-size: 76px;
+  font-size: var(--region-title-size, 76px);
 }
 .mn .lv1 .rg-head .cst {
   font-size: 40px;
