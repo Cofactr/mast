@@ -15,6 +15,18 @@ pub struct MockHarness {
     pub script: Vec<AgentEvent>,
 }
 
+// A fixture script maps prompt substrings to JSON replies. It is read only when
+// explicitly configured and only by the mock harness, once per turn.
+fn fixture_response(prompt: &str, script: &str) -> Option<String> {
+    let entries: Vec<serde_json::Value> = serde_json::from_str(script).ok()?;
+    let entry = entries.iter().find(|entry| {
+        entry.get("promptContains").and_then(|value| value.as_str())
+            .is_some_and(|fragment| !fragment.is_empty() && prompt.contains(fragment))
+    })?;
+    let response = entry.get("response")?;
+    response.is_object().then(|| response.to_string())
+}
+
 /// The scripted single-question approval for `MAST_MOCK_APPROVAL=1`: one
 /// single-select page, so picking an option answers it (the headless UI
 /// driver's first flow clicks Approve).
@@ -544,6 +556,10 @@ impl Harness for MockHarness {
             .and_then(|rest| rest.split_once(']'))
             .map(|(value, _)| value)
             .filter(|value| !value.is_empty());
+        let scripted_response = mast_proto::env::var("MAST_NEXT_MOCK_SCRIPT").ok()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|script| fixture_response(&request.prompt, &script));
+        let scripted = scripted_response.is_some();
         let terminal = if fail_turn {
             vec![AgentEvent::Done {
                 status: DoneStatus::Errored,
@@ -551,17 +567,18 @@ impl Harness for MockHarness {
                 error: Some("Requested mock failure".into()),
                 session_id: None,
             }]
-        } else if let Some(outcome) = outcome {
-            let mut result = serde_json::json!({"outcome": outcome});
+        } else if outcome.is_some() || scripted_response.is_some() {
+            let mut result = serde_json::json!({"outcome": outcome.unwrap_or_default()});
             if request.prompt.contains("[mock:plan-change]") {
                 result["planChanges"] = serde_json::json!([{
                     "summary": "Fixture plan change",
                     "proposedChange": "Update the fixture plan"
                 }]);
             }
-            vec![AgentEvent::Done {
+            let text = scripted_response.unwrap_or_else(|| result.to_string());
+            vec![AgentEvent::TextDelta { text: text.clone() }, AgentEvent::Done {
                 status: DoneStatus::Completed,
-                result: Some(result.to_string()),
+                result: Some(text),
                 error: None,
                 session_id: None,
             }]
@@ -571,7 +588,7 @@ impl Harness for MockHarness {
         let events: Vec<Result<AgentEvent, HarnessError>> = body
             .iter()
             .cycle()
-            .take(body.len() * repeat)
+            .take(if (outcome.is_some() || scripted) && !fail_turn { 0 } else { body.len() * repeat })
             .cloned()
             .chain(thinking_events)
             .chain(code_tool_events)
@@ -976,6 +993,14 @@ mod instruction_mock_tests {
         }
     }
 
+    #[test]
+    fn fixture_script_selects_only_matching_prompts() {
+        let script = r#"[{"promptContains":"Planning","response":{"outcome":"plan_ready"}}]"#;
+        assert_eq!(fixture_response("Planning a project", script).as_deref(), Some(r#"{"outcome":"plan_ready"}"#));
+        assert_eq!(fixture_response("ordinary", script), None);
+        assert_eq!(fixture_response("Planning", "invalid"), None);
+    }
+
     #[tokio::test]
     async fn mock_outcome_marker_preserves_unmarked_terminal() {
         let mock = MockHarness { script: vec![AgentEvent::Done {
@@ -990,7 +1015,10 @@ mod instruction_mock_tests {
             input.prompt = prompt.into();
             let (controls, _steer) = controls();
             let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
-            assert!(matches!(&events[..], [Ok(AgentEvent::Done { result: Some(result), .. })] if result == expected));
+            assert!(matches!(events.last(), Some(Ok(AgentEvent::Done { result: Some(result), .. })) if result == expected));
+            if prompt != "ordinary" {
+                assert!(matches!(&events[..], [Ok(AgentEvent::TextDelta { text }), Ok(AgentEvent::Done { .. })] if text == expected));
+            }
         }
     }
 
