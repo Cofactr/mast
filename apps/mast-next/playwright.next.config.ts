@@ -23,6 +23,13 @@ if ([bridge, vite].some((url) => url.protocol !== "http:" || url.hostname !== "1
 process.env.MAST_NEXT_TEST_BRIDGE = bridge.origin;
 process.env.MAST_NEXT_TEST_VITE = vite.origin;
 process.env.VITE_MAST_NEXT_BRIDGE = bridge.origin;
+// Scripted mock replies are isolated to this bridge, and start empty.
+if (!process.env.MAST_NEXT_MOCK_SCRIPT?.startsWith("/tmp/mast-next-mock-script-")) {
+  const mockScriptDirectory = mkdtempSync("/tmp/mast-next-mock-script-");
+  process.env.MAST_NEXT_MOCK_SCRIPT = join(mockScriptDirectory, "replies.json");
+  writeFileSync(process.env.MAST_NEXT_MOCK_SCRIPT, "[]");
+}
+
 
 // Dedicated directory tree for folder completion; contains no user data.
 const folderHome = mkdtempSync("/tmp/mast-next-folders-");

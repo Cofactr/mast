@@ -15,6 +15,18 @@ pub struct MockHarness {
     pub script: Vec<AgentEvent>,
 }
 
+// A fixture script maps prompt substrings to JSON replies. It is read only when
+// explicitly configured and only by the mock harness, once per turn.
+fn fixture_response(prompt: &str, script: &str) -> Option<String> {
+    let entries: Vec<serde_json::Value> = serde_json::from_str(script).ok()?;
+    let entry = entries.iter().find(|entry| {
+        entry.get("promptContains").and_then(|value| value.as_str())
+            .is_some_and(|fragment| !fragment.is_empty() && prompt.contains(fragment))
+    })?;
+    let response = entry.get("response")?;
+    response.is_object().then(|| response.to_string())
+}
+
 /// The scripted single-question approval for `MAST_MOCK_APPROVAL=1`: one
 /// single-select page, so picking an option answers it (the headless UI
 /// driver's first flow clicks Approve).
@@ -540,11 +552,34 @@ impl Harness for MockHarness {
         let fail_turn = request.prompt.contains("[mock:fail]");
         // Keep this turn active long enough for an intentional Stop in headless tests.
         let slow_turn = request.prompt.contains("[mock:slow]");
+        let outcome = request.prompt.split("[mock:outcome=").nth(1)
+            .and_then(|rest| rest.split_once(']'))
+            .map(|(value, _)| value)
+            .filter(|value| !value.is_empty());
+        let scripted_response = mast_proto::env::var("MAST_NEXT_MOCK_SCRIPT").ok()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|script| fixture_response(&request.prompt, &script));
+        let scripted = scripted_response.is_some();
         let terminal = if fail_turn {
             vec![AgentEvent::Done {
                 status: DoneStatus::Errored,
                 result: None,
                 error: Some("Requested mock failure".into()),
+                session_id: None,
+            }]
+        } else if outcome.is_some() || scripted_response.is_some() {
+            let mut result = serde_json::json!({"outcome": outcome.unwrap_or_default()});
+            if request.prompt.contains("[mock:plan-change]") {
+                result["planChanges"] = serde_json::json!([{
+                    "summary": "Fixture plan change",
+                    "proposedChange": "Update the fixture plan"
+                }]);
+            }
+            let text = scripted_response.unwrap_or_else(|| result.to_string());
+            vec![AgentEvent::TextDelta { text: text.clone() }, AgentEvent::Done {
+                status: DoneStatus::Completed,
+                result: Some(text),
+                error: None,
                 session_id: None,
             }]
         } else {
@@ -553,7 +588,7 @@ impl Harness for MockHarness {
         let events: Vec<Result<AgentEvent, HarnessError>> = body
             .iter()
             .cycle()
-            .take(body.len() * repeat)
+            .take(if (outcome.is_some() || scripted) && !fail_turn { 0 } else { body.len() * repeat })
             .cloned()
             .chain(thinking_events)
             .chain(code_tool_events)
@@ -955,6 +990,35 @@ mod instruction_mock_tests {
             let (controls, _steer) = controls();
             let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
             assert!(matches!(&events[..], [Ok(AgentEvent::Done { status, .. })] if *status == expected));
+        }
+    }
+
+    #[test]
+    fn fixture_script_selects_only_matching_prompts() {
+        let script = r#"[{"promptContains":"Planning","response":{"outcome":"plan_ready"}}]"#;
+        assert_eq!(fixture_response("Planning a project", script).as_deref(), Some(r#"{"outcome":"plan_ready"}"#));
+        assert_eq!(fixture_response("ordinary", script), None);
+        assert_eq!(fixture_response("Planning", "invalid"), None);
+    }
+
+    #[tokio::test]
+    async fn mock_outcome_marker_preserves_unmarked_terminal() {
+        let mock = MockHarness { script: vec![AgentEvent::Done {
+            status: DoneStatus::Completed, result: Some("original".into()), error: None, session_id: None,
+        }] };
+        for (prompt, expected) in [
+            ("ordinary", "original"),
+            ("[mock:outcome=ready]", r#"{"outcome":"ready"}"#),
+            ("[mock:outcome=done] [mock:plan-change]", r#"{"outcome":"done","planChanges":[{"proposedChange":"Update the fixture plan","summary":"Fixture plan change"}]}"#),
+        ] {
+            let mut input = request(false);
+            input.prompt = prompt.into();
+            let (controls, _steer) = controls();
+            let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
+            assert!(matches!(events.last(), Some(Ok(AgentEvent::Done { result: Some(result), .. })) if result == expected));
+            if prompt != "ordinary" {
+                assert!(matches!(&events[..], [Ok(AgentEvent::TextDelta { text }), Ok(AgentEvent::Done { .. })] if text == expected));
+            }
         }
     }
 

@@ -5634,6 +5634,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mock_outcome_marker_advances_keyed_chat_to_gate() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let runtime = Arc::new(
+            mast_next_runtime::embedded::EmbeddedRuntime::start_fixture(root.join("engine"), port)
+                .await.unwrap(),
+        );
+        let workflow = mast_workflow::parse_definition(r#"{"version":2,"name":"test","title":"Test","trigger":{"kind":"manual"},"start":"planning","nodes":{"planning":{"kind":"agent","title":"Planning","harness":"mock","prompt":"[mock:outcome=ready]","outcomes":["ready"],"chatKey":"planner"},"gate":{"kind":"gate","title":"Approve","tp":"approve","outcomes":["approved"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"planning","on":"ready","to":"gate"},{"from":"gate","on":"approved","to":"done"}]}"#).unwrap();
+        let store = setup_workflow(&root.join("store"), workflow);
+        let runner = Runner::new(store.clone(), runtime.clone());
+        for _ in 0..150 {
+            runner.advance("run").await.unwrap();
+            if store.snapshot("run").await.unwrap().run.current_node.as_deref() == Some("gate") { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.run.current_node.as_deref(), Some("gate"));
+        assert_eq!(snapshot.executions.iter().find(|entry| entry.node_id == "planning").unwrap().outcome.as_deref(), Some("ready"));
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn shared_chat_continues_through_embedded_mock_runtime() {
         if std::env::var_os("MAST_NEXT_DELAYED_RESTART_TEST").is_none() {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
