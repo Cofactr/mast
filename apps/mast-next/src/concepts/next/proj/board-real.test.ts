@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { performance } from "node:perf_hooks";
-import { ticketsOf } from "./sim";
+import { project, ticketsOf } from "./sim";
 import { wfView } from "../../canvas/layout";
 import type { Domain } from "../../../api/domain";
 import type { WfFile } from "../wf/schema";
 
 const file: WfFile = {
-  version: 1, name: "flow", title: "Flow", trigger: { kind: "manual" }, start: "items",
-  nodes: { items: { kind: "fanout", title: "Items", body: { entry: "build" } }, build: { kind: "agent", title: "Build", outcomes: ["done"], board: { col: "Build" } }, end: { kind: "end", title: "Done" } },
-  edges: [{ from: "build", on: "done", to: "end" }],
+  version: 1, name: "flow", title: "Flow", trigger: { kind: "manual" }, start: "planning",
+  nodes: { planning: { kind: "agent", title: "Planning", outcomes: ["done"] }, items: { kind: "fanout", title: "Items", body: { entry: "build" } }, build: { kind: "agent", title: "Build", outcomes: ["done"], board: { col: "Build" } }, end: { kind: "end", title: "Done" } },
+  edges: [{ from: "planning", on: "done", to: "items" }, { from: "build", on: "done", to: "end" }],
 };
 function fixture(): Domain {
   const tickets = Array.from({ length: 2000 }, (_, i) => ({ id: `t-${i}`, title: `Ticket ${i}`, nodeId: "build", status: "stopped", flags: [] }));
@@ -34,4 +34,17 @@ test("a real project without an active run does not invent map activity", () => 
   assert.equal(view.live, false);
   assert.equal(view.cur, null);
   assert.equal(view.runTitle, "");
+});
+
+test("the planning stage reflects stored executions and is cached", () => {
+  const domain = fixture();
+  assert.deepEqual(project(domain, "p").stages[0], { id: "plan", name: "Planning", state: "future", count: "Not started" });
+  const snapshot = domain.core.projects.p;
+  const updated = { ...snapshot, runs: [...snapshot.runs, { id: "parent", ticketId: null, startedAt: "2026-02-01" }], nodeExecutions: [...snapshot.nodeExecutions, { id: "plan", runId: "parent", nodeId: "planning", state: "waiting", visit: 1 }] } as typeof snapshot;
+  const next = { ...domain, core: { ...domain.core, projects: { ...domain.core.projects, p: updated } } };
+  const started = performance.now();
+  const stages = project(next, "p").stages;
+  for (let i = 0; i < 100; i++) assert.equal(project(next, "p").stages, stages);
+  assert.ok(performance.now() - started < 500, "stage lookups exceed 500 ms");
+  assert.deepEqual(stages[0], { id: "plan", name: "Planning", state: "active", count: "Waiting" });
 });

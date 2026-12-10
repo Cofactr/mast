@@ -254,6 +254,7 @@ test("a ticket without a run stays not started", async ({ page, request }) => {
   await expect(page.getByTestId("v-working")).toHaveText(String(working));
   await expect(page.getByTestId(`region-${projectId}`)).toHaveAttribute("data-status", "idle");
   await openProject(page, projectId);
+  await expect(page.getByTestId("stage-plan")).toContainText("Not started");
   await expect(page.getByTestId("group-queued").getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).not.toContainText("Building");
