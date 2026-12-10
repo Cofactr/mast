@@ -1367,6 +1367,7 @@ export const newNode = (kind: Kind, n: number): NodeF =>
     gate: {
       kind,
       title: `Gate ${n}`,
+      tp: "approve",
       ask: { kind: "approve", text: "Approve?" },
       approve: { by: "you" },
       outcomes: ["approved", "rejected"],

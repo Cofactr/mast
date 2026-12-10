@@ -11,8 +11,8 @@ export function laneLayoutCalls() {
   return invocations;
 }
 
-export function layoutLanes(graph: ElkNode): Promise<ElkNode> {
-  const key = JSON.stringify(graph);
+export function layoutLanes(graph: ElkNode, revision?: string): Promise<ElkNode> {
+  const key = JSON.stringify([graph, revision]);
   const cached = layouts.get(key);
   if (cached) {
     layouts.delete(key);

@@ -172,6 +172,7 @@ export function VersionLine({ pid }: { pid: string }) {
   const [busy, setBusy] = useState(false);
   const operationId = useRef("");
   const effectiveVersionId = useRef("");
+  const [upgradeRequested, setUpgradeRequested] = useState<string>();
   const effectiveId = domain.core.projects[pid]?.projectWorkflow?.effectiveVersionId;
   useEffect(() => {
     if (domain.source !== "next") return;
@@ -181,25 +182,44 @@ export function VersionLine({ pid }: { pid: string }) {
     }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
   }, [pid, domain.source, effectiveId, domain.core.global.revision]);
+  useEffect(() => {
+    const request = (event: Event) => {
+      const detail = (event as CustomEvent<{ projectId: string; versionId: string }>).detail;
+      if (detail.projectId !== pid) return;
+      void Promise.all([workflowRepository.project(pid), workflowRepository.library()]).then(([value, list]) => {
+        setWorkflow(value); setLibrary(list); setUpgradeRequested(detail.versionId);
+      }, (reason: unknown) => setError(reason));
+    };
+    window.addEventListener("mast-workflow-upgrade-requested", request);
+    return () => window.removeEventListener("mast-workflow-upgrade-requested", request);
+  }, [pid]);
+  useEffect(() => {
+    if (!upgradeRequested || !workflow || !library) return;
+    setUpgradeRequested(undefined);
+    const version = library.versions.find((item) => item.id === upgradeRequested && item.workflowId === workflow.workflowId);
+    if (!version) { setError("The saved workflow version is unavailable."); return; }
+    void prepareUpgrade(workflow, version.id, true);
+  }, [upgradeRequested, workflow, library]); // eslint-disable-line react-hooks/exhaustive-deps
   if (domain.source !== "next") return <PrototypeVersionLine pid={pid} />;
   const versions = library ? workflowVersions(library).filter((entry) => entry.version.workflowId === workflow?.workflowId) : [];
   const latest = versions.find((entry) => entry.latest);
   const current = versions.find((entry) => entry.version.id === workflow?.versionId);
-  const prepare = async () => {
-    if (!workflow || !latest) return;
+  const prepareUpgrade = async (workflow: ProjectWorkflow, latestVersionId: string, draftIncludesOverrides = false) => {
     setBusy(true); setError(null); setDropped([]);
     try {
       let result: WorkflowUpgradePreview;
-      const applicable = applicableOverrides(latest.version.definition, workflow.overrides);
+      const latestVersion = library?.versions.find((version) => version.id === latestVersionId);
+      if (!latestVersion) throw new Error("The workflow version is unavailable.");
+      const applicable = draftIncludesOverrides ? { retained: [], dropped: workflow.overrides } : applicableOverrides(latestVersion.definition, workflow.overrides);
       const removed = [...applicable.dropped];
-      try { result = await workflowRepository.preview(pid, latest.version.id, applicable.retained); }
+      try { result = await workflowRepository.preview(pid, latestVersionId, applicable.retained); }
       catch (original) {
         if (!applicable.retained.length) throw original;
         const retained: PatchOperation[] = [];
-        result = await workflowRepository.preview(pid, latest.version.id, retained);
+        result = await workflowRepository.preview(pid, latestVersionId, retained);
         for (const operation of applicable.retained) {
           try {
-            const candidate = await workflowRepository.preview(pid, latest.version.id, [...retained, operation]);
+            const candidate = await workflowRepository.preview(pid, latestVersionId, [...retained, operation]);
             retained.push(operation); result = candidate;
           } catch { removed.push(operation); }
         }
@@ -220,7 +240,7 @@ export function VersionLine({ pid }: { pid: string }) {
   };
   return <div className="pj-ver" data-testid="proj-ver">
     <button className="pj-verb" onClick={() => tabs.open("library:all")}>{workflow ? `${current?.label ?? "Workflow"} · ${workflow.overrides.length} project changes` : error ? "Workflow unavailable" : "Loading workflow…"}</button>
-    {latest && workflow && current && latest.number > current.number && <button disabled={busy} onClick={() => void prepare()}>Use latest version (v{latest.number})</button>}
+    {latest && workflow && current && latest.number > current.number && <button disabled={busy} onClick={() => void prepareUpgrade(workflow, latest.version.id)}>Use latest version (v{latest.number})</button>}
     <FailLine error={error} />
     {preview && <div role="dialog" aria-label="Preview workflow upgrade" data-testid="workflow-upgrade-preview">
       <h3>Changes</h3>

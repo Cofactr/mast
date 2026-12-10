@@ -28,7 +28,7 @@ const read = (): TabEntry[] => {
   }
   return [];
 };
-let st = { list: typeof localStorage === "undefined" ? [] : read(), active: "map" };
+let st: { list: TabEntry[]; active: string; titles: Record<string, string> } = { list: typeof localStorage === "undefined" ? [] : read(), active: "map", titles: {} };
 st.list.forEach((t) => restored.add(t.id));
 let seed: TabEntry[] = [];
 const subs = new Set<() => void>();
@@ -57,6 +57,11 @@ export const isFixed = (id: string) => (FIXED as readonly string[]).includes(id)
 export const orderOf = (list: TabEntry[]) => [...list.filter((t) => t.pinned), ...list.filter((t) => !t.pinned)];
 export const tabs = {
   get: () => st,
+  setTitle(id: string, title?: string) {
+    const titles = { ...st.titles };
+    if (title) titles[id] = title; else delete titles[id];
+    set({ titles });
+  },
   /** Open a tab (if it is not open yet) and switch to it. */
   open(id: string) {
     if (isFixed(id)) return set({ active: id });
