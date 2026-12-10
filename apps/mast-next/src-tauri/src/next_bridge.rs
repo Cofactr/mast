@@ -49,7 +49,7 @@ impl Runtime for EmbeddedAdapter {
     fn workspace_search<'a>(&'a self,chat_id:&'a str,checkout:&'a str,kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async move {self.0.workspace_search(&mast_next_runtime::runtime::ChatId(chat_id.into()),checkout,kind).await.map_err(|e|e.to_string())})}
     fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
-        let action=match command.action {QueueEditKind::Begin=>QueueAction::BeginEdit{id,editor_instance_id:command.editor_instance_id.clone().ok_or("Editor identity is required.")?},QueueEditKind::Renew=>QueueAction::RenewEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?},QueueEditKind::Commit|QueueEditKind::Cancel|QueueEditKind::Discard=>QueueAction::FinishEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?,action:match command.action {QueueEditKind::Commit=>"commit",QueueEditKind::Cancel=>"cancel",_=>"discard"}.into(),text:command.text.clone()}};
+        let action=match command.action {QueueEditKind::Begin=>QueueAction::BeginEdit{id,editor_instance_id:command.editor_instance_id.clone().ok_or("Editor identity is required.")?},QueueEditKind::Renew=>QueueAction::RenewEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?},QueueEditKind::Commit|QueueEditKind::Cancel|QueueEditKind::Discard=>QueueAction::FinishEdit{id,lease_id:command.lease_id.clone().ok_or("Lease ID is required.")?,action:match command.action {QueueEditKind::Commit=>"commit",QueueEditKind::Cancel=>"cancel",_=>"discard"}.into(),text:command.text.clone(),retained_attachments:command.retained_attachments.clone(),added_attachments:attachments::upload(self.0.as_ref(),&command.added_attachments).await?}};
         self.0.queue_action(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),action).await.map_err(|e|e.to_string())
     })}
     fn queue_action<'a>(&'a self,command:&'a QueueMutation)->CatalogFuture<'a> {Box::pin(async move {
@@ -186,7 +186,7 @@ pub struct QueueMutation {pub chat_id:String,pub id:String,pub action:QueueMutat
 pub enum QueueEditKind {Begin,Renew,Commit,Cancel,Discard}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct QueueEdit {pub chat_id:String,pub id:String,pub action:QueueEditKind,pub editor_instance_id:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,pub operation_id:String}
+pub struct QueueEdit {pub chat_id:String,pub id:String,pub action:QueueEditKind,pub editor_instance_id:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,#[serde(default)] pub retained_attachments:Option<Vec<String>>,#[serde(default)] pub added_attachments:Vec<attachments::ComposerAttachment>,pub operation_id:String}
 #[derive(Clone,Debug,Deserialize,Serialize,TS)]
 #[serde(rename_all="camelCase")]
 pub struct QueueEditResult {pub status:String,pub outcome:Option<String>,pub lease_id:Option<String>,pub text:Option<String>,pub current_text:Option<String>,#[ts(type="number | null")] pub expires_at_ms:Option<i64>}

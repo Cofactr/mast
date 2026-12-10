@@ -1,3 +1,4 @@
+import type { Attachment } from "../api/actions";
 import { useState } from "react";
 import { useRecovery } from "../api/useRecovery";
 import { nextApi } from "../api/engine";
@@ -24,6 +25,7 @@ const STATE: Record<string, string> = {
 
 /** A chat of Mast Next's own store: who it is, what it is for, what it waits on, its conversation, the queue and message box. */
 export function ChatView({ id }: { id: string }) {
+  const [queueDraft, setQueueDraft] = useState<{ text: string; attachments: Attachment[]; sequence: number } | null>(null);
   const [editLast, setEditLast] = useState(0);
   const w = useDomain();
   const convo = useTranscript(id);
@@ -96,8 +98,8 @@ export function ChatView({ id }: { id: string }) {
         </p>
       )}
       <Transcript msgs={convo.msgs} chatId={id} empty={convo.ready ? "No messages yet." : "Loading the conversation…"} />
-      <QueuePanel chatId={id} editLast={editLast} />
-      <Composer chat={{ id, status: chat.state } as never} onEditLastQueued={() => setEditLast((value) => value + 1)} />
+      <QueuePanel chatId={id} editLast={editLast} useDraft={(text, attachments) => setQueueDraft((draft) => ({ text, attachments, sequence: (draft?.sequence ?? 0) + 1 }))} />
+      <Composer chat={{ id, status: chat.state } as never} onEditLastQueued={() => setEditLast((value) => value + 1)} queueDraft={queueDraft} />
     </section>
   );
 }

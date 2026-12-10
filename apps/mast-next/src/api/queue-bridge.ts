@@ -22,6 +22,7 @@ export function adaptQueue(q: QueueSnapshot) {
       id: m.id,
       text: m.text,
       attachments: m.attachments?.length ?? 0,
+      attachmentPaths: m.attachments ?? [],
       holdForTurnEnd: !!m.holdForTurnEnd,
       issuedAt: m.issuedAt,
       editedAt: m.editedAt ?? null,
@@ -79,9 +80,9 @@ export function queueFromBridge(reads: QueueReads): QueueApi {
       const r = await reads.editQueue({ chatId, id, action: "renew", editorInstanceId: null, leaseId, text: null, operationId: newId() });
       if (!("outcome" in r) || r.outcome !== "renewed") throw new Error("The edit expired. Your draft is kept.");
     },
-    finishEdit: async (chatId, id, leaseId, text) => {
+    finishEdit: async (chatId, id, leaseId, text, retainedAttachments, addedAttachments) => {
       if (!reads.editQueue) return notYet();
-      const r = await reads.editQueue({ chatId, id, action: "commit", editorInstanceId: null, leaseId, text, operationId: newId() });
+      const r = await reads.editQueue({ chatId, id, action: "commit", editorInstanceId: null, leaseId, text, retainedAttachments, addedAttachments, operationId: newId() });
       if (!("outcome" in r) || r.outcome !== "committed") throw new Error("Already sent or the edit expired. Your draft is kept.");
     },
     cancelEdit: async (chatId, id, leaseId) => {
