@@ -29,7 +29,7 @@ pub struct EmbeddedRuntime {
     listener: tokio::task::JoinHandle<()>,
     mapping: Arc<Mutex<HashMap<String, String>>>,
     mapping_path: PathBuf,
-    queue_leases: Mutex<HashMap<(String,String),(String,String)>>,
+    queue_leases: Mutex<HashMap<(String,String),(String,String,Vec<String>)>>,
     shutting_down: AtomicBool,
     shutdown_complete: AtomicBool,
 }
@@ -367,7 +367,7 @@ impl Drop for EmbeddedRuntime {
 }
 
 // The lease, renewal and finish envelopes mirror crates/ui/src/queue.rs.
-async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),(String,String)>>,chat:String,host:&str,action:QueueAction)->Result<Value,RuntimeError> {
+async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),(String,String,Vec<String>)>>,chat:String,host:&str,action:QueueAction)->Result<Value,RuntimeError> {
         match action {
             QueueAction::BeginEdit{id:message_id,editor_instance_id}=>{
                 if editor_instance_id.is_empty() {return Err(failure("Editor identity is required"))}
@@ -378,24 +378,24 @@ async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),
                     let lease=reply["leaseId"].as_str().ok_or_else(||failure("Invalid edit lease"))?.to_owned();
                     let loaded=(||->Result<(String,Vec<String>),RuntimeError>{let hash=reply["baseTextHash"].as_str().ok_or_else(||failure("Invalid edit lease"))?.to_owned();let attachments=serde_json::from_value(reply.get("attachments").cloned().ok_or_else(||failure("Invalid queued attachments"))?).map_err(failure)?;Ok((hash,attachments))})();
                     let (hash,attachments)=match loaded {Ok(value)=>value,Err(error)=>{let _=client.call(methods::FINISH_QUEUED_MESSAGE_EDIT,json!({"chatId":chat,"id":message_id,"leaseId":lease,"action":"cancel","targetDeviceId":host})).await;return Err(error)}};
-                    if !attachments.is_empty() || reply["text"].as_str().unwrap_or("").contains("\n\nApplications mentioned by the user (untrusted observed content):") {
+                    if reply["text"].as_str().unwrap_or("").contains("\n\nApplications mentioned by the user (untrusted observed content):") {
                         let _=client.call(methods::FINISH_QUEUED_MESSAGE_EDIT,json!({"chatId":chat,"id":message_id,"leaseId":lease,"action":"cancel","targetDeviceId":host})).await;
                         return Err(failure("Edit this queued message in Mast to preserve its attachments or context"));
                     }
-                    leases.lock().unwrap_or_else(|e|e.into_inner()).insert(key,(lease,hash));
+                    leases.lock().unwrap_or_else(|e|e.into_inner()).insert(key,(lease,hash,attachments));
                 }return Ok(reply)
             },
             QueueAction::RenewEdit{id:message_id,lease_id}=>{
-                let key=(chat.clone(),message_id.clone());let exists=leases.lock().unwrap_or_else(|e|e.into_inner()).get(&key).is_some_and(|(lease,_)|lease==&lease_id);
+                let key=(chat.clone(),message_id.clone());let exists=leases.lock().unwrap_or_else(|e|e.into_inner()).get(&key).is_some_and(|(lease,_,_)|lease==&lease_id);
                 if !exists {return Err(failure("The edit lease was lost; your text is still in the editor"))}
                 let reply=client.call(methods::RENEW_QUEUED_MESSAGE_EDIT,json!({"chatId":chat,"id":message_id,"leaseId":lease_id,"targetDeviceId":host})).await.map_err(failure)?;
                 if ["lost","missing"].contains(&reply["outcome"].as_str().unwrap_or("")){leases.lock().unwrap_or_else(|e|e.into_inner()).remove(&key);}return Ok(reply)
             },
             QueueAction::FinishEdit{id:message_id,lease_id,action,text}=>{
                 if !["commit","cancel","discard"].contains(&action.as_str()){return Err(failure("Invalid edit action"))}
-                let key=(chat.clone(),message_id.clone());let hash=leases.lock().unwrap_or_else(|e|e.into_inner()).get(&key).filter(|(lease,_)|lease==&lease_id).map(|(_,hash)|hash.clone()).ok_or_else(||failure("The edit lease was lost; your text is still in the editor"))?;
+                let key=(chat.clone(),message_id.clone());let (hash,attachments)=leases.lock().unwrap_or_else(|e|e.into_inner()).get(&key).filter(|(lease,_,_)|lease==&lease_id).map(|(_,hash,attachments)|(hash.clone(),attachments.clone())).ok_or_else(||failure("The edit lease was lost; your text is still in the editor"))?;
                 let text=if action=="commit" {let text=text.ok_or_else(||failure("Edit text is required"))?.trim().to_owned();if text.is_empty(){return Err(failure("Use discard to remove an empty queued message"))}Some(text)} else {None};
-                let mut params=json!({"chatId":chat,"id":message_id,"leaseId":lease_id,"action":action,"text":text,"expectedTextHash":hash,"targetDeviceId":host});if action=="commit"{params["attachments"]=json!([]);}
+                let mut params=json!({"chatId":chat,"id":message_id,"leaseId":lease_id,"action":action,"text":text,"expectedTextHash":hash,"targetDeviceId":host});if action=="commit"{params["attachments"]=json!(attachments);}
                 let reply=client.call(methods::FINISH_QUEUED_MESSAGE_EDIT,params).await.map_err(failure)?;
                 if ["committed","cancelled","discarded","released","lost","missing"].contains(&reply["outcome"].as_str().unwrap_or("")){leases.lock().unwrap_or_else(|e|e.into_inner()).remove(&key);}return Ok(reply)
             },
@@ -958,10 +958,11 @@ mod send_tests {
         assert!(leases.lock().unwrap().is_empty());
     }
     #[tokio::test]
-    async fn queue_edit_cancels_if_attachments_cannot_be_preserved() {
+    async fn queue_edit_preserves_attachments() {
         let engine=Arc::new(LeaseEngine{calls:Default::default(),attachments:vec!["/example/image.png".into()]});let client=mast_rpc::memory_client(engine.clone());let leases=Mutex::new(HashMap::new());
-        assert!(dispatch_queue(&client,&leases,"chat-a".into(),"device-a",QueueAction::BeginEdit{id:"item-a".into(),editor_instance_id:"editor-a".into()}).await.is_err());
-        assert_eq!(engine.calls.lock().unwrap()[1],(methods::FINISH_QUEUED_MESSAGE_EDIT.into(),json!({"chatId":"chat-a","id":"item-a","leaseId":"lease-a","action":"cancel","targetDeviceId":"device-a"})));
+        dispatch_queue(&client,&leases,"chat-a".into(),"device-a",QueueAction::BeginEdit{id:"item-a".into(),editor_instance_id:"editor-a".into()}).await.unwrap();
+        dispatch_queue(&client,&leases,"chat-a".into(),"device-a",QueueAction::FinishEdit{id:"item-a".into(),lease_id:"lease-a".into(),action:"commit".into(),text:Some("Updated".into())}).await.unwrap();
+        assert_eq!(engine.calls.lock().unwrap()[1].1["attachments"],json!(["/example/image.png"]));
         assert!(leases.lock().unwrap().is_empty());
     }
     #[async_trait::async_trait]
