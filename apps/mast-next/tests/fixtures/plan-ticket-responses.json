@@ -1,0 +1,12 @@
+[
+  {
+    "promptContains": "plan-ticket-approval-fixture",
+    "response": {
+      "outcome": "plan_ready",
+      "tickets": [
+        { "key": "foundation", "title": "Build the foundation", "description": "Prepare the shared foundation.", "dependsOn": [] },
+        { "key": "interface", "title": "Build the interface", "description": "Add the interface.", "dependsOn": ["foundation"] }
+      ]
+    }
+  }
+]

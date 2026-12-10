@@ -3,7 +3,7 @@
 import { defineConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 // The tests replace this invented registry with their own scrubbed fixture rows.
 // Keep the same source in Playwright workers and the bridge; never use a Mast profile.
@@ -40,7 +40,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: vite.origin, headless: true },
   webServer: [
-    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500" }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
+    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500", MAST_NEXT_MOCK_SCRIPT: resolve("tests/fixtures/plan-ticket-responses.json") }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
     { command: `./node_modules/.bin/vite --host 127.0.0.1 --port ${vite.port} --strictPort`, env: { VITE_MAST_NEXT_BRIDGE: bridge.origin }, url: vite.origin, reuseExistingServer: false, timeout: 180_000 },
   ],
 });
