@@ -58,7 +58,7 @@ export function ImportProject({ api, onClose }: { api: ImportProjectApi; onClose
   const sortedGroups = [...groups.entries()].map(([id, candidates]) => ({ id, name: spaces.get(id) ?? "Other", candidates: candidates.sort((a, b) => b.openCount - a.openCount || a.name.localeCompare(b.name)) }))
     .sort((a, b) => b.candidates[0].openCount - a.candidates[0].openCount || a.name.localeCompare(b.name));
   return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Import a project" data-testid="import-project">
+    <div className="mn-dialog mn-import-dialog" role="dialog" aria-modal="true" aria-label="Import a project" data-testid="import-project">
       <h3>Import a project</h3>
       <button disabled={busy} onClick={() => void run(async () => { setBackup(""); setProjects(await api.list("")); setSelected(""); setPreview(null); })}>Read from Mast</button>
       <details><summary>Use a backup</summary><label>Path to Mast backup<input disabled={busy} value={backup} onChange={(event) => { setBackup(event.target.value); setProjects([]); setPreview(null); }} /></label>
@@ -68,9 +68,9 @@ export function ImportProject({ api, onClose }: { api: ImportProjectApi; onClose
         <option value="">Choose a project</option>{sortedGroups.map((group) => <optgroup key={group.id} label={group.name}>{group.candidates.map((candidate) => <option key={`${candidate.kind}:${candidate.id}`} value={`${candidate.kind}:${candidate.id}`}>{candidate.name} ({candidate.openCount} open, {candidate.completedCount} done)</option>)}</optgroup>)}
       </select></label></>}
       {project && !preview && <button disabled={busy} onClick={() => void run(async () => { setPreview(await api.preview(backup, project)); setOperationId(crypto.randomUUID()); setUndoOperationId(crypto.randomUUID()); })}>Preview</button>}
-      {preview && <><h4>Preview: {preview.plan.project.name}</h4><table><thead><tr><th>Work item → ticket</th><th>Status</th><th>Depends on</th><th>Links</th></tr></thead><tbody>
+      {preview && <><div className="mn-import-preview"><h4>Preview: {preview.plan.project.name}</h4><table><thead><tr><th>Work item → ticket</th><th>Status</th><th>Depends on</th><th>Links</th></tr></thead><tbody>
         {preview.plan.tickets.map((ticket) => <tr key={ticket.id}><td>{ticket.title}</td><td>{ticket.status}</td><td>{preview.plan.dependencies.filter((dependency) => dependency.ticketId === ticket.id).map((dependency) => preview.plan.tickets.find((candidate) => candidate.id === dependency.dependsOnTicketId)?.title ?? "Unavailable").join(", ") || "—"}</td><td>{[ticket.linear && "Linear", ticket.pullRequest && "Pull request"].filter(Boolean).join(", ") || "—"}</td></tr>)}
-      </tbody></table><h4>Dropped or ambiguous</h4><ul>{preview.dropped.map((item, index) => <li key={index}>{item}</li>)}</ul>
+      </tbody></table><h4>Dropped or ambiguous</h4><ul>{preview.dropped.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
       {!result && <button disabled={busy} onClick={() => void run(async () => { await api.apply(preview.plan, operationId); setResult("Project imported."); })}>Import</button>}
       {result && <><p role="status">{result}</p>{result === "Project imported." && <button disabled={busy} onClick={() => void run(async () => { const response = await api.undo(preview.plan.project.id, undoOperationId); if (response.status === "confirmationRequired") { setConfirmUndo(true); return; } setResult("Import undone."); })}>{confirmUndo ? "Confirm undo" : "Undo import"}</button>}</>}
       </>}

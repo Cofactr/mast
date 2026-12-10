@@ -30,10 +30,15 @@ export const ticketsOf = (pid: string) => fixture.tickets.filter((t) => t.projec
 /** The project with the most open asks, so every screen has something to show. */
 export const busiest = [...fixture.projects].sort((a, b) => openByProject(b.id) - openByProject(a.id))[0];
 
+/** How long to wait for the app after navigation or reload. Startup is bimodal (about 0.5 s or 1.2 s
+ * on the Cofactr fixture, already so on 204d3fadf; item d0507816) and slower still under a parallel
+ * gate, so the default 5 s gave one-off timeouts. Startup speed is checked by next-perf.spec.ts. */
+export const appReadyTimeout = 15_000;
+
 /** Wait for the app and its keyboard handler after navigation or reload. */
 export async function waitForNextApp(page: Page, errorMessage = "") {
-  await expect(page.getByTestId("next-app"), errorMessage).toBeVisible();
-  await expect(page.getByTestId("next-app"), errorMessage).toHaveAttribute("data-shortcuts-ready", "true");
+  await expect(page.getByTestId("next-app"), errorMessage).toBeVisible({ timeout: appReadyTimeout });
+  await expect(page.getByTestId("next-app"), errorMessage).toHaveAttribute("data-shortcuts-ready", "true", { timeout: appReadyTimeout });
 }
 /** Open the app on the real store and wait for the first snapshots. */
 export async function open(page: Page, path = "/") {

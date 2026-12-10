@@ -173,7 +173,8 @@ const Muted = ({ n }: { n: NodeF }) => (
 );
 
 /* ---------- tree: edit the steps in place ---------- */
-export function SetupTree({ name }: { name: string }) {
+export function SetupTree({ name, projectId }: { name: string; projectId?: string }) {
+  const domain = useDomain();
   const f = doc(name);
   if (!f) return <div className="we-empty">No such workflow.</div>;
   const { rows, itemTitle, perItem } = rowsOf(f);
@@ -183,7 +184,7 @@ export function SetupTree({ name }: { name: string }) {
       <div className="su-main" data-testid="setup-tree" data-wf={name}>
         <div className="su-item root">
           <b>{f.title}</b>
-          <span>{src}</span>
+          {!(domain.source === "next" && projectId) && <span>{src}</span>}
         </div>
         <ul className="su-list">
           {rows.map((r, i) => (
@@ -381,7 +382,7 @@ export function WorkflowViews({
       )}
       {domain.source === "next" && projectId && <><ProjectFolder projectId={projectId} initialPath={folder} /><ProjectWorkflowControls projectId={projectId} name={name} onReady={setReady} /></>}
       <fieldset disabled={!projectId || !ready} className="mn-ro">
-        {view === "tree" && <SetupTree name={name} />}
+        {view === "tree" && <SetupTree name={name} projectId={projectId} />}
         {view === "form" && <SetupForm name={name} />}
         {view === "prose" && <SetupProse name={name} />}
       </fieldset>

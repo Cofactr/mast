@@ -63,6 +63,14 @@ export type FolderResults = { suggestions: FolderSuggestion[]; exists: boolean |
 export type PostReview = { projectId: string; reviewId: string; event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body: string; operationId: string };
 export const nextApi = {
   recovery: (): Promise<import("./generated/RecoverySnapshot").RecoverySnapshot> => tauri()?.core.invoke("next_recovery") ?? nextGet("/next/recovery"),
+  async readAttachment(chatId: string, path: string, offset: number): Promise<{ name: string; mimeType: string; data: string; nextOffset: number; done: boolean }> {
+    const input = { chatId, path, offset };
+    const native = tauri();
+    if (native) return native.core.invoke("next_read_attachment", { input });
+    const response = await fetch(nextBase + "/next/attachments/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+    if (!response.ok) throw new Error("Image unavailable");
+    return response.json();
+  },
   async postReview(command: PostReview): Promise<NextCommandResult> {
     const native = tauri();
     if (!native) throw new Error("Posting a review is available only in the Mast Next app.");

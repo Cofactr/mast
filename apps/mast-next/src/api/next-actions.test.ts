@@ -5,7 +5,7 @@ import type { NextCommand } from "./engine.ts";
 
 const core = () =>
   ({
-    global: {},
+    global: { chats: [{ id: "chat" }] },
     projects: {
       p1: {
         project: { id: "p1", workflowId: "w1" },
@@ -21,7 +21,10 @@ const make = (fail = false) => {
     sent.push(c);
     if (fail) throw new Error("x");
     return { status: "done" };
-  }, core);
+  }, core, {
+    listHarnesses: async () => [], listModels: async () => [],
+    watchProject: (_id, callback) => { queueMicrotask(() => callback({ ...core().projects.p1, chatSessions: [{ runId: (sent.at(-1)!.input as { run: { id: string } }).run.id, chatKey: "planner", chatId: "chat" }] } as never)); return () => {}; },
+  });
   return { a, sent };
 };
 
@@ -200,6 +203,7 @@ test("starting uses the selected effective version and refuses unattached projec
     core,
     {
       projectWorkflow: async () => selected,
+      watchProject: (_id, callback) => { queueMicrotask(() => callback({ ...core().projects.p1, chatSessions: [{ runId: (sent.at(-1)!.input as { run: { id: string } }).run.id, chatKey: "planner", chatId: "chat" }] } as never)); return () => {}; },
       listHarnesses: async () => [],
       listModels: async () => [],
     },
@@ -236,4 +240,26 @@ test("a new chat on a plan is one startSideChat command, the same operation id o
   assert.equal(first.operationId, second.operationId);
   assert.equal(second.plannerChatId, "planner");
   assert.equal(second.projectId, "p1");
+});
+
+test("planner wait is bounded and retry does not start another run", async () => {
+  const sent: NextCommand[] = [];
+  let watches = 0;
+  let stops = 0;
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = ((callback: () => void) => { queueMicrotask(callback); return 0; }) as typeof setTimeout;
+  try {
+    const actions = nextActions(async (command) => { sent.push(command); return { status: "done" }; }, core, {
+      listHarnesses: async () => [], listModels: async () => [],
+      watchProject: () => { watches++; return () => { stops++; }; },
+    });
+    const request = { target: { kind: "project" as const, id: "p1" }, prompt: "Plan", config: { harness: "x", model: null, reasoning: null, modelOptions: {} }, worktree: "new" as const };
+    await assert.rejects(actions.startChat(request), /still being created/);
+    assert.equal(watches, 1);
+    assert.equal(stops, 1);
+    await assert.rejects(actions.startChat(request), /still being created/);
+    assert.equal(watches, 2);
+    assert.equal(stops, 2);
+    assert.equal(sent.length, 1);
+  } finally { globalThis.setTimeout = original; }
 });

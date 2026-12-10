@@ -12,7 +12,8 @@ export function watch(page: Page) {
 }
 export const open = async (page: Page, path = "/") => {
   await page.goto(path);
-  await expect(page.getByTestId("next-app")).toBeVisible();
+  // Same allowance as next-helpers.ts appReadyTimeout (startup variance, item d0507816).
+  await expect(page.getByTestId("next-app")).toBeVisible({ timeout: 15_000 });
 };
 export const palette = async (page: Page, query: string) => {
   await page.getByTestId("next-app").focus();

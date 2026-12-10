@@ -9,6 +9,7 @@ export interface Msg {
   id: number;
   who: "you" | "agent";
   text?: string;
+  images?: { path: string; name: string }[];
   cards?: CardRef[];
   log?: string[];
   /** Live chats: engine display cards and tool steps with their output. */

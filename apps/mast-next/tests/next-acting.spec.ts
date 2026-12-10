@@ -281,3 +281,37 @@ test.describe("queue", () => {
     expect(b.input.operationId).toBe(a.input.operationId);
   });
 });
+
+test("starting a project run opens its planner chat after the session appears", async ({ page, request }) => {
+  const chat = (await scenario(request)).chats[0];
+  let runId = "";
+  let watches = 0;
+  await catalogue(page);
+  await page.route("**/next/command", async (route) => {
+    const command = route.request().postDataJSON();
+    if (command.type === "startRun") {
+      runId = command.input.run.id;
+      return route.fulfill({ json: { status: "done" }, headers: cors });
+    }
+    return route.continue();
+  });
+  await page.route(`**/next/projects/${busiest.id}/events`, async (route) => {
+    watches++;
+    const response = await request.get(`${testBridge}/next/projects/${busiest.id}`, { headers: { Origin: testOrigin } });
+    const project = await response.json();
+    project.chatSessions.push({ runId, chatKey: "planner", chatId: chat.id });
+    await route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: `data: ${JSON.stringify(project)}\n\n` });
+  });
+  await open(page);
+  const dialog = await openStart(page);
+  if (await dialog.getByText("Set the project folder before starting a run.").isVisible()) {
+    await dialog.getByLabel("Project folder").fill(process.cwd());
+    await dialog.getByRole("button", { name: "Save folder" }).click();
+  }
+  await dialog.getByTestId("start-prompt").fill("Plan the project");
+  await dialog.getByTestId("start-submit").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("next-app")).not.toContainText("This chat is no longer available");
+  await expect(page.getByRole("tab", { name: chat.name })).toHaveAttribute("aria-selected", "true");
+  expect(watches).toBe(1);
+});

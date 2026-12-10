@@ -66,3 +66,31 @@ test("previews a project before importing and can undo it", async ({ page }) => 
   await dialog.getByRole("button", { name: "Confirm undo" }).click();
   await expect(dialog.getByText("Import undone.")).toBeVisible();
 });
+
+test("large import preview keeps its actions visible", async ({ page }) => {
+  const directory = process.env.MAST_NEXT_IMPORT_SOURCE!;
+  const rows = [
+    { id: "large-space", kind: "spaces", fields: { path: "Large project" } },
+    ...Array.from({ length: 220 }, (_, i) => ({ id: `large-${i}`, kind: "workItems", fields: { spaceId: "large-space", title: `Item ${i}`, status: "active", parentWorkItemId: null, createdAt: 1, updatedAt: 1 } })),
+  ];
+  const registry = join(directory, "registry.json");
+  writeFileSync(registry, JSON.stringify({ v: 1, rows }));
+  execFileSync("sqlite3", [join(directory, "docs.sqlite3"), `DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await open(page);
+  await page.keyboard.press("Meta+k");
+  await page.getByPlaceholder("Type a command…").fill("Import a project");
+  await page.getByText("Import a project", { exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Import a project" });
+  await dialog.getByRole("button", { name: "Read from Mast" }).click();
+  await dialog.getByLabel("Project").selectOption("space:large-space");
+  await dialog.getByRole("button", { name: "Preview" }).click();
+  await expect(dialog.locator("tbody tr")).toHaveCount(220);
+  for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(size);
+    for (const name of ["Import", "Close"]) {
+      const box = await dialog.getByRole("button", { name, exact: true }).boundingBox();
+      expect(box && box.y + box.height).toBeLessThanOrEqual(size.height);
+    }
+  }
+});

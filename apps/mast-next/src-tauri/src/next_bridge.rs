@@ -17,6 +17,7 @@ type CatalogFuture<'a> = Pin<Box<dyn Future<Output=Result<serde_json::Value,Stri
 type QueueWatchFuture<'a> = Pin<Box<dyn Future<Output=Result<tokio::sync::mpsc::Receiver<serde_json::Value>,String>> + Send + 'a>>;
 /// T3 supplies the local runtime implementation; this adapter cannot contact Mast.app.
 pub trait Runtime:Send+Sync {
+    fn read_attachment_chunk<'a>(&'a self,_chat_id:&'a str,_path:&'a str,_offset:u64)->CatalogFuture<'a> {Box::pin(async {Err("Attachment reads are unavailable.".into())})}
     fn workspace_search<'a>(&'a self,_chat_id:&'a str,_checkout:&'a str,_kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async {Err("Workspace search is unavailable.".into())})}
     fn list_harnesses(&self)->CatalogFuture<'_> {Box::pin(async {Err("Harness catalog is unavailable.".into())})}
     fn list_models<'a>(&'a self,_harness:&'a str)->CatalogFuture<'a> {Box::pin(async {Err("Model catalog is unavailable.".into())})}
@@ -44,6 +45,7 @@ fn transcript_reset(value:serde_json::Value)->Result<Vec<mast_doc::SessionMessag
     match update.frame {mast_doc::TranscriptFrame::Reset {reset}=>Ok(reset),_=>Err("Transcript did not start with a reset.".into())}
 }
 impl Runtime for EmbeddedAdapter {
+    fn read_attachment_chunk<'a>(&'a self,chat_id:&'a str,path:&'a str,offset:u64)->CatalogFuture<'a> {Box::pin(async move {self.0.read_attachment_chunk(&mast_next_runtime::runtime::ChatId(chat_id.into()),path,offset).await.map_err(|e|e.to_string())})}
     fn workspace_search<'a>(&'a self,chat_id:&'a str,checkout:&'a str,kind:mast_next_runtime::search::SearchKind)->QueueWatchFuture<'a> {Box::pin(async move {self.0.workspace_search(&mast_next_runtime::runtime::ChatId(chat_id.into()),checkout,kind).await.map_err(|e|e.to_string())})}
     fn queue_edit<'a>(&'a self,command:&'a QueueEdit)->CatalogFuture<'a> {Box::pin(async move {
         use mast_next_runtime::runtime::QueueAction;let id=command.id.clone();
@@ -122,11 +124,13 @@ fn composer_request(chat:mast_proto::Chat,text:&str)->Result<mast_proto::RunRequ
 pub trait RunExecutor:Send+Sync {
     fn start_run<'a>(&'a self,operation_id:&'a str,run:Run)->RuntimeFuture<'a>;
     fn resume_all(&self)->RuntimeFuture<'_>;
+    fn stop_execution<'a>(&'a self,_run:&'a str,_execution:&'a str,_chat:&'a str)->RuntimeFuture<'a> {Box::pin(async {Ok(())})}
 }
 pub struct RunnerAdapter(pub Arc<mast_next_runner::runner::Runner>);
 impl RunExecutor for RunnerAdapter {
     fn start_run<'a>(&'a self,operation_id:&'a str,run:Run)->RuntimeFuture<'a> {Box::pin(async move {self.0.start_run(operation_id,run).await.map_err(|e|e.to_string())})}
     fn resume_all(&self)->RuntimeFuture<'_> {Box::pin(async move {self.0.resume_all().await.map_err(|e|e.to_string())})}
+    fn stop_execution<'a>(&'a self,run:&'a str,execution:&'a str,chat:&'a str)->RuntimeFuture<'a> {Box::pin(async move {self.0.stop_execution(run,execution,chat).await.map_err(|e|e.to_string())})}
 }
 pub struct UnavailableRunner;
 impl RunExecutor for UnavailableRunner {
@@ -380,7 +384,14 @@ impl NextBridge {
             Command::StartRun(v)=>{let mut run=self.prepare_run(v.run.clone()).map_err(failed)?;if let Some(config)=&v.config {run.default_chat_config=Some(config.clone());}self.runner.start_run(op,run).await.map_err(failed)?;},
             Command::StartSideChat(v)=>{result=self.start_side_chat(op,v).await.map_err(failed)?;},
             Command::SendMessage(v)=>self.runtime.send_message(v).await.map_err(failed)?,
-            Command::Interrupt(v)=>self.runtime.interrupt(v).await.map_err(failed)?,
+            Command::Interrupt(v)=>{
+                let project = self.global().map_err(failed)?.chats.into_iter().find(|chat|chat.id==v.chat_id).and_then(|chat|chat.project_id);
+                let target = project.map(|project|self.project(&project)).transpose().map_err(failed)?
+                    .and_then(|snapshot|snapshot.node_executions.into_iter().find(|execution|execution.state==mast_next_core::NodeState::Running && execution.chat.as_ref().is_some_and(|chat|chat.chat_id==v.chat_id)))
+                    .map(|execution|(execution.run_id,execution.id));
+                self.runtime.interrupt(v).await.map_err(failed)?;
+                if let Some((run,execution))=target {self.runner.stop_execution(&run,&execution,&v.chat_id).await.map_err(failed)?;}
+            },
             Command::RespondToInput(v)=>self.runtime.respond_to_input(v).await.map_err(failed)?,
             Command::RetryErroredTurn(v)=>self.runtime.retry_errored_turn(v).await.map_err(failed)?,
             Command::ResumeInterruptedRun(v)=>self.runtime.interrupted_run_action(v,true).await.map_err(failed)?,

@@ -30,6 +30,8 @@ export async function startNext(): Promise<void> {
       () => domain.get().core,
       {
         projectWorkflow: (id) => nextApi.projectWorkflow(id),
+        watchProject: (id, callback) => nextApi.watchProject(id, callback),
+        subscribeCore: (callback) => domain.subscribe(callback),
         listHarnesses: () => nextApi.listHarnesses(),
         listModels: (h) => nextApi.listModels(h),
         interruptedRuns: () => nextApi.interruptedRuns(),

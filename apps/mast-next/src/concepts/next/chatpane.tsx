@@ -3,11 +3,30 @@ import { bridge } from "../../api/bridge";
 import { mastChatLink } from "../../decide";
 import { TurnError } from "../../acting/TurnError";
 import { useDomain } from "../../api/domain";
+import { nextApi } from "../../api/engine";
+import { imageLoader } from "../../acting/image-loader";
+import { useEscapeLayer } from "../../escape";
 import { Inline } from "../../acting/RichText";
 import { DisplayCard } from "../../acting/DisplayCard";
 import { ToolLog } from "../../acting/ToolLog";
 import { Card } from "../chat/cards";
 import { Fold, SLASH, type Msg } from "../chat/Chat";
+
+const loadImage = imageLoader(nextApi.readAttachment);
+function TranscriptImage({ chatId, path, name }: { chatId: string; path: string; name: string }) {
+  const [source, setSource] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  useEscapeLayer(() => setExpanded(false), expanded);
+  useEffect(() => {
+    let live = true;
+    void loadImage(chatId, path).then((value) => { if (live) setSource(value); }, () => {});
+    return () => { live = false; };
+  }, [chatId, path]);
+  return <figure className="mn-transcript-image"><button type="button" disabled={!source} onClick={() => setExpanded(true)} aria-label={`Enlarge ${name}`}>
+    {source ? <img src={source} alt={name} /> : <span>Image unavailable</span>}</button><figcaption>{name}</figcaption>
+    {expanded && <div className="mn-dialog-back" onClick={() => setExpanded(false)}><div className="mn-image-enlarged" role="dialog" aria-label={name}><button type="button" onClick={() => setExpanded(false)}>Close</button><img src={source} alt={name} /></div></div>}
+  </figure>;
+}
 
 /** A chat transcript: cards first, one line of prose at most. */
 export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; empty: string; tail?: React.ReactNode; chatId?: string }) {
@@ -33,6 +52,7 @@ export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; em
             <span>
               <Inline text={m.text ?? ""} />
             </span>
+            {chatId && m.images?.map((image, index) => <TranscriptImage key={index} chatId={chatId} {...image} />)}
             {m.queued && (
               <em className="mn-queued" data-testid="msg-queued">
                 Queued
@@ -46,6 +66,7 @@ export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; em
                 <Inline text={m.text} />
               </p>
             )}
+            {chatId && m.images?.map((image, index) => <TranscriptImage key={index} chatId={chatId} {...image} />)}
             {m.cards?.map((c, i) => (
               <Card key={i} c={c} w={w} onWalk={() => {}} />
             ))}

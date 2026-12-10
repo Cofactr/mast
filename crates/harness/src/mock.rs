@@ -127,8 +127,10 @@ impl Harness for MockHarness {
         // Optional pacing knob for demos/manual testing: `MAST_MOCK_DELAY_MS`
         // spaces the scripted events out so live-run UI states (working
         // indicator, streaming fade, trailing tool-group auto-open) are
-        // observable. Unset (the default, and in tests) streams instantly.
-        let delay_ms = mast_proto::env::var("MAST_MOCK_DELAY_MS")
+        // observable. Mast Next also accepts its own isolated delay setting.
+        // Unset (the default, and in tests) streams instantly.
+        let delay_ms = mast_proto::env::var("MAST_NEXT_MOCK_TURN_DELAY_MS")
+            .or_else(|_| mast_proto::env::var("MAST_MOCK_DELAY_MS"))
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
@@ -535,6 +537,17 @@ impl Harness for MockHarness {
             })
             .into_iter()
             .flatten();
+        let fail_turn = request.prompt.contains("[mock:fail]");
+        let terminal = if fail_turn {
+            vec![AgentEvent::Done {
+                status: DoneStatus::Errored,
+                result: None,
+                error: Some("Requested mock failure".into()),
+                session_id: None,
+            }]
+        } else {
+            tail.to_vec()
+        };
         let events: Vec<Result<AgentEvent, HarnessError>> = body
             .iter()
             .cycle()
@@ -547,7 +560,7 @@ impl Harness for MockHarness {
             .chain(table_event)
             .chain(mend_event)
             .chain(error_event)
-            .chain(tail.iter().cloned())
+            .chain(terminal)
             .map(Ok)
             .collect();
         // Dev/testing knob: `MAST_MOCK_CHARS=N` re-chunks every TextDelta
@@ -918,6 +931,28 @@ mod instruction_mock_tests {
             },
             steer_tx,
         )
+    }
+
+    #[tokio::test]
+    async fn mock_failure_marker_changes_only_the_requested_turn() {
+        let mock = MockHarness {
+            script: vec![AgentEvent::Done {
+                status: DoneStatus::Completed,
+                result: None,
+                error: None,
+                session_id: None,
+            }],
+        };
+        for (prompt, expected) in [
+            ("ordinary", DoneStatus::Completed),
+            ("[mock:fail]", DoneStatus::Errored),
+        ] {
+            let mut input = request(false);
+            input.prompt = prompt.into();
+            let (controls, _steer) = controls();
+            let events: Vec<_> = mock.run(input, controls).await.unwrap().collect().await;
+            assert!(matches!(&events[..], [Ok(AgentEvent::Done { status, .. })] if *status == expected));
+        }
     }
 
     #[tokio::test]

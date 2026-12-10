@@ -27,6 +27,8 @@ interface Part {
   card?: unknown;
   questions?: InputQuestion[];
   resolved?: unknown;
+  path?: string;
+  name?: string;
 }
 interface Message {
   id?: string;
@@ -45,11 +47,22 @@ export function toMsgs(messages: unknown[]): Msg[] {
   (messages as Message[]).forEach((m, i) => {
     const parts = m.parts ?? [];
     const display = parts.filter((p) => p.kind === "card").map((p) => readCard(p.card));
-    const text = parts
+    let text = parts
       .filter((p) => p.kind === "text" || (p.kind === "card" && !readCard(p.card)))
       .map((p) => p.text ?? "")
       .filter(Boolean)
       .join("\n\n");
+    const images = parts.filter((p) => p.kind === "image" && p.path).map((p) => ({ path: p.path!, name: (p.name ?? "Image").split(/[\\/]/).pop() || "Image" }));
+    if (m.role === "user") {
+      const marker = "\n\nAttached images (local files — open them to view):\n";
+      const at = text.indexOf(marker);
+      if (at >= 0) {
+        const paths = text.slice(at + marker.length).split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2).trim());
+        images.push(...paths.map((path) => ({ path, name: (path.split("/").pop() ?? "Image").replace(/^[a-f0-9]{8}-/i, "") })));
+        text = text.slice(0, at);
+        if (text === "See the attached image(s).") text = "";
+      }
+    }
     const steps: ToolStep[] = parts
       .filter((p) => p.kind === "tool")
       .map((p) => ({
@@ -61,17 +74,18 @@ export function toMsgs(messages: unknown[]): Msg[] {
       .filter((p) => p.kind === "input" && !p.resolved)
       .map((p) => `Waiting on you: ${p.questions?.[0]?.question ?? "a question"}`);
     if (m.role === "user") {
-      if (text) out.push({ id: i, who: "you", text, queued: m.status === "queued" || undefined });
+      if (text || images.length) out.push({ id: i, who: "you", text, images, queued: m.status === "queued" || undefined });
       return;
     }
     const error = parts.find((p) => p.kind === "error");
     const full = [text, ...asks].filter(Boolean).join("\n\n");
     const cards = display.filter((c): c is DisplayCardData => !!c);
-    if (full || steps.length || cards.length || error)
+    if (full || steps.length || cards.length || error || images.length)
       out.push({
         id: i,
         who: "agent",
         text: full || undefined,
+        images,
         display: cards.length ? cards : undefined,
         steps: steps.length ? steps : undefined,
         error: error ? (error.message ?? "The turn ended with an error.") : undefined,

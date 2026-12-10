@@ -94,6 +94,16 @@
   margin: 0;
   font-size: 15px;
 }
+.mn-import-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(88vh - 16px);
+  box-sizing: border-box;
+}
+.mn-import-preview {
+  min-height: 0;
+  overflow: auto;
+}
 .mn-dialog form {
   display: grid;
   gap: 12px;
