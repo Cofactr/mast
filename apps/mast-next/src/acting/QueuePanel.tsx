@@ -5,6 +5,7 @@ import type { Attachment } from "../api/actions";
 import type { QueuedMessage, QueueState } from "../api/queue";
 import { RunLine, useRun } from "./act";
 import { ago } from "./time";
+import { startQueueRenewal } from "./queue-renewal";
 import "./act.css";
 
 function useQueue(chatId: string): QueueState & { ids: Set<string> } {
@@ -89,8 +90,7 @@ function Row({
   }, [editLast]);
   useEffect(() => {
     if (!lease || !q.renewEdit) return;
-    const timer = setInterval(() => void q.renewEdit!(chatId, row.id, lease).catch(() => { clearInterval(timer); setLeaseError("Could not renew the edit. Save your draft before leaving."); }), 30000);
-    return () => clearInterval(timer);
+    return startQueueRenewal(() => q.renewEdit!(chatId, row.id, lease), () => setLeaseError("Could not renew the edit. Save your draft before leaving."));
   }, [chatId, row.id, lease, q]);
   useEffect(() => { if (editing && run.run.t !== "sending") editor.current?.focus(); }, [editing, run.run.t]);
   const save = async () => {
