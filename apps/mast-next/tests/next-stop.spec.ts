@@ -9,6 +9,8 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   prepareImportFixture(directory, sourceId);
   const headers = { Origin: testOrigin };
   const library = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
+  const before = await (await request.get(`${testBridge}/next/global`, { headers })).json();
+  const existing = new Set(before.map.projects.map((entry: { project: { id: string } }) => entry.project.id));
   await page.goto("/");
   await expect(page.getByTestId("next-app")).toHaveAttribute("data-shortcuts-ready", "true", { timeout: 15_000 });
   await page.keyboard.press("Meta+k");
@@ -23,7 +25,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await expect(dialog.getByText("Project imported.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
-  const project = global.map.projects.find((entry: { project: { name: string } }) => entry.project.name === "Workflow import test").project;
+  const project = global.map.projects.find((entry: { project: { id: string; name: string } }) => entry.project.name === "Workflow import test" && !existing.has(entry.project.id)).project;
   await page.getByTestId(`region-title-${project.id}`).dispatchEvent("click");
   await page.getByTestId(`actions-btn-${project.id}`).click();
   await page.getByTestId("act-start-chat").click();
@@ -33,6 +35,15 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await start.getByRole("button", { name: "Use workflow" }).click();
   await start.getByLabel("Workflow").selectOption(library.versions.filter((version: { workflowId: string }) => version.workflowId === "cofactr-project").at(-1).id);
   await start.getByRole("button", { name: "Use workflow" }).last().click();
+  await start.getByTestId("start-cancel").click();
+  await page.getByTestId("setupsw-tree").click();
+  await page.getByTestId("ins-planning").fill("[mock:slow] Plan the project.");
+  await page.getByRole("button", { name: "Keep in this project" }).click();
+  await expect(page.getByTestId("workflow-preview")).toBeVisible();
+  await page.getByRole("button", { name: "Confirm project change" }).click();
+  await expect(page.getByTestId("workflow-preview")).toHaveCount(0);
+  await page.getByTestId(`actions-btn-${project.id}`).click();
+  await page.getByTestId("act-start-chat").click();
   await start.getByTestId("start-prompt").fill("Plan the project");
   await start.getByTestId("start-submit").click();
   await expect(start).toHaveCount(0);
