@@ -257,6 +257,7 @@ export function wfView(id: string, w: Domain): WfView {
         runTitle: live.title,
       });
     }
+    if (w.source === "next") return base(def, {}, { runTitle: "", live: false });
     const p = project(w, pid);
     const M = p.model;
     const ns: Record<string, NS> = {};
