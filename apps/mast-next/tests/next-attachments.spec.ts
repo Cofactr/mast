@@ -57,3 +57,23 @@ test("an image above 24 MB is refused before sending", async ({ page, request })
   await expect(page.getByText("That image is over 24 MB.")).toBeVisible();
   await expect(page.getByTestId("composer-files")).toHaveCount(0);
 });
+
+test("sent images render as thumbnails without showing their internal paths", async ({ page, request }) => {
+  const chat = (await scenario(request)).chats.find((entry) => entry.role === "reviewer")!;
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(chat.name);
+  await page.getByTestId(`cmd-chat-${chat.id}`).click();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+  await page.getByTestId("composer-file").setInputFiles({ name: "diagram.png", mimeType: "image/png", buffer: png });
+  await page.getByTestId("composer-input").fill("Review this diagram");
+  await page.getByTestId("composer-send").click();
+  const message = page.getByTestId("msg-you").filter({ hasText: "Review this diagram" }).last();
+  await expect(message.getByRole("button", { name: "Enlarge diagram.png" })).toBeEnabled();
+  await expect(message.locator("img")).toBeVisible();
+  await expect(message).not.toContainText("/uploads/");
+  await expect(message).not.toContainText("Attached images (local files");
+  await message.getByRole("button", { name: "Enlarge diagram.png" }).click();
+  await expect(page.getByRole("dialog", { name: "diagram.png" }).locator("img")).toBeVisible();
+  await page.getByRole("dialog", { name: "diagram.png" }).getByRole("button", { name: "Close" }).click();
+});

@@ -18,6 +18,7 @@ fn error(e:impl std::fmt::Display)->RuntimeError {RuntimeError::Engine(e.to_stri
 enum Request {
     Hello, Lease {id:String}, Drain {ignore:Option<String>},
     Upload {upload_id:String,file_name:String,data:String},
+    ReadAttachment {id:String,path:String,offset:u64},
     Search {id:String,checkout:String,kind:SearchKind},
     Harnesses, Models {harness:String}, Interrupted, Resume {id:String}, Dismiss {id:String}, Retry {id:String,entry:String},
     WatchQueue {id:String}, Queue {id:String,action:QueueAction},
@@ -100,6 +101,7 @@ async fn handle(stream:UnixStream,host:Arc<Host>)->Result<(),RuntimeError> {
     macro_rules! watch_result {($expr:expr)=>{{match $expr.await {Ok(rx)=>{drop(guard);return serve_result_stream(rx,&mut writer,&mut reader).await},Err(e)=>write_reply(&mut writer,&Reply::failure(e)).await?}}}}
     match request {
         Request::Upload{upload_id,file_name,data}=>value!(runtime.upload_attachment(&upload_id,&file_name,&data)),
+        Request::ReadAttachment{id,path,offset}=>value!(runtime.read_attachment_chunk(&ChatId(id),&path,offset)),
         Request::Search{id,checkout,kind}=>watch!(runtime.workspace_search(&ChatId(id),&checkout,kind)),
         Request::Harnesses=>value!(runtime.list_harnesses()),Request::Models{harness}=>value!(runtime.list_models(&harness)),
         Request::Interrupted=>value!(runtime.interrupted_runs()),Request::Resume{id}=>value!(runtime.resume_interrupted_run(&ChatId(id))),
@@ -194,6 +196,7 @@ impl ProcessRuntime {
 }
 #[async_trait]
 impl Runtime for ProcessRuntime {
+    async fn read_attachment_chunk(&self,id:&ChatId,path:&str,offset:u64)->Result<Value,RuntimeError>{self.call(Request::ReadAttachment{id:id.0.clone(),path:path.into(),offset}).await}
     async fn shutdown(&self) {}
     async fn upload_attachment(&self,id:&str,name:&str,data:&str)->Result<String,RuntimeError>{self.call(Request::Upload{upload_id:id.into(),file_name:name.into(),data:data.into()}).await}
     async fn workspace_search(&self,id:&ChatId,checkout:&str,kind:SearchKind)->Result<mpsc::Receiver<Value>,RuntimeError>{self.watch(Request::Search{id:id.0.clone(),checkout:checkout.into(),kind}).await}

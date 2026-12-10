@@ -35,7 +35,7 @@ export function ChatView({ id }: { id: string }) {
   const asks = (snap?.asks ?? []).filter((a) => !a.resolution && (a.id === chat.waitingOnAskId || a.ownerChatId === chat.id));
   const exec = snap?.nodeExecutions.find((e) => e.chat?.chatId === chat.id);
   const run = snap?.runs.find((r) => r.id === exec?.runId);
-  const line = [STATE[chat.state] ?? chat.state, chat.role, chat.model, chat.harness].filter(Boolean).join(" · ");
+  const line = [exec?.state === "stopped" ? "Stopped by you" : (STATE[chat.state] ?? chat.state), chat.role, chat.model, chat.harness].filter(Boolean).join(" · ");
   return (
     <section className="mn-agentchat mn-live-chat" data-testid={`chat-${id}`} data-chat={id}>
       <header className="mn-chath">

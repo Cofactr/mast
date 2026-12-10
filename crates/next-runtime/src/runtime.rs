@@ -44,6 +44,9 @@ pub enum QueueAction {
 /// The contract is independent of whether the engine is embedded or remote.
 #[async_trait]
 pub trait Runtime: Send + Sync {
+    async fn read_attachment_chunk(&self, _id: &ChatId, _path: &str, _offset: u64) -> Result<Value, RuntimeError> {
+        Err(RuntimeError::Engine("Attachment reads are unavailable".into()))
+    }
     async fn upload_attachment(&self, _upload_id: &str, _file_name: &str, _data: &str) -> Result<String, RuntimeError> {
         Err(RuntimeError::Engine("Attachment uploads are unavailable".into()))
     }

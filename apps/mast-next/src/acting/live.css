@@ -757,6 +757,10 @@ button.mn-live-card:hover {
 .mn-region-title:hover {
   text-decoration: underline;
 }
+.mn-transcript-image { margin: 8px 0; }
+.mn-transcript-image img { display: block; max-width: 180px; max-height: 140px; object-fit: contain; }
+.mn-image-enlarged { background: var(--card); padding: 16px; max-width: 90vw; max-height: 85vh; display: grid; gap: 8px; }
+.mn-image-enlarged img { max-width: 85vw; max-height: 72vh; object-fit: contain; }
 .rg-sum {
   font: 15px var(--font);
   color: var(--mn-ink-2);

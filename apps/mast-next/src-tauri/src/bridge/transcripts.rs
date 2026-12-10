@@ -1,6 +1,6 @@
 //! Read-only streams of the engine's transcript frames.
 use std::{collections::HashMap, convert::Infallible, sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering}}};
-use axum::{extract::{Path, State}, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response, sse::{Event, KeepAlive, Sse}}, routing::get, Router};
+use axum::{extract::{Path, State}, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response, sse::{Event, KeepAlive, Sse}}, routing::{get,post}, Json, Router};
 use futures::stream;
 use serde_json::Value;
 use tauri::Emitter;
@@ -57,6 +57,28 @@ pub fn next_stop_transcript(watch_id: u64) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct AttachmentRead { chat_id:String, path:String, offset:u64 }
+#[tauri::command]
+pub async fn next_read_attachment(state: tauri::State<'_, Arc<NextBridge>>, input: AttachmentRead) -> Result<Value,String> {
+    state.runtime.read_attachment_chunk(&input.chat_id,&input.path,input.offset).await
+}
+async fn read_attachment(State(bridge): State<Arc<NextBridge>>, headers: HeaderMap, Json(input): Json<AttachmentRead>) -> Response {
+    let Some(origin) = headers.get(header::ORIGIN).filter(|v| *v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182" || *v == "http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(v)).cloned() else { return StatusCode::FORBIDDEN.into_response() };
+    let mut response = match bridge.runtime.read_attachment_chunk(&input.chat_id,&input.path,input.offset).await { Ok(value) => Json(value).into_response(), Err(_) => StatusCode::NOT_FOUND.into_response() };
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);
+    response
+}
+async fn attachment_preflight(headers: HeaderMap) -> Response {
+    let Some(origin) = headers.get(header::ORIGIN).filter(|v| *v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182" || *v == "http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(v)).cloned() else { return StatusCode::FORBIDDEN.into_response() };
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_METHODS,"POST, OPTIONS".parse().unwrap());
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_HEADERS,"content-type".parse().unwrap());
+    response
+}
+
 async fn transcript_events(State(bridge): State<Arc<NextBridge>>, Path(chat_id): Path<String>, headers: HeaderMap) -> Response {
     let Some(origin) = headers.get(header::ORIGIN).filter(|value| *value == "http://127.0.0.1:5180" || *value == "http://127.0.0.1:5182" || *value == "http://127.0.0.1:5184" || crate::extensions::is_fixture_origin(value)).cloned() else { return StatusCode::FORBIDDEN.into_response() };
     let source = match bridge.runtime.watch_transcript(&chat_id).await { Ok(source) => source, Err(error) => {
@@ -74,7 +96,7 @@ async fn transcript_events(State(bridge): State<Arc<NextBridge>>, Path(chat_id):
     response.headers_mut().insert(header::VARY, "Origin".parse().unwrap());
     response
 }
-pub fn routes() -> Router<Arc<NextBridge>> { Router::new().route("/next/chats/{chat_id}/transcript/events", get(transcript_events)) }
+pub fn routes() -> Router<Arc<NextBridge>> { Router::new().route("/next/chats/{chat_id}/transcript/events", get(transcript_events)).route("/next/attachments/read",post(read_attachment).options(attachment_preflight)) }
 
 #[cfg(test)]
 mod tests {

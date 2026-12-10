@@ -715,6 +715,14 @@ fn keyed_turn_error(
     )
 }
 
+fn keyed_turn_stopped(entries: &[mast_doc::SessionMessageEntry], message_id: &str) -> bool {
+    let Some((turn, later_user)) = turn_entries(entries, message_id) else { return false; };
+    !later_user && turn.last().is_some_and(|entry| {
+        entry.status == Some(mast_doc::MessageStatus::Aborted)
+            && !entry.parts.iter().any(|part| matches!(part, mast_doc::MessagePart::Error { .. }))
+    })
+}
+
 fn next_deadline(snapshot: &RunnerSnapshot) -> Option<i64> {
     let execution = current_execution(snapshot)?;
     let node = snapshot
@@ -793,7 +801,7 @@ impl RuntimeWatches {
             }
         }
         let spec = current_execution(snapshot).and_then(|execution| {
-            if !matches!(execution.state, NodeState::Running | NodeState::Failed) {
+            if !matches!(execution.state, NodeState::Running | NodeState::Failed | NodeState::Stopped) {
                 return None;
             }
             let node = snapshot
@@ -1940,7 +1948,7 @@ impl Runner {
             }
             return self.resolve_ask(snapshot, current, node, true).await;
         }
-        if current.state == NodeState::Failed && node.chat_key.is_some() {
+        if current.state == NodeState::Stopped || (current.state == NodeState::Failed && node.chat_key.is_some()) {
             return self.recover_failed_turn(snapshot, current, node).await;
         }
         self.report_checkout_branch_change(snapshot).await;
@@ -2321,6 +2329,9 @@ impl Runner {
                     .await
                     .map_err(|e| RunnerError::Runtime(e.to_string()))?,
             ) {
+                if keyed_turn_stopped(&entries, &message) {
+                    return self.stop_turn(snapshot, current, node).await;
+                }
                 if let Some(reason) = keyed_turn_error(&entries, &message, &session) {
                     return self.fail_keyed_turn(snapshot, current, node, &reason).await;
                 }
@@ -2460,6 +2471,9 @@ impl Runner {
                 session.status,
                 mast_proto::SessionStatus::Errored | mast_proto::SessionStatus::Idle
             );
+            if keyed_turn_stopped(&entries, &message_id) {
+                return self.stop_turn(snapshot, current, node).await;
+            }
             if let Some(reason) = keyed_turn_error(&entries, &message_id, &session) {
                 return self.fail_keyed_turn(snapshot, current, node, &reason).await;
             }
@@ -2481,6 +2495,9 @@ impl Runner {
         while let Ok(Some(event)) = tokio::time::timeout_at(deadline, events.recv()).await {
             let event = event.map_err(|error| RunnerError::Runtime(error.to_string()))?;
             if let AgentEvent::Done { status, result, .. } = event.event {
+                if status == DoneStatus::Interrupted {
+                    return self.stop_turn(snapshot, current, node).await;
+                }
                 if status != DoneStatus::Completed {
                     let mut transition = empty_transition(snapshot);
                     let mut failed = current.clone();
@@ -2736,6 +2753,31 @@ impl Runner {
         Ok(Some(entries))
     }
 
+    /// Record an explicit user stop against the execution captured before interrupting its chat.
+    pub async fn stop_execution(&self, run_id: &str, execution_id: &str, chat_id: &str) -> Result<(), RunnerError> {
+        for _ in 0..3 {
+            let snapshot = self.store.snapshot(run_id).await.map_err(RunnerError::Store)?;
+            let Some(current) = snapshot.executions.iter().find(|entry| entry.id == execution_id && entry.chat.as_ref().is_some_and(|chat| chat.chat_id == chat_id)) else { return Ok(()); };
+            if current.state == NodeState::Stopped { return Ok(()); }
+            if !matches!(current.state, NodeState::Running | NodeState::Failed) { return Ok(()); }
+            let Some(node) = snapshot.definition.definition.nodes.get(&current.node_id) else { return Ok(()); };
+            self.stop_turn(&snapshot, current, node).await?;
+        }
+        Err(RunnerError::Store("Could not record the stopped execution after concurrent changes".into()))
+    }
+
+    async fn stop_turn(&self, snapshot: &RunnerSnapshot, current: &NodeExecution, node: &Node) -> Result<(), RunnerError> {
+        let mut transition = empty_transition(snapshot);
+        let mut stopped = current.clone();
+        stopped.state = NodeState::Stopped;
+        stopped.outcome = None;
+        set_agent_summary(&mut transition.run, current, Some("Stopped by you"));
+        transition.executions.push(stopped);
+        transition.chats.push(stored_chat(snapshot, current, node, ChatState::Idle)?);
+        transition.run.state = RunState::Waiting;
+        self.commit(snapshot, transition).await
+    }
+
     async fn fail_keyed_turn(
         &self,
         snapshot: &RunnerSnapshot,
@@ -2774,6 +2816,11 @@ impl Runner {
             .command_id
             .as_deref()
             .ok_or_else(|| RunnerError::Workflow("failed execution missing command".into()))?;
+        if current.state == NodeState::Stopped {
+            let message = stable_id(&["message", &current.id, command]);
+            let Some(entries) = self.transcript_entries(&chat).await? else { return Ok(()); };
+            if !turn_entries(&entries, &message).is_some_and(|(_, later_user)| later_user) { return Ok(()); }
+        }
         let Some(session) = self
             .runtime
             .session(&chat)
@@ -6091,6 +6138,17 @@ mod tests {
             keyed_turn_error(&with_previous, "message", &session).as_deref(),
             Some("The engine ended the turn without reporting success.")
         );
+    }
+
+    #[test]
+    fn interrupted_turn_is_distinct_from_an_error_or_a_later_turn() {
+        let user = mast_doc::SessionMessageEntry { id: "message".into(), role: mast_doc::MessageRole::User, parts: vec![], created_at: 0, device_id: "test".into(), status: None, continuation_of: None };
+        let mut assistant = mast_doc::SessionMessageEntry { id: "reply".into(), role: mast_doc::MessageRole::Assistant, parts: vec![], created_at: 1, device_id: "test".into(), status: Some(mast_doc::MessageStatus::Aborted), continuation_of: None };
+        assert!(keyed_turn_stopped(&[user.clone(), assistant.clone()], "message"));
+        assistant.parts.push(mast_doc::MessagePart::Error { id: "error".into(), message: "failed".into() });
+        assert!(!keyed_turn_stopped(&[user.clone(), assistant.clone()], "message"));
+        assistant.parts.clear();
+        assert!(!keyed_turn_stopped(&[user.clone(), assistant, user], "message"));
     }
 
     #[tokio::test]

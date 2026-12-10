@@ -408,6 +408,10 @@ async fn dispatch_queue(client:&RpcClient,leases:&Mutex<HashMap<(String,String),
 
 #[async_trait]
 impl Runtime for EmbeddedRuntime {
+    async fn read_attachment_chunk(&self, id: &ChatId, path: &str, offset: u64) -> Result<Value, RuntimeError> {
+        self.lookup(id)?;
+        self.client.call(methods::READ_ATTACHMENT_CHUNK, json!({"path":path,"offset":offset})).await.map_err(failure)
+    }
     async fn workspace_search(&self, id: &ChatId, checkout: &str, kind: crate::search::SearchKind) -> Result<mpsc::Receiver<Value>, RuntimeError> {
         self.lookup(id)?;
         let space_id={
