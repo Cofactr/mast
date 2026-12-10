@@ -105,10 +105,10 @@ test.describe("start a chat", () => {
     cmd.watch();
     await open(page);
     const dialog = await openStart(page);
-    if (await dialog.getByText("Set the project folder before starting a run.").isVisible()) {
+    if (await dialog.getByText("Project folder required").isVisible()) {
       await dialog.getByLabel("Project folder").fill(process.cwd());
       await dialog.getByRole("button", { name: "Save folder" }).click();
-      await expect(dialog.getByText("Set the project folder before starting a run.")).toHaveCount(0);
+      await expect(dialog.getByText("Project folder required")).toHaveCount(0);
     }
     await dialog.getByTestId("start-harness").selectOption("beta");
     await dialog.getByTestId("start-model").selectOption("beta-large");
@@ -304,7 +304,7 @@ test("starting a project run opens its planner chat after the session appears", 
   });
   await open(page);
   const dialog = await openStart(page);
-  if (await dialog.getByText("Set the project folder before starting a run.").isVisible()) {
+  if (await dialog.getByText("Project folder required").isVisible()) {
     await dialog.getByLabel("Project folder").fill(process.cwd());
     await dialog.getByRole("button", { name: "Save folder" }).click();
   }
