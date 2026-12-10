@@ -339,9 +339,9 @@ export function LaneGraph({
     <div
       className="lc"
       ref={container}
-      style={{ width: W, height: H + 38, zoom: Math.min(1, width / W) }}
+      style={{ width: W, height: H + 38 }}
       data-testid="lane-canvas"
-      data-zoom={Math.min(1, width / W).toFixed(2)}
+      data-zoom="1.00"
       data-layout-ready={!!result}
       data-layout-calls={result?.calls ?? 0}
       data-layout-ms={result?.duration ?? 0}

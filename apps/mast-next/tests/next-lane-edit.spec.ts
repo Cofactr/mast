@@ -9,13 +9,13 @@ test("moving a workflow step recomputes the layout", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "New workflow" });
   const name = `Lane edit ${crypto.randomUUID()}`;
   await dialog.getByTestId("new-name").fill(name);
-  await dialog.getByTestId("preset-northwind-project").click();
+  await dialog.getByRole("button", { name: /Cofactr project · v/ }).first().click();
   await expect(dialog).toBeHidden();
   const editor = page.getByTestId("wf-editor");
   await expect(editor).toBeVisible();
   const graph = editor.getByTestId("lane-canvas");
   await expect(graph).toHaveAttribute("data-layout-ready", "true");
-  await expect(graph.getByText("Tickets come from Depot dashboard critical alerts")).toBeVisible();
+  await expect(graph.getByText("approved", { exact: true }).first()).toBeVisible();
   const order = () =>
     page.evaluate(async (name) => {
       const { getWf } = await import("/src/concepts/next/wf/store.ts");

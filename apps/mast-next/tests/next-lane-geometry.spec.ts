@@ -42,8 +42,13 @@ for (const width of [1100, 1440]) {
       const graph = page.getByTestId("lane-canvas");
       await expect(graph).toBeVisible();
       await expect(graph).toHaveAttribute("data-layout-ready", "true");
-      if (version === "v3" && width === 1440 && process.env.MAST_NEXT_LANE_SCREENSHOT === "1")
-        await graph.screenshot({ path: "/private/tmp/next-lane-layout-after.png" });
+      if (version === "v3" && width === 1440 && process.env.MAST_NEXT_LANE_SCREENSHOT === "1") {
+        // Capture the whole scrollable graph at its actual layout width.
+        await graph.screenshot({
+          path: "/private/tmp/next-lane-layout-after.png",
+          style: ".we-surf { overflow: visible !important; }",
+        });
+      }
       if (version === "v3") {
         const approval = graph.locator('[data-edge-from="pre:approve-plan"][data-edge-to="fan-anchor"]');
         await expect(approval.locator("text")).toHaveText("approved");
