@@ -14,8 +14,9 @@ test("edits, undoes and removes a queued message", async ({ page, request }) => 
   await page.getByTestId("composer-send").click();
   await composer.fill("Queued message before edit");
   await page.getByTestId("composer-send").click();
-  const row = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Queued message before edit" });
-  await expect(row).toBeVisible();
+  const queued = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Queued message before edit" });
+  await expect(queued).toBeVisible();
+  const row = page.getByTestId((await queued.getAttribute("data-testid"))!);
   await row.getByRole("button", { name: "Edit", exact: true }).click();
   const editor = row.getByRole("textbox", { name: "Edit queued message" });
   await editor.fill("Queued message after edit");
