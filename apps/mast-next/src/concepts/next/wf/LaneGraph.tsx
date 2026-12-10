@@ -355,13 +355,13 @@ export function LaneGraph({
                   );
                 if (element.type === "empty")
                   return (
-                    <small key={id} className="lc-empty" style={rectStyle(rect)}>
+                    <small key={id} className="lc-empty" data-graph-id={id} style={rectStyle(rect)}>
                       No steps yet
                     </small>
                   );
                 if (element.type === "item")
                   return (
-                    <div key={id} className="lc-lane" style={rectStyle(rect)}>
+                    <div key={id} className="lc-lane" data-graph-id={id} style={rectStyle(rect)}>
                       <b>{element.seed.id}</b>
                       <span>{element.seed.title}</span>
                     </div>

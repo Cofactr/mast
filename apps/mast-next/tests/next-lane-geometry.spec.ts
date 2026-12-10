@@ -65,12 +65,47 @@ for (const width of [1100, 1440]) {
           parent: describe(parent),
           children: [...parent.querySelectorAll("b, span, .lc-flag")].filter(visible).map(describe),
         }));
+        const nodeBoxes = [...root.querySelectorAll("[data-graph-id]")]
+          .filter(visible)
+          .map((node) => ({ id: node.getAttribute("data-graph-id"), ...describe(node) }));
+        const crossings: string[] = [];
+        for (const path of root.querySelectorAll<SVGPathElement>(".lc-e path")) {
+          const owner = path.parentElement!;
+          const from = owner.getAttribute("data-edge-from"),
+            to = owner.getAttribute("data-edge-to");
+          const matrix = path.getScreenCTM();
+          if (!matrix) continue;
+          const points = [...(path.getAttribute("d") ?? "").matchAll(/[ML](-?[0-9.]+),(-?[0-9.]+)/g)].map((match) =>
+            new DOMPoint(Number(match[1]), Number(match[2])).matrixTransform(matrix),
+          );
+          for (const [index, point] of points.slice(0, -1).entries()) {
+            const end = points[index + 1];
+            if (Math.abs(point.x - end.x) > 0.5 && Math.abs(point.y - end.y) > 0.5) crossings.push(`${from} → ${to} is not orthogonal`);
+            for (const box of nodeBoxes) {
+              if (box.id === from || box.id === to) continue;
+              const horizontal =
+                Math.abs(point.y - end.y) < 0.5 &&
+                point.y > box.y + 0.5 &&
+                point.y < box.bottom - 0.5 &&
+                Math.max(point.x, end.x) > box.x + 0.5 &&
+                Math.min(point.x, end.x) < box.right - 0.5;
+              const vertical =
+                Math.abs(point.x - end.x) < 0.5 &&
+                point.x > box.x + 0.5 &&
+                point.x < box.right - 0.5 &&
+                Math.max(point.y, end.y) > box.y + 0.5 &&
+                Math.min(point.y, end.y) < box.bottom - 0.5;
+              if (horizontal || vertical) crossings.push(`${from} → ${to} crosses ${box.name}`);
+            }
+          }
+        }
         const legend = root.querySelector('[data-testid="lane-legend"]');
         const footer = root.querySelector('[data-testid="lane-count"]');
         return {
           frames,
           objects,
           nested,
+          crossings,
           legend: legend && visible(legend) ? describe(legend) : null,
           footer: footer && visible(footer) ? describe(footer) : null,
         };
@@ -85,6 +120,10 @@ for (const width of [1100, 1440]) {
         }
       }
       expect(geometry.frames.length).toBeGreaterThan(0);
+      expect(geometry.crossings).toEqual([]);
+      for (const frame of await graph.locator(".lc-frame").all()) await expect(frame.locator("header b")).not.toBeEmpty();
+      const top = Math.min(...geometry.frames.map((frame) => frame.y));
+      for (const frame of geometry.frames) expect.soft(Math.abs(frame.y - top), `${frame.name} top alignment`).toBeLessThanOrEqual(2);
       expect(geometry.objects.length).toBeGreaterThan(0);
       const intersects = (a: (typeof geometry.objects)[number], b: (typeof geometry.objects)[number]) =>
         Math.min(a.right, b.right) - Math.max(a.x, b.x) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 0;

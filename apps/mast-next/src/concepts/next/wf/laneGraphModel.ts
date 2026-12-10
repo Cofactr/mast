@@ -69,6 +69,8 @@ export function laneGraphModel(
     lanes[id] = { title, testId };
     const group: ElkNode = {
       id,
+      x: children.length * 300,
+      y: 0,
       children: [],
       edges: [],
       ports: [],
@@ -183,6 +185,8 @@ export function laneGraphModel(
     const meta = { ...info, fromNode: from, toNode: to };
     if (a === b) return segment(a, from, to, { ...meta, terminal: true, part: "whole" }, label);
     const forward = children.indexOf(a) < children.indexOf(b);
+    // Reserve two edge spacings above an intermediate lane for a long connection.
+    if (to === "fan-anchor" && children.indexOf(b) - children.indexOf(a) > 1) b.y = 32;
     const suffix = edgeNumber++;
     const fromNode = a.children!.find((node) => node.id === from)!;
     const toNode = b.children!.find((node) => node.id === to)!;
@@ -194,7 +198,10 @@ export function laneGraphModel(
       id: `port-out-${suffix}`,
       width: 2,
       height: 2,
-      layoutOptions: { "elk.port.side": info.loop ? "SOUTH" : forward ? "EAST" : "WEST" },
+      layoutOptions: {
+        "elk.port.side":
+          to === "fan-anchor" && children.indexOf(b) - children.indexOf(a) > 1 ? "NORTH" : info.loop ? "SOUTH" : forward ? "EAST" : "WEST",
+      },
     };
     const bPort: ElkPort = {
       id: `port-in-${suffix}`,
@@ -251,7 +258,7 @@ export function laneGraphModel(
       "elk.portConstraints": "FIXED_SIDE",
       "elk.spacing.nodeNode": "24",
       "elk.layered.spacing.nodeNodeBetweenLayers": "50",
-      "elk.layered.nodePlacement.bk.fixedAlignment": "LEFTUP",
+      "elk.layered.nodePlacement.strategy": "INTERACTIVE",
       "elk.padding": "[top=12,left=12,bottom=12,right=12]",
     },
   };
