@@ -10,7 +10,7 @@ Prototype copy still exists in workflow definitions and adjacent editor UI. It i
 
 ## LaneGraph strings
 
-- “Orchestrator: watching, never approves for you” and “Starts from: …”: removed the fallbacks; the band uses the defined source if present.
+- “Orchestrator: watching, never approves for you” and “Starts from: …”: removed the fallbacks; the band shows the planner chat name and status, or “Planner” before a run.
 - “First steps”, “Beside …”, “Items”, and “After every item is merged”: removed the fallback or derived lane labels; lane labels use defined titles when available.
 - “starts” and “reports”: removed invented spoke labels.
 - “<items> are created from the source”: replaced with “<items> come from <source>” only when a source is defined for the graph; a project template trigger is not treated as a project source. Otherwise no edge label is guessed.
@@ -37,9 +37,7 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 310: `{ id: "doc-human", title: "Human Doc", note: "Your brief · “Open questions (planning agent)”", step: "planning", mode: "both" },` — retained as preset data.
 - Line 314: `note: "Written by the agent, synced with the plan",` — retained as preset data.
 - Line 321: `note: "Artifact · workers read decided rows only",` — retained as preset data.
-- Line 327: `orchestrator: "Orchestrator: watching, never approves for you",` — retained as preset data.
 - Line 333: `blurb: "Issues with a label become work items. You review the branch, then the agent opens a ready PR; CI must pass before you merge.",` — retained as preset data.
-- Line 340: `orchestrator: "Orchestrator: watching, never approves for you",` — retained as preset data.
 - Line 346: `note: "One work item per open issue with the label “agent-ready”. Items run in parallel.",` — retained as preset data.
 - Line 357: `sub: "implement-issue",` — retained as preset data.
 - Line 374: `ask: { kind: "review", text: "Review the branch: <ID>" },` — retained as preset data.
@@ -47,7 +45,6 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 393: `sub: "build, tests, lint",` — retained as preset data.
 - Line 409: `ask: { kind: "handoff", text: "Ready to merge: <PR>. CI is green. You merge; the worker never does." },` — retained as preset data.
 - Line 431: `blurb: "No ticket source. A coordinator chat splits your request into work items; each ends at Ready to merge, then one release step.",` — retained as preset data.
-- Line 438: `orchestrator: "Mast Dev: stays open, splits your request into work items and merges what is ready",` — retained as preset data.
 - Line 445: `sub: "stays open",` — retained as preset data.
 - Line 456: `note: "One worker chat per work item. The coordinator creates the items itself.",` — retained as preset data.
 - Line 467: `sub: "worker chat in a worktree",` — retained as preset data.
@@ -55,7 +52,6 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 493: `sub: "build, tests, soak, install",` — retained as preset data.
 - Line 507: `ask: { kind: "handoff", text: "The release is installed. Restart Mast to pick it up." },` — retained as preset data.
 - Line 526: `blurb: "One Linear ticket. A ticket plan, then build, Open PR?, review and merge. No decision sheet.",` — retained as preset data.
-- Line 533: `orchestrator: "Orchestrator: watching, never approves for you",` — retained as preset data.
 - Line 540: `sub: "ticket-planner skill",` — retained as preset data.
 - Line 553: `ask: { kind: "approve", text: "Approve the ticket plan: <ID>?" },` — retained as preset data.
 - Line 561: `sub: "implement-ticket",` — retained as preset data.
@@ -69,7 +65,6 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 721: `ask: { kind: "review", text: "Pick the findings to post on <PR>" },` — retained as preset data.
 - Line 741: `ask: { kind: "handoff", text: "Approve <PR> on GitHub? You press Approve; the agent never does." },` — retained as preset data.
 - Line 758: `blurb: "A Linear bug. Reproduce, fix, Open PR?, review and merge.",` — retained as preset data.
-- Line 765: `orchestrator: "Orchestrator: watching, never approves for you",` — retained as preset data.
 - Line 796: `ask: { kind: "approve", text: "Open PR: <ID>?" },` — retained as preset data.
 - Line 818: `ask: { kind: "review", text: "Ready for review: <PR>" },` — retained as preset data.
 - Line 828: `ask: { kind: "handoff", text: "Ready to merge: <PR>. You merge; the worker never does." },` — retained as preset data.
@@ -94,3 +89,5 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 1307: `ask: { kind: "approve", text: "Restart and try the new release." },` — retained as preset data.
 - Line 1336: `blurb: "One agent step and an end. Add steps from the toolbar.",` — retained as preset data.
 - Line 1375: `ask: { kind: "approve", text: "Approve?" },` — retained as preset data.
+
+The hard-coded prototype `orchestrator` strings in the TypeScript presets were removed. The optional definition field remains supported for existing stored JSON; the graph does not render it.

@@ -1,44 +1,66 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ElkNode } from "elkjs/lib/elk-api";
+import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { Icon } from "../../../ui";
 import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "../proj/model";
-import { seedsOf, stateOf, type ItemSeed } from "../proj/sim";
+import { seedsOf, stateOf, type ItemSeed, type ItemState } from "../proj/sim";
 import type { NodeF, Problem, WfFile } from "./schema";
 import { laneGraphModel, type LaneGraphModel, type LaneSizes } from "./laneGraphModel";
 import { laneLayoutCalls, layoutLanes } from "./laneLayout";
 import { useWf, wf } from "./store";
+import { tabs } from "../tabs";
 
 type Rect = { x: number; y: number; width: number; height: number };
+const TEMPLATE_SEEDS: ItemSeed[] = [{ id: "template", title: "", at: "", flags: {} }];
 type St = "done" | "working" | "needs" | "future";
+
+function touchpoint(node: NodeF) {
+  return (
+    !!node.tp &&
+    ["approve", "choose", "ask", "review", "handoff", "answer"].includes(node.tp) &&
+    (node.kind !== "gate" || (node.approve?.by ?? "you") === "you")
+  );
+}
 
 /** Measure the same title styles used by the graph, once per definition and width. */
 function measure(f: WfFile, seeds: ItemSeed[], width: number): LaneSizes {
   const sizes: LaneSizes = {};
   const host = document.createElement("div");
-  host.className = "lc lc-measure";
-  host.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none";
+  host.className = "mn lc lc-measure";
+  host.style.cssText =
+    "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;display:block;width:max-content;height:auto;min-height:0";
   document.body.appendChild(host);
   const nodeWidth = Math.max(150, Math.min(220, Math.floor((width - 100) / 4)));
-  const title = (className: string, text: string, w: number) => {
+  const title = (className: string, text: string, w: number, subtitle?: string) => {
     const el = document.createElement("div");
     el.className = className;
-    el.style.cssText = `position:static;box-sizing:border-box;width:${w}px;height:auto;min-height:42px`;
+    el.style.cssText = `position:static;box-sizing:border-box;width:${w}px;height:auto;min-height:42px;flex:none`;
+    if (className === "lc-doc") {
+      const icon = document.createElement("i");
+      icon.className = "i";
+      el.appendChild(icon);
+    }
     const bold = document.createElement("b");
     bold.textContent = text;
     el.appendChild(bold);
+    if (subtitle !== undefined) {
+      const detail = document.createElement("span");
+      detail.textContent = subtitle;
+      el.appendChild(detail);
+    }
     host.appendChild(el);
     const height = Math.ceil(el.getBoundingClientRect().height);
     el.remove();
     return { width: w, height };
   };
-  for (const [id, node] of Object.entries(f.nodes)) sizes[`node:${id}`] = title("lcn", node.title, nodeWidth);
+  for (const [id, node] of Object.entries(f.nodes))
+    sizes[`node:${id}`] = title(`lcn${touchpoint(node) ? " tp" : ""}`, node.title, nodeWidth);
   for (const doc of f.docs ?? []) sizes[`doc:${doc.id}`] = title("lc-doc", doc.title, nodeWidth);
   seeds.forEach((seed, index) => {
-    sizes[`item:${index}`] = title("lc-lane", `${seed.id} ${seed.title}`, nodeWidth);
+    sizes[`item:${index}`] = title("lc-lane", seed.id, nodeWidth, seed.title);
   });
   const text = document.createElement("span");
-  text.style.cssText = "font:11px var(--font);white-space:nowrap";
+  text.style.cssText = "font:11px var(--font);white-space:nowrap;display:inline-block;width:max-content;flex:none";
   host.appendChild(text);
   for (const outcome of new Set(f.edges.map((edge) => edge.on).filter(Boolean))) {
     text.textContent = outcome;
@@ -60,6 +82,18 @@ function positions(root: ElkNode): Record<string, Rect> {
   return found;
 }
 
+function laidOutEdges(root: ElkNode) {
+  const edges: { edge: ElkExtendedEdge; x: number; y: number }[] = [];
+  const visit = (node: ElkNode, ox: number, oy: number) => {
+    const x = ox + (node.x ?? 0),
+      y = oy + (node.y ?? 0);
+    node.edges?.forEach((edge) => edges.push({ edge, x, y }));
+    node.children?.forEach((child) => visit(child, x, y));
+  };
+  visit(root, 0, 0);
+  return edges;
+}
+
 export function LaneGraph({
   name,
   f,
@@ -77,14 +111,22 @@ export function LaneGraph({
   const domain = useDomain();
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1100);
-  const [result, setResult] = useState<{ model: LaneGraphModel; layout: ElkNode; calls: number }>();
+  const [result, setResult] = useState<{ model: LaneGraphModel; layout: ElkNode; calls: number; duration: number; width: number }>();
   const model = useMemo(() => modelOf(f), [f]);
   const pid = domain.standIn.projectMeta.find((project) => project.workflowDoc === name)?.id;
-  const seeds = pid ? seedsOf(domain, pid) : [];
-  const inflight = seeds.filter((seed) => seed.at !== "merged");
-  const visible = inflight.slice(0, 4);
-  const shapeKey = JSON.stringify(visible.map(({ id, title, flags }) => ({ id, title, flags })));
-  const definitionKey = JSON.stringify(f);
+  const seeds = pid ? seedsOf(domain, pid) : TEMPLATE_SEEDS;
+  const { inflight, visible, shapeKey } = useMemo(() => {
+    const inflight = seeds.filter((seed) => seed.at !== "merged");
+    const visible = inflight.slice(0, 4);
+    return { inflight, visible, shapeKey: JSON.stringify(visible.map(({ id, title, flags }) => ({ id, title, flags }))) };
+  }, [seeds]);
+  const definitionKey = useMemo(() => JSON.stringify(f), [f]);
+  const problemNodes = useMemo(() => new Set(problems.map((problem) => problem.node)), [problems]);
+  const itemStates = useMemo(() => {
+    const memo: Record<string, ItemState> = {};
+    if (pid) visible.forEach((seed) => stateOf(domain, pid, model, seed, memo));
+    return memo;
+  }, [domain, pid, model, visible]);
   useEffect(() => {
     const element = container.current?.parentElement;
     if (!element) return;
@@ -94,14 +136,28 @@ export function LaneGraph({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const planner = pid ? domain.standIn.planners[pid] : undefined;
+  const plannerChat = useMemo(
+    () => (planner ? domain.core.global.chats.find((chat) => chat.id === planner.chatId) : undefined),
+    [domain.core.global.chats, planner?.chatId],
+  );
+  const plannerStatus =
+    plannerChat?.state === "working"
+      ? "working"
+      : plannerChat?.state === "waiting" || plannerChat?.state === "needs"
+        ? "needs you"
+        : plannerChat?.state === "error"
+          ? "error"
+          : "idle";
+  const source = pid && domain.source === "next" ? undefined : f.trigger.source;
   useEffect(() => {
     let cancelled = false;
-    const model = laneGraphModel(f, visible, measure(f, visible, width), width);
+    setResult(undefined);
     const start = performance.now();
+    const model = laneGraphModel(f, visible, measure(f, visible, width), width, !!pid, source);
     layoutLanes(model.graph)
       .then((layout) => {
-        if (!cancelled) setResult({ model, layout, calls: laneLayoutCalls() });
-        performance.measure("lane-layout", { start, end: performance.now() });
+        if (!cancelled) setResult({ model, layout, calls: laneLayoutCalls(), duration: performance.now() - start, width });
       })
       .catch((error: unknown) => console.error("Workflow layout failed", error));
     return () => {
@@ -109,14 +165,27 @@ export function LaneGraph({
     };
     // The serialized keys contain all shape-changing definition and item data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [definitionKey, shapeKey, width]);
-  const position = result ? positions(result.layout) : {};
+  }, [definitionKey, shapeKey, width, pid, source]);
+  const view = useMemo(
+    () =>
+      result
+        ? {
+            positions: positions(result.layout),
+            edges: laidOutEdges(result.layout),
+            elements: Object.entries(result.model.elements),
+            lanes: Object.entries(result.model.lanes),
+          }
+        : undefined,
+    [result],
+  );
+  const position = view?.positions ?? {};
   const H = result?.layout.height ?? 200;
   const W = result?.layout.width ?? width;
-  const source = pid && domain.source === "next" ? undefined : f.trigger.source;
-  const state = (seed: ItemSeed | undefined, step: Step | undefined): { st: St; ask?: string } => {
-    if (!pid || !seed || !step) return { st: "future" };
-    const item = stateOf(domain, pid, model, seed, {});
+  const state = (seed: ItemSeed | undefined, step: Step | undefined, nodeId: string): { st: St; ask?: string } => {
+    if (!pid || !seed) return { st: "future" };
+    const item = itemStates[seed.id];
+    if (!item) return { st: "future" };
+    if (!step) return item.sideAsk?.step === nodeId ? { st: "needs", ask: item.sideAsk.id } : { st: "future" };
     if (item.blocked) return { st: "future" };
     if (item.done.has(step.id)) return { st: "done" };
     if (item.cur?.id === step.id) {
@@ -130,14 +199,16 @@ export function LaneGraph({
     <div
       className="lc"
       ref={container}
-      style={{ width: W, height: H + 38 }}
+      style={{ width: W, height: H + 38, zoom: Math.min(1, width / W) }}
       data-testid="lane-canvas"
       data-layout-ready={!!result}
       data-layout-calls={result?.calls ?? 0}
+      data-layout-ms={result?.duration ?? 0}
+      data-layout-width={result?.width ?? 0}
     >
       {result && (
         <>
-          {Object.entries(result.model.lanes).map(([id, lane]) => {
+          {view!.lanes.map(([id, lane]) => {
             const rect = position[id];
             if (!rect) return null;
             return (
@@ -158,11 +229,13 @@ export function LaneGraph({
                 <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
               </marker>
             </defs>
-            {result.layout.edges?.map((edge) => {
+            {view!.edges.map(({ edge, x, y }) => {
               const info = result.model.edges[edge.id];
+              if (info?.hidden) return null;
               return (
                 <g
                   key={edge.id}
+                  transform={`translate(${x} ${y})`}
                   className={`lc-e${info?.loop ? " open loop" : ""}${info?.doc ? " doclink" : ""}${info?.spoke ? " spoke" : ""}`}
                   style={info?.loop ? { pointerEvents: "stroke" } : undefined}
                 >
@@ -170,10 +243,13 @@ export function LaneGraph({
                   {edge.sections?.map((section) => (
                     <path
                       key={section.id}
-                      d={[section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
+                      d={(info?.reverse
+                        ? [section.endPoint, ...(section.bendPoints ?? []).slice().reverse(), section.startPoint]
+                        : [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
+                      )
                         .map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`)
                         .join(" ")}
-                      markerEnd="url(#lca)"
+                      markerEnd={info?.terminal ? "url(#lca)" : undefined}
                     />
                   ))}
                   {edge.labels?.map((label, index) => (
@@ -185,20 +261,24 @@ export function LaneGraph({
               );
             })}
           </svg>
-          {Object.entries(result.model.elements).map(([id, element]) => {
+          {view!.elements.map(([id, element]) => {
             const rect = position[id];
             if (!rect) return null;
             if (element.type === "orchestrator")
-              return (
-                <div
+              return planner && plannerChat ? (
+                <button
                   key={id}
                   className="lc-band"
                   data-testid="orch-band"
                   style={rectStyle(rect)}
-                  title={source}
-                  onClick={() => wf.select({ t: "trigger", id: "trigger" })}
+                  onClick={() => tabs.open(`chat:${planner.chatId}`)}
                 >
-                  <b>{source}</b>
+                  <b>{plannerChat.name}</b>
+                  <span className="lc-status"> · {plannerStatus}</span>
+                </button>
+              ) : (
+                <div key={id} className="lc-band" data-testid="orch-band" style={rectStyle(rect)}>
+                  <b>Planner</b>
                 </div>
               );
             if (element.type === "doc")
@@ -221,12 +301,9 @@ export function LaneGraph({
                 </div>
               );
             const { node, nodeId, seed, step } = element;
-            const status = state(seed, step);
-            const tp =
-              !!node.tp &&
-              ["approve", "choose", "ask", "review", "handoff", "answer"].includes(node.tp) &&
-              (node.kind !== "gate" || (node.approve?.by ?? "you") === "you");
-            const bad = problems.some((problem) => problem.node === nodeId);
+            const status = state(seed, step, nodeId);
+            const tp = touchpoint(node);
+            const bad = problemNodes.has(nodeId);
             return (
               <div key={id}>
                 <button

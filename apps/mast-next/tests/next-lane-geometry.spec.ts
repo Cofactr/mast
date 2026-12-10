@@ -42,7 +42,8 @@ for (const width of [1100, 1440]) {
       const graph = page.getByTestId("lane-canvas");
       await expect(graph).toBeVisible();
       await expect(graph).toHaveAttribute("data-layout-ready", "true");
-      if (version === "v3" && width === 1440) await graph.screenshot({ path: "/private/tmp/next-lane-layout-work.png" });
+      if (version === "v3" && width === 1440 && process.env.MAST_NEXT_LANE_SCREENSHOT === "1")
+        await graph.screenshot({ path: "/private/tmp/next-lane-layout-after.png" });
       const geometry = await graph.evaluate((root) => {
         const rect = (el: Element) => {
           const r = el.getBoundingClientRect();
@@ -57,11 +58,15 @@ for (const width of [1100, 1440]) {
           return r.width > 0 && r.height > 0;
         };
         const frames = [...root.querySelectorAll(".lc-frame")].filter(visible).map(describe);
-        const objects = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane, .lc-end, .lc-frame header, .lc-e text")]
+        const objects = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane, .lc-end, .lc-frame header, .lc-frame .lc-empty, .lc-e text")]
           .filter(visible)
           .map(describe);
+        const nested = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane")].filter(visible).map((parent) => ({
+          parent: describe(parent),
+          children: [...parent.querySelectorAll("b, span, .lc-flag")].filter(visible).map(describe),
+        }));
         const legend = root.querySelector('[data-testid="lane-legend"]');
-        return { frames, objects, legend: legend && visible(legend) ? describe(legend) : null };
+        return { frames, objects, nested, legend: legend && visible(legend) ? describe(legend) : null };
       });
       expect(geometry.frames.length).toBeGreaterThan(0);
       expect(geometry.objects.length).toBeGreaterThan(0);
@@ -74,6 +79,18 @@ for (const width of [1100, 1440]) {
         expect.soft(frame, `${object.name} must fit inside a lane`).toBeTruthy();
         for (const other of geometry.objects.slice(i + 1))
           expect.soft(intersects(object, other), `${object.name} overlaps ${other.name}`).toBeFalsy();
+      }
+      for (const { parent, children } of geometry.nested) {
+        for (const [i, child] of children.entries()) {
+          expect
+            .soft(
+              child.x >= parent.x - 1 && child.y >= parent.y - 1 && child.right <= parent.right + 1 && child.bottom <= parent.bottom + 1,
+              `${child.name} must fit in ${parent.name}`,
+            )
+            .toBeTruthy();
+          for (const other of children.slice(i + 1))
+            expect.soft(intersects(child, other), `${child.name} overlaps ${other.name}`).toBeFalsy();
+        }
       }
       if (geometry.legend) for (const frame of geometry.frames) expect.soft(geometry.legend.y).toBeGreaterThanOrEqual(frame.bottom);
     });
