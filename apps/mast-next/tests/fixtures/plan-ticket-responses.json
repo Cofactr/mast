@@ -1,0 +1,46 @@
+[
+  {
+    "promptContains": "plan-ticket-approval-fixture",
+    "response": {
+      "outcome": "plan_ready",
+      "tickets": [
+        {
+          "key": "foundation",
+          "title": "Build the foundation",
+          "description": "Prepare the shared foundation.",
+          "dependsOn": []
+        },
+        {
+          "key": "interface",
+          "title": "Build the interface",
+          "description": "Add the interface.",
+          "dependsOn": [
+            "foundation"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "promptContains": "Michael requested changes to the plan. Note: Keep the foundation",
+    "response": {
+      "outcome": "plan_ready",
+      "tickets": [
+        {
+          "key": "foundation",
+          "title": "Build the foundation",
+          "description": "Prepare the shared foundation.",
+          "dependsOn": []
+        },
+        {
+          "key": "interface",
+          "title": "Build the revised interface",
+          "description": "Add the revised interface.",
+          "dependsOn": [
+            "foundation"
+          ]
+        }
+      ]
+    }
+  }
+]

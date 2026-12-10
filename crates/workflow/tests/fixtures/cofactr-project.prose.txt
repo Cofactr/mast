@@ -7,7 +7,7 @@ Parameter ‘ticketModel’ defaults to ‘terra’; choices: terra, sonnet, opu
 The step is ‘Planning’.
 This step uses the shared chat ‘planner’ in its scope.
 This chat stays open until the project ends.
-Read the Human Doc. Own the plan and decision sheet, orchestrate the project, and run the Storybook design loop during planning. Ask Michael to choose a design when needed. Incorporate answers and design decisions, revise the plan and sheet, and after plan approval create tickets from the chosen designs. Stay open to receive plan changes from ticket chats.
+Read the Human Doc. Own the plan and decision sheet, orchestrate the project, and run the Storybook design loop during planning. Ask Michael to choose a design when needed. Incorporate answers and design decisions and revise the plan and sheet. When planning is complete, return a JSON object with outcome plan_ready and tickets: [{key, title, description, dependsOn: [key]}]. Give each ticket a unique key and list prerequisite ticket keys in dependsOn. Propose tickets derived from the chosen designs; Michael can edit and approve them before they are created. Stay open to receive plan changes from ticket chats.
 After ‘Planning’ ends with ‘plan_ready’, go to ‘Approve plan and create tickets?’.
 After ‘Planning’ ends with ‘has_questions’, go to ‘Answer the Human Doc questions’.
 After ‘Planning’ ends with ‘design_ready’, go to ‘Choose a design’.

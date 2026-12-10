@@ -111,7 +111,8 @@ test("planner holds a running ticket and resumes it after another plan change", 
     await send(request, "/next/items/action", { type: "addTicket", operationId: operation(), dependencies: [], ticket: { id, projectId, title: id, nodeId: null, group: "queued", status: "queued", flags, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } });
   }
   const scriptPath = process.env.MAST_NEXT_MOCK_SCRIPT!;
-  const script = (response: object) => writeFileSync(scriptPath, JSON.stringify([{ promptContains: "filed a plan change", response }]));
+  const base = readFileSync(scriptPath, "utf8");
+  const script = (response: object) => writeFileSync(scriptPath, JSON.stringify([{ promptContains: "filed a plan change", response }, ...JSON.parse(base)]));
   script({ decision: "applied", summary: "Fixture hold", holds: [{ ticketId: target, reason: "Wait for the plan" }] });
   try {
     await send(request, "/next/command", { type: "startRun", input: { operationId: operation(), config: { harness: "mock", model: "mock-1" }, run: { id: runId, projectId, ticketId: null, workflowVersionId: versionId, title: "Plan", state: "queued", currentNode: null, cwd: null, parentRunId: null, parentExecutionId: null, generation: 0, loopCounts: {}, startedAt: null, elapsedMs: null, panels: [] } } });
@@ -131,7 +132,7 @@ test("planner holds a running ticket and resumes it after another plan change", 
     script({ decision: "applied", summary: "Fixture resume", resumes: [target] });
     await answer(request, snapshot.asks.find((a: any) => a.ticketId === resumer && a.nodeId === "sourceGate" && !a.resolution));
     await expect.poll(async () => { snapshot = await getProject(request, projectId); return !snapshot.tickets.find((t: any) => t.id === target)?.hold && snapshot.asks.some((a: any) => a.ticketId === target && a.nodeId === "heldGate" && !a.resolution); }, { timeout: 30_000 }).toBeTruthy();
-  } finally { writeFileSync(scriptPath, "[]"); }
+  } finally { writeFileSync(scriptPath, base); }
 });
 
 async function openReviewFixture(request: any, page: any) {
@@ -165,6 +166,7 @@ async function openReviewFixture(request: any, page: any) {
   await send(request, "/next/projects/create", { projectId, name: `Mock review ${suffix}`, executionRoot: reviewRoot, workflowVersionId: versionId, operationId: operation() });
   await send(request, "/next/items/action", { type: "addTicket", operationId: operation(), dependencies: [], ticket: { id: ticketId, projectId, title: ticketId, nodeId: null, group: "queued", status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } });
   const scriptPath = process.env.MAST_NEXT_MOCK_SCRIPT!;
+  const reviewBase = readFileSync(scriptPath, "utf8");
   writeFileSync(scriptPath, JSON.stringify([{ promptContains: "Review the ticket checkout", response: { outcome: "approved", findings: [{ file: "fixture.txt", line: 1, severity: "major", text: finding }] } }]));
   try {
     await send(request, "/next/command", { type: "startRun", input: { operationId: operation(), config: { harness: "mock", model: "mock-1" }, run: { id: runId, projectId, ticketId: null, workflowVersionId: versionId, title: "Plan", state: "queued", currentNode: null, cwd: null, parentRunId: null, parentExecutionId: null, generation: 0, loopCounts: {}, startedAt: null, elapsedMs: null, panels: [] } } });
@@ -179,7 +181,7 @@ async function openReviewFixture(request: any, page: any) {
     await page.getByTestId(`evidence-${reviewAsk.id}`).click();
     await expect(page.getByTestId("evidence-pane")).toBeVisible();
     return finding;
-  } finally { writeFileSync(scriptPath, "[]"); }
+  } finally { writeFileSync(scriptPath, reviewBase); }
 }
 
 test("a mock reviewer records findings on a ticket review", async ({ request, page }) => {

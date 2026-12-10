@@ -1,4 +1,5 @@
 import { DecisionActions } from "../../acting/DecisionActions";
+import { PlanTicketEditor } from "../../acting/PlanTicketEditor";
 import { clipWords } from "../../acting/parseRequest";
 import { since } from "../../acting/visit";
 import { RichText } from "../../acting/RichText";
@@ -232,11 +233,12 @@ function CardImpl({
             )}
           </div>
           {it.note && !it.res && <div className="ix-rn">{it.note}</div>}
+          {it.ask?.proposedTickets && !it.res && <PlanTicketEditor askId={it.id} proposal={it.ask.proposedTickets} proposalTurnId={it.ask.proposalTurnId} proposalError={it.ask.proposalError} feedbackPending={it.ask.planFeedbackPending} />}
           {extra}
         </div>
         {!it.res && (
           <div className="ix-acts">
-            {it.ask?.bare || w.source === "next" ? (
+            {it.ask?.proposedTickets ? null : it.ask?.bare || w.source === "next" ? (
               <DecisionActions askId={it.id} focused={sel} linkClass={sel ? "ix-b p" : "mn-link mn-quiet"} linkTestId={`decide-${it.id}`} />
             ) : (
               <DecideLink askId={it.id} className={sel ? "ix-b p" : "mn-link mn-quiet"} testid={`decide-${it.id}`} />
