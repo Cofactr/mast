@@ -15,7 +15,7 @@ export interface Catalog {
 }
 
 /** What this build of Mast Next cannot do yet, said the same way everywhere. */
-export const NOT_YET = "Not available in Mast Next yet.";
+export const NOT_YET = "Action unavailable";
 const no = () => Promise.reject(new Error(NOT_YET));
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -59,9 +59,9 @@ export function nextActions(
           : (Object.values(core().projects).find((p) => p.tickets.some((t) => t.id === req.target.id))?.project.id ?? null);
       const snap = projectId ? core().projects[projectId] : undefined;
       const version = snap?.workflowVersions.find((v) => v.id === snap.projectWorkflow?.effectiveVersionId);
-      if (!snap) throw new Error("This project has no workflow to run.");
+      if (!snap) throw new Error("Workflow required");
       const selected = catalog?.projectWorkflow ? await catalog.projectWorkflow(snap.project.id) : undefined;
-      if (selected === null || (!selected && !version)) throw new Error("Attach a workflow to this project before starting a run.");
+      if (selected === null || (!selected && !version)) throw new Error("Workflow required");
       const key = `run\n${req.target.id}\n${req.prompt}`;
       const pending = pendingRuns.get(key) ?? { id: `run-${newId()}`, started: false };
       pendingRuns.set(key, pending);
@@ -117,9 +117,9 @@ export function nextActions(
           const chat = session?.chatId ?? (req.target.kind === "item" ? project?.nodeExecutions?.find((e) => e.runId === id && e.chat)?.chat?.chatId : undefined);
           if (chat && core().global.chats.some((c) => c.id === chat)) return finish(undefined, chat);
           const run = project?.runs?.find((r) => r.id === id);
-          if (run && ["failed", "stopped", "completed", "done"].includes(run.state) && !chat) finish(new Error("The run ended before its chat was created."));
+          if (run && ["failed", "stopped", "completed", "done"].includes(run.state) && !chat) finish(new Error("Run ended"));
         };
-        const timer = setTimeout(() => finish(new Error("The run started, but its chat is still being created. Retry to open it.")), 30_000);
+        const timer = setTimeout(() => finish(new Error("Chat still starting")), 30_000);
         stopCore = catalog?.subscribeCore?.(check) ?? (() => {});
         stopProject = catalog?.watchProject?.(snap.project.id, (next) => { project = next; check(); }) ?? (() => {});
         if (settled) { stopProject(); stopCore(); } else check();
@@ -133,7 +133,7 @@ export function nextActions(
         input: { projectId: req.projectId, plannerChatId: req.plannerChatId, prompt: req.prompt, harness: req.harness, model: req.model, operationId },
       }));
       const chatId = (r as { chatId?: string }).chatId;
-      if (!chatId) throw new Error("Mast Next did not say which chat it opened.");
+      if (!chatId) throw new Error("Chat unavailable");
       return { chatId };
     },
     // the runtime's own lists

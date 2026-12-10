@@ -188,7 +188,7 @@ export function ItemActions({
                     )
                   }
                 >
-                  {ask === "done" ? "It has open requests. Press again to mark done" : done ? "Mark active" : "Mark done"}
+                  {ask === "done" ? "Open requests; confirm" : done ? "Mark active" : "Mark done"}
                 </button>
               )}
               {target && (
@@ -232,7 +232,7 @@ export function ItemActions({
                   const result = await invoke(`delete-chat:${storedChat.id}`, ({ operationId }) => itemGateway.deleteChat(storedChat.id, operationId));
                   if (result.status === "done") window.dispatchEvent(new CustomEvent("mast-chat-deleted", { detail: { id: storedChat.id, name: storedChat.name } }));
                   return result;
-                }, "Chat deleted.")}>{ask === "delete-chat" ? "Press again to delete Mast Next record; engine chat stays" : "Delete chat"}</button>
+                }, "Chat deleted.")}>{ask === "delete-chat" ? "Delete local record" : "Delete chat"}</button>
               </>}
               {chat && (
                 <button
