@@ -1,12 +1,28 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { busiest, open, openProject, testBridge, testOrigin } from "./next-helpers";
 
 for (const width of [1100, 1440]) {
-  for (const version of ["cofactr-project-initial", "cofactr-project-v2", "cofactr-project-v3", "fixture"]) {
+  for (const version of ["v1", "v2", "v3", "fixture"]) {
     test(`lane geometry ${version} at ${width}px`, async ({ page, request }) => {
       await page.setViewportSize({ width, height: 900 });
       let projectId = busiest.id;
       if (version !== "fixture") {
+        const library = await (await request.get(`${testBridge}/next/workflows`, { headers: { Origin: testOrigin } })).json();
+        const source = library.versions.find((item: { id: string }) => item.id === "cofactr-project-initial");
+        expect(source).toBeTruthy();
+        const workflow = structuredClone(source);
+        workflow.id = `geometry-${version}-${crypto.randomUUID()}`;
+        const definitionPath =
+          version === "v3"
+            ? "../../crates/workflow/tests/fixtures/cofactr-project.json"
+            : `../../crates/next-core/fixtures/cofactr-project-${version}.json`;
+        workflow.definition = JSON.parse(readFileSync(definitionPath, "utf8"));
+        const saved = await request.post(`${testBridge}/next/workflows/action`, {
+          headers: { Origin: testOrigin },
+          data: { type: "saveVersion", version: workflow, operationId: crypto.randomUUID() },
+        });
+        expect(saved.ok(), await saved.text()).toBeTruthy();
         projectId = crypto.randomUUID();
         const response = await request.post(`${testBridge}/next/projects/create`, {
           headers: { Origin: testOrigin },
@@ -14,7 +30,7 @@ for (const width of [1100, 1440]) {
             projectId,
             name: `Geometry ${version} ${width}`,
             executionRoot: "/private/tmp",
-            workflowVersionId: version,
+            workflowVersionId: workflow.id,
             operationId: crypto.randomUUID(),
           },
         });
