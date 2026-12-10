@@ -48,3 +48,13 @@ test.describe("map", () => {
     await expect(page.getByTestId(current)).toHaveClass(/\bsel\b/);
   });
 });
+
+test("project titles are readable and clickable at 1100 pixels with Inbox open", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await open(page);
+  const title = page.getByTestId(`region-title-${busiest.id}`);
+  const fontSize = await title.evaluate((element) => parseFloat(getComputedStyle(element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
+  expect(fontSize).toBeGreaterThanOrEqual(10);
+  await title.click();
+  await expect(page.getByTestId("project-hub")).toBeVisible();
+});

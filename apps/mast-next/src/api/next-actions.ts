@@ -6,6 +6,7 @@ import type { HarnessCatalogEntry, InterruptedRun as BridgeInterruptedRun, Model
 /** The agent and model lists the runtime offers. */
 export interface Catalog {
   projectWorkflow?(projectId: string): Promise<{ effectiveVersionId: string } | null>;
+  projectSnapshot?(projectId: string): Promise<Domain["core"]["projects"][string]>;
   listHarnesses(): Promise<HarnessCatalogEntry[]>;
   listModels(harness: string): Promise<ModelCatalogEntry[]>;
   /** Runs a restart cut off. */
@@ -28,6 +29,7 @@ export function nextActions(
   catalog?: Catalog,
 ): ActionsApi {
   const ops = new Map<string, string>();
+  const pendingRuns = new Map<string, { id: string; started: boolean }>();
   /** One operation id per action and arguments until it succeeds, so a retry is the same command. */
   const once = async (key: string, make: (operationId: string) => NextCommand): Promise<NextCommandResult> => {
     const operationId = ops.get(key) ?? newId();
@@ -59,9 +61,12 @@ export function nextActions(
       if (!snap) throw new Error("This project has no workflow to run.");
       const selected = catalog?.projectWorkflow ? await catalog.projectWorkflow(snap.project.id) : undefined;
       if (selected === null || (!selected && !version)) throw new Error("Attach a workflow to this project before starting a run.");
-      const id = `run-${newId()}`;
+      const key = `run\n${req.target.id}\n${req.prompt}`;
+      const pending = pendingRuns.get(key) ?? { id: `run-${newId()}`, started: false };
+      pendingRuns.set(key, pending);
+      const id = pending.id;
       const title = req.prompt.split("\n")[0].slice(0, 80);
-      await once(`run\n${req.target.id}\n${req.prompt}`, (operationId) => ({
+      if (!pending.started) await once(key, (operationId) => ({
         type: "startRun",
         input: {
           run: {
@@ -91,7 +96,19 @@ export function nextActions(
           },
         },
       }));
-      return { chatId: id };
+      pending.started = true;
+      // The runner creates the session asynchronously. Bound the wait and retain the run id on timeout,
+      // so retrying the same request cannot start a second run.
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const project = catalog?.projectSnapshot ? await catalog.projectSnapshot(snap.project.id) : core().projects[snap.project.id];
+        const session = project?.chatSessions?.find((s) => s.runId === id && (req.target.kind !== "project" || s.chatKey === "planner"));
+        const chatId = session?.chatId ?? (req.target.kind === "item" ? project?.nodeExecutions?.find((e) => e.runId === id && e.chat)?.chat?.chatId : undefined);
+        if (chatId && core().global.chats.some((chat) => chat.id === chatId)) { pendingRuns.delete(key); return { chatId }; }
+        const run = project?.runs?.find((r) => r.id === id);
+        if (run && ["failed", "stopped", "completed", "done"].includes(run.state)) throw new Error("The run ended before its chat was created.");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new Error("The run started, but its chat is still being created. Retry to open it.");
     },
     startSideChat: async (req) => {
       const r = await once(`side\n${req.projectId}\n${req.plannerChatId}\n${req.prompt}\n${req.harness}\n${req.model}`, (operationId) => ({

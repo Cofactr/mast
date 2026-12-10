@@ -371,7 +371,7 @@ export default function NextApp() {
     { id: "layers", label: "Layers…", hint: "L", run: () => setMenu(true) },
     { id: "map", label: "Go to the map", run: () => setTab("map") },
     { id: "inbox", label: "Go to the Inbox", run: () => setTab("inbox") },
-    { id: "chat", label: "Go to Mast Dev chat", run: () => setTab("chat") },
+    ...(w.source === "stand-in" ? [{ id: "chat", label: "Go to Mast Dev chat", run: () => setTab("chat") }] : []),
   ];
   const names = useRef<Record<string, string>>({});
   const ntabs: NTab[] = [

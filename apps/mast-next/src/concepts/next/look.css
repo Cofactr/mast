@@ -2109,7 +2109,11 @@ body:has(.mn) .cmenu {
 }
 
 /* all-projects view: names readable even though everything is small */
-.mn .lv1 .rg-head b {
+.mn .lv1 .rg-head {
+  z-index: 1;
+}
+.mn .lv1 .rg-head b,
+.mn .lv1 .rg-head .mn-region-title {
   font-size: 76px;
 }
 .mn .lv1 .rg-head .cst {

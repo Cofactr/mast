@@ -29,7 +29,9 @@ const fileFor = (w: Domain, pid: string): WfFile => {
   return w.standIn.workflows[m.workflowDoc] ?? (m.workflowDoc ? fileOf(m.workflowDoc, m.preset) : PRESETS[0].file);
 };
 export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pid));
-export const sourceFor = (w: Domain, pid: string): Source => sourceOf(fileFor(w, pid));
+// A workflow trigger describes a template, not a project's actual ticket source.
+// The project record does not currently carry a project-wide source.
+export const sourceFor = (w: Domain, pid: string): Source => w.source === "next" ? { kind: "none", text: "" } : sourceOf(fileFor(w, pid));
 // the model the item's position is measured against: the preset the project started from, or its own file when that preset is not one of ours
 const presetModel = (w: Domain, pid: string) => modelOf(PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid));
 

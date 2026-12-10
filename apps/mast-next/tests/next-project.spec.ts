@@ -36,3 +36,17 @@ test("reloading a workflow view restores its project", async ({ page }) => {
   await expect(page.getByTestId("setup-tree")).toBeVisible();
   await expect(page.getByTestId("tab-project:depot")).toHaveCount(0);
 });
+
+test("project views omit a workflow preset's example source", async ({ page }) => {
+  await page.route(`**/next/projects/${busiest.id}`, async (route) => {
+    const response = await route.fetch();
+    const project = await response.json();
+    for (const version of project.workflowVersions) version.definition.trigger = { kind: "linear", source: "Warehouse dashboard display critical info", into: "project" };
+    await route.fulfill({ response, json: project });
+  });
+  await open(page);
+  await openProject(page, busiest.id);
+  await expect(page.getByTestId("board-source")).not.toContainText("Warehouse dashboard display critical info");
+  await page.getByTestId("setupsw-tree").click();
+  await expect(page.getByTestId("setup-tree")).not.toContainText("Warehouse dashboard display critical info");
+});
