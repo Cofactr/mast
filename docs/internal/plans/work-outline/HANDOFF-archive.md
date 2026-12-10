@@ -1218,7 +1218,15 @@ keeping the registry row.
   backup binaries were pruned to the last three installs.
 
 
-## 2026-12-09 evening (coordinator d1ba9c84)
+## 2026-12-10 (coordinator d1ba9c84)
+
+- Installed Mast Next e4584931a at 11:23: punch-list batch (next-punch-1 b2ba77c43, next-punch-2 37b5e35df via
+  next-punch-3 ec69496af, next-mock-controls 7534985aa, next-batch-fix-stop 1cba8274e, next-batch-fix-workflow
+  094f09dfc). Official gate 82/82 with no retries and 1 opt-in skip. The first gate on the merge was 80/2: the stop spec
+  needed a paced mock, and two specs imported projects with the same name.
+- Overnight, every gate stalled while the Mac slept on battery (sleep about every 17 minutes from 02:45).
+- Startup measured as bimodal on the base too (item d0507816). The shared test app-ready wait was raised to 15 s.
+
 
 - The "Done 12-09" detail, moved from HANDOFF.md on 12-10:
 

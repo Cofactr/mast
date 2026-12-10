@@ -2,7 +2,7 @@ History (the "Built and installed" feature log and every dated snapshot) is in `
 
 # Work Outline — implementation handoff
 
-Prepared 2026-10-14, last updated 2026-12-09 (coordinator d1ba9c84). Read this first in a new chat picking up the Work Outline
+Prepared 2026-10-14, last updated 2026-12-10 (coordinator d1ba9c84). Read this first in a new chat picking up the Work Outline
 work (Mast, and Mast Next, its successor app).
 
 ## How to update this file
@@ -31,7 +31,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; 204d3fadf): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; e4584931a): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `agent-mode-tools` branch `zeron-work-outline` pins the `zeron` submodule.
   Restore points: tag `pre-linear-integration` (`83f49b3d`) and parent commit `d9129f6`.
@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 204d3fadf and installed 2026-12-09 17:34. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` e4584931a and installed 2026-12-10 11:23. The
   previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -105,11 +105,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 204d3fadf, installed, and not merged into `work-outline-implementation`.
-  Official gate 69/69, no retries, fixture rebuilt from that sha. Known Rust failures on it (also on 13c47669a; being
-  fixed in next-punch-2): next-core `preset_upgrade_and_later_versions_follow_creation_order` and src-tauri
-  `open_upgrades_only_untouched_legacy_seed_once` (stale after T15's v3 seed), and
-  `cofactr_scenario_reaches_review_and_merge_with_event_scheduler`.
+- **Branch and install:** `mast-next-v1` is at e4584931a, installed, and not merged into `work-outline-implementation`.
+  Official gate 82/82, no retries, 1 skipped (`next-mock-queue`, which needs `MAST_NEXT_MOCK_TURN_DELAY_MS`); fixture
+  rebuilt from that sha. next-core, next-runner, harness mock, src-tauri lib and the JS unit tests are all green.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
   `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
@@ -144,36 +142,35 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - agent outcome: `{"outcome": "<declared>"}`; a missing or invalid one raises an Ask
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
-- **In flight (Mast Next):**
-  - **Punch-list batch, merged but not gated:** `mast-next-batch-1` at d9363517f (on origin; the same commit is the
-    local `mast-next-v1` head, while origin `mast-next-v1` stays at the installed 204d3fadf). It merges:
-    - `next-punch-3` ec69496af (worker 15af5310), which contains `next-punch-2` 37b5e35df (worker 2eabe21d): archive,
-      delete, restore and rename for tickets, workflows, versions and chats; project delete Undo; one shared "Recently
-      deleted" with permanent delete, Empty and a 30-day purge, loaded on demand (not in the startup snapshot); the
-      SQLite backup error is shown and locked backups retried (500 ms, 1.5 s); stale Board after rename; false
-      "Building" status; the three stale Rust tests fixed.
-    - `next-punch-1` b2ba77c43 (worker 2e2926b2), which contains `next-mock-controls` 7534985aa: run start opens the
-      real planner chat (waits on store changes, 30 s cap); the import preview stays in the viewport; reload keeps the
-      project; no preset source shown as real; Map readable at 1100 px; a user Stop is neutral and resumable; images
-      render as thumbnails; mock `MAST_NEXT_MOCK_TURN_DELAY_MS` and `[mock:fail]` (inert by default, crates/harness).
-    - The coordinator raised the shared test app-ready wait from 5 s to 15 s (tests/next-helpers.ts, helpers.ts).
-  - **Verified on d9363517f so far:** next-core all suites (store 44/44), next-runner 49/1 ignored, harness mock 4/4,
-    src-tauri lib 39/3 ignored. **Not yet run:** fixture rebuild, `npm run build`, JS unit tests, official gate.
-  - **Why it stopped:** on 12-10 the Mac was on battery and asleep from about 02:45, waking about every 17 minutes,
-    so long runs stalled. `caffeinate -ims` doesn't keep a sleeping laptop on battery awake. Run gates only on AC power
-    with the Mac awake (`pmset -g batt`).
-  - **Next:** gate script `/private/tmp/coord/gate-batch.sh` (it may be gone; it's the steps above in order). If it's
-    green, fast-forward origin `mast-next-v1` to the batch, build in mast-next-build, back up the store, install, resolve
-    the Ready-to-merge actions 36832b4d (punch-1), dc22f8f5 (punch-2) and 81e55390 (punch-3), and delete the four
-    branches and worktrees `next-punch-1/2/3`.
-  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 open for Michael): matrix and punch list
-    are in mast-artifact:0330a842, tested on copies of Michael's store with the mock agent. Still unverified because the
-    mock can't produce a planner decision or ticket outcome: hold/resume, plan changes, review. Queue edit is missing
-    (next batch).
+- **In flight (Mast Next):** nothing running. Workers 2e2926b2, 2eabe21d and 15af5310 are idle (items completed).
+  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 open for Michael): the matrix and punch
+    list are in mast-artifact:0330a842, tested on copies of Michael's store with the mock agent. Still unverified,
+    because the mock can't produce a planner decision or ticket outcome: hold and resume, plan changes, review.
+  - **Next batch (not started):** editing a queued message; a mock that emits the declared planning outcome, so hold,
+    plan changes and review can be walked; then a second audit pass on the installed build.
   - **Startup is bimodal** (item d0507816, not started): first paint takes about 0.5 s or 1.2 s on the Cofactr fixture,
-    already so on 204d3fadf (13/20 slow). It caused the gate's 5 s next-app timeouts.
-  - Approval prompts from Codex workers sometimes never wake the coordinator (friction 83d7fcd9). When asked for status,
-    check `get_chat` for `awaitingInput`. Worker gates must run under `caffeinate -ims`, one full gate at a time.
+    and already did on 204d3fadf (13/20 slow). Tests wait 15 s for the app (tests/next-helpers.ts `appReadyTimeout`).
+  - **Gates and power:** run long gates only on AC power with the Mac awake (`pmset -g batt`). On battery with the lid
+    closed it sleeps and wakes about every 17 minutes, and `caffeinate -ims` doesn't prevent that. Workers run tests
+    under `caffeinate -ims`, one full gate at a time. Codex approval prompts sometimes never wake the coordinator
+    (friction 83d7fcd9); check `get_chat` for `awaitingInput`.
+  - **Mock controls** (crates/harness/src/mock.rs, inert by default): `MAST_NEXT_MOCK_TURN_DELAY_MS`, and the
+    `[mock:slow]` and `[mock:fail]` markers in a prompt.
+- **Done 12-10:** installed e4584931a at 11:23, the punch-list batch:
+  - Run start opens the real planner chat, waiting on store changes with a 30 s cap.
+  - Large imports keep Import and Close in view.
+  - Reload keeps the current project.
+  - The preset's sample Linear source no longer shows as the project's own.
+  - The Map is readable at 1100 px.
+  - A user Stop is neutral and resumable.
+  - Images render as thumbnails.
+  - Tickets, workflows, versions and chats can be archived, deleted, restored and renamed.
+  - Project delete has Undo.
+  - One "Recently deleted" list, with permanent delete, Empty and a 30-day purge, loaded on demand.
+  - The SQLite backup error is shown, and a locked backup is retried.
+  - The Board refreshes after a rename, and there's no false "Building".
+
+  All tests ran on stand-in fixture data. Store backed up to `mast-next-data-pre-e4584931a/`.
 - **Done 12-09** (detail in `HANDOFF-archive.md`): installed 204d3fadf (project rename and delete) and 13c47669a (T8
   review posting via `gh`, T15 harness and model choices, version labels and "Use latest version", tab fixes), plus
   T13 plan changes and hold, T9 engine in its own process, T7 import of projects and open tickets, and T16 "New chat on
@@ -195,7 +192,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - Hold new Mast Next features until the punch list is cleared?
   - Release the Mast.app audit fixes now or later (see below)?
   - Is "New chat on this plan" (a side chat on the project's planning) what he meant (T16)?
-  - Rename his "New Project" (for example to "Cofactr workspace")? Rename is installed (204d3fadf).
+  - Rename his "New Project" (for example to "Cofactr workspace")? Rename is installed.
+  - Accept the proposed approval rule for headless Mast Next Playwright runs by Codex (request 9a9515ed)?
   - Follow on the map zoom bar: keep or drop.
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
   - Proposed Work Outline instruction: HANDOFF is edited in place (proposal 00ae75a9).
@@ -204,7 +202,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   interrupts running workers. Coordinator's suggestion: release when no Mast Next worker is mid-ticket.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
-  - punch-list fixes 2e2926b2 (UI), 2eabe21d (store), 15af5310 (basic actions); see In flight
+  - Mast Next UI fixes 2e2926b2, store 2eabe21d, basic actions 15af5310 (all idle, they know the punch-list code)
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
   - store 7a5f68cf: next-core, generated API, create flows
   - workflows f33284c7: crates/workflow, wf/
