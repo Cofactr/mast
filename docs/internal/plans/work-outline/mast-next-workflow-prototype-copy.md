@@ -11,8 +11,8 @@ Prototype copy still exists in workflow definitions and adjacent editor UI. It i
 ## LaneGraph strings
 
 - “Orchestrator: watching, never approves for you” and “Starts from: …”: removed the fallbacks; the band shows the planner chat name and status, or “Planner” before a run.
-- “First steps”, “Beside …”, “Items”, and “After every item is merged”: removed the fallback or derived lane labels; lane labels use defined titles when available.
-- “starts” and “reports”: removed invented spoke labels.
+- “First steps”, “Items”, and “After every item is merged”: removed the fallback lane labels; lane labels use defined titles when available. “Beside …” was restored as the requested lane title, using the first step title, with “Beside Planning” if none is available.
+- “starts” and “reports”: removed the Planner spokes and their invented labels. Document names are displayed as chips on the associated workflow step.
 - “<items> are created from the source”: replaced with “<items> come from <source>” only when a source is defined for the graph; a project template trigger is not treated as a project source. Otherwise no edge label is guessed.
 - “done”, “changes → back to …”, “no …: skips”, and “every item merged”: removed fallback or synthesized edge labels; actual outcome names are retained.
 - “only”, “after”, “Merged”, “Added steps”, and “one item”: removed the synthesized words or use a defined value.
