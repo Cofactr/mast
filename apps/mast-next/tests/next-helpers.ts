@@ -30,6 +30,11 @@ export const ticketsOf = (pid: string) => fixture.tickets.filter((t) => t.projec
 /** The project with the most open asks, so every screen has something to show. */
 export const busiest = [...fixture.projects].sort((a, b) => openByProject(b.id) - openByProject(a.id))[0];
 
+/** Wait for the app and its keyboard handler after navigation or reload. */
+export async function waitForNextApp(page: Page, errorMessage = "") {
+  await expect(page.getByTestId("next-app"), errorMessage).toBeVisible();
+  await expect(page.getByTestId("next-app"), errorMessage).toHaveAttribute("data-shortcuts-ready", "true");
+}
 /** Open the app on the real store and wait for the first snapshots. */
 export async function open(page: Page, path = "/") {
   const errors: string[] = [];
@@ -44,8 +49,7 @@ export async function open(page: Page, path = "/") {
   );
   await page.goto(path);
   // if the app does not come up, say why
-  await expect(page.getByTestId("next-app"), errors.join("\n")).toBeVisible();
-  await expect(page.getByTestId("next-app"), errors.join("\n")).toHaveAttribute("data-shortcuts-ready", "true");
+  await waitForNextApp(page, errors.join("\n"));
   return { clean: () => expect(errors, errors.join("\n")).toEqual([]) };
 }
 /** Open a project from the Map. With eight projects the whole map is small, so the title is pressed in place rather than scrolled to. */
