@@ -48,4 +48,16 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await expect(page.getByTestId("chat-line")).toContainText("Stopped by you");
   await expect(page.getByTestId("chat-step")).toContainText("stopped");
   await expect(page.getByTestId("chat-line")).not.toContainText("error");
+  await page.getByTestId("composer-input").fill("Continue the plan");
+  await page.getByTestId("composer-send").click();
+  const queued = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Continue the plan" });
+  await expect(queued).toBeVisible();
+  await queued.getByRole("button", { name: "Send now" }).click();
+  const confirm = queued.getByRole("button", { name: "Press again to stop the turn and send" });
+  await expect(confirm).toBeVisible();
+  await confirm.click();
+  await expect.poll(async () => {
+    const snapshot = await (await request.get(`${testBridge}/next/projects/${project.id}`, { headers })).json();
+    return snapshot.nodeExecutions.find((entry: { nodeId: string }) => entry.nodeId === "planning")?.state;
+  }, { timeout: 30_000 }).toBe("waiting");
 });

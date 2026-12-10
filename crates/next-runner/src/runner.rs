@@ -599,6 +599,13 @@ fn current_execution(snapshot: &RunnerSnapshot) -> Option<&NodeExecution> {
         .max_by_key(|execution| execution.visit)
 }
 
+// A user can continue a stopped step with a later message in the same chat.
+// Persist that message's identity so a restart still correlates its result.
+fn execution_message_id(execution: &NodeExecution, command: &str) -> String {
+    execution.outcome.as_deref().and_then(|value| value.strip_prefix("continued-message:"))
+        .map(str::to_owned).unwrap_or_else(|| stable_id(&["message", &execution.id, command]))
+}
+
 fn completed_turn_text(
     entries: &[mast_doc::SessionMessageEntry],
     message_id: &str,
@@ -2321,7 +2328,7 @@ impl Runner {
             }
         }
         if create_checkout && snapshot.run.checkout.is_none() && node.chat_key.is_some() {
-            let message = stable_id(&["message", &current.id, command]);
+            let message = execution_message_id(current, command);
             if let (Some(entries), Some(session)) = (
                 self.transcript_entries(&chat_id).await?,
                 self.runtime
@@ -2370,7 +2377,7 @@ impl Runner {
             return Ok(());
         }
         if node.chat_key.is_some() {
-            let message_id = stable_id(&["message", &current.id, command]);
+            let message_id = execution_message_id(current, command);
             let Some(entries) = self.transcript_entries(&chat_id).await? else {
                 return Ok(());
             };
@@ -2770,7 +2777,7 @@ impl Runner {
         let mut transition = empty_transition(snapshot);
         let mut stopped = current.clone();
         stopped.state = NodeState::Stopped;
-        stopped.outcome = None;
+        if !stopped.outcome.as_deref().is_some_and(|value| value.starts_with("continued-message:")) { stopped.outcome = None; }
         set_agent_summary(&mut transition.run, current, Some("Stopped by you"));
         transition.executions.push(stopped);
         transition.chats.push(stored_chat(snapshot, current, node, ChatState::Idle)?);
@@ -2816,10 +2823,13 @@ impl Runner {
             .command_id
             .as_deref()
             .ok_or_else(|| RunnerError::Workflow("failed execution missing command".into()))?;
+        let mut continued_message = None;
         if current.state == NodeState::Stopped {
-            let message = stable_id(&["message", &current.id, command]);
+            let message = execution_message_id(current, command);
             let Some(entries) = self.transcript_entries(&chat).await? else { return Ok(()); };
-            if !turn_entries(&entries, &message).is_some_and(|(_, later_user)| later_user) { return Ok(()); }
+            let Some(index) = entries.iter().position(|entry| entry.id == message && entry.role == mast_doc::MessageRole::User) else { return Ok(()); };
+            continued_message = entries[index + 1..].iter().find(|entry| entry.role == mast_doc::MessageRole::User).map(|entry| entry.id.clone());
+            if continued_message.is_none() { return Ok(()); }
         }
         let Some(session) = self
             .runtime
@@ -2835,7 +2845,7 @@ impl Runner {
         );
         if !resumed && session.status == mast_proto::SessionStatus::Idle {
             if let Some(entries) = self.transcript_entries(&chat).await? {
-                let message = stable_id(&["message", &current.id, command]);
+                let message = continued_message.clone().unwrap_or_else(|| execution_message_id(current, command));
                 resumed = completed_turn(&entries, &message).is_some_and(|(assistant, _)| {
                     session.last_completed_turn.as_deref() == Some(assistant.as_str())
                 });
@@ -2845,7 +2855,7 @@ impl Runner {
             let mut transition = empty_transition(snapshot);
             let mut next = current.clone();
             next.state = NodeState::Running;
-            next.outcome = None;
+            next.outcome = continued_message.map(|id| format!("continued-message:{id}"));
             set_agent_summary(&mut transition.run, current, None);
             transition.executions.push(next);
             transition.run.state = RunState::Running;
