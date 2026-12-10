@@ -250,7 +250,6 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
             className={`we-b${dry ? " on" : ""}`}
             disabled={!!errors.length}
             data-testid="wf-dry"
-            title={errors.length ? "Fix the errors first" : "Step through with made-up outcomes"}
             onClick={() => (dry ? wf.dryStop() : wf.dryStart(name))}
           >
             Dry run
@@ -270,7 +269,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       )}
       {doc.err && (
         <div className="we-ro" data-testid="canvas-readonly">
-          Canvas is read-only while the text has an error.
+          Fix text errors
         </div>
       )}
       <div className="we-main">
@@ -408,7 +407,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                               className="port"
                               data-testid={`port-${id}-${o}`}
                               data-connected={!!e}
-                              title={e ? `${o} → ${e.to}` : `${o} has no edge: drag to a node`}
+                              title={e ? `${o} → ${e.to}` : undefined}
                               onPointerDown={(ev) => startConnect(ev, id, o)}
                             />
                           </div>
@@ -543,7 +542,7 @@ function LoopAsk({ name, f }: { name: string; f: WfFile }) {
       <b>
         {a.from}.{a.on} → {f.nodes[a.to].title} closes a loop
       </b>
-      <p>A loop needs a maximum count and a step to go to when the count runs out.</p>
+      <p>Set loop limit</p>
       <label>
         Cap <input type="number" min={1} max={20} value={cap} data-testid="loop-cap" onChange={(e) => setCap(Number(e.target.value))} />
       </label>
@@ -593,7 +592,7 @@ function DryPanel({ name, f }: { name: string; f: WfFile }) {
     <div className="we-dry" data-testid="dry-panel" data-done={d.done} data-at={d.at ?? ""}>
       <div className="dh">
         <b>Dry run</b>
-        <span className="mut">made-up outcomes; nothing runs</span>
+        <span className="mut">Simulation only</span>
         <span className="grow" />
         <button className="we-b" data-testid="dry-reset" onClick={() => wf.dryStart(name)}>
           Restart

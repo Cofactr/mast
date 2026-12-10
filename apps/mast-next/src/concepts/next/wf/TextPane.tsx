@@ -72,8 +72,7 @@ export function TextPane({ doc }: { doc: Doc }) {
       </div>
       {doc.err && (
         <div className="tp-err" role="alert" data-testid="text-error">
-          Text has an error at line {doc.err.line}: {doc.err.msg}. The canvas keeps the last good graph and is read-only until this is
-          fixed.
+          Text error · {doc.err.line}: {doc.err.msg}
         </div>
       )}
       {textTab === "file" ? (

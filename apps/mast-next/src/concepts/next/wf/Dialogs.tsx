@@ -76,7 +76,7 @@ export function NewWorkflowDialog() {
         <header>
           <b>New workflow</b>
           <span className="mut">
-            {domain.source === "next" ? "Start with a blank workflow, a preset, or a library version." : <>Each template is copied into <code>.mast/workflows/</code>, so you can edit your copy.</>}
+            {domain.source === "next" ? "Choose a workflow" : <>Each template is copied into <code>.mast/workflows/</code>, so you can edit your copy.</>}
           </span>
           <span className="grow" />
           <button className="mn-ib" aria-label="Close" onClick={() => wf.dialog(false)}>
@@ -97,7 +97,7 @@ export function NewWorkflowDialog() {
         <FailLine error={error} />
         <div className="nw-grid">
           {domain.source === "next" && library && workflowVersions(library).map(({ version, label }) => <button key={version.id} disabled={busy} onClick={() => void createStored(undefined, version.id)}><b>{label}</b><span>Library workflow</span></button>)}
-          {PRESETS.map((p) => (
+          {PRESETS.filter((p) => domain.source !== "next" || p.id === "blank").map((p) => (
             <button
               key={p.id}
               className={`nw-tile${dialog.highlight === p.id ? " hi" : ""}`}
@@ -119,7 +119,7 @@ export function NewWorkflowDialog() {
                     schedule: "on a schedule",
                   } as Record<string, string>
                 )[p.file.trigger.kind] ?? p.file.trigger.kind}
-                {p.id !== "blank" && p.file.name in docs ? " · your copy gets a new name" : ""}
+                {p.id !== "blank" && p.file.name in docs ? " Named copy" : ""}
               </small>
             </button>
           ))}
@@ -296,7 +296,7 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
   };
   const save = async () => {
     if (!preview || !selected || !draft) return;
-    if (draft.text !== previewText) { setPreview(null); setError("The draft changed. Preview it again before saving."); return; }
+    if (draft.text !== previewText) { setPreview(null); setError("Preview again"); return; }
     setBusy(true); setError(null);
     try {
       let versionId = selected.versionId;
@@ -324,7 +324,7 @@ export function ProjectWorkflowControls({ projectId, name, onReady }: { projectI
         if (!node || JSON.stringify(previous) === JSON.stringify(node)) return null;
         return <li key={id}>{previous ? `Changes ${previous.title}` : `Adds ${node.title}`}</li>;
       })}{Object.entries(preview.current?.effectiveDefinition.nodes ?? {}).map(([id, node]) => !preview.proposed.effectiveDefinition.nodes[id] && node ? <li key={id}>Removes {node.title}</li> : null)}</ul>
-      <p>{preview.pinnedRuns.length} runs keep their pinned workflow. {preview.affectedTickets.length} other tickets use this workflow on their next run.</p>
+      <p>Pinned runs: {preview.pinnedRuns.length} · Affected tickets: {preview.affectedTickets.length}</p>
       <ul>{preview.pinnedRuns.map((run) => <li key={run.runId}>{run.ticketId ?? run.runId}: {run.state}</li>)}</ul>
       <button disabled={busy} onClick={() => void save()}>Confirm {choice === "local" ? "project change" : "shared version"}</button>{" "}
       <button disabled={busy} onClick={() => setPreview(null)}>Cancel</button>

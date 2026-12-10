@@ -7,7 +7,7 @@ export function validate(f: WfFile): Problem[] {
   return check(toDefinition(f)).map((p, i) => ({
     id: `${p.code}:${p.node ?? ""}:${i}`,
     sev: "error" as const,
-    msg: p.message,
+    msg: `${p.code.replaceAll("_", " ")}${p.node ? ` · ${f.nodes[p.node]?.title ?? p.node}` : ""}`,
     node: p.node ?? undefined,
   }));
 }
