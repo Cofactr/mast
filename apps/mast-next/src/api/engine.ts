@@ -33,7 +33,9 @@ function watchNext<T>(projectId: string | null, callback: (snapshot: T) => void)
   if (!native) {
     const path = projectId === null ? "/next/global/events" : `/next/projects/${encodeURIComponent(projectId)}/events`;
     const source = new EventSource(nextBase + path);
-    source.onopen = () => performance.mark("startup-stream-open");
+    source.onopen = () => {
+      if (projectId === null && !performance.getEntriesByName("startup-stream-open").length) performance.mark("startup-stream-open");
+    };
     source.onmessage = event => { if (!stopped) callback(JSON.parse(event.data) as T); };
     return () => { stopped = true; source.close(); };
   }
@@ -164,9 +166,10 @@ export const nextApi = {
   listHarnesses: (): Promise<import("./generated/bridge/commands").HarnessCatalogEntry[]> => tauri()?.core.invoke("next_list_harnesses") ?? nextGet("/next/harnesses"),
   listModels: (harness: string): Promise<import("./generated/bridge/commands").ModelCatalogEntry[]> => tauri()?.core.invoke("next_list_models", { harness }) ?? nextGet(`/next/harnesses/${encodeURIComponent(harness)}/models`),
   getGlobal: async (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => {
-    performance.mark("startup-global-sent");
+    const startup = !performance.getEntriesByName("startup-global-sent").length;
+    if (startup) performance.mark("startup-global-sent");
     const snapshot = await (tauri()?.core.invoke<import("./generated/GlobalSnapshot").GlobalSnapshot>("next_global") ?? nextGet<import("./generated/GlobalSnapshot").GlobalSnapshot>("/next/global"));
-    performance.mark("startup-global-received");
+    if (startup) performance.mark("startup-global-received");
     return snapshot;
   },
   getProject: (projectId: string): Promise<import("./generated/ProjectSnapshot").ProjectSnapshot> => tauri()?.core.invoke("next_project", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}`),
