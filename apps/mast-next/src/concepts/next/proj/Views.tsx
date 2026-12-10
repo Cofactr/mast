@@ -9,6 +9,7 @@ import { useDomain } from "../../../api/domain";
 import { runStatusesOf } from "../../../api/domain-next";
 import { tabs } from "../tabs";
 import { useProject, type Cell, type Stage } from "./mock";
+import { plannerState } from "./planner";
 
 /** Watching a running project: the board. Every place where the owner acts opens its inbox item. */
 type Open = (askId: string) => void;
@@ -31,8 +32,8 @@ export function StageStrip({ stages }: { stages: Stage[] }) {
 export function Coordinator({ text, pid }: { text?: string; pid: string }) {
   const domain = useDomain();
   const planner = domain.standIn.planners[pid];
-  const chat = planner && domain.core.global.chats.find((c) => c.id === planner.chatId);
-  const display = domain.source === "next" ? (chat ? `Planner: ${chat.state}` : "") : (text ?? "");
+  const state = plannerState(domain.core.global.chats, planner?.chatId);
+  const display = domain.source === "next" ? (state ? `Planner: ${state}` : "") : (text ?? "");
   if (!display) return null;
   return <div className="pj-coord" data-testid="coordinator"><i className="pj-dot" />{display}</div>;
 }
