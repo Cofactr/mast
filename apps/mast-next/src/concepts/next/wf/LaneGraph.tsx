@@ -133,13 +133,20 @@ export function LaneGraph({
           if (st === "needs" && ask && onOpenAsk) onOpenAsk(ask);
         }}
       >
-        {tp && <i className="mn-wdot lc-flag" title={nd.approve?.by ?? nd.ask?.kind ?? nd.tp} />}
+        {tp && <i className="mn-wdot lc-flag" title="You act here" />}
         <b>{nd.title}</b>
       </button>
     );
   };
-  const arrow = (key: string, pts: [number, number][], cls = "", label?: { t: string; x: number; y: number; rot?: boolean }) => (
+  const arrow = (
+    key: string,
+    pts: [number, number][],
+    cls = "",
+    label?: { t: string; x: number; y: number; rot?: boolean },
+    tooltip?: string,
+  ) => (
     <g key={key} className={`lc-e ${cls}`}>
+      {tooltip && <title>{tooltip}</title>}
       <path d={pts.map(([x, yy], i) => `${i ? "L" : "M"}${x},${yy}`).join(" ")} markerEnd="url(#lca)" />
       {label && (
         <text x={label.x} y={label.y} transform={label.rot ? `rotate(-90 ${label.x} ${label.y})` : undefined}>
@@ -160,7 +167,13 @@ export function LaneGraph({
     bandW = W - 80;
   const lastLane = lanes.length - 1;
   return (
-    <div className="lc" ref={box} style={{ width: W, height: Ht, zoom: k }} data-testid="lane-canvas" data-zoom={k.toFixed(2)}>
+    <div
+      className="lc"
+      ref={box}
+      style={{ width: W, height: Math.max(Ht, FY + fh + 45), zoom: k }}
+      data-testid="lane-canvas"
+      data-zoom={k.toFixed(2)}
+    >
       <div
         className="lc-band"
         data-testid="orch-band"
@@ -253,6 +266,8 @@ export function LaneGraph({
                   [px + 16 + NW + 36, yy + 30],
                 ],
                 "open loop",
+                undefined,
+                f.edges.find((edge) => edge.from === p.id && edge.to === p.host && edge.loop)?.on,
               )}
             </g>
           );
@@ -280,7 +295,7 @@ export function LaneGraph({
               [ix, FY + fh - 14],
             ],
             "",
-            undefined,
+            f.trigger.source ? { t: `${fan.node.title} come from ${f.trigger.source}`, x: px + 24, y: FY + fh - 20 } : undefined,
           )}
         {lanes.map((seed, i) => {
           const lx = ix + 16 + i * 195;
@@ -333,6 +348,7 @@ export function LaneGraph({
                         rot: true,
                       }
                     : undefined,
+                  M.f.edges.find((edge) => edge.from === from && edge.loop && edge.to === to)?.on,
                 );
               })}
               {rows
@@ -487,8 +503,8 @@ export function LaneGraph({
         ) : null;
       })()}
       {lanes.length < seeds.filter((item) => item.at !== "merged").length && (
-        <span className="lc-legend" data-testid="lane-count" style={{ left: ix, top: FY + fh - 22 }}>
-          {lanes.length} of {seeds.filter((item) => item.at !== "merged").length} {fan?.node.title}
+        <span className="lc-legend" data-testid="lane-count" style={{ left: ix, top: FY + fh + 10 }}>
+          Showing {lanes.length} items in progress; the rest are on the Board.
         </span>
       )}
     </div>
