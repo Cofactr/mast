@@ -44,6 +44,8 @@ async fn next_retry_startup<R:tauri::Runtime>(app:tauri::AppHandle<R>,state:Stat
 #[tauri::command]
 fn next_global(state:State<'_,BridgeState>)->Result<mast_next_core::GlobalSnapshot,String>{state.bridge.global()}
 #[tauri::command]
+fn next_recovery(state:State<'_,BridgeState>)->Result<mast_next_core::RecoverySnapshot,String>{state.bridge.recovery()}
+#[tauri::command]
 fn next_project(state:State<'_,BridgeState>,project_id:String)->Result<mast_next_core::ProjectSnapshot,String>{state.bridge.project(&project_id)}
 #[tauri::command]
 async fn next_list_harnesses(state:State<'_,BridgeState>)->Result<Vec<mast_next_shell::next_bridge::HarnessCatalogEntry>,String>{state.bridge.list_harnesses().await}
@@ -85,7 +87,7 @@ fn main() {
         if let Err(error)=tauri::async_runtime::block_on(NextBridge::open_default()) {eprintln!("Mast Next startup: {error}");std::process::exit(1)}
         return;
     }
-    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_watch,next_stop_watch,next_vitals]);
+    let extensions=mast_next_shell::extensions::commands::<tauri::Wry>();let core:Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>)->bool+Send+Sync>=Box::new(tauri::generate_handler![next_startup_error,next_log_startup_error,next_retry_startup,next_global,next_recovery,next_project,next_list_harnesses,next_list_models,next_interrupted_runs,next_watch_queue,next_command,next_watch,next_stop_watch,next_vitals]);
     let result=tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app,_,_| {if let Some(window)=app.get_webview_window("main") {let _=window.unminimize();let _=window.show();let _=window.set_focus();}}))
         .plugin(tauri_plugin_window_state::Builder::default().build())

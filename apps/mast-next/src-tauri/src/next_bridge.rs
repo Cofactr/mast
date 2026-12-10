@@ -6,7 +6,7 @@ mod policy;
 #[path="bridge/attachments.rs"]
 pub mod attachments;
 use std::{future::Future, path::{Path,PathBuf}, pin::Pin, sync::{Arc,Mutex}};
-use mast_next_core::{AskResolution,Change,GlobalSnapshot,ProjectSnapshot,Run,Store};
+use mast_next_core::{AskResolution,Change,GlobalSnapshot,RecoverySnapshot,ProjectSnapshot,Run,Store};
 use serde::{Deserialize,Serialize};
 use ts_rs::TS;
 use serde_json::json;
@@ -339,6 +339,15 @@ impl NextBridge {
             *last=std::time::Instant::now();
         }
         store.global_snapshot().map_err(|e|e.to_string())
+    }
+    pub fn recovery(&self)->Result<RecoverySnapshot,String>{
+        let mut store=self.store.lock().map_err(|e|e.to_string())?;
+        let mut last=self.last_deleted_purge.lock().map_err(|e|e.to_string())?;
+        if last.elapsed() >= std::time::Duration::from_secs(86400) {
+            store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).map_err(|e|e.to_string())?;
+            *last=std::time::Instant::now();
+        }
+        store.recovery_snapshot().map_err(|e|e.to_string())
     }
     pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
     pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}

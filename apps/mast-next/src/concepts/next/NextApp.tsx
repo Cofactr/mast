@@ -1,5 +1,7 @@
 import { useEscapeLayer } from "../../escape";
 import { transport, useBridge } from "../../api/bridge";
+import { useRecovery } from "../../api/useRecovery";
+import type { RecoverySnapshot } from "../../api/generated/RecoverySnapshot";
 import { nextApi } from "../../api/engine";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
@@ -50,8 +52,8 @@ function mostWanted(chats: Domain["core"]["global"]["chats"]) {
   )[0];
 }
 /** Whether a saved tab still points at something the store has. Tabs of other kinds are not the store's to judge. */
-function tabExists(w: Domain, id: string) {
-  if (id.startsWith("chat:")) return [...w.core.global.chats, ...(w.core.global.archivedChats ?? [])].some((c) => c.id === id.slice(5));
+function tabExists(w: Domain, id: string, recovery: RecoverySnapshot | null) {
+  if (id.startsWith("chat:")) return [...w.core.global.chats, ...(recovery?.archivedChats ?? [])].some((c) => c.id === id.slice(5));
   if (id.startsWith("project:")) return w.core.global.map.projects.some((m) => m.project.id === id.slice(8));
   if (id.startsWith("evidence:")) return w.standIn.decisions.some((a) => a.id === id.slice(9));
   return true;
@@ -114,7 +116,7 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
 }
 
 type DeletedEntry = { kind: "project" | "ticket" | "chat" | "workflow" | "workflowVersion"; id: string; name: string; deletedAt: string };
-function RecentlyDeleted({ entries, onClose, onRestore }: { entries: DeletedEntry[]; onClose: () => void; onRestore: (entry: DeletedEntry) => void }) {
+function RecentlyDeleted({ entries, loading, loadError, onClose, onRestore }: { entries: DeletedEntry[]; loading: boolean; loadError: string; onClose: () => void; onRestore: (entry: DeletedEntry) => void }) {
   const [query, setQuery] = useState("");
   const [armed, setArmed] = useState("");
   const [error, setError] = useState("");
@@ -148,6 +150,8 @@ function RecentlyDeleted({ entries, onClose, onRestore }: { entries: DeletedEntr
       <h3>Recently deleted</h3>
       <label>Search deleted items<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <p>Deleted items are kept for 30 days.</p>
+      {loading && <p>Loading deleted items…</p>}
+      {loadError && <p role="alert">{loadError}</p>}
       {visible.map((entry) => <div key={`${entry.kind}:${entry.id}`} data-testid={`deleted-${entry.kind}-${entry.id}`}>
         <span>{entry.name} · {entry.kind === "workflowVersion" ? "workflow version" : entry.kind}</span> <button disabled={busy} onClick={() => { onRestore(entry); onClose(); }}>Restore</button>{" "}
         <button disabled={busy} onClick={() => void remove(entry)}>{armed === `${entry.kind}:${entry.id}` ? "Press again to delete permanently" : "Delete permanently"}</button>
@@ -172,10 +176,6 @@ export default function NextApp() {
   // starting a chat needs the host's actions; the walkthrough has none
   const canStart = !!transport.api?.actions;
   const loading = snapshot.ready === false;
-  // tabs saved by an earlier session that name chats or projects this store does not have (a prototype's, a deleted one) are dropped once
-  useEffect(() => {
-    if (w.source === "next" && !loading) tabs.pruneSaved((id) => tabExists(w, id));
-  }, [w, loading]);
   const L = layers.use();
   const S = settings.use();
   const { open } = useItems({ noStale: true });
@@ -198,6 +198,11 @@ export default function NextApp() {
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
+  const unknownChat = w.source === "next" && !loading && T.list.some((entry) => entry.id.startsWith("chat:") && !w.core.global.chats.some((chat) => chat.id === entry.id.slice(5)));
+  const recovery = useRecovery(w.source === "next" && (pal !== false || deletedOpen || unknownChat), w.core.global.revision);
+  useEffect(() => {
+    if (w.source === "next" && !loading && (!unknownChat || (recovery.ready && !recovery.error))) tabs.pruneSaved((id) => tabExists(w, id, recovery.data));
+  }, [w, loading, unknownChat, recovery.ready, recovery.data, recovery.error]);
   const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
   const [deletedWorkflow, setDeletedWorkflow] = useState<{ id: string; name: string; version: boolean } | null>(null);
   const [deletedChat, setDeletedChat] = useState<{ id: string; name: string } | null>(null);
@@ -258,12 +263,12 @@ export default function NextApp() {
     } catch (error) { setRestoreError((error as { message?: string }).message || "Could not restore workflow."); }
   };
   const deletedEntries = useMemo<DeletedEntry[]>(() => deletedOpen ? [
-    ...(w.core.global.deletedProjects ?? []).map((entry) => ({ ...entry, kind: "project" as const })),
-    ...(w.core.global.deletedTickets ?? []).map((entry) => ({ ...entry, kind: "ticket" as const })),
-    ...(w.core.global.deletedChats ?? []).map((entry) => ({ ...entry, kind: "chat" as const })),
-    ...(w.core.global.deletedWorkflows ?? []).map((entry) => ({ ...entry, kind: "workflow" as const })),
-    ...(w.core.global.deletedWorkflowVersions ?? []).map((entry) => ({ ...entry, kind: "workflowVersion" as const })),
-  ] : [], [w.core.global, deletedOpen]);
+    ...(recovery.data?.deletedProjects ?? []).map((entry) => ({ ...entry, kind: "project" as const })),
+    ...(recovery.data?.deletedTickets ?? []).map((entry) => ({ ...entry, kind: "ticket" as const })),
+    ...(recovery.data?.deletedChats ?? []).map((entry) => ({ ...entry, kind: "chat" as const })),
+    ...(recovery.data?.deletedWorkflows ?? []).map((entry) => ({ ...entry, kind: "workflow" as const })),
+    ...(recovery.data?.deletedWorkflowVersions ?? []).map((entry) => ({ ...entry, kind: "workflowVersion" as const })),
+  ] : [], [recovery.data, deletedOpen]);
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -480,7 +485,7 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
-    ...(w.core.global.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
+    ...(recovery.data?.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
     { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
@@ -755,7 +760,7 @@ export default function NextApp() {
           }}
         />
       )}
-      {deletedOpen && <RecentlyDeleted entries={deletedEntries} onClose={() => setDeletedOpen(false)} onRestore={(entry) => {
+      {deletedOpen && <RecentlyDeleted entries={deletedEntries} loading={!recovery.ready} loadError={recovery.error} onClose={() => setDeletedOpen(false)} onRestore={(entry) => {
         if (entry.kind === "project") void restoreProject(entry.id);
         else if (entry.kind === "ticket") void restoreTicket(entry.id);
         else if (entry.kind === "chat") void restoreChat(entry.id, false);

@@ -29,17 +29,23 @@ test("real-scale interactions are fast", async ({ page }) => {
 
 /** The retained-deletion fixture contains 1,000 entries across object types; only 20 are rendered. */
 test("recently deleted palette stays within the interaction budget", async ({ page, request }) => {
-  const response = await request.get(`${process.env.MAST_NEXT_TEST_BRIDGE}/next/global`, { headers: { Origin: process.env.MAST_NEXT_TEST_VITE! } });
+  let recoveryReads = 0;
+  page.on("request", (event) => { if (new URL(event.url()).pathname === "/next/recovery") recoveryReads++; });
+  const startup = await request.get(`${process.env.MAST_NEXT_TEST_BRIDGE}/next/global`, { headers: { Origin: process.env.MAST_NEXT_TEST_VITE! } });
+  expect((await startup.json()).deletedProjects).toBeUndefined();
+  const response = await request.get(`${process.env.MAST_NEXT_TEST_BRIDGE}/next/recovery`, { headers: { Origin: process.env.MAST_NEXT_TEST_VITE! } });
   const global = await response.json();
   expect(global.deletedProjects).toHaveLength(500);
   expect(global.deletedTickets.length + global.deletedChats.length + global.deletedWorkflows.length + global.deletedWorkflowVersions.length).toBe(500);
   await open(page);
+  expect(recoveryReads).toBe(0);
   const paletteMs = await page.evaluate(() => new Promise<number>((resolve) => {
     const start = performance.now();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
   }));
   await expect(page.getByTestId("palette")).toBeVisible();
+  await expect.poll(() => recoveryReads).toBe(1);
   expect(paletteMs).toBeLessThan(500);
   const deletedMs = await page.evaluate(() => new Promise<number>((resolve) => {
     const start = performance.now();

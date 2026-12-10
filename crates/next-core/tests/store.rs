@@ -1834,11 +1834,11 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
     assert_eq!(remaining, 0);
     drop(db);
     let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.global_snapshot().unwrap().deleted_projects[0].id, "p");
+    assert_eq!(store.recovery_snapshot().unwrap().deleted_projects[0].id, "p");
     store.restore_project("restore", "p").unwrap();
     store.restore_project("restore", "p").unwrap();
     assert_eq!(records(dir.path()), before);
-    assert!(store.global_snapshot().unwrap().deleted_projects.is_empty());
+    assert!(store.recovery_snapshot().unwrap().deleted_projects.is_empty());
 }
 
 #[test]
@@ -1869,7 +1869,7 @@ fn deleted_ticket_restores_dependencies_and_archive_after_reopen() {
     assert!(store.project_snapshot("p").unwrap().dependencies.is_empty());
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.global_snapshot().unwrap().deleted_tickets[0].id, "ENG-1");
+    assert_eq!(store.recovery_snapshot().unwrap().deleted_tickets[0].id, "ENG-1");
     store.restore_ticket("restore", "ENG-1").unwrap();
     let project = store.project_snapshot("p").unwrap();
     assert_eq!(project.dependencies, vec![dependency]);
@@ -1900,14 +1900,14 @@ fn chat_rename_archive_delete_and_restore_survive_reopen() {
     store.put_chat("sync-chat", chat.clone()).unwrap();
     assert_eq!(store.global_snapshot().unwrap().chats[0].name, "Renamed");
     store.archive_chat("archive-chat", "chat").unwrap();
-    assert_eq!(store.global_snapshot().unwrap().archived_chats[0].name, "Renamed");
+    assert_eq!(store.recovery_snapshot().unwrap().archived_chats[0].name, "Renamed");
     store.restore_archived_chat("unarchive-chat", "chat").unwrap();
     store.delete_chat("delete-chat", "chat").unwrap();
     store.put_chat("sync-deleted", chat).unwrap();
     assert!(store.global_snapshot().unwrap().chats.is_empty());
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.global_snapshot().unwrap().deleted_chats[0].id, "chat");
+    assert_eq!(store.recovery_snapshot().unwrap().deleted_chats[0].id, "chat");
     store.restore_deleted_chat("restore-chat", "chat").unwrap();
     assert_eq!(store.global_snapshot().unwrap().chats[0].name, "Renamed");
 }
@@ -1926,7 +1926,7 @@ fn workflow_delete_checks_usage_and_restores_archived_versions() {
     store.delete_workflow("delete-version", "v2", true).unwrap();
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.global_snapshot().unwrap().deleted_workflow_versions[0].id, "v2");
+    assert_eq!(store.recovery_snapshot().unwrap().deleted_workflow_versions[0].id, "v2");
     store.restore_workflow("restore-version", "v2", true).unwrap();
     assert_eq!(store.workflow_library().unwrap().archived_versions, vec!["v2"]);
     store.delete_workflow("delete-workflow", "w2", false).unwrap();
@@ -1962,7 +1962,7 @@ fn purge_deleted_projects_only_removes_expired_snapshots() {
     drop(db);
     let mut store = Store::open(dir.path()).unwrap();
     store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).unwrap();
-    let deleted = store.global_snapshot().unwrap().deleted_projects;
+    let deleted = store.recovery_snapshot().unwrap().deleted_projects;
     assert_eq!(deleted.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["recent"]);
     assert!(store.restore_project("restore-old", "p").is_err());
     store.restore_project("restore-recent", "recent").unwrap();
@@ -2000,14 +2000,14 @@ fn purge_and_empty_cover_every_deleted_kind_and_keep_chat_tombstones() {
     drop(db);
     let mut store = Store::open(dir.path()).unwrap();
     store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).unwrap();
-    let global = store.global_snapshot().unwrap();
+    let global = store.recovery_snapshot().unwrap();
     assert!(global.deleted_projects.is_empty());
     assert_eq!(global.deleted_tickets.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), vec!["ENG-2"]);
     assert!(global.deleted_chats.is_empty() && global.deleted_workflows.is_empty() && global.deleted_workflow_versions.is_empty());
     store.put_chat("sync-after-purge", chat).unwrap();
     assert!(store.global_snapshot().unwrap().chats.is_empty());
     store.empty_deleted_projects("empty-all").unwrap();
-    assert!(store.global_snapshot().unwrap().deleted_tickets.is_empty());
+    assert!(store.recovery_snapshot().unwrap().deleted_tickets.is_empty());
 }
 
 #[test]
