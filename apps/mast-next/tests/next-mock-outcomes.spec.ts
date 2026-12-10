@@ -173,6 +173,8 @@ async function openReviewFixture(request: any, page: any) {
     let snapshot: any;
     await expect.poll(async () => { snapshot = await getProject(request, projectId); return snapshot.asks.some((a: any) => a.ticketId === ticketId && a.nodeId === "review" && !a.resolution); }, { timeout: 30_000 }).toBeTruthy();
     const reviewAsk = snapshot.asks.find((a: any) => a.ticketId === ticketId && a.nodeId === "review" && !a.resolution);
+    expect(snapshot.tickets.find((ticket: any) => ticket.id === ticketId)).toMatchObject({ nodeId: "review", status: "waiting" });
+    expect(reviewAsk).toBeTruthy();
     expect(snapshot.evidence.some((entry: any) => entry.ticketId === ticketId && entry.details?.kind === "findings" && entry.details.findings.some((item: any) => item.text === finding))).toBeTruthy();
     await open(page);
     await page.getByTestId("tab-inbox").click();
