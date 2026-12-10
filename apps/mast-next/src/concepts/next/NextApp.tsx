@@ -50,7 +50,7 @@ function mostWanted(chats: Domain["core"]["global"]["chats"]) {
 }
 /** Whether a saved tab still points at something the store has. Tabs of other kinds are not the store's to judge. */
 function tabExists(w: Domain, id: string) {
-  if (id.startsWith("chat:")) return w.core.global.chats.some((c) => c.id === id.slice(5));
+  if (id.startsWith("chat:")) return [...w.core.global.chats, ...(w.core.global.archivedChats ?? [])].some((c) => c.id === id.slice(5));
   if (id.startsWith("project:")) return w.core.global.map.projects.some((m) => m.project.id === id.slice(8));
   if (id.startsWith("evidence:")) return w.standIn.decisions.some((a) => a.id === id.slice(9));
   return true;
@@ -151,14 +151,19 @@ export default function NextApp() {
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
+  const [deletedChat, setDeletedChat] = useState<{ id: string; name: string } | null>(null);
   const [deletedTicket, setDeletedTicket] = useState<{ id: string; name: string; projectId: string } | null>(null);
   const [restoreError, setRestoreError] = useState("");
   useEffect(() => {
     const deleted = (event: Event) => { setRestoreError(""); setDeletedNotice((event as CustomEvent<{ id: string; name: string }>).detail); };
     const ticketDeleted = (event: Event) => { setRestoreError(""); setDeletedTicket((event as CustomEvent<{ id: string; name: string; projectId: string }>).detail); };
+    const chatDeleted = (event: Event) => { setRestoreError(""); setDeletedChat((event as CustomEvent<{ id: string; name: string }>).detail); };
+    const archivedChats = () => setPal("Archived chat");
+    window.addEventListener("mast-chat-deleted", chatDeleted);
+    window.addEventListener("mast-open-archived-chats", archivedChats);
     window.addEventListener("mast-project-deleted", deleted);
     window.addEventListener("mast-ticket-deleted", ticketDeleted);
-    return () => { window.removeEventListener("mast-project-deleted", deleted); window.removeEventListener("mast-ticket-deleted", ticketDeleted); };
+    return () => { window.removeEventListener("mast-chat-deleted", chatDeleted); window.removeEventListener("mast-open-archived-chats", archivedChats); window.removeEventListener("mast-project-deleted", deleted); window.removeEventListener("mast-ticket-deleted", ticketDeleted); };
   }, []);
   const restoreProject = async (id: string) => {
     setRestoreError("");
@@ -181,6 +186,17 @@ export default function NextApp() {
     } catch (error) {
       setRestoreError((error as { message?: string }).message || "Could not restore ticket.");
     }
+  };
+  const restoreChat = async (id: string, archived: boolean) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction(archived
+        ? { type: "restoreArchivedChat", chatId: id, operationId: crypto.randomUUID() }
+        : { type: "restoreDeletedChat", chatId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore chat.");
+      setDeletedChat(null);
+      tabs.open(`chat:${id}`);
+    } catch (error) { setRestoreError((error as { message?: string }).message || "Could not restore chat."); }
   };
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
@@ -373,6 +389,8 @@ export default function NextApp() {
       id: `restore-project:${project.id}`, label: `Restore deleted project: ${project.name}`,
       group: "Recently deleted", run: () => void restoreProject(project.id),
     })),
+    ...(w.core.global.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
+    ...(w.core.global.deletedChats ?? []).map((chat) => ({ id: `restore-deleted-chat:${chat.id}`, label: `Restore deleted chat: ${chat.name}`, group: "Recently deleted", run: () => void restoreChat(chat.id, false) })),
     ...(w.core.global.deletedTickets ?? []).map((ticket) => ({
       id: `restore-ticket:${ticket.id}`, label: `Restore deleted ticket: ${ticket.name}`,
       group: "Recently deleted", run: () => void restoreTicket(ticket.id),
@@ -519,6 +537,7 @@ export default function NextApp() {
             onClose={closeTab}
             onTogglePin={tabs.toggle}
             onNew={() => (canStart ? setPal("New chat") : setPal("Open"))}
+            onRenameChat={w.source === "next" ? async (id, name) => { await nextApi.itemAction({ type: "renameChat", chatId: id, name, operationId: crypto.randomUUID() }); } : undefined}
           />
           <main className="mn-main">
             <div
@@ -657,6 +676,7 @@ export default function NextApp() {
           extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
+      {deletedChat && <div className="toast" role="status" data-testid="chat-deleted-toast"><span>{deletedChat.name} deleted.</span> <button onClick={() => void restoreChat(deletedChat.id, false)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedChat(null)}>×</button></div>}
       {deletedTicket && <div className="toast" role="status" data-testid="ticket-deleted-toast"><span>{deletedTicket.name} deleted.</span> <button onClick={() => void restoreTicket(deletedTicket.id, deletedTicket.projectId)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedTicket(null)}>×</button></div>}
       {(deletedNotice || restoreError) && <div className="toast" role="status" data-testid="project-deleted-toast">
         {deletedNotice && <><span>{deletedNotice.name} deleted.</span> <button onClick={() => void restoreProject(deletedNotice.id)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedNotice(null)}>×</button></>}

@@ -147,6 +147,10 @@ struct State {
     #[serde(default)]
     deleted_tickets: RecordMap<DeletedProject>,
     #[serde(default)]
+    deleted_chats: RecordMap<DeletedProject>,
+    #[serde(default)]
+    chat_names: RecordMap<String>,
+    #[serde(default)]
     archived_tickets: std::collections::BTreeSet<String>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -336,7 +340,9 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         chat_sessions,
         workflow_selections,
         deleted_projects,
-        deleted_tickets
+        deleted_tickets,
+        deleted_chats,
+        chat_names
     );
     macro_rules! values {
         ($($field:ident),* $(,)?) => { $(if before.$field != after.$field {
@@ -716,6 +722,7 @@ impl Store {
                 ),
                 None => None,
             };
+            if s.deleted_chats.contains_key(&chat.id) { return Err(Error::Invalid("Chat was deleted in Mast Next.".into())); }
             if chat.id.is_empty()
                 || chat
                     .project_id
@@ -741,7 +748,9 @@ impl Store {
                     "invalid chat project or changed association".into(),
                 ));
             }
-            s.chats.insert(chat.id.clone(), chat.clone());
+            let mut stored = chat.clone();
+            if let Some(name) = s.chat_names.get(&chat.id) { stored.name = name.clone(); }
+            s.chats.insert(chat.id.clone(), stored);
             Ok(project_id)
         })
     }
@@ -765,6 +774,52 @@ impl Store {
                 })
                 .ok_or_else(|| Error::Invalid("chat project not found".into()))?;
             state.chats.get_mut(chat_id).unwrap().archived = true;
+            Ok(project_id)
+        })
+    }
+    pub fn rename_chat(&mut self, op: &str, chat_id: &str, name: &str) -> Result<()> {
+        self.change(op, &("rename_chat", chat_id, name), |state| {
+            let name = name.trim();
+            if name.is_empty() { return Err(Error::Invalid("Chat name must not be empty.".into())); }
+            let chat = state.chats.get_mut(chat_id).ok_or_else(|| Error::Invalid("Chat not found.".into()))?;
+            chat.name = name.into();
+            let project_id = chat.project_id.clone().unwrap_or_default();
+            state.chat_names.insert(chat_id.into(), name.into());
+            Ok(project_id)
+        })
+    }
+    pub fn restore_archived_chat(&mut self, op: &str, chat_id: &str) -> Result<()> {
+        self.change(op, &("restore_archived_chat", chat_id), |state| {
+            let chat = state.chats.get_mut(chat_id).ok_or_else(|| Error::Invalid("Chat not found.".into()))?;
+            chat.archived = false;
+            Ok(chat.project_id.clone().unwrap_or_default())
+        })
+    }
+    pub fn delete_chat(&mut self, op: &str, chat_id: &str) -> Result<()> {
+        self.change(op, &("delete_chat", chat_id), |state| {
+            let chat = state.chats.get(chat_id).cloned().ok_or_else(|| Error::Invalid("Chat not found.".into()))?;
+            if chat.state == ChatState::Working { return Err(Error::Invalid("Wait for the turn to finish first.".into())); }
+            if state.deleted_chats.contains_key(chat_id) { return Err(Error::Invalid("A deleted chat with this id already exists.".into())); }
+            let before = serde_json::to_value(&*state)?;
+            state.chats.remove(chat_id);
+            state.chat_names.remove(chat_id);
+            let after = serde_json::to_value(&*state)?;
+            let removed = removed_values(&before, &after)?.ok_or_else(|| Error::Invalid("Nothing was deleted".into()))?;
+            state.deleted_chats.insert(chat_id.into(), DeletedProject { name: chat.name, deleted_at: chrono::Utc::now().to_rfc3339(), removed });
+            Ok(chat.project_id.unwrap_or_default())
+        })
+    }
+    pub fn restore_deleted_chat(&mut self, op: &str, chat_id: &str) -> Result<()> {
+        self.change(op, &("restore_deleted_chat", chat_id), |state| {
+            let deleted = state.deleted_chats.get(chat_id).cloned().ok_or_else(|| Error::Invalid("Deleted chat not found.".into()))?;
+            let mut value = serde_json::to_value(&*state)?;
+            restore_values(&mut value, &deleted.removed)?;
+            let mut restored: State = serde_json::from_value(value)?;
+            restored.deleted_chats.remove(chat_id);
+            let chat = restored.chats.get(chat_id).ok_or_else(|| Error::Invalid("Chat not found.".into()))?;
+            let project_id = chat.project_id.clone().or_else(|| chat.ticket_id.as_ref().and_then(|id| restored.tickets.get(id).map(|t| t.project_id.clone()))).ok_or_else(|| Error::Invalid("Chat project not found.".into()))?;
+            if !restored.projects.contains_key(&project_id) { return Err(Error::Invalid("Restore the project first.".into())); }
+            *state = restored;
             Ok(project_id)
         })
     }
@@ -1053,7 +1108,9 @@ impl Store {
             state.runs.remove_where(|run| run.project_id == project_id);
             state.executions.remove_where(|execution| runs.contains(&execution.run_id));
             for run_id in &runs { state.chat_sessions.remove(run_id); }
+            let chat_ids: Vec<_> = state.chats.values().filter(|chat| chat.project_id.as_deref() == Some(project_id) || chat.ticket_id.as_ref().is_some_and(|id| tickets.contains(id))).map(|chat| chat.id.clone()).collect();
             state.chats.remove_where(|chat| chat.project_id.as_deref() == Some(project_id) || chat.ticket_id.as_ref().is_some_and(|id| tickets.contains(id)));
+            for chat_id in chat_ids { state.chat_names.remove(&chat_id); }
             state.asks.remove_where(|ask| ask.project_id == project_id);
             state.evidence.remove_where(|item| item.project_id == project_id);
             state.reviews.remove_where(|item| item.project_id == project_id);
@@ -2984,7 +3041,10 @@ impl State {
             self.tickets.insert(ticket.id.clone(), updated);
         }
         for chat in &transition.chats {
-            self.chats.insert(chat.id.clone(), chat.clone());
+            if self.deleted_chats.contains_key(&chat.id) { continue; }
+            let mut stored = chat.clone();
+            if let Some(name) = self.chat_names.get(&chat.id) { stored.name = name.clone(); }
+            self.chats.insert(chat.id.clone(), stored);
         }
         for review in &transition.reviews {
             let mut updated = review.clone();
@@ -3291,6 +3351,8 @@ impl State {
         }
         GlobalSnapshot {
             revision: self.revision,
+            archived_chats: self.chats.values().filter(|chat| chat.archived).cloned().collect(),
+            deleted_chats: self.deleted_chats.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_tickets: self.deleted_tickets.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_projects: self.deleted_projects.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             spaces: self.spaces.values().cloned().collect(),

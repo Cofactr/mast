@@ -81,6 +81,34 @@ test.describe.serial("item menu on the fixture store", () => {
     await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   });
 
+  test("renames, archives and restores a chat, then deletes and undoes", async ({ page, request }) => {
+    const response = await request.get(projectUrl, { headers: origin });
+    const chat = (await response.json()).chats.find((entry: { state: string; role: string | null }) => entry.state === "idle" && entry.role !== "reviewer");
+    expect(chat).toBeTruthy();
+    await open(page);
+    await page.getByTestId("next-app").focus();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill(chat.name);
+    await page.getByTestId(`cmd-chat-${chat.id}`).click();
+    await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
+    await page.getByTestId("act-rename-chat").click();
+    await page.getByTestId("act-input").fill("Renamed audit chat");
+    await page.getByTestId("act-submit").click();
+    await expect(page.getByTestId(`chat-${chat.id}`).locator("header b")).toHaveText("Renamed audit chat");
+    await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
+    await page.getByTestId("act-archive").click();
+    await page.getByTestId("act-archive").click();
+    await expect(page.getByTestId("chat-archived")).toContainText("Archived");
+    await page.getByTestId("chat-archived").getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
+    await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
+    await page.getByTestId("act-delete-chat").click();
+    await expect(page.getByTestId("act-delete-chat")).toContainText("engine chat stays");
+    await page.getByTestId("act-delete-chat").click();
+    await page.getByTestId("chat-deleted-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
+  });
+
   test("archive requires a second press", async ({ page, request }) => {
     const readChats = async (): Promise<{ id: string; name: string; role: string | null }[]> => {
       const response = await request.get(projectUrl, { headers: origin });

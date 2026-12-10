@@ -1888,3 +1888,24 @@ fn ticket_delete_refuses_working_chat() {
     assert!(store.delete_ticket("delete", "ENG-1").unwrap_err().to_string().contains("finish"));
     assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
 }
+
+#[test]
+fn chat_rename_archive_delete_and_restore_survive_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"chat","projectId":"p","name":"Original","state":"idle"})).unwrap();
+    store.put_chat("add-chat", chat.clone()).unwrap();
+    store.rename_chat("rename-chat", "chat", "Renamed").unwrap();
+    store.put_chat("sync-chat", chat.clone()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().chats[0].name, "Renamed");
+    store.archive_chat("archive-chat", "chat").unwrap();
+    assert_eq!(store.global_snapshot().unwrap().archived_chats[0].name, "Renamed");
+    store.restore_archived_chat("unarchive-chat", "chat").unwrap();
+    store.delete_chat("delete-chat", "chat").unwrap();
+    assert!(store.put_chat("sync-deleted", chat).is_err());
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().deleted_chats[0].id, "chat");
+    store.restore_deleted_chat("restore-chat", "chat").unwrap();
+    assert_eq!(store.global_snapshot().unwrap().chats[0].name, "Renamed");
+}

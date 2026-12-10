@@ -848,6 +848,12 @@ pub struct DeletedProjectSummary {
 pub struct GlobalSnapshot {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
+    pub archived_chats: Vec<Chat>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_chats: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub deleted_tickets: Vec<DeletedProjectSummary>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]

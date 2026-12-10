@@ -33,6 +33,7 @@ export function NextTabs({
   onClose,
   onTogglePin,
   onNew,
+  onRenameChat,
 }: {
   tabs: NTab[];
   active: string;
@@ -40,9 +41,12 @@ export function NextTabs({
   onClose: (id: string) => void;
   onTogglePin: (id: string) => void;
   onNew?: () => void;
+  onRenameChat?: (id: string, name: string) => Promise<void>;
 }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [all, setAll] = useState(false);
+  const [rename, setRename] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState("");
   useEffect(() => {
     if (!all) return;
     const f = () => setAll(false);
@@ -51,7 +55,7 @@ export function NextTabs({
   }, [all]);
   useEffect(() => {
     if (!menu) return;
-    const f = () => setMenu(null);
+    const f = () => { setMenu(null); setRename(null); };
     window.addEventListener("mousedown", f);
     return () => window.removeEventListener("mousedown", f);
   }, [menu]);
@@ -194,6 +198,7 @@ export function NextTabs({
           style={{ left: menu.x, top: menu.y }}
           onMouseDown={(e) => e.stopPropagation()}
         >
+          {mt.id.startsWith("chat:") && onRenameChat && (rename === null ? <button role="menuitem" data-testid="menu-rename-chat" onClick={() => { setRename(mt.title); setRenameError(""); }}>Rename chat</button> : <form onSubmit={(event) => { event.preventDefault(); const name = rename.trim(); if (!name) return; void onRenameChat(mt.id.slice(5), name).then(() => { setRename(null); setMenu(null); }).catch((error: unknown) => setRenameError((error as Error).message)); }}><input autoFocus aria-label="New chat name" value={rename} onChange={(event) => setRename(event.target.value)} /><button type="submit">Rename</button>{renameError && <span role="alert">{renameError}</span>}</form>)}
           <button
             role="menuitem"
             data-testid="menu-pin"
