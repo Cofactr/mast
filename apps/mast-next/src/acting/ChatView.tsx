@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useRecovery } from "../api/useRecovery";
 import { nextApi } from "../api/engine";
 import { useDomain } from "../api/domain";
@@ -23,6 +24,7 @@ const STATE: Record<string, string> = {
 
 /** A chat of Mast Next's own store: who it is, what it is for, what it waits on, its conversation, the queue and message box. */
 export function ChatView({ id }: { id: string }) {
+  const [editLast, setEditLast] = useState(0);
   const w = useDomain();
   const convo = useTranscript(id);
   const chat = w.core.global.chats.find((c) => c.id === id);
@@ -94,8 +96,8 @@ export function ChatView({ id }: { id: string }) {
         </p>
       )}
       <Transcript msgs={convo.msgs} chatId={id} empty={convo.ready ? "No messages yet." : "Loading the conversation…"} />
-      <QueuePanel chatId={id} />
-      <Composer chat={{ id, status: chat.state } as never} />
+      <QueuePanel chatId={id} editLast={editLast} />
+      <Composer chat={{ id, status: chat.state } as never} onEditLastQueued={() => setEditLast((value) => value + 1)} />
     </section>
   );
 }

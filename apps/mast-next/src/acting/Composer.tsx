@@ -26,7 +26,7 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `u-${Date.now()}-${Math
 const busy = (c: Chat) => /work|run/i.test(c.status);
 
 /** The message box at the foot of a chat. Enter sends, and the agent queues it when busy. */
-export function Composer({ chat }: { chat: Chat }) {
+export function Composer({ chat, onEditLastQueued }: { chat: Chat; onEditLastQueued?: () => void }) {
   const { api } = useActions();
   const [text, setText] = useState(() => drafts.get(chat.id) ?? "");
   const [pick, setPick] = useState(0);
@@ -150,6 +150,11 @@ export function Composer({ chat }: { chat: Chat }) {
         value={text}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
+          if (e.key === "ArrowUp" && !text && !files.length && onEditLastQueued) {
+            e.preventDefault();
+            onEditLastQueued();
+            return;
+          }
           if (slash.length) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();

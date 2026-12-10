@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { transport, useBridge } from "../api/bridge";
 import type { QueuedMessage, QueueState } from "../api/queue";
-import { ActionUnavailable, RunLine, useRun } from "./act";
+import { RunLine, useRun } from "./act";
 import { ago } from "./time";
 import "./act.css";
 
@@ -22,15 +22,18 @@ function Row({
   index,
   count,
   writable,
+  editLast,
 }: {
   chatId: string;
   row: QueuedMessage;
   index: number;
   count: number;
   writable: boolean;
+  editLast: number;
 }) {
   const q = transport.api!.queue!;
   const [text, setText] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
   const [lease, setLease] = useState<string | null>(null);
   const [armedNow, setArmedNow] = useState(false);
   const [armedDel, setArmedDel] = useState(false);
@@ -44,14 +47,25 @@ function Row({
   const begin = async () => {
     const r = await run.go(() => q.beginEdit(chatId, row.id), "");
     if (r.ok) {
+      setPrevious(null);
       setLease(r.value.leaseId);
       setText(r.value.text);
       run.reset();
     }
   };
+  const lastRequest = useRef(editLast);
+  useEffect(() => {
+    if (lastRequest.current !== editLast && index === count - 1 && writable && !editing) void begin();
+    lastRequest.current = editLast;
+  }, [editLast]);
+  useEffect(() => {
+    if (!lease || !q.renewEdit) return;
+    const timer = setInterval(() => void q.renewEdit!(chatId, row.id, lease).catch(() => {}), 30000);
+    return () => clearInterval(timer);
+  }, [chatId, row.id, lease, q]);
   const save = async () => {
     const r = await run.go(() => q.finishEdit(chatId, row.id, lease!, text!), text!.trim() ? "Saved." : "Removed.");
-    if (r.ok) setText(null);
+    if (r.ok) { setPrevious(row.text); setText(null); setLease(null); }
   };
   const cancel = async () => {
     if (lease) await q.cancelEdit(chatId, row.id, lease).catch(() => {});
@@ -75,7 +89,10 @@ function Row({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void save();
+              } else if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
                 void cancel();
@@ -181,13 +198,21 @@ function Row({
           )}
         </>
       )}
+      {previous !== null && !editing && <div className="toast" role="status">Saved. <button onClick={async () => {
+        const original = previous;
+        const result = await run.go(async () => {
+          const acquired = await q.beginEdit(chatId, row.id);
+          await q.finishEdit(chatId, row.id, acquired.leaseId, original);
+        }, "Restored.");
+        if (result.ok) setPrevious(null);
+      }}>Undo</button><button aria-label="Dismiss" onClick={() => setPrevious(null)}>×</button></div>}
       <RunLine run={run.run} testid={`queue-status-${row.id}`} sending="Working…" />
     </li>
   );
 }
 
 /** The messages waiting behind a busy agent: edit under a lease, reorder, remove, send now, steer. */
-export function QueuePanel({ chatId }: { chatId: string }) {
+export function QueuePanel({ chatId, editLast = 0 }: { chatId: string; editLast?: number }) {
   const { snapshot } = useBridge();
   const { rows, rejected } = useQueue(chatId);
   const q = transport.api?.queue;
@@ -208,7 +233,7 @@ export function QueuePanel({ chatId }: { chatId: string }) {
           )}
           <ul>
             {rows.map((r, i) => (
-              <Row key={r.id} chatId={chatId} row={r} index={i} count={rows.length} writable={writable} />
+              <Row key={r.id} chatId={chatId} row={r} index={i} count={rows.length} writable={writable} editLast={editLast} />
             ))}
           </ul>
         </>

@@ -39,6 +39,7 @@ export interface QueueApi {
   watch(chatId: string, callback: (state: QueueState) => void): () => void;
   /** Take the edit lease on a row. The row will not be sent while it is held. */
   beginEdit(chatId: string, id: string): Promise<{ leaseId: string; text: string }>;
+  renewEdit?(chatId: string, id: string, leaseId: string): Promise<void>;
   /** Save the edit and release the lease. Empty text deletes the row. Refused when the lease ran out. */
   finishEdit(chatId: string, id: string, leaseId: string, text: string): Promise<void>;
   /** Release the lease without a change. */
