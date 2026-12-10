@@ -86,6 +86,18 @@ test("a project summary opens its project with Enter", async ({ page }) => {
   await expect(page.getByTestId("project-title")).toHaveText(busiest.name);
 });
 
+test("a detailed project title opens its project with Enter", async ({ page }) => {
+  await open(page);
+  await page.getByTestId(`region-${busiest.id}`).dispatchEvent("click");
+  await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "2");
+  const title = page.getByTestId(`region-title-${busiest.id}`);
+  await expect(title).toBeVisible();
+  await expect(title).toHaveAccessibleName(busiest.name);
+  await title.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("project-title")).toHaveText(busiest.name);
+});
+
 test("project headers stay inside their regions and above nodes at every scale", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 700 });
   await open(page);

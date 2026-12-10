@@ -249,6 +249,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
   const onKey = (e: React.KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (t.matches("input,textarea,select") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (t.closest("button") && (e.key === "Enter" || e.key === " ")) return;
     const k = e.key;
     let used = true;
     if (k === "+" || k === "=" || k === "Enter") zoomIn();
