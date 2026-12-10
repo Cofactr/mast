@@ -1,12 +1,24 @@
 import { expect, test } from "@playwright/test";
 import { activeRunOf, busiest, counts, fixture, open, openProject, scenario, ticketsOf } from "./next-helpers";
+import type { Page } from "@playwright/test";
+
+async function projectControl(page: Page, id: string) {
+  const title = page.getByTestId(`region-title-${id}`);
+  return await title.isVisible() ? title : page.getByTestId(`region-overview-${id}`);
+}
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
   test("every project is a region, laid out without positions in the store", async ({ page }) => {
     const w = await open(page);
     await expect(page.getByTestId("tab-map")).toBeVisible();
-    for (const p of fixture.projects) await expect(page.getByTestId(`region-title-${p.id}`)).toBeVisible();
+    for (const p of fixture.projects) {
+      const control = await projectControl(page, p.id);
+      await expect(control).toBeVisible();
+      await expect(control).toHaveAccessibleName(p.name);
+      const font = await control.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.rg-overview-name') ?? element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
+      expect(font).toBeGreaterThanOrEqual(11);
+    }
     w.clean();
   });
   test("each region says how many decisions are waiting in its project", async ({ page, request }) => {
@@ -53,11 +65,25 @@ test.describe("map", () => {
 test("project titles are readable and clickable at 1100 pixels with Inbox open", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 700 });
   await open(page);
-  const title = page.getByTestId(`region-title-${busiest.id}`);
-  const fontSize = await title.evaluate((element) => parseFloat(getComputedStyle(element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
+  const title = await projectControl(page, busiest.id);
+  await expect(title).toBeVisible();
+  await expect(title).toHaveAccessibleName(busiest.name);
+  const fontSize = await title.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.rg-overview-name') ?? element).fontSize) * new DOMMatrix(getComputedStyle(element.closest('[data-testid="world"]')!).transform).a);
   expect(fontSize).toBeGreaterThanOrEqual(10);
   await title.click();
   await expect(page.getByTestId("project-hub")).toBeVisible();
+  await expect(page.getByTestId("project-title")).toHaveText(busiest.name);
+});
+
+test("a project summary opens its project with Enter", async ({ page }) => {
+  await open(page);
+  const card = page.getByTestId(`region-overview-${busiest.id}`);
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAccessibleName(busiest.name);
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("project-hub")).toBeVisible();
+  await expect(page.getByTestId("project-title")).toHaveText(busiest.name);
 });
 
 test("project headers stay inside their regions and above nodes at every scale", async ({ page }) => {
@@ -67,14 +93,14 @@ test("project headers stay inside their regions and above nodes at every scale",
   const region = page.getByTestId(`region-${busiest.id}`);
   const title = page.getByTestId(`region-title-${busiest.id}`);
   const verify = async (expectTruncation = false, summary = false) => {
-    const geometry = await region.evaluate((element) => {
-      const name = element.querySelector<HTMLElement>(".mn-region-title")!;
+    const geometry = await region.evaluate((element, isSummary) => {
+      const name = element.querySelector<HTMLElement>(isSummary ? ".rg-overview-name" : ".mn-region-title")!;
       const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
       const world = element.closest<HTMLElement>('[data-testid="world"]')!;
-      const status = element.querySelector<HTMLElement>(".rg-head .cst")!;
+      const status = element.querySelector<HTMLElement>(isSummary ? ".rg-overview-meta" : ".rg-head .cst")!;
       const workflow = element.querySelector<HTMLElement>(".rg-head .rg-workflow")!;
-      return { region: rect(element), title: rect(name), workflow: rect(workflow), nodes: [...element.querySelectorAll(".cn")].filter((node) => getComputedStyle(node.closest(".wfb")!).display !== "none").map(rect), scale: new DOMMatrix(getComputedStyle(world).transform).a, font: parseFloat(getComputedStyle(name).fontSize), statusFont: parseFloat(getComputedStyle(status).fontSize), weight: getComputedStyle(name).fontWeight, overflow: getComputedStyle(name).textOverflow, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth, tooltip: name.title, text: name.textContent };
-    });
+      return { region: rect(element), title: rect(name), workflow: rect(workflow), nodes: [...element.querySelectorAll(".cn")].filter((node) => getComputedStyle(node.closest(".wfb")!).display !== "none").map(rect), scale: new DOMMatrix(getComputedStyle(world).transform).a, font: parseFloat(getComputedStyle(name).fontSize), statusFont: parseFloat(getComputedStyle(status).fontSize), weight: getComputedStyle(name).fontWeight, overflow: getComputedStyle(name).textOverflow, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth, tooltip: isSummary ? name.parentElement!.title : name.title, text: name.textContent };
+    }, summary);
     expect(geometry.font * geometry.scale).toBeGreaterThanOrEqual(11);
     expect(geometry.font * geometry.scale).toBeLessThanOrEqual(18);
     expect(geometry.statusFont * geometry.scale).toBeGreaterThanOrEqual(11);
