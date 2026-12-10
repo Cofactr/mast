@@ -96,11 +96,11 @@ export interface Source {
 export function sourceOf(f: WfFile): Source {
   const t = f.trigger;
   if (t.kind === "linear" || t.kind === "ticket" || t.kind === "queue")
-    return { kind: "linear", text: `Tickets from the Linear project “${t.source}”`, link: "Open in Linear" };
+    return { kind: "linear", text: `Linear · ${t.source ?? ""}`, link: "Open in Linear" };
   if (t.kind === "github")
-    return { kind: "github", text: `Issues in ${t.source} labelled “${t.label ?? "agent-ready"}”`, link: "Open on GitHub" };
-  if (t.kind === "manual" || t.kind === "list") return { kind: "list", text: "Items from a list typed into the project" };
-  return { kind: "none", text: "No ticket source: the coordinator splits your request into work items" };
+    return { kind: "github", text: `GitHub · ${t.source ?? ""}${t.label ? ` · ${t.label}` : ""}`, link: "Open on GitHub" };
+  if (t.kind === "manual" || t.kind === "list") return { kind: "list", text: "List source" };
+  return { kind: "none", text: "No ticket source" };
 }
 
 /** Put the steps of the per-item body in a new order: the chain of primary edges is rebuilt, other edges stay. */
