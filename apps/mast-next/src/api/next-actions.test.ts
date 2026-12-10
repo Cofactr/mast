@@ -79,7 +79,7 @@ test("starting a chat on a project or ticket starts a run of the project's workf
       config: { harness: "", model: null, reasoning: null, modelOptions: {} },
       worktree: "new",
     }),
-    /no workflow/,
+    /Workflow required/,
   );
 });
 test("what the store cannot do yet says so and sends nothing", async () => {
@@ -214,7 +214,7 @@ test("starting uses the selected effective version and refuses unattached projec
     config: { harness: "x", model: null, reasoning: null, modelOptions: {} },
     worktree: "new" as const,
   };
-  await assert.rejects(actions.startChat(request), /Attach a workflow/);
+  await assert.rejects(actions.startChat(request), /Workflow required/);
   assert.equal(sent.length, 0);
   selected = { effectiveVersionId: "effective-v2" };
   await actions.startChat(request);
@@ -254,10 +254,10 @@ test("planner wait is bounded and retry does not start another run", async () =>
       watchProject: () => { watches++; return () => { stops++; }; },
     });
     const request = { target: { kind: "project" as const, id: "p1" }, prompt: "Plan", config: { harness: "x", model: null, reasoning: null, modelOptions: {} }, worktree: "new" as const };
-    await assert.rejects(actions.startChat(request), /still being created/);
+    await assert.rejects(actions.startChat(request), /Chat still starting/);
     assert.equal(watches, 1);
     assert.equal(stops, 1);
-    await assert.rejects(actions.startChat(request), /still being created/);
+    await assert.rejects(actions.startChat(request), /Chat still starting/);
     assert.equal(watches, 2);
     assert.equal(stops, 2);
     assert.equal(sent.length, 1);
