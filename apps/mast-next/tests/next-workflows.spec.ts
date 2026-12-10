@@ -113,7 +113,8 @@ test("imported project can attach the preset and start a run", async ({ page, re
   expect(forked.overrides).toEqual([]);
   const versions = await (await request.get(`${bridge}/next/workflows`, { headers })).json();
   expect(versions.versions.some((version: { id: string }) => version.id === forked.versionId)).toBeTruthy();
-  await page.getByTestId("proj-ver").getByRole("button").click();
+  // The header also shows "Use latest version" when a newer version exists; open the version itself.
+  await page.getByTestId("proj-ver").locator("button.pj-verb").click();
   await expect(page.getByTestId("library-page")).toBeVisible();
   await page.getByRole("combobox", { name: "Project", exact: true }).selectOption(project.id);
   await page.getByRole("combobox", { name: "Workflow version" }).selectOption(selected.versionId);
