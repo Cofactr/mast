@@ -403,6 +403,39 @@ export interface Project {
   planned: boolean;
   started: boolean;
 }
+const realStageCache = new WeakMap<object, WeakMap<WfFile, Stage[]>>();
+/** Stages reflect only stored parent-run executions and ticket states. */
+function realStages(w: Domain, pid: string, model: Model): Stage[] {
+  const snapshot = w.core.projects[pid];
+  if (!snapshot) return [];
+  const cached = realStageCache.get(snapshot)?.get(model.f);
+  if (cached) return cached;
+  let parent: (typeof snapshot.runs)[number] | undefined;
+  for (const run of snapshot.runs) if (!run.ticketId && (!parent || (run.startedAt ?? "") > (parent.startedAt ?? ""))) parent = run;
+  const executions = new Map<string, (typeof snapshot.nodeExecutions)[number]>();
+  for (const execution of snapshot.nodeExecutions) {
+    if (execution.runId !== parent?.id) continue;
+    const previous = executions.get(execution.nodeId);
+    if (!previous || execution.visit > previous.visit) executions.set(execution.nodeId, execution);
+  }
+  const stage = (step: Step, id: string): Stage => {
+    const value = executions.get(step.id)?.state;
+    const done = value === "done" || value === "completed" || value === "auto";
+    const active = value === "running" || value === "waiting";
+    return { id, name: step.node.short ?? step.node.title, state: done ? "done" : active ? "active" : "future", count: value ? value[0].toUpperCase() + value.slice(1) : "Not started" };
+  };
+  const done = snapshot.tickets.filter((ticket) => ticket.status === "done").length;
+  const working = snapshot.tickets.some((ticket) => ticket.status === "running" || ticket.status === "waiting");
+  const stages: Stage[] = [
+    ...model.pre.map((step, index) => stage(step, index === 0 ? "plan" : `pre-${step.id}`)),
+    ...(model.fan ? [{ id: "tickets", name: model.fan.node.title, state: (snapshot.tickets.length > 0 && done === snapshot.tickets.length ? "done" : working ? "active" : "future") as Stage["state"], count: `${done} of ${snapshot.tickets.length} done` }] : []),
+    ...model.post.map((step) => stage(step, `post-${step.id}`)),
+  ];
+  let byWorkflow = realStageCache.get(snapshot);
+  if (!byWorkflow) realStageCache.set(snapshot, byWorkflow = new WeakMap());
+  byWorkflow.set(model.f, stages);
+  return stages;
+}
 export function project(w: Domain, pid: string): Project {
   const info = metaOf(w, pid);
   const M = modelFor(w, pid);
@@ -418,7 +451,7 @@ export function project(w: Domain, pid: string): Project {
   const planned = !hasPre || !!info.planned;
   const started = !!info.started;
   const fanName = M.fan?.node.title ?? "Items";
-  const stages: Stage[] = [
+  const stages: Stage[] = w.source === "next" ? realStages(w, pid, M) : [
     ...(hasPre
       ? [
           {

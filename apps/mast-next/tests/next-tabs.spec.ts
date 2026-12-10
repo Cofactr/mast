@@ -64,7 +64,7 @@ test.describe("tabs on the real store", () => {
     const tab = page.getByTestId(`tab-project:${busiest.id}`);
     await page.keyboard.press("p");
     await expect(tab).toHaveAttribute("data-pinned", "true");
-    await expect(tab.getByRole("tab")).toHaveAttribute("title", /pinned.*P unpins.*Unpin or Close/);
+    await expect(tab.getByRole("tab")).toHaveAttribute("title", busiest.name);
     await tab.click({ button: "right" });
     const menu = page.getByTestId("tab-menu");
     await expect(menu.getByTestId("menu-pin")).toContainText("Unpin");

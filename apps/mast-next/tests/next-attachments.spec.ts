@@ -54,7 +54,7 @@ test("an image above 24 MB is refused before sending", async ({ page, request })
   await page.getByTestId("palette-input").fill(chat.name);
   await page.getByTestId(`cmd-chat-${chat.id}`).click();
   await page.getByTestId("composer-file").setInputFiles({ name: "large.png", mimeType: "image/png", buffer: Buffer.alloc(24 * 1024 * 1024 + 1) });
-  await expect(page.getByText("That image is over 24 MB.")).toBeVisible();
+  await expect(page.getByTestId("composer-file-error")).toHaveText("Image exceeds 24 MB");
   await expect(page.getByTestId("composer-files")).toHaveCount(0);
 });
 
