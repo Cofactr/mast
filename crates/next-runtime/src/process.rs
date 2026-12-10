@@ -8,9 +8,32 @@ use tokio::{io::{AsyncBufReadExt,AsyncWriteExt,BufReader},net::{UnixListener,Uni
 use crate::{embedded::EmbeddedRuntime,runtime::{ChatId,CommandStatus,QueueAction,Runtime,RuntimeError,RuntimeEvent,SendOutcome},search::SearchKind};
 use mast_doc::SessionCommandPayload;
 use mast_proto::{Chat,ChatConfig,RunRequest,Session};
+use std::os::fd::AsRawFd;
 
 const PROTOCOL:u32=1;
 const SOCKET:&str="engine.sock";
+const STARTUP_TIMEOUT:Duration=Duration::from_secs(20);
+// A timed-out or failed startup must not leave its detached host behind.
+struct StartingChild(Option<std::process::Child>);
+impl Drop for StartingChild {fn drop(&mut self) {if let Some(child)=self.0.as_mut() {let _=child.kill();let _=child.wait();}}}
+
+async fn startup_lock(profile:&Path)->Result<std::fs::File,RuntimeError> {
+    // Serialize starters across shell processes so only the owner spawns a host.
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::create_dir_all(profile.join("runtime"))?;
+    let file=std::fs::OpenOptions::new().create(true).write(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(profile.join("runtime/startup.lock"))?;
+    tokio::task::spawn_blocking(move || {
+        if unsafe {libc::flock(file.as_raw_fd(),libc::LOCK_EX)} != 0 {return Err(std::io::Error::last_os_error().into())}
+        Ok(file)
+    }).await.map_err(error)?
+}
+
+async fn wait_for_ready(mut signal:UnixStream)->Result<(),RuntimeError> {
+    use tokio::io::AsyncReadExt;
+    let mut byte=[0];
+    if signal.read_exact(&mut byte).await.is_ok() && byte==[b'R'] {return Ok(())}
+    Err(error("Mast Next engine exited before startup; check the runtime port and profile"))
+}
 static CLIENT_SEQUENCE:AtomicU64=AtomicU64::new(1);
 fn error(e:impl std::fmt::Display)->RuntimeError {RuntimeError::Engine(e.to_string())}
 #[derive(Serialize,Deserialize)]
@@ -133,6 +156,7 @@ pub async fn run_host(profile:PathBuf)->Result<(),RuntimeError> {
     match std::fs::remove_file(&socket) {Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}
     let listener=UnixListener::bind(&socket)?;std::fs::set_permissions(&socket,std::fs::Permissions::from_mode(0o600))?;
     let host=Arc::new(Host {runtime:runtime.clone(),quiescence_runtime:Some(runtime),revision,gate:RwLock::new(()),draining:AtomicBool::new(false),leases:Mutex::new(HashSet::new()),stop:Notify::new()});
+    if std::env::var_os("MAST_NEXT_READY_PIPE").is_some() {use std::io::Write;let mut output=std::io::stdout().lock();let _=output.write_all(b"R").and_then(|_|output.flush());}
     loop {tokio::select! {_=host.stop.notified()=>break,result=listener.accept()=>{let (stream,_)=result?;let host=host.clone();tokio::spawn(async move {let _=handle(stream,host).await;});}}}
     drop(listener);std::fs::remove_file(&socket)?;host.runtime.shutdown().await;Ok(())
 }
@@ -156,18 +180,22 @@ impl ProcessRuntime {
         tokio::spawn(async move {loop {tokio::select! {_=tx.closed()=>break,value=read_reply(&mut reader)=>{let result=value.and_then(|v|serde_json::from_value(v).map_err(error));let failed=result.is_err();if tx.send(result).await.is_err() || failed {break}}}}});Ok(rx)
     }
     pub async fn connect_or_start(profile:PathBuf)->Result<Self,RuntimeError> {
+        tokio::time::timeout(STARTUP_TIMEOUT,Self::connect_or_start_inner(profile)).await.map_err(|_|error("Mast Next engine startup timed out after 20 seconds"))?
+    }
+    async fn connect_or_start_inner(profile:PathBuf)->Result<Self,RuntimeError> {
         let started=std::time::Instant::now();
         let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||error("HOME is unavailable"))?);
         crate::embedded::validate_directory(&profile.join("runtime"),&home.join(".zeron"))?;
         crate::embedded::validate_directory(&profile.join("runtime"),&home.join(".mast"))?;
         if let Some(configured)=mast_proto::env::var_os("MAST_DATA_DIR") {crate::embedded::validate_directory(&profile.join("runtime"),Path::new(&configured))?;}
+        let _startup_lock=startup_lock(&profile).await?;
         let executable=std::env::var_os("MAST_NEXT_ENGINE_EXECUTABLE").map(PathBuf::from).unwrap_or(std::env::current_exe()?);
         let socket=profile.join("runtime").join(SOCKET);let mut client=Self {socket,lease_id:format!("{}-{}",std::process::id(),CLIENT_SEQUENCE.fetch_add(1,Ordering::Relaxed)),lease:None};
         match std::env::var("MAST_NEXT_RUNTIME_PORT") {Ok(value)=>{let port=value.parse::<u16>().map_err(error)?;if port==0 || port==crate::embedded::MAST_APP_PORT{return Err(error("Invalid Mast Next runtime port"))}},Err(std::env::VarError::NotPresent)=>{},Err(e)=>return Err(error(e))}
         let revision_profile=profile.clone();let revision_executable=executable.clone();
         let mut revision_task=Some(tokio::task::spawn_blocking(move || revision(&revision_profile,&revision_executable)));
         let mut expected_revision=None;
-        if let Ok(Ok(info))=tokio::time::timeout(Duration::from_secs(2),client.call::<Value>(Request::Hello)).await {
+        if let Ok(info)=client.call::<Value>(Request::Hello).await {
             let revision=revision_task.take().unwrap().await.map_err(error)??;
             expected_revision=Some(revision.clone());
             if info["protocol"]!=PROTOCOL {return Err(error("The running engine uses an incompatible protocol; stop it after its chats finish"))}
@@ -181,29 +209,26 @@ impl ProcessRuntime {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::create_dir_all(profile.join("runtime"))?;
         let log=std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(profile.join("runtime/engine-host.log"))?;
+        let (readiness,host_readiness)=std::os::unix::net::UnixStream::pair()?;
+        readiness.set_nonblocking(true)?;
+        let readiness=UnixStream::from_std(readiness)?;
         let mut command=std::process::Command::new(executable);
-        command.arg("--next-engine-host").arg(&profile).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(log);
+        command.arg("--next-engine-host").arg(&profile).env("MAST_NEXT_READY_PIPE","1").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::from(std::os::fd::OwnedFd::from(host_readiness))).stderr(log);
         // Detach from a terminal session as well as from the app's lifetime.
         unsafe {command.pre_exec(||if libc::setsid()==-1 {Err(std::io::Error::last_os_error())} else {Ok(())});}
-        let mut child=command.spawn()?;
+        let mut child=StartingChild(Some(command.spawn()?));
+        drop(command);
         if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup spawn={}ms",started.elapsed().as_millis());}
         let revision_result=match expected_revision {Some(revision)=>Ok(revision),None=>revision_task.take().unwrap().await.map_err(error).and_then(|result|result)};
-        let revision=match revision_result {Ok(revision)=>revision,Err(e)=>{let _=child.kill();let _=child.wait();return Err(e)}};
+        let revision=revision_result?;
         if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup digest={}ms",started.elapsed().as_millis());}
-        let mut exited=None;
-        for _ in 0..400 {
-            if let Ok(Ok(info))=tokio::time::timeout(Duration::from_millis(500),client.call::<Value>(Request::Hello)).await {
-                if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup host_connected={}ms",started.elapsed().as_millis());}
-                // Another caller won the profile lock. Reap only the child we
-                // spawned, so it cannot start later after the winner drains.
-                if info["pid"].as_u64()!=Some(u64::from(child.id())) {let _=child.kill();let _=child.wait();} else {std::thread::spawn(move || {let _=child.wait();});}
-                if info["protocol"]==PROTOCOL && info["revision"]==revision {client.attach().await?;return Ok(client)}return Err(error("A different engine owns the profile"))
-            }
-            if child.try_wait()?.is_some() {let at=exited.get_or_insert_with(std::time::Instant::now);if at.elapsed()>Duration::from_secs(2) && mast_engine::InstanceLock::holder(&profile.join("runtime")).is_none(){return Err(error("Mast Next engine exited before startup; check the runtime port and profile"))}}
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        std::thread::spawn(move || {let _=child.wait();});
-        Err(error("Mast Next engine did not start"))
+        wait_for_ready(readiness).await?;
+        let info=client.call::<Value>(Request::Hello).await?;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup host_connected={}ms",started.elapsed().as_millis());}
+        if info["pid"].as_u64()!=Some(u64::from(child.0.as_ref().unwrap().id())) || info["protocol"]!=PROTOCOL || info["revision"]!=revision {return Err(error("A different engine owns the profile"))}
+        client.attach().await?;
+        let mut running=child.0.take().unwrap();std::thread::spawn(move || {let _=running.wait();});
+        Ok(client)
     }
     /// Stop only after all chats, durable commands and queues are idle.
     pub async fn stop_if_idle(&self)->Result<(),RuntimeError>{self.call::<bool>(Request::Drain{ignore:Some(self.lease_id.clone())}).await.map(|_|())}
