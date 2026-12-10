@@ -28,6 +28,7 @@ export interface Doc {
   good: WfFile;
   err?: { line: number; msg: string };
   history: string[];
+  future?: string[];
 }
 export type Sel = { t: "node" | "trigger" | "edge"; id: string } | null;
 export interface Dry {
@@ -218,14 +219,21 @@ export const wf = {
     const lay = { ...d.layout };
     for (const [id, pos] of Object.entries(autoLayout(f))) lay[id] ??= pos;
     for (const id of Object.keys(lay)) if (!(id in f.nodes)) delete lay[id];
-    upd(name, { text: serialize(f), good: f, layout: lay, history: [...d.history, d.text].slice(-50) });
+    upd(name, { text: serialize(f), good: f, layout: lay, history: [...d.history, d.text].slice(-50), future: [] });
   },
   undo(name: string) {
     const d = s.docs[name];
     const t = d?.history[d.history.length - 1];
     if (!d || t === undefined) return;
     const p = parse(t);
-    if (p.file) upd(name, { text: t, good: p.file, err: undefined, history: d.history.slice(0, -1) });
+    if (p.file) upd(name, { text: t, good: p.file, err: undefined, history: d.history.slice(0, -1), future: [...(d.future ?? []), d.text] });
+  },
+  redo(name: string) {
+    const d = s.docs[name];
+    const t = d?.future?.[d.future.length - 1];
+    if (!d || t === undefined) return;
+    const p = parse(t);
+    if (p.file) upd(name, { text: t, good: p.file, err: undefined, history: [...d.history, d.text].slice(-50), future: d.future!.slice(0, -1) });
   },
   moveNode(name: string, id: string, x: number, y: number) {
     const d = s.docs[name];

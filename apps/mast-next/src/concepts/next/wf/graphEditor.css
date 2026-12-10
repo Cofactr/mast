@@ -1,0 +1,8 @@
+.graph-editor { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.graph-editor-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; }
+.graph-editor-content { display: flex; min-height: 0; flex: 1; }
+.graph-editor-canvas { overflow: auto; flex: 1; min-width: 0; }
+.graph-editor-panel { overflow: auto; width: 250px; flex: none; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.graph-editor-panel label { display: flex; flex-direction: column; gap: 4px; }
+.graph-editor-panel select, .graph-editor-panel input { max-width: 100%; }
+.lc-inline-title { position: absolute; z-index: 3; box-sizing: border-box; }

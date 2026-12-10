@@ -496,7 +496,7 @@ export function LaneGraph({
                       data-state={status.st}
                       data-tp={tp}
                       data-bad={bad}
-                      title={node.title}
+                      title={problems.filter((problem) => problem.node === nodeId).map((problem) => problem.msg).join("\n") || node.title}
                       onClick={() => {
                         wf.select({ t: "node", id: nodeId });
                         if (status.st === "needs" && status.ask) onOpenAsk?.(status.ask);
@@ -520,6 +520,18 @@ export function LaneGraph({
                         </div>
                       )}
                     </button>
+                    {edit && selection?.t === "node" && selection.id === nodeId && element.primary !== false && (
+                      <input
+                        className="lc-inline-title"
+                        aria-label={`Rename ${node.title}`}
+                        data-testid={`rename-${nodeId}`}
+                        style={{ left: rect.x + 8, top: rect.y + 6, width: rect.width - 20 }}
+                        defaultValue={node.title}
+                        key={`${nodeId}:${node.title}`}
+                        onBlur={(event) => { if (event.target.value !== node.title) wf.patchNode(name, nodeId, { title: event.target.value }); }}
+                        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                      />
+                    )}
                     {edit && step && seed && element.primary && (
                       <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 14 }}>
                         <button
