@@ -389,7 +389,9 @@ export default function NextApp() {
     performance.mark("startup-app-mounted");
     element?.setAttribute("data-shortcuts-ready", "true");
     performance.mark("startup-shortcuts-ready");
+    const frame = requestAnimationFrame(() => performance.mark("startup-first-frame"));
     return () => {
+      cancelAnimationFrame(frame);
       element?.removeAttribute("data-shortcuts-ready");
       window.removeEventListener("keydown", f);
     };

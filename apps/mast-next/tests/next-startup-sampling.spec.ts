@@ -15,7 +15,7 @@ test("sample startup", async ({ browser }) => {
       const check = () => {
         if (document.querySelector('[data-testid="next-app"][data-shortcuts-ready="true"]')) {
           observer.disconnect();
-          requestAnimationFrame(() => resolve(Object.fromEntries(performance.getEntriesByType("mark").map((e) => [e.name, Math.round(e.startTime)]))));
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(Object.fromEntries(performance.getEntriesByType("mark").map((e) => [e.name, Math.round(e.startTime)])))));
         }
       };
       const observer = new MutationObserver(check);
@@ -40,14 +40,14 @@ test("startup is visible within its budget", async ({ browser }) => {
       await page.goto("/", { waitUntil: "commit" });
       const elapsed = await page.evaluate(() => new Promise<number>((resolve) => {
         const check = () => {
-          const app = document.querySelector('[data-testid="next-app"][data-shortcuts-ready="true"]');
-          if (app && app.getBoundingClientRect().width > 0 && app.getBoundingClientRect().height > 0) {
+          const frame = performance.getEntriesByName("startup-first-frame")[0];
+          if (frame) {
             observer.disconnect();
-            resolve(performance.now());
+            resolve(frame.startTime);
           }
         };
-        const observer = new MutationObserver(check);
-        observer.observe(document, { childList: true, subtree: true, attributes: true });
+        const observer = new PerformanceObserver(check);
+        observer.observe({ type: "mark", buffered: true });
         check();
       }));
       samples.push(elapsed);

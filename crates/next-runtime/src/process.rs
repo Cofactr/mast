@@ -122,10 +122,13 @@ async fn handle(stream:UnixStream,host:Arc<Host>)->Result<(),RuntimeError> {
 
 /// Engine entry point; the existing runtime owns the profile lock for its lifetime.
 pub async fn run_host(profile:PathBuf)->Result<(),RuntimeError> {
+    let started=std::time::Instant::now();
     use std::os::unix::fs::PermissionsExt;
     let port=match std::env::var("MAST_NEXT_RUNTIME_PORT") {Ok(v)=>Some(v.parse::<u16>().map_err(error)?),Err(std::env::VarError::NotPresent)=>None,Err(e)=>return Err(error(e))};
     let revision=revision(&profile,&std::env::current_exe()?)?;
+    if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("host digest={}ms",started.elapsed().as_millis());}
     let runtime=Arc::new(EmbeddedRuntime::start_auto(profile.join("runtime"),port).await?);
+    if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("host runtime_ready={}ms",started.elapsed().as_millis());}
     let socket=profile.join("runtime").join(SOCKET);
     match std::fs::remove_file(&socket) {Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(e.into())}
     let listener=UnixListener::bind(&socket)?;std::fs::set_permissions(&socket,std::fs::Permissions::from_mode(0o600))?;
@@ -153,14 +156,20 @@ impl ProcessRuntime {
         tokio::spawn(async move {loop {tokio::select! {_=tx.closed()=>break,value=read_reply(&mut reader)=>{let result=value.and_then(|v|serde_json::from_value(v).map_err(error));let failed=result.is_err();if tx.send(result).await.is_err() || failed {break}}}}});Ok(rx)
     }
     pub async fn connect_or_start(profile:PathBuf)->Result<Self,RuntimeError> {
+        let started=std::time::Instant::now();
         let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||error("HOME is unavailable"))?);
         crate::embedded::validate_directory(&profile.join("runtime"),&home.join(".zeron"))?;
         crate::embedded::validate_directory(&profile.join("runtime"),&home.join(".mast"))?;
         if let Some(configured)=mast_proto::env::var_os("MAST_DATA_DIR") {crate::embedded::validate_directory(&profile.join("runtime"),Path::new(&configured))?;}
         let executable=std::env::var_os("MAST_NEXT_ENGINE_EXECUTABLE").map(PathBuf::from).unwrap_or(std::env::current_exe()?);
-        let socket=profile.join("runtime").join(SOCKET);let mut client=Self {socket,lease_id:format!("{}-{}",std::process::id(),CLIENT_SEQUENCE.fetch_add(1,Ordering::Relaxed)),lease:None};let revision=revision(&profile,&executable)?;
+        let socket=profile.join("runtime").join(SOCKET);let mut client=Self {socket,lease_id:format!("{}-{}",std::process::id(),CLIENT_SEQUENCE.fetch_add(1,Ordering::Relaxed)),lease:None};
         match std::env::var("MAST_NEXT_RUNTIME_PORT") {Ok(value)=>{let port=value.parse::<u16>().map_err(error)?;if port==0 || port==crate::embedded::MAST_APP_PORT{return Err(error("Invalid Mast Next runtime port"))}},Err(std::env::VarError::NotPresent)=>{},Err(e)=>return Err(error(e))}
+        let revision_profile=profile.clone();let revision_executable=executable.clone();
+        let mut revision_task=Some(tokio::task::spawn_blocking(move || revision(&revision_profile,&revision_executable)));
+        let mut expected_revision=None;
         if let Ok(Ok(info))=tokio::time::timeout(Duration::from_secs(2),client.call::<Value>(Request::Hello)).await {
+            let revision=revision_task.take().unwrap().await.map_err(error)??;
+            expected_revision=Some(revision.clone());
             if info["protocol"]!=PROTOCOL {return Err(error("The running engine uses an incompatible protocol; stop it after its chats finish"))}
             if info["revision"]==revision {client.attach().await?;return Ok(client)}
             client.call::<bool>(Request::Drain{ignore:None}).await?;
@@ -177,9 +186,14 @@ impl ProcessRuntime {
         // Detach from a terminal session as well as from the app's lifetime.
         unsafe {command.pre_exec(||if libc::setsid()==-1 {Err(std::io::Error::last_os_error())} else {Ok(())});}
         let mut child=command.spawn()?;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup spawn={}ms",started.elapsed().as_millis());}
+        let revision_result=match expected_revision {Some(revision)=>Ok(revision),None=>revision_task.take().unwrap().await.map_err(error).and_then(|result|result)};
+        let revision=match revision_result {Ok(revision)=>revision,Err(e)=>{let _=child.kill();let _=child.wait();return Err(e)}};
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup digest={}ms",started.elapsed().as_millis());}
         let mut exited=None;
         for _ in 0..400 {
             if let Ok(Ok(info))=tokio::time::timeout(Duration::from_millis(500),client.call::<Value>(Request::Hello)).await {
+                if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup host_connected={}ms",started.elapsed().as_millis());}
                 // Another caller won the profile lock. Reap only the child we
                 // spawned, so it cannot start later after the winner drains.
                 if info["pid"].as_u64()!=Some(u64::from(child.id())) {let _=child.kill();let _=child.wait();} else {std::thread::spawn(move || {let _=child.wait();});}

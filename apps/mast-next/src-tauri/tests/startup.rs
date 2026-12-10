@@ -121,6 +121,7 @@ async fn measure_native_startup() {
         let _host = TestHost(path.clone());
         configure(&path);
         unsafe { std::env::set_var("MAST_NEXT_RUNTIME_PORT", "27670"); }
+        unsafe { std::env::set_var("MAST_NEXT_STARTUP_TRACE", "1"); }
         let start = std::time::Instant::now();
         let bridge = NextBridge::open_default().await.unwrap();
         let opened = start.elapsed();
@@ -129,7 +130,9 @@ async fn measure_native_startup() {
         let _ = bridge.global().unwrap();
         let global = start.elapsed();
         eprintln!("native sample {sample}: open={}ms vitals={}ms global={}ms", opened.as_millis(), (vitals - opened).as_millis(), (global - vitals).as_millis());
+        eprintln!("{}", std::fs::read_to_string(path.join("runtime/engine-host.log")).unwrap_or_default());
         drop(bridge);
         stop(&path).await;
     }
+    unsafe { std::env::remove_var("MAST_NEXT_STARTUP_TRACE"); }
 }
