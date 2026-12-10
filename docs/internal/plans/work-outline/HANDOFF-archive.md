@@ -1220,6 +1220,31 @@ keeping the registry row.
 
 ## 2026-12-09 evening (coordinator d1ba9c84)
 
+- The "Done 12-09" detail, moved from HANDOFF.md on 12-10:
+
+    - Installed 204d3fadf at 17:34: project rename (inline in the project menu) and delete (two presses, refused during a
+      run, folder and engine chats kept, logged; no undo yet). Gate 69/69. Tested on stand-in fixture data only.
+    - Installed 13c47669a at 17:18, integration gate 67/67, containing:
+      - T8: review posting via the `gh` CLI login. It's a native-only command, recorded on Review, never reachable by an
+        agent. The first live post is Michael's.
+      - T15: harness and model choices (ticket override, then project, then workflow default). A started ticket chat
+        keeps its configuration.
+      - Version fix: labelled pickers, the latest version by default, a "Use latest version" preview on the project
+        header.
+      - Tab fix: prototype tabs dropped from saved state (they came from an old build's localStorage), Unpin and Close in
+        the tab menu, ⌘⇧T reopens, C opens the chat that most needs you.
+    - T13: plan changes and hold/resume. `Runtime::queue_message_with_id` uses a stable id, always queues, and is
+      forwarded by T9's proxy. A hold takes effect at the final pre-dispatch check. Held notices are delivered on resume;
+      flag notices are stored and appended to the next scheduled turn (the engine drains QUEUE_MESSAGE when idle).
+    - T9: the engine in its own process. It's the same binary run as `mast-next-shell --next-engine-host`, started on
+      demand by the shell and sharing `engine.lock`. It survives the shell quitting and drains only when idle on upgrade.
+      The launch-agent plist is generated but not installed. Michael's first real launch worked: the engine host process
+      was seen running.
+    - T7: import of projects and open tickets only. The bridge makes the read-only `.backup`, and next-core accepts only
+      backup paths. Real preview: 256 open tickets.
+    - T16: "New chat on this plan", via `startSideChat`, which creates a `plan-side-<n>` session on the planner's run.
+
+
 - Installed Mast Next 204d3fadf at 17:34: merge of `next-workflow-selection` 22cd3df76 (project rename and two-press
   delete, no undo yet). Official gate 69/69, no retries, fixture rebuilt from the merge. Store backed up to
   `~/zeron-dev-app-backups/mast-next-data-pre-204d3fadf/`. Rust: next-core and src-tauri lib each have pre-existing

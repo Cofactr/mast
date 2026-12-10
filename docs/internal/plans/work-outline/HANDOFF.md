@@ -145,42 +145,39 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 "Review Mast Next punch list", open).
-    First pass is in the punch list (mast-artifact:0330a842). It's now filling in the rest of the basic-actions matrix on
-    204d3fadf: ticket, chat, run, queue, attachments, plan change, review, every shortcut. It uses a Vite proxy on 5198 to
-    the bridge on 5197 (runtime 27664). Approve its scripts after checking they only `goto` 127.0.0.1:5198 headless.
-  - **Fixes 1** (Codex 2e2926b2, item 215fb1f3, branch `next-punch-1`, ports 5199/27665/5200): run start opens an
-    unavailable chat (blocker); a large import preview hides Import and Close (blocker); reload opens prototype
-    `project:depot`; Board and Tree show the preset's sample Linear source as the project's; the Map is unreadable at
-    1100 px with the Inbox open.
-  - **Fixes 2** (Codex 2eabe21d, item 43922b70, branch `next-punch-2`, ports 5201/27666/5202): undo and "Recently
-    deleted" for project delete; keep and show the SQLite error behind "could not back up Mast's database" (it didn't
-    recur on a fresh copy); the three known Rust failures above.
-  - **Next:** merge both fix branches and any new audit findings, gate once, install once.
+  - **Punch-list batch, merged but not gated:** `mast-next-batch-1` at d9363517f (on origin; the same commit is the
+    local `mast-next-v1` head, while origin `mast-next-v1` stays at the installed 204d3fadf). It merges:
+    - `next-punch-3` ec69496af (worker 15af5310), which contains `next-punch-2` 37b5e35df (worker 2eabe21d): archive,
+      delete, restore and rename for tickets, workflows, versions and chats; project delete Undo; one shared "Recently
+      deleted" with permanent delete, Empty and a 30-day purge, loaded on demand (not in the startup snapshot); the
+      SQLite backup error is shown and locked backups retried (500 ms, 1.5 s); stale Board after rename; false
+      "Building" status; the three stale Rust tests fixed.
+    - `next-punch-1` b2ba77c43 (worker 2e2926b2), which contains `next-mock-controls` 7534985aa: run start opens the
+      real planner chat (waits on store changes, 30 s cap); the import preview stays in the viewport; reload keeps the
+      project; no preset source shown as real; Map readable at 1100 px; a user Stop is neutral and resumable; images
+      render as thumbnails; mock `MAST_NEXT_MOCK_TURN_DELAY_MS` and `[mock:fail]` (inert by default, crates/harness).
+    - The coordinator raised the shared test app-ready wait from 5 s to 15 s (tests/next-helpers.ts, helpers.ts).
+  - **Verified on d9363517f so far:** next-core all suites (store 44/44), next-runner 49/1 ignored, harness mock 4/4,
+    src-tauri lib 39/3 ignored. **Not yet run:** fixture rebuild, `npm run build`, JS unit tests, official gate.
+  - **Why it stopped:** on 12-10 the Mac was on battery and asleep from about 02:45, waking about every 17 minutes,
+    so long runs stalled. `caffeinate -ims` doesn't keep a sleeping laptop on battery awake. Run gates only on AC power
+    with the Mac awake (`pmset -g batt`).
+  - **Next:** gate script `/private/tmp/coord/gate-batch.sh` (it may be gone; it's the steps above in order). If it's
+    green, fast-forward origin `mast-next-v1` to the batch, build in mast-next-build, back up the store, install, resolve
+    the Ready-to-merge actions 36832b4d (punch-1), dc22f8f5 (punch-2) and 81e55390 (punch-3), and delete the four
+    branches and worktrees `next-punch-1/2/3`.
+  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 open for Michael): matrix and punch list
+    are in mast-artifact:0330a842, tested on copies of Michael's store with the mock agent. Still unverified because the
+    mock can't produce a planner decision or ticket outcome: hold/resume, plan changes, review. Queue edit is missing
+    (next batch).
+  - **Startup is bimodal** (item d0507816, not started): first paint takes about 0.5 s or 1.2 s on the Cofactr fixture,
+    already so on 204d3fadf (13/20 slow). It caused the gate's 5 s next-app timeouts.
   - Approval prompts from Codex workers sometimes never wake the coordinator (friction 83d7fcd9). When asked for status,
-    check `get_chat` for `awaitingInput`.
-- **Done 12-09:**
-  - Installed 204d3fadf at 17:34: project rename (inline in the project menu) and delete (two presses, refused during a
-    run, folder and engine chats kept, logged; no undo yet). Gate 69/69. Tested on stand-in fixture data only.
-  - Installed 13c47669a at 17:18, integration gate 67/67, containing:
-    - T8: review posting via the `gh` CLI login. It's a native-only command, recorded on Review, never reachable by an
-      agent. The first live post is Michael's.
-    - T15: harness and model choices (ticket override, then project, then workflow default). A started ticket chat
-      keeps its configuration.
-    - Version fix: labelled pickers, the latest version by default, a "Use latest version" preview on the project
-      header.
-    - Tab fix: prototype tabs dropped from saved state (they came from an old build's localStorage), Unpin and Close in
-      the tab menu, ⌘⇧T reopens, C opens the chat that most needs you.
-  - T13: plan changes and hold/resume. `Runtime::queue_message_with_id` uses a stable id, always queues, and is
-    forwarded by T9's proxy. A hold takes effect at the final pre-dispatch check. Held notices are delivered on resume;
-    flag notices are stored and appended to the next scheduled turn (the engine drains QUEUE_MESSAGE when idle).
-  - T9: the engine in its own process. It's the same binary run as `mast-next-shell --next-engine-host`, started on
-    demand by the shell and sharing `engine.lock`. It survives the shell quitting and drains only when idle on upgrade.
-    The launch-agent plist is generated but not installed. Michael's first real launch worked: the engine host process
-    was seen running.
-  - T7: import of projects and open tickets only. The bridge makes the read-only `.backup`, and next-core accepts only
-    backup paths. Real preview: 256 open tickets.
-  - T16: "New chat on this plan", via `startSideChat`, which creates a `plan-side-<n>` session on the planner's run.
+    check `get_chat` for `awaitingInput`. Worker gates must run under `caffeinate -ims`, one full gate at a time.
+- **Done 12-09** (detail in `HANDOFF-archive.md`): installed 204d3fadf (project rename and delete) and 13c47669a (T8
+  review posting via `gh`, T15 harness and model choices, version labels and "Use latest version", tab fixes), plus
+  T13 plan changes and hold, T9 engine in its own process, T7 import of projects and open tickets, and T16 "New chat on
+  this plan".
 - **Michael's real data** (`~/.mast-next`): one project, "New Project" for `~/Projects/cofactr/workspace`, created on
   Cofactr v1. He should press "Use latest version" to move it to the new shape. Seed upgrades exist to v2 (and v3 after
   T15).
@@ -207,7 +204,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   interrupts running workers. Coordinator's suggestion: release when no Mast Next worker is mid-ticket.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
-  - punch-list fixes 2e2926b2 (UI) and 2eabe21d (store), see In flight
+  - punch-list fixes 2e2926b2 (UI), 2eabe21d (store), 15af5310 (basic actions); see In flight
   - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
   - store 7a5f68cf: next-core, generated API, create flows
   - workflows f33284c7: crates/workflow, wf/
