@@ -35,6 +35,17 @@ async fn invalid_override_returns_an_error_without_panicking() {
     assert!(result.is_ok());assert!(result.unwrap().is_err());
 }
 #[tokio::test]
+async fn unresponsive_engine_reports_startup_timeout() {
+    use std::os::unix::fs::PermissionsExt;
+    let _guard=ENVIRONMENT.lock().unwrap_or_else(|error|error.into_inner());let directory=tempfile::tempdir().unwrap();let path=directory.path().canonicalize().unwrap();let _host=TestHost(path.clone());configure(&path);
+    let executable=path.join("unresponsive-engine");
+    std::fs::write(&executable,"#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+    std::fs::set_permissions(&executable,std::fs::Permissions::from_mode(0o700)).unwrap();
+    unsafe {std::env::set_var("MAST_NEXT_ENGINE_EXECUTABLE",&executable);}
+    let failure=tokio::time::timeout(Duration::from_secs(25),NextBridge::open_default()).await.expect("startup should have its own timeout").err().expect("unresponsive engine must fail");
+    assert!(failure.contains("startup timed out after 20 seconds"),"{failure}");
+}
+#[tokio::test]
 async fn concurrent_starts_share_one_engine_lock() {
     let _guard=ENVIRONMENT.lock().unwrap_or_else(|error|error.into_inner());let directory=tempfile::tempdir().unwrap();let path=directory.path().canonicalize().unwrap();let _host=TestHost(path.clone());configure(&path);
     unsafe {std::env::set_var("MAST_NEXT_TEST_ENGINE_REVISION","revision-before-upgrade");}
@@ -53,7 +64,8 @@ async fn persisted_port_is_preferred_and_busy_override_is_refused() {
     let _guard=ENVIRONMENT.lock().unwrap_or_else(|error|error.into_inner());let directory=tempfile::tempdir().unwrap();let path=directory.path().canonicalize().unwrap();let _host=TestHost(path.clone());configure(&path);
     let listener=TcpListener::bind((Ipv4Addr::LOCALHOST,0)).unwrap();let port=listener.local_addr().unwrap().port();
     std::fs::write(path.join("runtime-port"),port.to_string()).unwrap();unsafe {std::env::set_var("MAST_NEXT_RUNTIME_PORT",port.to_string());}
-    assert!(NextBridge::open_default().await.is_err());
+    let failure=NextBridge::open_default().await.err().expect("occupied port must fail startup");
+    assert!(failure.contains("exited before startup"),"{failure}");
     drop(listener);unsafe {std::env::remove_var("MAST_NEXT_RUNTIME_PORT");}
     let bridge=NextBridge::open_default().await.unwrap();
     assert_eq!(std::fs::read_to_string(path.join("runtime-port")).unwrap().trim(),port.to_string());
@@ -115,11 +127,13 @@ async fn side_chat_starts_through_process_runtime() {
 #[ignore = "manual startup timing on an idle host"]
 async fn measure_native_startup() {
     let _guard = ENVIRONMENT.lock().unwrap_or_else(|error| error.into_inner());
-    for sample in 1..=10 {
+    let samples=std::env::var("MAST_NEXT_STARTUP_SAMPLES").ok().and_then(|value|value.parse().ok()).unwrap_or(10);
+    for sample in 1..=samples {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().canonicalize().unwrap();
         let _host = TestHost(path.clone());
         configure(&path);
+        if let Some(executable)=std::env::var_os("MAST_NEXT_SAMPLE_EXECUTABLE") {unsafe {std::env::set_var("MAST_NEXT_ENGINE_EXECUTABLE",executable);}}
         unsafe { std::env::set_var("MAST_NEXT_RUNTIME_PORT", "27670"); }
         unsafe { std::env::set_var("MAST_NEXT_STARTUP_TRACE", "1"); }
         let start = std::time::Instant::now();
@@ -129,7 +143,7 @@ async fn measure_native_startup() {
         let vitals = start.elapsed();
         let _ = bridge.global().unwrap();
         let global = start.elapsed();
-        eprintln!("native sample {sample}: open={}ms vitals={}ms global={}ms", opened.as_millis(), (vitals - opened).as_millis(), (global - vitals).as_millis());
+        eprintln!("native sample {sample}: load={:.2} open={}ms vitals={}ms global={}ms", sysinfo::System::load_average().one, opened.as_millis(), (vitals - opened).as_millis(), (global - vitals).as_millis());
         eprintln!("{}", std::fs::read_to_string(path.join("runtime/engine-host.log")).unwrap_or_default());
         drop(bridge);
         stop(&path).await;
