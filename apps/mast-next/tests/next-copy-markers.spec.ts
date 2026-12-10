@@ -50,8 +50,7 @@ test("real-store screens contain no prototype markers", async ({ page, request }
   await checkCopy(page);
 });
 
-// next-lane-layout owns the Graph's prototype coordinator fallback.
-test.fixme("Graph contains no prototype markers (next-lane-layout)", async ({ page }) => {
+test("Graph contains no prototype markers", async ({ page }) => {
   await open(page);
   await openProject(page, busiest.id);
   await page.getByTestId("wf-graph").click();

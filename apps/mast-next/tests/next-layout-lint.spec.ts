@@ -84,7 +84,7 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
     for (const view of ["board", "tree", "form", "prose", "graph"] as const) test(`project ${view}`, async ({ page }, info) => {
       await open(page); await openProject(page, busiest.id);
       await page.getByTestId(view === "board" || view === "graph" ? `wf-${view}` : `setupsw-${view}`).click();
-      await check(page, info, `project-${view}`, view === "graph" ? "next-lane-layout" : undefined);
+      await check(page, info, `project-${view}`, undefined);
     });
     for (const screen of ["layers", "inbox", "palette", "library", "recently-deleted"] as const) test(screen, async ({ page }, info) => {
       await open(page);
