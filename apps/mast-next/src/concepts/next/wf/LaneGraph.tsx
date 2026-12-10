@@ -300,6 +300,9 @@ export function LaneGraph({
                       data-testid={info?.doc && (info.part === "source" || info.part === "whole") ? "doclink" : undefined}
                       data-edge-from={info?.fromNode}
                       data-edge-to={info?.toNode}
+                      data-edge-from-lane={info?.fromLane}
+                      data-edge-to-lane={info?.toLane}
+                      data-edge-part={info?.part}
                       data-from={info?.docFrom}
                       data-to={info?.docId}
                       data-mode={info?.docMode}

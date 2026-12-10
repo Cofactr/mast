@@ -69,6 +69,7 @@ for (const width of [1100, 1440]) {
           .filter(visible)
           .map((node) => ({ id: node.getAttribute("data-graph-id"), ...describe(node) }));
         const crossings: string[] = [];
+        const routes = new Map<string, { fromLane: string; toLane: string; parts: Map<string, DOMPoint[]> }>();
         for (const path of root.querySelectorAll<SVGPathElement>(".lc-e path")) {
           const owner = path.parentElement!;
           const from = owner.getAttribute("data-edge-from"),
@@ -78,6 +79,17 @@ for (const width of [1100, 1440]) {
           const points = [...(path.getAttribute("d") ?? "").matchAll(/[ML](-?[0-9.]+),(-?[0-9.]+)/g)].map((match) =>
             new DOMPoint(Number(match[1]), Number(match[2])).matrixTransform(matrix),
           );
+          const fromLane = owner.getAttribute("data-edge-from-lane"),
+            toLane = owner.getAttribute("data-edge-to-lane"),
+            part = owner.getAttribute("data-edge-part");
+          if (from && to && fromLane && toLane && fromLane !== toLane && part) {
+            const key = `${from} → ${to} · ${owner.querySelector("text")?.textContent ?? ""}`;
+            const routeKey = `${from} → ${to}`;
+            const route = routes.get(routeKey) ?? { fromLane, toLane, parts: new Map<string, DOMPoint[]>() };
+            route.parts.set(part, points);
+            routes.set(routeKey, route);
+            void key;
+          }
           for (const [index, point] of points.slice(0, -1).entries()) {
             const end = points[index + 1];
             if (Math.abs(point.x - end.x) > 0.5 && Math.abs(point.y - end.y) > 0.5) crossings.push(`${from} → ${to} is not orthogonal`);
@@ -99,6 +111,37 @@ for (const width of [1100, 1440]) {
             }
           }
         }
+        const routeErrors: string[] = [];
+        for (const [name, route] of routes) {
+          const source = frames.find((frame) => frame.name === `frame-${route.fromLane.replace(/-lane$/, "")}`);
+          const target = frames.find((frame) => frame.name === `frame-${route.toLane.replace(/-lane$/, "")}`);
+          if (!source || !target) {
+            routeErrors.push(`${name}: missing lane`);
+            continue;
+          }
+          const bounds = {
+            x: Math.min(source.x, target.x),
+            y: Math.min(source.y, target.y),
+            right: Math.max(source.right, target.right),
+            bottom: Math.max(source.bottom, target.bottom),
+          };
+          const points = ["source", "bridge", "target"].flatMap((part) => route.parts.get(part) ?? []);
+          if (points.length < 4) {
+            routeErrors.push(`${name}: incomplete route`);
+            continue;
+          }
+          if (points.some((p) => p.x < bounds.x - 1 || p.x > bounds.right + 1 || p.y < bounds.y - 1 || p.y > bounds.bottom + 1))
+            routeErrors.push(`${name}: outside lane bounds`);
+          const turns: string[] = [];
+          for (let i = 1; i < points.length; i++) {
+            const dx = points[i].x - points[i - 1].x,
+              dy = points[i].y - points[i - 1].y;
+            if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+            const direction = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
+            if (turns.at(-1) !== direction) turns.push(direction);
+          }
+          if (turns.length - 1 > 3) routeErrors.push(`${name}: ${turns.length - 1} bends`);
+        }
         const legend = root.querySelector('[data-testid="lane-legend"]');
         const footer = root.querySelector('[data-testid="lane-count"]');
         return {
@@ -106,6 +149,8 @@ for (const width of [1100, 1440]) {
           objects,
           nested,
           crossings,
+          routeErrors,
+          crossLaneRoutes: routes.size,
           legend: legend && visible(legend) ? describe(legend) : null,
           footer: footer && visible(footer) ? describe(footer) : null,
         };
@@ -121,6 +166,8 @@ for (const width of [1100, 1440]) {
       }
       expect(geometry.frames.length).toBeGreaterThan(0);
       expect(geometry.crossings).toEqual([]);
+      expect(geometry.crossLaneRoutes).toBeGreaterThan(0);
+      expect(geometry.routeErrors).toEqual([]);
       for (const frame of await graph.locator(".lc-frame").all()) await expect(frame.locator("header b")).not.toBeEmpty();
       const top = Math.min(...geometry.frames.map((frame) => frame.y));
       for (const frame of geometry.frames) expect.soft(Math.abs(frame.y - top), `${frame.name} top alignment`).toBeLessThanOrEqual(2);

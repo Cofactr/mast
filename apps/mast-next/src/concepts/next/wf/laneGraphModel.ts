@@ -30,6 +30,8 @@ export interface LaneGraphModel {
       part?: string;
       fromNode?: string;
       toNode?: string;
+      fromLane?: string;
+      toLane?: string;
     }
   >;
 }
@@ -182,7 +184,7 @@ export function laneGraphModel(
     const a = owner.get(from),
       b = owner.get(to);
     if (!a || !b) return;
-    const meta = { ...info, fromNode: from, toNode: to };
+    const meta = { ...info, fromNode: from, toNode: to, fromLane: a.id, toLane: b.id };
     if (a === b) return segment(a, from, to, { ...meta, terminal: true, part: "whole" }, label);
     const forward = children.indexOf(a) < children.indexOf(b);
     // Reserve two edge spacings above an intermediate lane for a long connection.
