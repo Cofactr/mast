@@ -327,7 +327,15 @@ export function SetupProse({ name }: { name: string }) {
         <label className="su-prose">
           <b>{f.title}</b>
           <pre className="su-prose-text" data-testid="prose-text">
-            {JSON.stringify(definition, null, 2)}
+            {[
+              `Source: ${[definition.trigger.kind, definition.trigger.source, definition.trigger.label].filter(Boolean).join(" · ")}`,
+              ...Object.entries(definition.nodes).flatMap(([id, node]) => [
+                `\n${node.title}`,
+                ...(node.chatKey ? [`Chat: ${node.chatKey}`] : []),
+                ...(node.when?.text ? [`Condition: ${node.when.text}`] : []),
+                ...definition.edges.filter((edge) => edge.from === id).map((edge) => `${edge.on} → ${definition.nodes[edge.to]?.title ?? edge.to}${edge.loop?.open ? " · Unlimited loop" : edge.loop?.cap !== undefined ? ` · Limit: ${edge.loop.cap} → ${edge.loop.onCap ? definition.nodes[edge.loop.onCap]?.title ?? edge.loop.onCap : ""}` : ""}`),
+              ]),
+            ].join("\n")}
           </pre>
         </label>
         {rowsOf(f).rows.map(({ id, node }) => (
