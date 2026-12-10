@@ -21,7 +21,7 @@ export function imageLoader(read: Read) {
         let offset = 0, data = "";
         for (let index = 0; index < 1000; index++) {
           const chunk = await read(chatId, path, offset);
-          if (!/^image\/(png|jpeg|gif|webp)$/.test(chunk.mimeType)) throw new Error("Unsupported image");
+          if (!/^image\/(png|jpeg|gif|webp|bmp|tiff|avif|heic|svg\+xml)$/.test(chunk.mimeType)) throw new Error("Unsupported image");
           data += chunk.data;
           if (data.length > 32 * 1024 * 1024) throw new Error("Image too large");
           if (chunk.done) return `data:${chunk.mimeType};base64,${data}`;
