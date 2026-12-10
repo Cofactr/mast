@@ -219,7 +219,6 @@ export function LaneGraph({
                 style={rectStyle(rect)}
               >
                 <header>{lane.title && <b>{lane.title}</b>}</header>
-                {id === "items-lane" && visible.length === 0 && <small className="lc-empty">No steps yet</small>}
               </section>
             );
           })}
@@ -280,6 +279,12 @@ export function LaneGraph({
                 <div key={id} className="lc-band" data-testid="orch-band" style={rectStyle(rect)}>
                   <b>Planner</b>
                 </div>
+              );
+            if (element.type === "empty")
+              return (
+                <small key={id} className="lc-empty" style={rectStyle(rect)}>
+                  No steps yet
+                </small>
               );
             if (element.type === "doc")
               return (

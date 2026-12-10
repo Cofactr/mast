@@ -7,7 +7,8 @@ export type LaneElement =
   | { type: "node"; nodeId: string; node: NodeF; seed?: ItemSeed; step?: Step; primary?: boolean }
   | { type: "doc"; doc: NonNullable<WfFile["docs"]>[number] }
   | { type: "item"; seed: ItemSeed }
-  | { type: "orchestrator" };
+  | { type: "orchestrator" }
+  | { type: "empty" };
 export interface LaneGraphModel {
   graph: ElkNode;
   elements: Record<string, LaneElement>;
@@ -64,6 +65,7 @@ export function laneGraphModel(
         "elk.nodeSize.minimum": "(200, 76)",
       },
     };
+    if (id === "side-lane") group.layoutOptions!["elk.layered.nodePlacement.strategy"] = "SIMPLE";
     children.push(group);
     return group;
   };
@@ -105,6 +107,12 @@ export function laneGraphModel(
       f.edges.filter((edge) => model.body.some((step) => step.id === edge.from) && f.nodes[edge.to]?.kind === "end").map((edge) => edge.to),
     ),
   ];
+  if (showItems && seeds.length === 0) {
+    const id = "items-empty";
+    elements[id] = { type: "empty" };
+    items.children!.push({ id, width: 125, height: 24 });
+    owner.set(id, items);
+  }
   for (const [index, seed] of seeds.entries()) {
     if (showItems) addNode(items, `item:${index}`, { type: "item", seed }, `item:${index}`);
     for (const step of model.body.filter((step) => !step.node.when || seed.flags?.[step.node.when.flag])) {
@@ -166,6 +174,7 @@ export function laneGraphModel(
     segment(undefined, aPort.id!, bPort.id!, info);
     segment(b, bPort.id!, to, { ...info, terminal: true });
   };
+  if (elements["items-empty"] && owner.has("fan-anchor")) segment(items, "fan-anchor", "items-empty", { hidden: true });
   // Keep auxiliary steps and documents in a single, stable vertical sequence.
   side?.children?.slice(0, -1).forEach((node, index) => segment(side, node.id, side.children![index + 1].id, { hidden: true }));
   const global = (id: string) => (nodeGroups.get(id) ?? []).find((key) => !key.startsWith("item:"));

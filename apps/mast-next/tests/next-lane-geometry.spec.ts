@@ -58,7 +58,7 @@ for (const width of [1100, 1440]) {
           return r.width > 0 && r.height > 0;
         };
         const frames = [...root.querySelectorAll(".lc-frame")].filter(visible).map(describe);
-        const objects = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane, .lc-end, .lc-frame header, .lc-frame .lc-empty, .lc-e text")]
+        const objects = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane, .lc-end, .lc-frame header, .lc-empty, .lc-e text")]
           .filter(visible)
           .map(describe);
         const nested = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane")].filter(visible).map((parent) => ({
