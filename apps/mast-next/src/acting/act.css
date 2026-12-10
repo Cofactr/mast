@@ -104,6 +104,9 @@
   min-height: 0;
   overflow: auto;
 }
+.mn-import-project { min-width: 0; }
+.mn-import-project select { min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; text-overflow: ellipsis; }
+.mn-import-preview h4 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mn-dialog form {
   display: grid;
   gap: 12px;

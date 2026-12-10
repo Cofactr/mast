@@ -154,17 +154,24 @@
 }
 .ix-main {
   flex: 1;
-  min-width: 220px;
+  min-width: 0;
 }
 .ix-t {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  min-width: 0;
 }
 .ix-t h3 {
   margin: 0;
   font-size: 13.5px;
   font-weight: 620;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .ix-kl {
   font: 600 10px var(--mono);
@@ -195,6 +202,7 @@
   display: flex;
   gap: 6px;
   align-items: center;
+  flex: none;
 }
 .ix-b {
   display: inline-flex;
