@@ -128,7 +128,8 @@ test.describe.serial("item menu on the fixture store", () => {
     await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
     await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
     await page.getByTestId("act-delete-chat").click();
-    await expect(page.getByTestId("act-delete-chat")).toContainText("engine chat stays");
+    await expect(page.getByTestId("act-delete-chat")).toBeVisible();
+    expect((await (await request.get(projectUrl, { headers: origin })).json()).chats.some((entry: { id: string }) => entry.id === chat.id)).toBe(true);
     await page.getByTestId("act-delete-chat").click();
     await page.getByTestId("chat-deleted-toast").getByRole("button", { name: "Undo" }).click();
     await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
@@ -253,7 +254,7 @@ test("a ticket without a run stays not started", async ({ page, request }) => {
   await expect(page.getByTestId("v-working")).toHaveText(String(working));
   await expect(page.getByTestId(`region-${projectId}`)).toHaveAttribute("data-status", "idle");
   await openProject(page, projectId);
-  await expect(page.getByTestId("stage-plan")).toContainText("Not started");
+  await expect(page.getByTestId("group-queued").getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).not.toContainText("Building");
 });

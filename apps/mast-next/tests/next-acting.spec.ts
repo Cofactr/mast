@@ -142,7 +142,11 @@ test("a ticket choice persists and explains that its shared chat stays pinned", 
   await expect(choice.getByLabel(/^Agent for /).locator("option")).toHaveText(["Project default", "Alpha", "Beta"]);
   await choice.getByLabel(/^Agent for /).selectOption("beta");
   await expect.poll(async () => (await read()).tickets.find((ticket) => ticket.id === ticketId)?.chatConfig?.harness).toBe("beta");
-  await expect(page.getByTestId(`ticket-choice-pinned-${ticketId}`)).toContainText("current chat keeps");
+  expect(chat.harness).toBeTruthy();
+  expect(chat.model).toBeTruthy();
+  const current = page.getByTestId(`ticket-choice-pinned-${ticketId}`);
+  await expect(current).toContainText(chat.harness!);
+  await expect(current).toContainText(chat.model!);
   expect((await read()).chats.find((value) => value.id === chat.id)).toMatchObject({ harness: chat.harness, model: chat.model });
   await choice.getByLabel(/^Agent for /).selectOption("");
   await expect.poll(async () => (await read()).tickets.find((ticket) => ticket.id === ticketId)?.chatConfig ?? null).toBeNull();

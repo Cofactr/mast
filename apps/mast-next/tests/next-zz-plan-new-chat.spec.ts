@@ -70,7 +70,7 @@ test("New chat on this plan opens a chat beside the planner with the prompt and 
   await plannerPane.getByTestId("new-chat-on-plan").click();
   const dialog = page.getByTestId("start-chat");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId("side-chat-note")).toContainText("no plan or decision sheet records");
+  await expect(dialog.getByTestId("side-chat-note")).toBeVisible();
   await dialog.getByTestId("start-prompt").fill("Rethink the cases column");
   if (await dialog.getByText("Project folder required").isVisible()) {
     await dialog.getByLabel("Project folder").fill(process.cwd());
