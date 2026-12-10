@@ -3433,11 +3433,18 @@ impl State {
                 });
             }
         }
+        let chat_with_project = |chat: &Chat| {
+            let mut chat = chat.clone();
+            if chat.project_id.is_none() {
+                chat.project_id = chat.ticket_id.as_ref().and_then(|id| self.tickets.get(id).map(|ticket| ticket.project_id.clone()));
+            }
+            chat
+        };
         GlobalSnapshot {
             revision: self.revision,
             deleted_workflows: self.deleted_workflows.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_workflow_versions: self.deleted_workflow_versions.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
-            archived_chats: self.chats.values().filter(|chat| chat.archived).cloned().collect(),
+            archived_chats: self.chats.values().filter(|chat| chat.archived).map(&chat_with_project).collect(),
             deleted_chats: self.deleted_chats.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_tickets: self.deleted_tickets.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_projects: self.deleted_projects.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
@@ -3451,7 +3458,7 @@ impl State {
                 .chats
                 .values()
                 .filter(|chat| !chat.archived)
-                .cloned()
+                .map(chat_with_project)
                 .collect(),
             inbox: InboxView { groups },
         }

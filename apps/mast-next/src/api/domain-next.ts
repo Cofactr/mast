@@ -116,7 +116,7 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
       idPrefix: p.project.ticketPrefix ?? p.project.id,
       // Tickets can exist before any run has started.
       started: p.runs.length > 0,
-      planned: p.runs.length > 0 && (p.project.state === "started" || p.project.state === "planned"),
+      planned: p.runs.length > 0 && (p.project.state === "started" || p.project.state === "planned" || p.runs.some((run) => !!run.ticketId)),
     })),
     items,
     workflows,

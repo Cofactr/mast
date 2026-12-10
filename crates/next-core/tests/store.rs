@@ -1883,8 +1883,9 @@ fn ticket_delete_refuses_working_chat() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = setup(dir.path());
     store.add_ticket("ticket", ticket(), vec![]).unwrap();
-    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"c","projectId":"p","ticketId":"ENG-1","name":"Worker","state":"working"})).unwrap();
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"c","projectId":null,"ticketId":"ENG-1","name":"Worker","state":"working"})).unwrap();
     store.put_chat("chat", chat).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().chats[0].project_id.as_deref(), Some("p"));
     assert!(store.delete_ticket("delete", "ENG-1").unwrap_err().to_string().contains("finish"));
     assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
 }

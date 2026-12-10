@@ -117,6 +117,19 @@ test("tickets alone do not mark a project as started or planned", async () => {
   domain.stop();
 });
 
+test("a ticket run means planning has completed", async () => {
+  const snaps = snapshots();
+  const snapshot = Object.values(snaps).find((p) => p.tickets.length > 0)!;
+  snapshot.project = { ...snapshot.project, state: null };
+  snapshot.runs = [{ id: "ticket-run", ticketId: snapshot.tickets[0].id, workflowVersionId: "missing", state: "running", title: "Run", currentNode: null, loopCounts: {}, panels: [], startedAt: null, elapsedMs: null } as ProjectSnapshot["runs"][number]];
+  const domain = createNextDomain(apiOf(snaps));
+  await domain.start();
+  const project = domain.get().standIn.projectMeta.find((p) => p.id === snapshot.project.id)!;
+  assert.equal(project.started, true);
+  assert.equal(project.planned, true);
+  domain.stop();
+});
+
 test("answering an ask sends the typed command and nothing else", async () => {
   const api = apiOf(snapshots());
   const d = createNextDomain(api);

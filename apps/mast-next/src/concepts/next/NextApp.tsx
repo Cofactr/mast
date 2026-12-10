@@ -17,6 +17,7 @@ import { NextSheet } from "./sheet";
 import { Vitals } from "./vitals";
 import { LAYER_INFO, layers, settings } from "./state";
 import { WfEditor } from "./wf/Editor";
+import { ticketCommands } from "./proj/ticketCommands";
 import { ProjectHub, projectParams } from "./proj/Hub";
 import { RegionProject } from "./proj/RegionProject";
 import { hasProject, orchestratorsOf, projectTabsOf } from "./proj/mock";
@@ -389,6 +390,35 @@ export default function NextApp() {
           hint: `the ${SPACE_NAME[sp]} workflow library`,
           run: () => tabs.open(`library:${sp}`),
         }));
+  const ticketSnapshot = tab.startsWith("project:") ? w.core.projects[tab.slice(8)] : undefined;
+  const ticketActionCommands = useMemo<Cmd[]>(() => {
+    if (!ticketSnapshot || pal === false) return [];
+    return ticketCommands(ticketSnapshot).map((ticket) => ({
+      id: `ticket-actions:${ticket.id}`, label: `Ticket actions: ${ticket.title}`, hint: "Rename, archive, or delete", hidden: true,
+      run: () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="wf-board"]')?.click();
+        requestAnimationFrame(() => {
+          const filter = document.querySelector<HTMLButtonElement>('[data-testid="board-archived-filter"]');
+          if (filter && (filter.getAttribute("aria-pressed") === "true") !== ticket.archived) filter.click();
+          requestAnimationFrame(() => {
+            let button = document.querySelector<HTMLButtonElement>(`[data-testid="actions-btn-${CSS.escape(ticket.id)}"]`);
+            if (!button) document.querySelector<HTMLButtonElement>('[data-testid="group-toggle-merged"][aria-expanded="false"]')?.click();
+            requestAnimationFrame(() => {
+              button = document.querySelector<HTMLButtonElement>(`[data-testid="actions-btn-${CSS.escape(ticket.id)}"]`);
+              button?.click();
+              requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+            });
+          });
+        });
+      },
+    }));
+  }, [ticketSnapshot, pal === false]);
+  const chatActionCommands: Cmd[] = tab.startsWith("chat:") && w.core.global.chats.some((chat) => chat.id === tab.slice(5)) ? [{
+    id: "chat-actions", label: "Chat actions", hint: "Rename, archive, or delete", run: () => requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-testid="pane-chat"] .mn-chath [data-testid^="actions-btn-"]');
+      button?.click(); requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+    }),
+  }] : [];
   const cmds: Cmd[] = [
     ...(w.source === "next"
       ? [
@@ -410,6 +440,8 @@ export default function NextApp() {
     })),
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
+    ...ticketActionCommands,
+    ...chatActionCommands,
     ...chatCmds,
     ...showMoreWaiting,
     ...showAllChats,

@@ -39,7 +39,12 @@ test.describe.serial("item menu on the fixture store", () => {
         return snapshot.tickets.find((ticket: { id: string }) => ticket.id === id)?.title;
       })
       .toBe(renamed);
-    await page.getByTestId(`actions-btn-${id}`).click();
+    await expect(page.getByTestId(`row-${id}`)).toContainText(renamed);
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill(`Ticket actions: ${renamed}`);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("item-menu")).toBeVisible();
+    await expect(page.locator(":focus")).toHaveAttribute("role", "menuitem");
     await page.getByTestId("act-done").click();
     await expect
       .poll(async () => {
@@ -79,6 +84,14 @@ test.describe.serial("item menu on the fixture store", () => {
     await page.getByTestId("act-archive-ticket").click();
     await page.getByTestId("board-archived-filter").click();
     await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+    await page.getByTestId(`actions-btn-${id}`).click();
+    await page.getByTestId("act-delete-ticket").click();
+    await page.getByTestId("act-delete-ticket").click();
+    await expect(page.getByTestId(`row-${id}`)).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill(`Restore deleted ticket: ${title}`);
+    await page.getByTestId(`cmd-restore-ticket:${id}`).click();
+    await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   });
 
   test("renames, archives and restores a chat, then deletes and undoes", async ({ page, request }) => {
@@ -94,7 +107,7 @@ test.describe.serial("item menu on the fixture store", () => {
     await page.getByTestId("act-rename-chat").click();
     await page.getByTestId("act-input").fill("Renamed audit chat");
     await page.getByTestId("act-submit").click();
-    await expect(page.getByTestId(`chat-${chat.id}`).locator("header b")).toHaveText("Renamed audit chat");
+    await expect(page.getByTestId(`chat-${chat.id}`).locator(":scope > header > b")).toHaveText("Renamed audit chat");
     await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
     await page.getByTestId("act-archive").click();
     await page.getByTestId("act-archive").click();
@@ -106,6 +119,14 @@ test.describe.serial("item menu on the fixture store", () => {
     await expect(page.getByTestId("act-delete-chat")).toContainText("engine chat stays");
     await page.getByTestId("act-delete-chat").click();
     await page.getByTestId("chat-deleted-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
+    await page.getByTestId("pane-chat").getByRole("button", { name: /^Actions for / }).click();
+    await page.getByTestId("act-delete-chat").click();
+    await page.getByTestId("act-delete-chat").click();
+    await expect(page.getByTestId("chat-missing")).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("palette-input").fill("Restore deleted chat: Renamed audit chat");
+    await page.getByTestId(`cmd-restore-deleted-chat:${chat.id}`).click();
     await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
   });
 
@@ -192,4 +213,33 @@ test("archives and restores a workflow and version", async ({ page, request }) =
   await row.getByRole("button", { name: "Press again to delete workflow" }).click();
   await page.getByTestId("workflow-deleted-toast").getByRole("button", { name: "Undo" }).click();
   await expect(row).toBeVisible();
+  const versionRow = page.getByTestId(`lib-version-${versionId}`);
+  await versionRow.getByRole("button", { name: "Delete version", exact: true }).click();
+  await versionRow.getByRole("button", { name: "Press again to delete version" }).click();
+  await expect(versionRow).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Restore deleted workflow version: Audit workflow");
+  await page.getByTestId(`cmd-restore-workflow-version:${versionId}`).click();
+  await expect(versionRow).toBeVisible();
+});
+
+test("a ticket without a run stays not started", async ({ page, request }) => {
+  const library = await (await request.get(`${fixtureBridge}/next/workflows`, { headers: origin })).json();
+  const workflow = library.versions.find((version: { workflowId: string }) => version.workflowId === "cofactr-project");
+  expect(workflow).toBeTruthy();
+  const projectId = crypto.randomUUID();
+  const created = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name: "Unstarted audit project", executionRoot: "/private/tmp", workflowVersionId: workflow.id, operationId: crypto.randomUUID() } });
+  expect(created.ok()).toBeTruthy();
+  const id = `ticket-${crypto.randomUUID()}`;
+  const added = await request.post(`${fixtureBridge}/next/items/action`, { headers: origin, data: { type: "addTicket", operationId: crypto.randomUUID(), dependencies: [], ticket: { id, projectId, title: "Unstarted ticket", nodeId: null, group: "queued", status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } } });
+  expect(added.ok()).toBeTruthy();
+  await open(page);
+  const global = await (await request.get(`${fixtureBridge}/next/global`, { headers: origin })).json();
+  const working = global.chats.filter((chat: { state: string; waitingOnAskId: string | null }) => chat.state === "working" && !chat.waitingOnAskId).length;
+  await expect(page.getByTestId("v-working")).toHaveText(String(working));
+  await expect(page.getByTestId(`region-${projectId}`)).toHaveAttribute("data-status", "idle");
+  await openProject(page, projectId);
+  await expect(page.getByTestId("stage-plan")).toContainText("Not started");
+  await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+  await expect(page.getByTestId(`row-${id}`)).not.toContainText("Building");
 });

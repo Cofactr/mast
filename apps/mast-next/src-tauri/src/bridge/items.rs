@@ -57,7 +57,24 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
     let operation_id = command.operation_id().to_owned();
     let dangerous = matches!(command, ItemCommand::ArchiveChat { .. } | ItemCommand::DeleteChat { .. } | ItemCommand::DeleteWorkflow { .. } | ItemCommand::DeleteTicket { .. } | ItemCommand::DeleteProject { .. });
     let payload = serde_json::to_vec(&command).map_err(|error| CommandError { code: "failed", message: error.to_string() })?;
-    let label = match &command { ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"), ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"), ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"), _ => "item".into() };
+    let label = match &command {
+        ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"),
+        ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"),
+        ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"),
+        ItemCommand::SetTicketArchived { ticket_id, archived, .. } => format!("{}Ticket:{ticket_id}", if *archived { "archive" } else { "unarchive" }),
+        ItemCommand::DeleteTicket { ticket_id, .. } => format!("deleteTicket:{ticket_id}"),
+        ItemCommand::RestoreTicket { ticket_id, .. } => format!("restoreTicket:{ticket_id}"),
+        ItemCommand::RenameTicket { ticket_id, .. } => format!("renameTicket:{ticket_id}"),
+        ItemCommand::ArchiveChat { chat_id, .. } => format!("archiveChat:{chat_id}"),
+        ItemCommand::RenameChat { chat_id, .. } => format!("renameChat:{chat_id}"),
+        ItemCommand::RestoreArchivedChat { chat_id, .. } => format!("restoreArchivedChat:{chat_id}"),
+        ItemCommand::DeleteChat { chat_id, .. } => format!("deleteChat:{chat_id}"),
+        ItemCommand::RestoreDeletedChat { chat_id, .. } => format!("restoreDeletedChat:{chat_id}"),
+        ItemCommand::SetWorkflowArchived { id, archived, version, .. } => format!("{}{}:{id}", if *archived { "archive" } else { "unarchive" }, if *version { "WorkflowVersion" } else { "Workflow" }),
+        ItemCommand::DeleteWorkflow { id, version, .. } => format!("delete{}:{id}", if *version { "WorkflowVersion" } else { "Workflow" }),
+        ItemCommand::RestoreWorkflow { id, version, .. } => format!("restore{}:{id}", if *version { "WorkflowVersion" } else { "Workflow" }),
+        _ => "item".into(),
+    };
     let kind = format!("{label}:{:x}", Sha256::digest(payload));
     bridge.guarded_store(&kind, &operation_id, dangerous, move |context| -> Pin<Box<dyn Future<Output = Result<serde_json::Value, GuardError>> + Send + '_>> {
         Box::pin(async move {
@@ -161,9 +178,24 @@ mod tests {
         let restore = || ItemCommand::RestoreProject { project_id:"p".into(), operation_id:"restore-project".into() };
         assert_eq!(execute(&bridge, restore()).await.unwrap()["status"], "done");
         assert_eq!(bridge.project("p").unwrap().tickets[0].title, "Renamed");
+        let archive_ticket = || ItemCommand::SetTicketArchived { ticket_id:"t".into(), archived:true, operation_id:"archive-ticket".into() };
+        assert_eq!(execute(&bridge, archive_ticket()).await.unwrap()["status"], "done");
+        let delete_ticket = || ItemCommand::DeleteTicket { ticket_id:"t".into(), operation_id:"delete-ticket".into() };
+        assert_eq!(execute(&bridge, delete_ticket()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(execute(&bridge, delete_ticket()).await.unwrap()["status"], "done");
+        assert_eq!(execute(&bridge, ItemCommand::RestoreTicket { ticket_id:"t".into(), operation_id:"restore-ticket".into() }).await.unwrap()["status"], "done");
+        let delete_chat = || ItemCommand::DeleteChat { chat_id:"c".into(), operation_id:"delete-chat".into() };
+        assert_eq!(execute(&bridge, delete_chat()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(execute(&bridge, delete_chat()).await.unwrap()["status"], "done");
+        assert_eq!(execute(&bridge, ItemCommand::RestoreDeletedChat { chat_id:"c".into(), operation_id:"restore-chat".into() }).await.unwrap()["status"], "done");
         let log = std::fs::read_to_string(directory.path().join("actions.jsonl")).unwrap();
         assert!(log.contains("deleteProject:"));
         assert!(log.contains("restoreProject:"));
+        assert!(log.contains("archiveTicket:t"));
+        assert!(log.contains("deleteTicket:t"));
+        assert!(log.contains("restoreTicket:t"));
+        assert!(log.contains("deleteChat:c"));
+        assert!(log.contains("restoreDeletedChat:c"));
     }
     #[test]
     fn item_commands_reject_unclassified_or_extra_fields() {

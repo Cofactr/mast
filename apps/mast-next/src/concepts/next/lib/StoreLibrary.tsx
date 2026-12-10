@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { nextApi } from "../../../api/engine";
 import { useDomain } from "../../../api/domain";
 import { FailLine } from "../../../acting/act";
+import type { WorkflowVersion } from "../../../api/generated/WorkflowVersion";
 import type { ProjectWorkflow, WorkflowLibrary, WorkflowUpgradePreview } from "../../../api/generated/bridge/workflows";
 import { wf, workflowRepository } from "../wf/store";
 import { tabs } from "../tabs";
+import { versionsByWorkflow } from "./libraryIndex";
 import { workflowVersions } from "../wf/versions";
 
 /** Workflows and immutable versions in Mast Next's store. */
@@ -45,6 +47,9 @@ export function StoreLibraryPage() {
     if (domain.source === "next" && projectId) void workflowRepository.project(projectId).then((result) => { if (active) { setCurrent(result); setLoaded(true); } }, (reason: unknown) => { if (active) setError(reason); });
     return () => { active = false; };
   }, [projectId, domain.source]);
+  const versionsById: ReadonlyMap<string, WorkflowVersion[]> = library ? versionsByWorkflow(library) : new Map();
+  const archivedWorkflows = new Set(library?.archivedWorkflows ?? []);
+  const archivedVersions = new Set(library?.archivedVersions ?? []);
   const showPreview = async () => {
     if (!loaded || !versionId) return;
     setBusy(true); setError(null);
@@ -68,12 +73,12 @@ export function StoreLibraryPage() {
     <FailLine error={error} />
     {!library ? <p>Loading workflows…</p> : <>
       {library.workflows.length === 0 ? <p data-testid="lib-empty">No workflows in the store yet.</p> : <table className="mn-libt"><tbody>
-        {library.workflows.filter((workflow) => (library.archivedWorkflows ?? []).includes(workflow.id) === showArchived || (showArchived && library.versions.some((version) => version.workflowId === workflow.id && (library.archivedVersions ?? []).includes(version.id)))).map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
+        {library.workflows.filter((workflow) => archivedWorkflows.has(workflow.id) === showArchived || (showArchived && (versionsById.get(workflow.id) ?? []).some((version) => archivedVersions.has(version.id)))).map((workflow) => <tr key={workflow.id} data-testid={`lib-row-${workflow.id}`}>
           <th>{workflow.name}</th><td>
-            <button onClick={() => void change(workflow.id, false, !(library.archivedWorkflows ?? []).includes(workflow.id), workflow.name)}>{(library.archivedWorkflows ?? []).includes(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
+            <button onClick={() => void change(workflow.id, false, !archivedWorkflows.has(workflow.id), workflow.name)}>{archivedWorkflows.has(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
             <button onClick={() => void change(workflow.id, false, null, workflow.name)}>{confirmation === `false:${workflow.id}:null` ? "Press again to delete workflow" : "Delete workflow"}</button>
-            <ul>{library.versions.filter((version) => version.workflowId === workflow.id && ((library.archivedVersions ?? []).includes(version.id) === showArchived || (library.archivedWorkflows ?? []).includes(workflow.id))).map((version) => <li key={version.id} data-testid={`lib-version-${version.id}`}>
-              {version.id} <button onClick={() => void change(version.id, true, !(library.archivedVersions ?? []).includes(version.id), `${workflow.name} (${version.id})`)}>{(library.archivedVersions ?? []).includes(version.id) ? "Unarchive version" : "Archive version"}</button>
+            <ul>{(versionsById.get(workflow.id) ?? []).filter((version) => archivedVersions.has(version.id) === showArchived || archivedWorkflows.has(workflow.id)).map((version) => <li key={version.id} data-testid={`lib-version-${version.id}`}>
+              {version.id} <button onClick={() => void change(version.id, true, !archivedVersions.has(version.id), `${workflow.name} (${version.id})`)}>{archivedVersions.has(version.id) ? "Unarchive version" : "Archive version"}</button>
               <button onClick={() => void change(version.id, true, null, `${workflow.name} (${version.id})`)}>{confirmation === `true:${version.id}:null` ? "Press again to delete version" : "Delete version"}</button>
             </li>)}</ul>
           </td><td>{projects.filter((project) => project.project.workflowId === workflow.id).map((project) => <button key={project.project.id} onClick={() => tabs.open(`project:${project.project.id}`)}>{project.project.name}</button>)}</td>
@@ -81,7 +86,7 @@ export function StoreLibraryPage() {
       </tbody></table>}
       <section className="mn-libs"><h4>Attach or upgrade a project</h4>
         <label>Project <select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Choose a project</option>{projects.map((project) => <option key={project.project.id} value={project.project.id}>{project.project.name}</option>)}</select></label>{" "}
-        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{workflowVersions(library).filter(({ version }) => !(library.archivedVersions ?? []).includes(version.id) && !(library.archivedWorkflows ?? []).includes(version.workflowId)).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}</select></label>{" "}
+        <label>Workflow version <select value={versionId} onChange={(event) => { setVersionId(event.target.value); setPreview(null); }}><option value="">Choose a version</option>{workflowVersions(library).filter(({ version }) => !archivedVersions.has(version.id) && !(library.archivedWorkflows ?? []).includes(version.workflowId)).map(({ version, label }) => <option key={version.id} value={version.id}>{label}</option>)}</select></label>{" "}
         <button disabled={!loaded || !versionId || busy} onClick={() => void showPreview()}>Preview</button>
         {preview && <div role="dialog" aria-label="Preview workflow upgrade">
           <h4>Changes</h4>
