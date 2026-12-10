@@ -215,7 +215,7 @@ impl From<String> for GuardError {fn from(value:String)->Self {Self::Definite(va
 impl From<&str> for GuardError {fn from(value:&str)->Self {Self::Definite(value.to_owned())}}
 fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
 
-pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf}
+pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf,last_deleted_purge:Mutex<std::time::Instant>}
 impl NextBridge {
     /// Guard one extension command. `command_kind` must identify the immutable
     /// command and its input; use a deterministic digest when inputs vary.
@@ -259,8 +259,9 @@ impl NextBridge {
     pub fn open_with_runner(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
         let directory=directory.as_ref().to_path_buf();
         let mut store=Store::open(&directory).map_err(|e|e.to_string())?;
+        store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).map_err(|e|e.to_string())?;
         crate::extensions::workflows_next::seed_store(&mut store).map_err(|e|e.to_string())?;
-        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory})
+        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory,last_deleted_purge:Mutex::new(std::time::Instant::now())})
     }
     pub async fn open_with_recovery(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
         let bridge=Self::open_with_runner(directory,runtime,runner)?;
@@ -330,7 +331,15 @@ impl NextBridge {
         run.state=mast_next_core::RunState::Running;
         Ok(run)
     }
-    pub fn global(&self)->Result<GlobalSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.global_snapshot().map_err(|e|e.to_string())}
+    pub fn global(&self)->Result<GlobalSnapshot,String>{
+        let mut store=self.store.lock().map_err(|e|e.to_string())?;
+        let mut last=self.last_deleted_purge.lock().map_err(|e|e.to_string())?;
+        if last.elapsed() >= std::time::Duration::from_secs(86400) {
+            store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).map_err(|e|e.to_string())?;
+            *last=std::time::Instant::now();
+        }
+        store.global_snapshot().map_err(|e|e.to_string())
+    }
     pub fn project(&self,id:&str)->Result<ProjectSnapshot,String>{self.store.lock().map_err(|e|e.to_string())?.project_snapshot(id).map_err(|e|e.to_string())}
     pub fn watch_global(&self)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_global().map_err(|e|e.to_string())}
     pub fn watch_project(&self,id:&str)->Result<std::sync::mpsc::Receiver<Change>,String>{self.store.lock().map_err(|e|e.to_string())?.subscribe_project(id).map_err(|e|e.to_string())}

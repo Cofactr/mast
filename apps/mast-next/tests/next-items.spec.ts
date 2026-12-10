@@ -89,9 +89,21 @@ test.describe.serial("item menu on the fixture store", () => {
     await page.getByTestId("act-delete-ticket").click();
     await expect(page.getByTestId(`row-${id}`)).toHaveCount(0);
     await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill(`Restore deleted ticket: ${title}`);
-    await page.getByTestId(`cmd-restore-ticket:${id}`).click();
+    await page.getByTestId("cmd-recently-deleted").click();
+    await page.getByLabel("Search deleted items").fill(title);
+    await page.getByTestId(`deleted-ticket-${id}`).getByRole("button", { name: "Restore" }).click();
     await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+    await page.getByTestId(`actions-btn-${id}`).click();
+    await page.getByTestId("act-delete-ticket").click();
+    await page.getByTestId("act-delete-ticket").click();
+    await expect(page.getByTestId(`row-${id}`)).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("cmd-recently-deleted").click();
+    await page.getByLabel("Search deleted items").fill(title);
+    const deleted = page.getByTestId(`deleted-ticket-${id}`);
+    await deleted.getByRole("button", { name: "Delete permanently" }).click();
+    await deleted.getByRole("button", { name: "Press again to delete permanently" }).click();
+    await expect(deleted).toHaveCount(0);
   });
 
   test("renames, archives and restores a chat, then deletes and undoes", async ({ page, request }) => {
@@ -125,8 +137,9 @@ test.describe.serial("item menu on the fixture store", () => {
     await page.getByTestId("act-delete-chat").click();
     await expect(page.getByTestId("chat-missing")).toBeVisible();
     await page.keyboard.press("Control+k");
-    await page.getByTestId("palette-input").fill("Restore deleted chat: Renamed audit chat");
-    await page.getByTestId(`cmd-restore-deleted-chat:${chat.id}`).click();
+    await page.getByTestId("cmd-recently-deleted").click();
+    await page.getByLabel("Search deleted items").fill("Renamed audit chat");
+    await page.getByTestId(`deleted-chat-${chat.id}`).getByRole("button", { name: "Restore" }).click();
     await expect(page.getByTestId(`chat-${chat.id}`)).toBeVisible();
   });
 
@@ -218,8 +231,9 @@ test("archives and restores a workflow and version", async ({ page, request }) =
   await versionRow.getByRole("button", { name: "Press again to delete version" }).click();
   await expect(versionRow).toHaveCount(0);
   await page.keyboard.press("Control+k");
-  await page.getByTestId("palette-input").fill("Restore deleted workflow version: Audit workflow");
-  await page.getByTestId(`cmd-restore-workflow-version:${versionId}`).click();
+  await page.getByTestId("cmd-recently-deleted").click();
+  await page.getByLabel("Search deleted items").fill("Audit workflow");
+  await page.getByTestId(`deleted-workflowVersion-${versionId}`).getByRole("button", { name: "Restore" }).click();
   await expect(versionRow).toBeVisible();
 });
 
@@ -242,4 +256,28 @@ test("a ticket without a run stays not started", async ({ page, request }) => {
   await expect(page.getByTestId("stage-plan")).toContainText("Not started");
   await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).not.toContainText("Building");
+});
+
+test("permanently deletes a recently deleted project after confirmation", async ({ page, request }) => {
+  const { mkdtempSync } = await import("node:fs");
+  const projectId = crypto.randomUUID();
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name: "Disposable project", executionRoot: mkdtempSync("/tmp/mast-next-delete-"), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await page.getByTestId("act-delete-project").click();
+  await expect(page.getByTestId("project-deleted-toast")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("cmd-recently-deleted").click();
+  const dialog = page.getByTestId("recently-deleted");
+  await dialog.getByLabel("Search deleted items").fill("Disposable project");
+  const row = dialog.getByTestId(`deleted-project-${projectId}`);
+  await row.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(row.getByRole("button", { name: "Press again to delete permanently" })).toBeVisible();
+  await row.getByRole("button", { name: "Press again to delete permanently" }).click();
+  await expect(row).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Empty Recently deleted" }).click();
+  await expect(dialog.getByRole("button", { name: "Press again to empty Recently deleted" })).toBeVisible();
 });

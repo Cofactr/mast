@@ -113,6 +113,52 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
   );
 }
 
+type DeletedEntry = { kind: "project" | "ticket" | "chat" | "workflow" | "workflowVersion"; id: string; name: string; deletedAt: string };
+function RecentlyDeleted({ entries, onClose, onRestore }: { entries: DeletedEntry[]; onClose: () => void; onRestore: (entry: DeletedEntry) => void }) {
+  const [query, setQuery] = useState("");
+  const [armed, setArmed] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const operations = useRef(new Map<string, string>());
+  const ordered = useMemo(() => [...entries].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)), [entries]);
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    const matches = [];
+    for (const entry of ordered) {
+      if (!needle || entry.name.toLocaleLowerCase().includes(needle)) matches.push(entry);
+      if (matches.length === 20) break;
+    }
+    return matches;
+  }, [ordered, query]);
+  useEscapeLayer(onClose);
+  async function remove(entry?: DeletedEntry) {
+    const key = entry ? `${entry.kind}:${entry.id}` : "all";
+    const operationId = operations.current.get(key) ?? crypto.randomUUID();
+    operations.current.set(key, operationId);
+    setBusy(true); setError("");
+    try {
+      const result = await nextApi.itemAction(entry ? entry.kind === "project" ? { type: "deleteProjectSnapshot", projectId: entry.id, operationId } : { type: "deleteSnapshot", kind: entry.kind, id: entry.id, operationId } : { type: "emptyDeletedProjects", operationId });
+      if (result.status === "confirmationRequired") setArmed(key);
+      else { setArmed(""); operations.current.delete(key); }
+    } catch (failure) { setError((failure as { message?: string }).message || "Could not delete items."); }
+    finally { setBusy(false); }
+  }
+  return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Recently deleted" data-testid="recently-deleted">
+      <h3>Recently deleted</h3>
+      <label>Search deleted items<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <p>Deleted items are kept for 30 days.</p>
+      {visible.map((entry) => <div key={`${entry.kind}:${entry.id}`} data-testid={`deleted-${entry.kind}-${entry.id}`}>
+        <span>{entry.name} · {entry.kind === "workflowVersion" ? "workflow version" : entry.kind}</span> <button disabled={busy} onClick={() => { onRestore(entry); onClose(); }}>Restore</button>{" "}
+        <button disabled={busy} onClick={() => void remove(entry)}>{armed === `${entry.kind}:${entry.id}` ? "Press again to delete permanently" : "Delete permanently"}</button>
+      </div>)}
+      {entries.length > 0 && <button disabled={busy} onClick={() => void remove()}>{armed === "all" ? "Press again to empty Recently deleted" : "Empty Recently deleted"}</button>}
+      {error && <p role="alert">{error}</p>}
+      <button onClick={onClose}>Close</button>
+    </div>
+  </div>;
+}
+
 export default function NextApp() {
   useEffect(() => {
     const prev = document.documentElement.dataset.theme;
@@ -151,6 +197,7 @@ export default function NextApp() {
   const [pal, setPal] = useState<false | string>(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [deletedOpen, setDeletedOpen] = useState(false);
   const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
   const [deletedWorkflow, setDeletedWorkflow] = useState<{ id: string; name: string; version: boolean } | null>(null);
   const [deletedChat, setDeletedChat] = useState<{ id: string; name: string } | null>(null);
@@ -210,6 +257,13 @@ export default function NextApp() {
       setDeletedWorkflow(null); window.dispatchEvent(new Event("mast-workflow-library-changed"));
     } catch (error) { setRestoreError((error as { message?: string }).message || "Could not restore workflow."); }
   };
+  const deletedEntries = useMemo<DeletedEntry[]>(() => deletedOpen ? [
+    ...(w.core.global.deletedProjects ?? []).map((entry) => ({ ...entry, kind: "project" as const })),
+    ...(w.core.global.deletedTickets ?? []).map((entry) => ({ ...entry, kind: "ticket" as const })),
+    ...(w.core.global.deletedChats ?? []).map((entry) => ({ ...entry, kind: "chat" as const })),
+    ...(w.core.global.deletedWorkflows ?? []).map((entry) => ({ ...entry, kind: "workflow" as const })),
+    ...(w.core.global.deletedWorkflowVersions ?? []).map((entry) => ({ ...entry, kind: "workflowVersion" as const })),
+  ] : [], [w.core.global, deletedOpen]);
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -426,18 +480,8 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
-    ...(w.core.global.deletedProjects ?? []).map((project) => ({
-      id: `restore-project:${project.id}`, label: `Restore deleted project: ${project.name}`,
-      group: "Recently deleted", run: () => void restoreProject(project.id),
-    })),
-    ...(w.core.global.deletedWorkflows ?? []).map((workflow) => ({ id: `restore-workflow:${workflow.id}`, label: `Restore deleted workflow: ${workflow.name}`, group: "Recently deleted", run: () => void restoreWorkflow(workflow.id, false) })),
-    ...(w.core.global.deletedWorkflowVersions ?? []).map((version) => ({ id: `restore-workflow-version:${version.id}`, label: `Restore deleted workflow version: ${version.name}`, group: "Recently deleted", run: () => void restoreWorkflow(version.id, true) })),
     ...(w.core.global.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
-    ...(w.core.global.deletedChats ?? []).map((chat) => ({ id: `restore-deleted-chat:${chat.id}`, label: `Restore deleted chat: ${chat.name}`, group: "Recently deleted", run: () => void restoreChat(chat.id, false) })),
-    ...(w.core.global.deletedTickets ?? []).map((ticket) => ({
-      id: `restore-ticket:${ticket.id}`, label: `Restore deleted ticket: ${ticket.name}`,
-      group: "Recently deleted", run: () => void restoreTicket(ticket.id),
-    })),
+    { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...ticketActionCommands,
@@ -711,6 +755,12 @@ export default function NextApp() {
           }}
         />
       )}
+      {deletedOpen && <RecentlyDeleted entries={deletedEntries} onClose={() => setDeletedOpen(false)} onRestore={(entry) => {
+        if (entry.kind === "project") void restoreProject(entry.id);
+        else if (entry.kind === "ticket") void restoreTicket(entry.id);
+        else if (entry.kind === "chat") void restoreChat(entry.id, false);
+        else void restoreWorkflow(entry.id, entry.kind === "workflowVersion");
+      }} />}
       {importOpen && <ImportProject api={importProjectApi} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette

@@ -26,3 +26,30 @@ test("real-scale interactions are fast", async ({ page }) => {
   expect(inbox).toBeLessThan(500);
   expect(map).toBeLessThan(500);
 });
+
+/** The retained-deletion fixture contains 1,000 entries across object types; only 20 are rendered. */
+test("recently deleted palette stays within the interaction budget", async ({ page, request }) => {
+  const response = await request.get(`${process.env.MAST_NEXT_TEST_BRIDGE}/next/global`, { headers: { Origin: process.env.MAST_NEXT_TEST_VITE! } });
+  const global = await response.json();
+  expect(global.deletedProjects).toHaveLength(500);
+  expect(global.deletedTickets.length + global.deletedChats.length + global.deletedWorkflows.length + global.deletedWorkflowVersions.length).toBe(500);
+  await open(page);
+  const paletteMs = await page.evaluate(() => new Promise<number>((resolve) => {
+    const start = performance.now();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+  }));
+  await expect(page.getByTestId("palette")).toBeVisible();
+  expect(paletteMs).toBeLessThan(500);
+  const deletedMs = await page.evaluate(() => new Promise<number>((resolve) => {
+    const start = performance.now();
+    (document.querySelector('[data-testid="cmd-recently-deleted"]') as HTMLElement).click();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+  }));
+  await expect(page.getByTestId("recently-deleted")).toBeVisible();
+  expect(deletedMs).toBeLessThan(500);
+  console.log(`palette ${Math.round(paletteMs)} ms, recently deleted ${Math.round(deletedMs)} ms`);
+  await expect(page.getByTestId("recently-deleted").locator('[data-testid^="deleted-"]')).toHaveCount(20);
+  await page.getByLabel("Search deleted items").fill("499");
+  await expect(page.getByTestId("deleted-project-fixture-deleted-499")).toBeVisible();
+});

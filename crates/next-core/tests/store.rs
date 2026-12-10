@@ -1943,3 +1943,103 @@ fn chat_delete_refuses_a_working_turn() {
     assert!(store.delete_chat("delete-working-chat", "working-chat").unwrap_err().to_string().contains("turn"));
     assert_eq!(store.global_snapshot().unwrap().chats.len(), 1);
 }
+
+#[test]
+fn purge_deleted_projects_only_removes_expired_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.delete_project("delete-old", "p").unwrap();
+    store.create_project_record("recent", "Recent", folder.path().to_str().unwrap(), None, "create-recent").unwrap();
+    store.delete_project("delete-recent", "recent").unwrap();
+    drop(store);
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let old = (chrono::Utc::now() - chrono::Duration::days(31)).to_rfc3339();
+    let json: String = db.query_row("SELECT json FROM records WHERE collection='deleted_projects' AND id='p'", [], |row| row.get(0)).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    value["deleted_at"] = old.into();
+    db.execute("UPDATE records SET json=?1 WHERE collection='deleted_projects' AND id='p'", [value.to_string()]).unwrap();
+    drop(db);
+    let mut store = Store::open(dir.path()).unwrap();
+    store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).unwrap();
+    let deleted = store.global_snapshot().unwrap().deleted_projects;
+    assert_eq!(deleted.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["recent"]);
+    assert!(store.restore_project("restore-old", "p").is_err());
+    store.restore_project("restore-recent", "recent").unwrap();
+}
+
+#[test]
+fn purge_and_empty_cover_every_deleted_kind_and_keep_chat_tombstones() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("first-ticket", ticket(), vec![]).unwrap();
+    let mut recent = ticket(); recent.id = "ENG-2".into();
+    store.add_ticket("second-ticket", recent, vec![]).unwrap();
+    store.delete_ticket("delete-first", "ENG-1").unwrap();
+    store.delete_ticket("delete-second", "ENG-2").unwrap();
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"deleted-chat","projectId":"p","name":"Chat","state":"idle"})).unwrap();
+    store.put_chat("add-chat-for-purge", chat.clone()).unwrap();
+    store.delete_chat("delete-chat-for-purge", "deleted-chat").unwrap();
+    let mut version = store.workflow_library().unwrap().versions[0].clone();
+    version.id = "v2".into(); version.workflow_id = "w2".into();
+    store.create_workflow("create-w2", Workflow { id:"w2".into(), name:"Workflow 2".into() }, version.clone()).unwrap();
+    store.delete_workflow("delete-v2", "v2", true).unwrap();
+    version.id = "v3".into(); version.workflow_id = "w3".into();
+    store.create_workflow("create-w3", Workflow { id:"w3".into(), name:"Workflow 3".into() }, version).unwrap();
+    store.delete_workflow("delete-w3", "w3", false).unwrap();
+    store.delete_project("delete-p", "p").unwrap();
+    drop(store);
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let old = (chrono::Utc::now() - chrono::Duration::days(31)).to_rfc3339();
+    for (collection, id) in [("deleted_projects", "p"), ("deleted_tickets", "ENG-1"), ("deleted_chats", "deleted-chat"), ("deleted_workflows", "w3"), ("deleted_workflow_versions", "v2")] {
+        let json: String = db.query_row("SELECT json FROM records WHERE collection=?1 AND id=?2", [collection, id], |row| row.get(0)).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value["deleted_at"] = old.clone().into();
+        db.execute("UPDATE records SET json=?1 WHERE collection=?2 AND id=?3", rusqlite::params![value.to_string(), collection, id]).unwrap();
+    }
+    drop(db);
+    let mut store = Store::open(dir.path()).unwrap();
+    store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).unwrap();
+    let global = store.global_snapshot().unwrap();
+    assert!(global.deleted_projects.is_empty());
+    assert_eq!(global.deleted_tickets.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), vec!["ENG-2"]);
+    assert!(global.deleted_chats.is_empty() && global.deleted_workflows.is_empty() && global.deleted_workflow_versions.is_empty());
+    store.put_chat("sync-after-purge", chat).unwrap();
+    assert!(store.global_snapshot().unwrap().chats.is_empty());
+    store.empty_deleted_projects("empty-all").unwrap();
+    assert!(store.global_snapshot().unwrap().deleted_tickets.is_empty());
+}
+
+#[test]
+fn permanent_chat_deletion_survives_runtime_sync_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"chat","projectId":"p","name":"Chat","state":"idle"})).unwrap();
+    store.put_chat("add", chat.clone()).unwrap();
+    store.delete_chat("delete", "chat").unwrap();
+    store.delete_snapshot("permanent", "chat", "chat").unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    store.put_chat("sync", chat).unwrap();
+    assert!(store.global_snapshot().unwrap().chats.is_empty());
+    assert!(store.restore_deleted_chat("restore", "chat").is_err());
+}
+
+#[test]
+fn permanent_deletion_removes_ticket_and_workflow_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("add-ticket", ticket(), vec![]).unwrap();
+    store.delete_ticket("delete-ticket", "ENG-1").unwrap();
+    store.delete_snapshot("permanent-ticket", "ticket", "ENG-1").unwrap();
+    assert!(store.restore_ticket("restore-ticket", "ENG-1").is_err());
+    let mut version = store.workflow_library().unwrap().versions[0].clone();
+    version.id = "v2".into(); version.workflow_id = "w2".into();
+    store.create_workflow("create-w2", Workflow { id: "w2".into(), name: "Workflow 2".into() }, version).unwrap();
+    store.delete_workflow("delete-v2", "v2", true).unwrap();
+    store.delete_snapshot("permanent-v2", "workflowVersion", "v2").unwrap();
+    assert!(store.restore_workflow("restore-v2", "v2", true).is_err());
+    store.delete_workflow("delete-w2", "w2", false).unwrap();
+    store.delete_snapshot("permanent-w2", "workflow", "w2").unwrap();
+    assert!(store.restore_workflow("restore-w2", "w2", false).is_err());
+}
