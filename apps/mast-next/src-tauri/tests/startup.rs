@@ -110,3 +110,26 @@ async fn side_chat_starts_through_process_runtime() {
     tokio::time::timeout(Duration::from_secs(45),async {loop {if matches!(events.recv().await.unwrap().unwrap().event,AgentEvent::Done{..}){break}}}).await.unwrap();
     drop(adapter);drop(runtime);stop(&path).await;
 }
+
+#[tokio::test]
+#[ignore = "manual startup timing on an idle host"]
+async fn measure_native_startup() {
+    let _guard = ENVIRONMENT.lock().unwrap_or_else(|error| error.into_inner());
+    for sample in 1..=10 {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().canonicalize().unwrap();
+        let _host = TestHost(path.clone());
+        configure(&path);
+        unsafe { std::env::set_var("MAST_NEXT_RUNTIME_PORT", "27670"); }
+        let start = std::time::Instant::now();
+        let bridge = NextBridge::open_default().await.unwrap();
+        let opened = start.elapsed();
+        let _ = bridge.vitals().await;
+        let vitals = start.elapsed();
+        let _ = bridge.global().unwrap();
+        let global = start.elapsed();
+        eprintln!("native sample {sample}: open={}ms vitals={}ms global={}ms", opened.as_millis(), (vitals - opened).as_millis(), (global - vitals).as_millis());
+        drop(bridge);
+        stop(&path).await;
+    }
+}

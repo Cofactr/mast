@@ -20,9 +20,7 @@ function actionError(value: unknown, fallback: string): ActionError {
 // The independent Mast Next store contract is generated from next-core.
 const nextBase = import.meta.env?.VITE_MAST_NEXT_BRIDGE || base;
 async function nextGet<T>(path: string): Promise<T> {
-  if (path === "/next/global") performance.mark("startup-global-sent");
   const response = await fetch(nextBase + path);
-  if (path === "/next/global") performance.mark("startup-global-received");
   if (!response.ok) throw new Error(`Bridge request failed: ${response.status}`);
   return response.json() as Promise<T>;
 }
@@ -165,7 +163,12 @@ export const nextApi = {
   respondToInput: (input: import("./generated/bridge/commands").RespondToInput): Promise<NextCommandResult> => nextApi.command({ type: "respondToInput", input }),
   listHarnesses: (): Promise<import("./generated/bridge/commands").HarnessCatalogEntry[]> => tauri()?.core.invoke("next_list_harnesses") ?? nextGet("/next/harnesses"),
   listModels: (harness: string): Promise<import("./generated/bridge/commands").ModelCatalogEntry[]> => tauri()?.core.invoke("next_list_models", { harness }) ?? nextGet(`/next/harnesses/${encodeURIComponent(harness)}/models`),
-  getGlobal: (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => tauri()?.core.invoke("next_global") ?? nextGet("/next/global"),
+  getGlobal: async (): Promise<import("./generated/GlobalSnapshot").GlobalSnapshot> => {
+    performance.mark("startup-global-sent");
+    const snapshot = await (tauri()?.core.invoke<import("./generated/GlobalSnapshot").GlobalSnapshot>("next_global") ?? nextGet<import("./generated/GlobalSnapshot").GlobalSnapshot>("/next/global"));
+    performance.mark("startup-global-received");
+    return snapshot;
+  },
   getProject: (projectId: string): Promise<import("./generated/ProjectSnapshot").ProjectSnapshot> => tauri()?.core.invoke("next_project", { projectId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}`),
   watchGlobal: (callback: (snapshot: import("./generated/GlobalSnapshot").GlobalSnapshot) => void): (() => void) => watchNext(null, callback),
   watchProject: (projectId: string, callback: (snapshot: import("./generated/ProjectSnapshot").ProjectSnapshot) => void): (() => void) => watchNext(projectId, callback),
