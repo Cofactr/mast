@@ -66,7 +66,14 @@ for (const width of [1100, 1440]) {
           children: [...parent.querySelectorAll("b, span, .lc-flag")].filter(visible).map(describe),
         }));
         const legend = root.querySelector('[data-testid="lane-legend"]');
-        return { frames, objects, nested, legend: legend && visible(legend) ? describe(legend) : null };
+        const footer = root.querySelector('[data-testid="lane-count"]');
+        return {
+          frames,
+          objects,
+          nested,
+          legend: legend && visible(legend) ? describe(legend) : null,
+          footer: footer && visible(footer) ? describe(footer) : null,
+        };
       });
       expect(geometry.frames.length).toBeGreaterThan(0);
       expect(geometry.objects.length).toBeGreaterThan(0);
@@ -92,7 +99,9 @@ for (const width of [1100, 1440]) {
             expect.soft(intersects(child, other), `${child.name} overlaps ${other.name}`).toBeFalsy();
         }
       }
-      if (geometry.legend) for (const frame of geometry.frames) expect.soft(geometry.legend.y).toBeGreaterThanOrEqual(frame.bottom);
+      expect(geometry.legend).toBeNull();
+      if (geometry.footer) for (const frame of geometry.frames) expect.soft(geometry.footer.y).toBeGreaterThanOrEqual(frame.bottom);
+      if (version !== "fixture") expect(geometry.footer).toBeNull();
     });
   }
 }
