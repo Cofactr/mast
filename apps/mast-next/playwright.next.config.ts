@@ -2,7 +2,7 @@
 // import 5187/27659; runner 5188/27660; T1b 5189/27661; bridge 5191/27657.
 import { defineConfig } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 // The tests replace this invented registry with their own scrubbed fixture rows.
@@ -23,6 +23,10 @@ if ([bridge, vite].some((url) => url.protocol !== "http:" || url.hostname !== "1
 process.env.MAST_NEXT_TEST_BRIDGE = bridge.origin;
 process.env.MAST_NEXT_TEST_VITE = vite.origin;
 process.env.VITE_MAST_NEXT_BRIDGE = bridge.origin;
+const responses = JSON.parse(readFileSync(resolve("tests/fixtures/plan-ticket-responses.json"), "utf8"));
+responses.push({ promptContains: "plan-ticket-budget-fixture", response: { outcome: "plan_ready", tickets: Array.from({ length: 50 }, (_, index) => ({ key: `t${index}`, title: `Ticket ${index}`, description: "Stand-in work", dependsOn: [] })) } });
+const mockScript = join(mkdtempSync("/tmp/mast-next-mock-script-"), "responses.json");
+writeFileSync(mockScript, JSON.stringify(responses));
 
 // Dedicated directory tree for folder completion; contains no user data.
 const folderHome = mkdtempSync("/tmp/mast-next-folders-");
@@ -40,7 +44,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: vite.origin, headless: true },
   webServer: [
-    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500", MAST_NEXT_MOCK_SCRIPT: process.env.MAST_NEXT_MOCK_SCRIPT ?? resolve("tests/fixtures/plan-ticket-responses.json") }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
+    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500", MAST_NEXT_MOCK_SCRIPT: process.env.MAST_NEXT_MOCK_SCRIPT ?? mockScript }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
     { command: `./node_modules/.bin/vite --host 127.0.0.1 --port ${vite.port} --strictPort`, env: { VITE_MAST_NEXT_BRIDGE: bridge.origin }, url: vite.origin, reuseExistingServer: false, timeout: 180_000 },
   ],
 });

@@ -448,6 +448,12 @@ pub struct NodeExecution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub proposed_tickets: Option<Vec<crate::ticket_proposal::ProposedTicket>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposal_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposal_error: Option<String>,
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
@@ -477,6 +483,13 @@ pub struct AskResolution {
     pub label: String,
     pub by: String,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanFeedback {
+    pub id: String,
+    pub action: String,
+    pub note: String,
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum AskKind {
@@ -503,6 +516,15 @@ pub struct Ask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub proposed_tickets: Option<Vec<crate::ticket_proposal::ProposedTicket>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposal_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub plan_feedback: Option<PlanFeedback>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub proposal_error: Option<String>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub owner_chat_id: Option<String>,

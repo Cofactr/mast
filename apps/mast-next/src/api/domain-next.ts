@@ -163,6 +163,9 @@ const askRecord = (a: Ask, now: number, review?: Review): StandIn["decisions"][n
   title: a.title,
   detail: a.detail,
   ...(a.proposedTickets ? { proposedTickets: a.proposedTickets } : {}),
+  ...(a.proposalTurnId ? { proposalTurnId: a.proposalTurnId } : {}),
+  ...(a.proposalError ? { proposalError: a.proposalError } : {}),
+  ...(a.planFeedback ? { planFeedbackPending: true } : {}),
   owner: a.ownerRole ?? a.ownerChatId ?? "",
   age: ago(a.raisedAt ?? null, now),
   project: a.projectId,
@@ -305,6 +308,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   const refresh = async (id: string) => {
     const p = await api.getProject(id);
     if (!core.global.map.projects.some((entry) => entry.project.id === id)) return;
+    if (p.revision < (core.projects[id]?.revision ?? 0)) return;
     publish({ ...core, projects: { ...core.projects, [id]: p } });
   };
   const onWorkflowChanged = (event: Event) => {
@@ -313,11 +317,14 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
   };
   const onGlobal = (g: GlobalSnapshot) => {
     const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
+    const proposalVersions = (snapshot: GlobalSnapshot) => new Map(snapshot.inbox.groups.map((group) => [group.projectId, JSON.stringify(group.asks.filter((ask) => ask.proposedTickets).map((ask) => [ask.id, ask.proposalTurnId ?? JSON.stringify(ask.proposedTickets), ask.planFeedback?.id, ask.proposalError]))]));
+    const previousProposals = proposalVersions(core.global);
+    const nextProposals = proposalVersions(g);
     const ids = new Set(g.map.projects.map((entry) => entry.project.id));
     const projects = Object.fromEntries(Object.entries(core.projects).filter(([id]) => ids.has(id)));
     publish({ global: g, projects });
     for (const m of g.map.projects)
-      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`) void refresh(m.project.id).catch(() => {});
+      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}` || (previousProposals.get(m.project.id) ?? "[]") !== (nextProposals.get(m.project.id) ?? "[]")) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,
@@ -326,15 +333,25 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
       return () => void listeners.delete(f);
     },
     actions: {
-      approvePlan: async (id, expected, tickets) => {
+      requestPlanRevision: async (id, expected, expectedTurn, action, note) => {
+        const ask = Object.values(core.projects).flatMap((project) => project.asks).find((entry) => entry.id === id);
+        if (!ask) throw new Error("This request is no longer available.");
+        const key = `${id}\nrevision\n${JSON.stringify([expected, expectedTurn, action, note])}`;
+        const operationId = ops.get(key) ?? newId();
+        ops.set(key, operationId);
+        await api.command({ type: "requestPlanRevision", input: { askId: id, expected, expectedTurn, action, note, operationId } });
+        ops.delete(key);
+        await refresh(ask.projectId).catch(() => {});
+      },
+      approvePlan: async (id, expected, expectedTurn, tickets) => {
         const ask = Object.values(core.projects).flatMap((project) => project.asks).find((entry) => entry.id === id);
         if (!ask) throw new Error("This request is no longer available.");
         const option = ask.options.find((entry) => entry.key === "approved");
         if (!option) throw new Error("Plan approval is unavailable.");
-        const key = `${id}\napprovePlan\n${JSON.stringify([expected, tickets])}`;
+        const key = `${id}\napprovePlan\n${JSON.stringify([expected, expectedTurn, tickets])}`;
         const operationId = ops.get(key) ?? newId();
         ops.set(key, operationId);
-        const result = await api.command({ type: "approvePlan", input: { askId: id, expected, tickets, resolution: { key: option.key, label: option.label, by: "you" }, operationId } });
+        const result = await api.command({ type: "approvePlan", input: { askId: id, expected, expectedTurn, tickets, resolution: { key: option.key, label: option.label, by: "you" }, operationId } });
         if (result.status === "done") { ops.delete(key); await refresh(ask.projectId).catch(() => {}); }
         return result;
       },

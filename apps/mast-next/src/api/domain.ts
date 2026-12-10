@@ -140,7 +140,8 @@ export interface Domain {
 
 /** What the screens can change. Every change goes through the store, never into the records. */
 export interface DomainActions {
-  approvePlan(id: string, expected: import("./generated/ProposedTicket").ProposedTicket[], tickets: import("./generated/ProposedTicket").ProposedTicket[]): Promise<{ status: "done" | "confirmationRequired" }>;
+  approvePlan(id: string, expected: import("./generated/ProposedTicket").ProposedTicket[], expectedTurn: string | null, tickets: import("./generated/ProposedTicket").ProposedTicket[]): Promise<{ status: "done" | "confirmationRequired" }>;
+  requestPlanRevision(id: string, expected: import("./generated/ProposedTicket").ProposedTicket[], expectedTurn: string | null, action: "reject" | "changes", note: string): Promise<void>;
   /** Answer an ask with one of its options. */
   /** The first press of a destructive ask answers confirmationRequired; the same press again, with the same operation id, confirms. Rejects with the bridge's failure. */
   resolveDecision(id: string, optionKey: string, by: string): Promise<{ status: "done" | "confirmationRequired" }>;

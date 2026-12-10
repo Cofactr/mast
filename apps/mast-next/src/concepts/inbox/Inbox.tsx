@@ -233,7 +233,7 @@ function CardImpl({
             )}
           </div>
           {it.note && !it.res && <div className="ix-rn">{it.note}</div>}
-          {it.ask?.proposedTickets && !it.res && <PlanTicketEditor askId={it.id} proposal={it.ask.proposedTickets} />}
+          {it.ask?.proposedTickets && !it.res && <PlanTicketEditor askId={it.id} proposal={it.ask.proposedTickets} proposalTurnId={it.ask.proposalTurnId} proposalError={it.ask.proposalError} feedbackPending={it.ask.planFeedbackPending} />}
           {extra}
         </div>
         {!it.res && (

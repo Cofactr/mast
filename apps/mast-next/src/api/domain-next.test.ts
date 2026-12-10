@@ -143,6 +143,35 @@ test("answering an ask sends the typed command and nothing else", async () => {
   assert.equal(sent[0].input.resolution.by, "you");
   assert.ok(sent[0].input.operationId);
 });
+test("proposal updates refresh only their project and unchanged snapshots do not reread", async () => {
+  const snaps = snapshots();
+  const api = apiOf(snaps);
+  const project = Object.values(snaps).find((snapshot) => snapshot.asks.length > 0)!;
+  const ask = { ...project.asks[0], proposalTurnId: "turn-1", proposedTickets: [{ key: "a", title: "First", description: "Work", dependsOn: [] }] };
+  project.asks = [ask];
+  const originalGlobal = await api.getGlobal();
+  const global = { ...originalGlobal, inbox: { groups: [{ projectId: project.project.id, asks: [ask] }] } } as typeof originalGlobal;
+  api.getGlobal = async () => global;
+  const reads: string[] = [];
+  api.getProject = async (id) => { reads.push(id); return structuredClone(snaps[id]); };
+  let notify!: (snapshot: typeof global) => void;
+  api.watchGlobal = (callback) => { notify = callback; return () => {}; };
+  const domain = createNextDomain(api);
+  await domain.start();
+  reads.length = 0;
+  const revised = { ...ask, proposalTurnId: "turn-2", proposedTickets: [{ ...ask.proposedTickets[0], title: "Revised" }] };
+  project.asks = [revised];
+  const next = { ...global, revision: global.revision + 1, inbox: { groups: [{ projectId: project.project.id, asks: [revised] }] } } as typeof global;
+  notify(next);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(reads, [project.project.id]);
+  assert.equal(domain.get().standIn.decisions.find((entry) => entry.id === ask.id)?.proposedTickets?.[0].title, "Revised");
+  reads.length = 0;
+  notify(next);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(reads, []);
+  domain.stop();
+});
 test("a destructive ask is sent twice with the same operation id; the id is dropped once it succeeds", async () => {
   const snaps = snapshots();
   const api = apiOf(snaps);

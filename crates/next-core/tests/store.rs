@@ -87,16 +87,26 @@ fn plan_approval_creates_all_tickets_atomically_and_replays() {
     assert!(store.resolve_ask("bypass-plan", "a", resolution.clone()).is_err());
     let mut invalid = proposed.clone();
     invalid[0].depends_on.push("b".into());
-    assert!(store.approve_plan_tickets("invalid-plan", "a", proposed.clone(), invalid, resolution.clone()).is_err());
+    assert!(store.approve_plan_tickets("invalid-plan", "a", proposed.clone(), None, invalid, resolution.clone()).is_err());
     assert!(store.project_snapshot("p").unwrap().tickets.is_empty());
-    store.approve_plan_tickets("approve-plan", "a", proposed.clone(), proposed.clone(), resolution.clone()).unwrap();
-    store.approve_plan_tickets("approve-plan", "a", proposed.clone(), proposed, resolution).unwrap();
+    store.request_plan_revision("feedback", "a", proposed.clone(), None, "changes", "Clarify the work").unwrap();
+    assert!(store.approve_plan_tickets("pending-plan", "a", proposed.clone(), None, proposed.clone(), resolution.clone()).is_err());
+    let generation = store.runner_snapshot("plan-run").unwrap().run.generation;
+    let mut revised = proposed.clone();
+    revised[1].description = "Add it".into();
+    revised[1].title = "Revised interface".into();
+    store.revise_plan_proposal("revision", "a", generation, None, Some("feedback".into()), "turn-2".into(), Some(revised.clone()), None).unwrap();
+    assert!(store.approve_plan_tickets("stale-plan", "a", proposed.clone(), None, proposed, resolution.clone()).is_err());
+    assert!(store.approve_plan_tickets("stale-turn", "a", revised.clone(), None, revised.clone(), resolution.clone()).is_err());
+    store.approve_plan_tickets("approve-plan", "a", revised.clone(), Some("turn-2".into()), revised.clone(), resolution.clone()).unwrap();
+    store.approve_plan_tickets("approve-plan", "a", revised.clone(), Some("turn-2".into()), revised.clone(), resolution).unwrap();
+    assert!(store.revise_plan_proposal("after-approval", "a", generation + 1, Some("turn-2".into()), None, "turn-3".into(), Some(revised), None).is_err());
     drop(store);
     let store = Store::open(dir.path()).unwrap();
     let snapshot = store.runner_snapshot("plan-run").unwrap();
     assert_eq!(snapshot.tickets.len(), 2);
     let foundation = snapshot.tickets.iter().find(|ticket| ticket.title == "Foundation").unwrap();
-    let interface = snapshot.tickets.iter().find(|ticket| ticket.title == "Interface").unwrap();
+    let interface = snapshot.tickets.iter().find(|ticket| ticket.title == "Revised interface").unwrap();
     assert_eq!(interface.description.as_deref(), Some("Add it"));
     assert_eq!(snapshot.dependencies, vec![TicketDependency { ticket_id: interface.id.clone(), depends_on_ticket_id: foundation.id.clone() }]);
     assert!(snapshot.asks[0].resolution.is_some());
@@ -171,6 +181,9 @@ fn ask() -> Ask {
         node_id: Some("ask-pr".into()),
         kind: AskKind::Approval,
         proposed_tickets: None,
+        proposal_turn_id: None,
+        plan_feedback: None,
+        proposal_error: None,
         owner_chat_id: None,
         owner_role: None,
         raised_at: None,
@@ -402,6 +415,8 @@ fn run_execution_and_dependency_commands_are_idempotent() {
         checkout_base: None,
         outcome: None,
         proposed_tickets: None,
+        proposal_turn_id: None,
+        proposal_error: None,
         started_at: None,
         deadline_ms: None,
         child_run_ids: vec![],
@@ -584,6 +599,8 @@ fn runner_transitions_are_atomic_replayable_and_respect_human_answers() {
         checkout_base: None,
         outcome: None,
         proposed_tickets: None,
+        proposal_turn_id: None,
+        proposal_error: None,
         started_at: None,
         deadline_ms: Some(1000),
         child_run_ids: vec![],
@@ -1117,6 +1134,8 @@ fn execution_checkout_base_is_set_once_across_restart() {
         checkout_base: Some("abc".into()),
         outcome: None,
         proposed_tickets: None,
+        proposal_turn_id: None,
+        proposal_error: None,
         started_at: None,
         deadline_ms: None,
         child_run_ids: vec![],
