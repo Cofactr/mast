@@ -14,7 +14,7 @@ export function workflowSummary(file: WfFile): string {
     if (group) group.push(edge);
     else edges.set(edge.from, [edge]);
   }
-  const lines = [`Source: ${[definition.trigger.kind, definition.trigger.source, definition.trigger.label].filter(Boolean).join(" · ")}`];
+  const lines = [`Source: ${[definition.trigger.kind, definition.trigger.source, definition.trigger.label, definition.trigger.cron].filter(Boolean).join(" · ")}`];
   for (const [id, node] of Object.entries(definition.nodes)) {
     lines.push(`\n${node.title}`);
     if (node.chatKey) lines.push(`Chat: ${node.chatKey}`);

@@ -372,7 +372,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
                 checked={!!n.approve?.destructive}
                 onChange={(e) => set(id, { approve: { by: n.approve?.by ?? "you", destructive: e.target.checked } })}
               />
-              needs two presses{n.approve?.by !== "you" && n.approve?.destructive ? " (a rule cannot approve it)" : ""}
+              Manual approval required
             </span>
           </Row>
           <Row label="Timeout">
