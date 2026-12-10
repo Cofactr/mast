@@ -237,7 +237,10 @@ export function ItemActions({
                     () =>
                       walkthrough
                         ? api.renameItem(item.id, t)
-                        : invoke(`rename:${item.id}:${t}`, ({ operationId }) => itemGateway.renameTicket(item.id, t, operationId)),
+                        : invoke(`rename:${item.id}:${t}`, ({ operationId }) => itemGateway.renameTicket(item.id, t, operationId)).then((result) => {
+                            if (result.status === "done" && storedItem?.projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: storedItem.projectId }));
+                            return result;
+                          }),
                     "Renamed.",
                   );
                 else {

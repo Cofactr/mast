@@ -104,6 +104,19 @@ test("an item with no node is finished or not started, and a dependency becomes 
   const dep = fixture.dependencies[0];
   assert.equal(items.find((i) => i.id === dep.ticketId)?.dep, dep.dependsOnTicketId);
 });
+test("tickets alone do not mark a project as started or planned", async () => {
+  const snaps = snapshots();
+  const snapshot = Object.values(snaps).find((p) => p.tickets.length > 0)!;
+  snapshot.project = { ...snapshot.project, state: "started" };
+  snapshot.runs = [];
+  const domain = createNextDomain(apiOf(snaps));
+  await domain.start();
+  const project = domain.get().standIn.projectMeta.find((p) => p.id === snapshot.project.id)!;
+  assert.equal(project.started, false);
+  assert.equal(project.planned, false);
+  domain.stop();
+});
+
 test("answering an ask sends the typed command and nothing else", async () => {
   const api = apiOf(snapshots());
   const d = createNextDomain(api);
