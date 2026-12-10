@@ -9,7 +9,7 @@ export async function layoutIssues(page: Page): Promise<LayoutIssue[]> {
     type Text = { el: Element; rect: Rect; text: string };
     const issues: LayoutIssue[] = [];
     const texts: Text[] = [];
-    const label = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${el.getAttribute("data-testid") ? `[data-testid=${el.getAttribute("data-testid")}]` : ""}${el.classList.length ? `.${[...el.classList].slice(0, 2).join(".")}` : ""}`;
+    const label = (el: Element) => `${el.closest('[data-testid="world"]') ? "[world] " : ""}${el.closest('[data-testid^="lane-"]') ? "[ticket-lane] " : ""}${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${el.getAttribute("data-testid") ? `[data-testid=${el.getAttribute("data-testid")}]` : ""}${el.classList.length ? `.${[...el.classList].slice(0, 2).join(".")}` : ""}`;
     const intersects = (a: Rect, b: Rect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const clipped = (rect: DOMRect, el: Element): Rect | null => {
       let left = Math.max(rect.left, 0), top = Math.max(rect.top, 0), right = Math.min(rect.right, innerWidth), bottom = Math.min(rect.bottom, innerHeight);
@@ -47,7 +47,18 @@ export async function layoutIssues(page: Page): Promise<LayoutIssue[]> {
       if (!ellipsis && el instanceof HTMLElement && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && style.overflowX !== "auto" && style.overflowX !== "scroll") issues.push({ kind: "overflow", element: label(el), detail: `${el.scrollWidth} > ${el.clientWidth}: ${text.slice(0, 80)}` });
       const parent = el.getBoundingClientRect();
       for (const r of rects) {
-        if (!ellipsis && (r.left < parent.left - 2 || r.right > parent.right + 2 || r.top < parent.top - 2 || r.bottom > parent.bottom + 2)) issues.push({ kind: "bounds", element: label(el), detail: `text ${r.left.toFixed(1)},${r.top.toFixed(1)}–${r.right.toFixed(1)},${r.bottom.toFixed(1)}; container ${parent.left.toFixed(1)},${parent.top.toFixed(1)}–${parent.right.toFixed(1)},${parent.bottom.toFixed(1)}: ${text.slice(0, 80)}` });
+        if (!ellipsis && (r.left < parent.left - 2 || r.right > parent.right + 2 || r.top < parent.top - 2 || r.bottom > parent.bottom + 2)) {
+          // A wrapped Range can include the advance of trailing whitespace outside
+          // the block even though no glyph is painted there. Check words instead.
+          const content = node.textContent ?? "";
+          for (const word of content.matchAll(/\S+/g)) {
+            const part = document.createRange(); part.setStart(node, word.index!); part.setEnd(node, word.index! + word[0].length);
+            for (const raw of part.getClientRects()) {
+              const glyph = clipped(raw, el);
+              if (glyph && (glyph.left < parent.left - 2 || glyph.right > parent.right + 2 || glyph.top < parent.top - 2 || glyph.bottom > parent.bottom + 2)) issues.push({ kind: "bounds", element: label(el), detail: `${word[0]} extends outside its container` });
+            }
+          }
+        }
         texts.push({ el, rect: r, text });
       }
     }
