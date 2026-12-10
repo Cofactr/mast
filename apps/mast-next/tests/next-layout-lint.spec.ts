@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { busiest, open, openProject, scenario } from "./next-helpers";
+import { busiest, open, openProject, scenario, testBridge, testOrigin } from "./next-helpers";
 import { layoutIssues } from "./layout-lint";
 
 async function check(page: Page, info: TestInfo, name: string, known?: string) {
@@ -52,6 +52,34 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
         }, zoom === "1x" ? 1 : 2);
       }
       await check(page, info, `map-${zoom}`, zoom === "fit" ? undefined : "next-map-header");
+    });
+    test("map fit with at least 14 projects clears the zoom bar", async ({ page, request }, info) => {
+      const headers = { Origin: testOrigin };
+      const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
+      const ids: string[] = [];
+      try {
+        for (let i = global.map.projects.length; i < 14; i++) {
+          const projectId = crypto.randomUUID();
+          const response = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name: `Layout fixture ${i}`, executionRoot: "/private/tmp", workflowVersionId: null, operationId: crypto.randomUUID() } });
+          expect(response.ok()).toBeTruthy();
+          ids.push(projectId);
+        }
+        await open(page);
+        const regions = page.locator(".mn-real-region");
+        expect(await regions.count()).toBeGreaterThanOrEqual(14);
+        const hud = await page.getByTestId("hud").boundingBox();
+        expect(hud).not.toBeNull();
+        for (const region of await regions.all()) {
+          const box = await region.boundingBox();
+          expect(box!.y + box!.height).toBeLessThanOrEqual(hud!.y - 8);
+        }
+        await check(page, info, "map-fit-many");
+      } finally {
+        for (const projectId of ids) {
+          const response = await request.post(`${testBridge}/next/items/action`, { headers, data: { type: "deleteProject", projectId, operationId: crypto.randomUUID() } });
+          expect(response.ok()).toBeTruthy();
+        }
+      }
     });
     for (const view of ["board", "tree", "form", "prose", "graph"] as const) test(`project ${view}`, async ({ page }, info) => {
       await open(page); await openProject(page, busiest.id);
