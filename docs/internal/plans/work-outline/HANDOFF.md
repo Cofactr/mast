@@ -30,7 +30,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; 8b0962091): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 8b6aad0cc): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `Pluto8195/agent-mode-tools` (private) branch `zeron-work-outline` pins the `zeron` submodule
   (`.gitmodules` points at `Cofactr/mast`).
@@ -42,8 +42,8 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 8b0962091 and installed 2026-12-10 12:06. The
-  previous build is `Mast Next.app.old`; every installed bundle is also in `~/zeron-dev-app-backups/mast-next-*.app`.
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 8b6aad0cc and installed 2026-12-10 15:28. The
+  previous build is `Mast Next.app.old`; every installed build is also archived in `~/zeron-dev-app-backups/mast-next-<sha>.app.tar.gz`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
 - **Data dirs:**
@@ -105,9 +105,10 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 8b0962091, installed, and not merged into `work-outline-implementation`.
-  Official gate 83/83, no retries, 1 skipped (`next-mock-queue`, which needs `MAST_NEXT_MOCK_TURN_DELAY_MS`); fixture
-  rebuilt from that sha. next-core, next-runner, harness mock, src-tauri lib and the JS unit tests are all green.
+- **Branch and install:** `mast-next-v1` is at 8b6aad0cc, installed, and not merged into `work-outline-implementation`.
+  Official gate 143/143, no retries, 4 skipped (two Map 2× layout exemptions, a duplicate approve-plan fixme and the
+  opt-in startup sampling). Fixture rebuilt from b69042681; only frontend and test files changed after that. Every Rust
+  suite was green on b69042681: next-core, next-runner, next-runtime, harness mock, src-tauri lib and startup.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
   `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
@@ -142,40 +143,34 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - agent outcome: `{"outcome": "<declared>"}`; a missing or invalid one raises an Ask
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
-- **In flight (Mast Next):** nothing running. Workers 2e2926b2, 2eabe21d and 15af5310 are idle (items completed).
-  - **Real-use audit** (Codex ff48720d, item dd13d518; Required Action fddcddc3 open for Michael): the matrix and punch
-    list are in mast-artifact:0330a842, tested on copies of Michael's store with the mock agent. Still unverified,
-    because the mock can't produce a planner decision or ticket outcome: hold and resume, plan changes, review.
-  - **Next batch (not started):** editing a queued message; a mock that emits the declared planning outcome, so hold,
-    plan changes and review can be walked; then a second audit pass on the installed build.
-  - **Startup is bimodal** (item d0507816, not started): first paint takes about 0.5 s or 1.2 s on the Cofactr fixture,
-    and already did on 204d3fadf (13/20 slow). Tests wait 15 s for the app (tests/next-helpers.ts `appReadyTimeout`).
-  - **Gates and power:** run long gates only on AC power with the Mac awake (`pmset -g batt`). On battery with the lid
-    closed it sleeps and wakes about every 17 minutes, and `caffeinate -ims` doesn't prevent that. Workers run tests
-    under `caffeinate -ims`, one full gate at a time. Codex approval prompts sometimes never wake the coordinator
-    (friction 83d7fcd9); check `get_chat` for `awaitingInput`.
-  - **Mock controls** (crates/harness/src/mock.rs, inert by default): `MAST_NEXT_MOCK_TURN_DELAY_MS`, and the
-    `[mock:slow]` and `[mock:fail]` markers in a prompt.
-- **Done 12-10:** installed 8b0962091 at 12:06: Map region headers stay 16 px in screen space and inside their region at
-  every zoom (fix for the 76 px titles in e4584931a). Before that, e4584931a at 11:23, the punch-list batch:
-  - Run start opens the real planner chat, waiting on store changes with a 30 s cap.
-  - Large imports keep Import and Close in view.
-  - Reload keeps the current project.
-  - The preset's sample Linear source no longer shows as the project's own.
-  - The Map is readable at 1100 px.
-  - A user Stop is neutral and resumable.
-  - Images render as thumbnails.
-  - Tickets, workflows, versions and chats can be archived, deleted, restored and renamed.
-  - Project delete has Undo.
-  - One "Recently deleted" list, with permanent delete, Empty and a 30-day purge, loaded on demand.
-  - The SQLite backup error is shown, and a locked backup is retried.
-  - The Board refreshes after a rename, and there's no false "Building".
-
-  All tests ran on stand-in fixture data. Store backed up to `mast-next-data-pre-e4584931a/`.
-- **Done 12-09** (detail in `HANDOFF-archive.md`): installed 204d3fadf (project rename and delete) and 13c47669a (T8
-  review posting via `gh`, T15 harness and model choices, version labels and "Use latest version", tab fixes), plus
-  T13 plan changes and hold, T9 engine in its own process, T7 import of projects and open tickets, and T16 "New chat on
-  this plan".
+- **In flight (Mast Next):**
+  - **Graph editing** (Codex 15af5310, branch `next-graph-edit` at abc55d1c6 or later, item 1f3aaf68): an Edit button on
+    the project Graph; add, rename, delete and connect steps; undo; Save makes a new version and offers it to the project.
+    The coordinator sent it back on 12-10 because it showed a raw id title, the panel clipped the graph, a step rename
+    renamed lanes, and it used bare browser controls. The worker can't complete item 1f3aaf68 (outside its subtree), so the
+    coordinator completes it on merge.
+  - **Real-use audit** (Codex ff48720d, Required Action fddcddc3 open for Michael): matrix, punch list and copy inventory in
+    mast-artifact:0330a842 (rev 14).
+  - **Compliance:** SentinelOne "First-observed application" alerts fired for each `mast-next-<sha>.app` backup bundle
+    (#compliance-monitor, 12-09 and 12-10). Backups are now `.tar.gz` (see Install). Older `.app` backups in
+    `~/zeron-dev-app-backups/` are still there, waiting for Michael's OK to archive them. Signed and notarized builds were
+    proposed to IT (draft given to Michael).
+  - **Gates:** load the official gate at real scale: it creates about 14+ projects, so the Map opens at the fit-all card
+    level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
+    gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
+- **Done 12-10:** installed 8b6aad0cc at 15:28, batch 2:
+  - plan → tickets: the planner proposes a ticket list, you edit it on the Approve card, and approving creates the tickets
+    (or fans out on existing ones); Cofactr preset v4.
+  - The real Review and merge screens: checkout diff, stored findings, checks.
+  - Queue edit with undo, and drafts kept while a send is pending.
+  - Mock outcome, plan-change and `[mock:slow]` markers.
+  - An elkjs lane graph with doc chips, side loops and channel-routed cross-lane edges.
+  - The geometric layout check, plus fixes for the Map at fit-all (named cards), Form, the Inbox tab and side panel, and the
+    import dialog.
+  - Copy cleanup: 143 strings, fake data removed, and a marker spec.
+  - Native open 1.3 s → 0.7 s; the engine host signals readiness over a socket.
+  All of it was tested on stand-in fixture data only.
+  Earlier installs (8b0962091, e4584931a, 12-09) are in `HANDOFF-archive.md`.
 - **Michael's real data** (`~/.mast-next`): one project, "New Project" for `~/Projects/cofactr/workspace`, created on
   Cofactr v1. He should press "Use latest version" to move it to the new shape. Seed upgrades exist to v2 (and v3 after
   T15).
@@ -250,7 +245,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 - **Flakes:** a retry pass counts as flaky, never green. The palette helper waits for a key-handler readiness signal.
 - **Walkthrough:** `npm run test:walkthrough` is stand-in only, never the gate. src-tauri has its own `cargo test`.
 - **Install:** only a sha the official suite passed. Copy the bundle to `~/Applications` (old one to `.old`) and to
-  `~/zeron-dev-app-backups/`. Back up Michael's `~/.mast-next` store before an upgrade that migrates it (as on 12-09).
+  `~/zeron-dev-app-backups/` as `mast-next-<sha>.app.tar.gz`, never as a `.app` bundle: SentinelOne flags each
+  uniquely named bundle as a new application. Back up Michael's `~/.mast-next` store (sqlite `.backup`) before every
+  install. Run `npm ci` in the build worktree first.
 
 ## Release log
 

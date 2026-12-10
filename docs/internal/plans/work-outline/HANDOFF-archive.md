@@ -1218,6 +1218,36 @@ keeping the registry row.
   backup binaries were pruned to the last three installs.
 
 
+## 2026-12-10 afternoon (coordinator d1ba9c84)
+
+- Installed Mast Next 8b6aad0cc at 15:28 (batch 2, merged on `mast-next-batch-2`): official gate 143/143 with no retries and
+  4 skips. Every Rust suite was green on b69042681. The gate went red several times first: map tests broken by the fit-all
+  cards (two rounds), copy assertions, a stale seed-count test (v4), missing elkjs in node_modules, and the mock-script
+  setup shared between next-mock-outcomes and next-plan-tickets.
+- Repository transferred to `Cofactr/mast` (Michael has push only; still public until an owner flips it).
+- SentinelOne first-observed alerts for `mast-next-<sha>.app` backups; backups are now `.tar.gz`.
+- Earlier-today detail moved from HANDOFF:
+    Before that, 8b0962091 at 12:06: Map region headers stay 16 px in screen space and inside their region at
+    every zoom (fix for the 76 px titles in e4584931a). Before that, e4584931a at 11:23, the punch-list batch:
+    - Run start opens the real planner chat, waiting on store changes with a 30 s cap.
+    - Large imports keep Import and Close in view.
+    - Reload keeps the current project.
+    - The preset's sample Linear source no longer shows as the project's own.
+    - The Map is readable at 1100 px.
+    - A user Stop is neutral and resumable.
+    - Images render as thumbnails.
+    - Tickets, workflows, versions and chats can be archived, deleted, restored and renamed.
+    - Project delete has Undo.
+    - One "Recently deleted" list, with permanent delete, Empty and a 30-day purge, loaded on demand.
+    - The SQLite backup error is shown, and a locked backup is retried.
+    - The Board refreshes after a rename, and there's no false "Building".
+
+    All tests ran on stand-in fixture data. Store backed up to `mast-next-data-pre-e4584931a/`.
+  - **Done 12-09** (detail in `HANDOFF-archive.md`): installed 204d3fadf (project rename and delete) and 13c47669a (T8
+    review posting via `gh`, T15 harness and model choices, version labels and "Use latest version", tab fixes), plus
+    T13 plan changes and hold, T9 engine in its own process, T7 import of projects and open tickets, and T16 "New chat on
+    this plan".
+
 ## 2026-12-10 (coordinator d1ba9c84)
 
 - Installed Mast Next e4584931a at 11:23: punch-list batch (next-punch-1 b2ba77c43, next-punch-2 37b5e35df via
