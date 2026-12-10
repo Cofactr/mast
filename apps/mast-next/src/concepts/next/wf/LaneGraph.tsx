@@ -31,7 +31,7 @@ export function LaneGraph({
   const [k, setK] = useState(1);
   const M = modelOf(f);
   const pid = w.standIn.projectMeta.find((p) => p.workflowDoc === name)?.id;
-  const seeds: ItemSeed[] = pid ? seedsOf(w, pid) : [{ id: "item", title: "one item", at: "implement", flags: {} }];
+  const seeds: ItemSeed[] = pid ? seedsOf(w, pid) : [{ id: "item", title: "", at: "implement", flags: {} }];
   const memo = {};
   const inflight = seeds.filter((s) => s.at !== "merged").slice(0, 4);
   const lanes = inflight.length ? inflight : seeds.slice(0, 1);
@@ -116,7 +116,6 @@ export function LaneGraph({
       !!nd.tp &&
       ["approve", "choose", "ask", "review", "handoff", "answer"].includes(nd.tp) &&
       (nd.kind !== "gate" || (nd.approve?.by ?? "you") === "you");
-    const tpName = nd.tp === "handoff" ? "you merge" : nd.tp === "answer" ? "answer" : nd.tp;
     return (
       <button
         key={`${id}${tid ?? ""}`}
@@ -134,9 +133,8 @@ export function LaneGraph({
           if (st === "needs" && ask && onOpenAsk) onOpenAsk(ask);
         }}
       >
-        {tp && <i className="mn-wdot lc-flag" />}
-        <b>{hh <= 30 ? (nd.short ?? nd.title) : ww < 170 ? (nd.short ?? nd.title) : nd.title}</b>
-        {hh > 30 && <span>{tp ? tpName : (nd.sub ?? "")}</span>}
+        {tp && <i className="mn-wdot lc-flag" title={nd.approve?.by ?? nd.ask?.kind ?? nd.tp} />}
+        <b>{nd.title}</b>
       </button>
     );
   };
@@ -152,10 +150,10 @@ export function LaneGraph({
   );
   const frameTop = FY;
   const framesDef: { id: string; title: string; sub: string; x: number; w: number }[] = [
-    ...(preW ? [{ id: "planning", title: M.pre[0]?.node.short ?? M.pre[0]?.node.title ?? "First steps", sub: "", x: px, w: preW }] : []),
-    ...(sideW ? [{ id: "side", title: `Beside ${M.pre[0]?.node.short ?? "the first steps"}`, sub: "", x: sx, w: sideW }] : []),
-    { id: "items", title: fan?.node.title ?? "Items", sub: "", x: ix, w: itemsW },
-    ...(postW ? [{ id: "post", title: "After every item is merged", sub: "", x: tx, w: postW }] : []),
+    ...(preW ? [{ id: "planning", title: M.pre[0]?.node.title ?? "", sub: "", x: px, w: preW }] : []),
+    ...(sideW ? [{ id: "side", title: "", sub: "", x: sx, w: sideW }] : []),
+    { id: "items", title: fan?.node.title ?? "", sub: "", x: ix, w: itemsW },
+    ...(postW ? [{ id: "post", title: M.post[0]?.node.title ?? "", sub: "", x: tx, w: postW }] : []),
   ];
   const fh = Math.max(endY - FY + 60, 380);
   const bandX = px,
@@ -167,10 +165,10 @@ export function LaneGraph({
         className="lc-band"
         data-testid="orch-band"
         style={{ left: bandX, top: 10, width: bandW, height: 34 }}
-        title={`Starts from: ${f.trigger.kind === "none" ? "your request, which the coordinator splits into work items" : (f.trigger.source ?? "a manual run")}.`}
+        title={f.trigger.source}
         onClick={() => wf.select({ t: "trigger", id: "trigger" })}
       >
-        <b>{f.orchestrator ?? "Orchestrator: watching, never approves for you"}</b>
+        <b>{f.trigger.source}</b>
       </div>
       {framesDef.map((fr) => (
         <section
@@ -208,7 +206,7 @@ export function LaneGraph({
                     [cx - 12, frameTop],
                   ],
                   "spoke",
-                  { t: "starts", x: cx - 18, y: 82 },
+                  undefined,
                 )}
                 {arrow(
                   `r${fr.id}`,
@@ -217,7 +215,7 @@ export function LaneGraph({
                     [cx + 12, 44],
                   ],
                   "spoke",
-                  { t: "reports", x: cx + 18, y: 82 },
+                  undefined,
                 )}
               </g>
             );
@@ -231,7 +229,11 @@ export function LaneGraph({
             ],
             "",
             i === 0
-              ? { t: (s.node.outcomes?.[0] ?? "done").replace(/_/g, " "), x: px + 16 + NW / 2 + 20, y: FY + 56 + i * 92 + hOf(s.node) + 22 }
+              ? {
+                  t: f.edges.find((e) => e.from === s.id && e.to === M.pre[i + 1].id && !e.loop)?.on ?? "",
+                  x: px + 16 + NW / 2 + 20,
+                  y: FY + 56 + i * 92 + hOf(s.node) + 22,
+                }
               : undefined,
           ),
         )}
@@ -278,7 +280,7 @@ export function LaneGraph({
               [ix, FY + fh - 14],
             ],
             "",
-            { t: `${fan.node.title.toLowerCase()} are created from the source`, x: px + 24, y: FY + fh - 20 },
+            undefined,
           )}
         {lanes.map((seed, i) => {
           const lx = ix + 16 + i * 195;
@@ -296,7 +298,7 @@ export function LaneGraph({
                   ],
                   "",
                   i === 0 && isGate(r.step.node)
-                    ? { t: (r.step.node.outcomes?.[0] ?? "done").replace(/_/g, " "), x: lx + 32, y: nx.y - 5 }
+                    ? { t: f.edges.find((e) => e.from === r.step.id && e.to === nx.step.id && !e.loop)?.on ?? "", x: lx + 32, y: nx.y - 5 }
                     : undefined,
                 );
               })}
@@ -325,7 +327,7 @@ export function LaneGraph({
                   "open loop",
                   i === lastLane
                     ? {
-                        t: `${(M.f.edges.find((e) => e.from === from && e.loop && e.to === to)?.on ?? "changes").replace(/_/g, " ")} → back to ${M.f.nodes[to].short ?? M.f.nodes[to].title}`,
+                        t: M.f.edges.find((e) => e.from === from && e.loop && e.to === to)?.on ?? "",
                         x: xx + 8,
                         y: (a.y + b.y) / 2 + 60,
                         rot: true,
@@ -344,7 +346,7 @@ export function LaneGraph({
                       [lx + 26, r.y + 24],
                     ],
                     "dim",
-                    { t: `no ${r.step.node.when!.text.toLowerCase()}: skips`, x: lx + 34, y: r.y + 14 },
+                    undefined,
                   ),
                 )}
             </g>
@@ -364,7 +366,7 @@ export function LaneGraph({
               [tx + 16, FY + 70],
             ],
             "",
-            { t: "every item merged", x: ix + itemsW + 2, y: FY + 62 },
+            undefined,
           )}
       </svg>
       {M.pre.map((s, i) => node(s.id, s.node, px + 16, FY + 56 + i * 92, NW + 24, 52, "done"))}
@@ -381,7 +383,6 @@ export function LaneGraph({
         >
           <Icon n="file" />
           <b>{d.title}</b>
-          <span>{d.note}</span>
         </div>
       ))}
       {M.post.map((s, i) => node(s.id, s.node, tx + 16, FY + 56 + i * 92, NW + 24, 52, "future"))}
@@ -394,7 +395,7 @@ export function LaneGraph({
               data-testid={`design-${seed.id}`}
               style={{ left: ix + 16 + i * 195 - 8, top: g.y0 - 20, width: NW + 38, height: g.y1 - g.y0 + 26 }}
             >
-              <small>{g.text} only</small>
+              <small>{g.text}</small>
             </div>
           ) : null,
         ),
@@ -409,7 +410,7 @@ export function LaneGraph({
             <div className={`lc-lane${needs ? " needs" : ""}`} style={{ left: lx, top: FY + 56, width: NW + 24, height: 40 }}>
               <b>{seed.id}</b>
               <span>{seed.title}</span>
-              {seed.dep && <em>after {seed.dep}</em>}
+              {seed.dep && <em>{seed.dep}</em>}
             </div>
             {rows
               .filter((r) => !r.step.node.when || flags[r.step.node.when.flag])
@@ -451,7 +452,7 @@ export function LaneGraph({
                 );
               })}
             <div className="lc-end" style={{ left: lx + 6, top: endY, width: NW - 12, height: 26 }}>
-              Merged
+              {Object.values(f.nodes).find((item) => item.kind === "end")?.title}
             </div>
           </div>
         );
@@ -472,7 +473,6 @@ export function LaneGraph({
             data-testid="lc-extras"
             style={{ left: Math.max(bandX + 330, bandX + bandW - 520), top: 14, zIndex: 3 }}
           >
-            <span>Added steps</span>
             {extras.map(([id, nd]) => (
               <button
                 key={id}
@@ -486,13 +486,11 @@ export function LaneGraph({
           </div>
         ) : null;
       })()}
-      <p className="lc-legend" data-testid="lane-legend" style={{ left: ix, top: FY + fh - 22 }}>
-        <i className="mn-wdot" /> marks where you act.{" "}
-        {lanes.length < seeds.filter((x) => x.at !== "merged").length
-          ? `Showing ${lanes.length} items in progress; the rest are on the Board. `
-          : ""}
-        Dashed arrows are loops you are part of.
-      </p>
+      {lanes.length < seeds.filter((item) => item.at !== "merged").length && (
+        <span className="lc-legend" data-testid="lane-count" style={{ left: ix, top: FY + fh - 22 }}>
+          {lanes.length} of {seeds.filter((item) => item.at !== "merged").length} {fan?.node.title}
+        </span>
+      )}
     </div>
   );
 }
