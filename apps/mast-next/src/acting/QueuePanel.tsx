@@ -50,6 +50,7 @@ function Row({
 }) {
   const q = transport.api!.queue!;
   const [text, setText] = useState<string | null>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [previous, setPrevious] = useState<{ before: string; after: string } | null>(null);
   const [retained, setRetained] = useState<string[]>([]);
   const [added, setAdded] = useState<Attachment[]>([]);
@@ -91,7 +92,9 @@ function Row({
     const timer = setInterval(() => void q.renewEdit!(chatId, row.id, lease).catch(() => { clearInterval(timer); setLeaseError("Could not renew the edit. Save your draft before leaving."); }), 30000);
     return () => clearInterval(timer);
   }, [chatId, row.id, lease, q]);
+  useEffect(() => { if (editing && run.run.t !== "sending") editor.current?.focus(); }, [editing, run.run.t]);
   const save = async () => {
+    if (run.run.t === "sending") return;
     const r = await run.go(() => lease ? q.finishEdit(chatId, row.id, lease, text!, retained, added) : Promise.reject(new Error("Already sent. Your draft is kept.")), "Saved.");
     if (r.ok) { setPrevious({ before: baseText, after: text!.trim() || "See the attached image(s)." }); setText(null); setLease(null); }
   };
@@ -130,7 +133,8 @@ function Row({
           }}
         >
           <textarea
-            autoFocus
+            ref={editor}
+            disabled={run.run.t === "sending"}
             rows={2}
             aria-label="Edit queued message"
             data-testid={`queue-edit-${row.id}`}
