@@ -1963,6 +1963,18 @@ impl Store {
             {
                 return Err(Error::Invalid("resolution is not an ask option".into()));
             }
+            if ask.category.as_deref() == Some("existingTickets")
+                && resolution.key == "approved"
+                && !s.tickets.values().any(|ticket| ticket.project_id == ask.project_id && ticket.status != TicketStatus::Done)
+            {
+                ask.proposed_tickets = Some(vec![]);
+                ask.proposal_error = Some("The planner proposed no tickets, and the project has no open tickets.".into());
+                if let Some(run_id) = &ask.run_id {
+                    let run = s.runs.get_mut(run_id).ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+                    run.generation = run.generation.checked_add(1).ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+                }
+                return Ok(ask.project_id.clone());
+            }
             ask.resolution = Some(resolution.clone());
             if let Some(run_id) = &ask.run_id {
                 let run = s

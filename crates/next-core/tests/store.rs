@@ -66,6 +66,26 @@ fn ticket_description_survives_reopen() {
     assert_eq!(store.project_snapshot("p").unwrap().tickets[0].description.as_deref(), Some("Describe the planned work"));
 }
 #[test]
+fn existing_ticket_approval_without_open_tickets_stays_an_explanatory_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let run: Run = serde_json::from_value(serde_json::json!({"id":"plan-run","projectId":"p","ticketId":null,"workflowVersionId":"v1","title":"Plan","state":"waiting","currentNode":"approve-plan"})).unwrap();
+    store.start_run("start-plan", run).unwrap();
+    let mut gate = ask();
+    gate.ticket_id = None;
+    gate.run_id = Some("plan-run".into());
+    gate.node_id = Some("approve-plan".into());
+    gate.category = Some("existingTickets".into());
+    gate.options[0].key = "approved".into();
+    store.raise_ask("raise-plan", gate).unwrap();
+    store.resolve_ask("approve-empty", "a", AskResolution { key: "approved".into(), label: "Approve".into(), by: "you".into() }).unwrap();
+    let snapshot = store.runner_snapshot("plan-run").unwrap();
+    assert_eq!(snapshot.run.state, RunState::Waiting);
+    assert!(snapshot.asks[0].resolution.is_none());
+    assert!(snapshot.asks[0].proposal_error.as_deref().unwrap().contains("no open tickets"));
+}
+
+#[test]
 fn plan_approval_creates_all_tickets_atomically_and_replays() {
     use mast_next_core::ticket_proposal::ProposedTicket;
     let dir = tempfile::tempdir().unwrap();
