@@ -17,6 +17,8 @@ type ItemGateway = {
   renameTicket(ticketId: string, title: string, operationId: string): Promise<ActionResult>;
   addTicket(input: { projectId: string; title: string; ticketId: string; createdAt: string }, operationId: string): Promise<ActionResult>;
   archiveChat(chatId: string, operationId: string): Promise<ActionResult>;
+  setTicketArchived(ticketId: string, archived: boolean, operationId: string): Promise<ActionResult>;
+  deleteTicket(ticketId: string, operationId: string): Promise<ActionResult>;
   renameProject(projectId: string, name: string, operationId: string): Promise<ActionResult>;
   deleteProject(projectId: string, operationId: string): Promise<ActionResult>;
 };
@@ -42,6 +44,8 @@ const itemGateway: ItemGateway = {
         sideGate: null,
       },
     }),
+  setTicketArchived: (ticketId, archived, operationId) => nextApi.itemAction({ type: "setTicketArchived", ticketId, archived, operationId }),
+  deleteTicket: (ticketId, operationId) => nextApi.itemAction({ type: "deleteTicket", ticketId, operationId }),
   archiveChat: (chatId, operationId) => nextApi.itemAction({ type: "archiveChat", chatId, operationId }),
   renameProject: (projectId, name, operationId) => nextApi.itemAction({ type: "renameProject", projectId, name, operationId }),
   deleteProject: (projectId, operationId) => nextApi.itemAction({ type: "deleteProject", projectId, operationId }),
@@ -118,6 +122,8 @@ export function ItemActions({
   if (!item && !project && !chat) return null;
   const projectOnly = project && !item && !chat ? project : undefined;
   const projectName = domain.core.global.map.projects.find((entry) => entry.project.id === projectOnly)?.project.name ?? "";
+  const archived = !!storedItem && (domain.core.projects[storedItem.projectId]?.archivedTickets ?? []).includes(storedItem.id);
+  const refreshProject = () => { if (storedItem?.projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: storedItem.projectId })); };
   const done = item ? DONE.test(item.status) : false;
   const target = item ? ({ kind: "item", id: item.id } as const) : project ? ({ kind: "project", id: project } as const) : null;
   const name = item?.title ?? chat?.title ?? "";
@@ -198,6 +204,18 @@ export function ItemActions({
                   Rename
                 </button>
               )}
+              {storedItem && !walkthrough && <>
+                <button role="menuitem" data-testid="act-archive-ticket" onClick={() => void doIt("archive-ticket", async () => {
+                  const result = await invoke(`archive-ticket:${storedItem.id}:${!archived}`, ({ operationId }) => itemGateway.setTicketArchived(storedItem.id, !archived, operationId));
+                  if (result.status === "done") refreshProject();
+                  return result;
+                }, archived ? "Ticket restored." : "Ticket archived.")}>{archived ? "Unarchive ticket" : "Archive ticket"}</button>
+                <button role="menuitem" data-testid="act-delete-ticket" onClick={() => void doIt("delete-ticket", async () => {
+                  const result = await invoke(`delete-ticket:${storedItem.id}`, ({ operationId }) => itemGateway.deleteTicket(storedItem.id, operationId));
+                  if (result.status === "done") { refreshProject(); window.dispatchEvent(new CustomEvent("mast-ticket-deleted", { detail: { id: storedItem.id, name: storedItem.title, projectId: storedItem.projectId } })); }
+                  return result;
+                }, "Ticket deleted.")}>{ask === "delete-ticket" ? "Press again to delete ticket" : "Delete ticket"}</button>
+              </>}
               {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-delete-project" onClick={() => void doIt("delete-project", async () => {
                 const result = await invoke(`delete-project:${projectOnly}`, ({ operationId }) => itemGateway.deleteProject(projectOnly, operationId));
                 if (result.status === "done") { window.dispatchEvent(new CustomEvent("mast-project-deleted", { detail: { id: projectOnly, name: projectName } })); tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }

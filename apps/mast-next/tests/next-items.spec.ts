@@ -50,6 +50,37 @@ test.describe.serial("item menu on the fixture store", () => {
       .toBe("done");
   });
 
+  test("archives, deletes and restores a ticket", async ({ page, request }) => {
+    const title = `Archive ticket ${Date.now()}`;
+    await open(page);
+    await openProject(page, busiest.id);
+    await page.getByTestId(`actions-btn-${busiest.id}`).click();
+    await page.getByTestId("act-child").click();
+    await page.getByTestId("act-input").fill(title);
+    await page.getByTestId("act-submit").click();
+    let id = "";
+    await expect.poll(async () => {
+      const response = await request.get(projectUrl, { headers: origin });
+      id = (await response.json()).tickets.find((ticket: { title: string }) => ticket.title === title)?.id ?? "";
+      return id;
+    }).not.toBe("");
+    await page.getByTestId(`actions-btn-${id}`).click();
+    await page.getByTestId("act-archive-ticket").click();
+    await expect(page.getByTestId(`row-${id}`)).toHaveCount(0);
+    await page.getByTestId("board-archived-filter").click();
+    await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+    await page.getByTestId(`actions-btn-${id}`).click();
+    await page.getByTestId("act-delete-ticket").click();
+    await expect(page.getByTestId("act-delete-ticket")).toContainText("Press again");
+    await page.getByTestId("act-delete-ticket").click();
+    await page.getByTestId("ticket-deleted-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+    await page.getByTestId(`actions-btn-${id}`).click();
+    await page.getByTestId("act-archive-ticket").click();
+    await page.getByTestId("board-archived-filter").click();
+    await expect(page.getByTestId(`row-${id}`)).toBeVisible();
+  });
+
   test("archive requires a second press", async ({ page, request }) => {
     const readChats = async (): Promise<{ id: string; name: string; role: string | null }[]> => {
       const response = await request.get(projectUrl, { headers: origin });

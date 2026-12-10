@@ -151,11 +151,14 @@ export default function NextApp() {
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
+  const [deletedTicket, setDeletedTicket] = useState<{ id: string; name: string; projectId: string } | null>(null);
   const [restoreError, setRestoreError] = useState("");
   useEffect(() => {
     const deleted = (event: Event) => { setRestoreError(""); setDeletedNotice((event as CustomEvent<{ id: string; name: string }>).detail); };
+    const ticketDeleted = (event: Event) => { setRestoreError(""); setDeletedTicket((event as CustomEvent<{ id: string; name: string; projectId: string }>).detail); };
     window.addEventListener("mast-project-deleted", deleted);
-    return () => window.removeEventListener("mast-project-deleted", deleted);
+    window.addEventListener("mast-ticket-deleted", ticketDeleted);
+    return () => { window.removeEventListener("mast-project-deleted", deleted); window.removeEventListener("mast-ticket-deleted", ticketDeleted); };
   }, []);
   const restoreProject = async (id: string) => {
     setRestoreError("");
@@ -166,6 +169,17 @@ export default function NextApp() {
       tabs.open(`project:${id}`);
     } catch (error) {
       setRestoreError((error as { message?: string }).message || "Could not restore project.");
+    }
+  };
+  const restoreTicket = async (id: string, projectId?: string) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "restoreTicket", ticketId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore ticket.");
+      if (projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: projectId }));
+      setDeletedTicket(null);
+    } catch (error) {
+      setRestoreError((error as { message?: string }).message || "Could not restore ticket.");
     }
   };
   const W = useWf();
@@ -358,6 +372,10 @@ export default function NextApp() {
     ...(w.core.global.deletedProjects ?? []).map((project) => ({
       id: `restore-project:${project.id}`, label: `Restore deleted project: ${project.name}`,
       group: "Recently deleted", run: () => void restoreProject(project.id),
+    })),
+    ...(w.core.global.deletedTickets ?? []).map((ticket) => ({
+      id: `restore-ticket:${ticket.id}`, label: `Restore deleted ticket: ${ticket.name}`,
+      group: "Recently deleted", run: () => void restoreTicket(ticket.id),
     })),
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
@@ -639,6 +657,7 @@ export default function NextApp() {
           extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
+      {deletedTicket && <div className="toast" role="status" data-testid="ticket-deleted-toast"><span>{deletedTicket.name} deleted.</span> <button onClick={() => void restoreTicket(deletedTicket.id, deletedTicket.projectId)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedTicket(null)}>×</button></div>}
       {(deletedNotice || restoreError) && <div className="toast" role="status" data-testid="project-deleted-toast">
         {deletedNotice && <><span>{deletedNotice.name} deleted.</span> <button onClick={() => void restoreProject(deletedNotice.id)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedNotice(null)}>×</button></>}
         {restoreError && <span role="alert">{restoreError}</span>}

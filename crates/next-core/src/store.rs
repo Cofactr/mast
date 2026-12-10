@@ -144,6 +144,10 @@ struct State {
     import_placeholders: std::collections::BTreeSet<String>,
     #[serde(default)]
     deleted_projects: RecordMap<DeletedProject>,
+    #[serde(default)]
+    deleted_tickets: RecordMap<DeletedProject>,
+    #[serde(default)]
+    archived_tickets: std::collections::BTreeSet<String>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct DeletedProject {
@@ -331,7 +335,8 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         ticket_notices,
         chat_sessions,
         workflow_selections,
-        deleted_projects
+        deleted_projects,
+        deleted_tickets
     );
     macro_rules! values {
         ($($field:ident),* $(,)?) => { $(if before.$field != after.$field {
@@ -343,7 +348,8 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         map_layout,
         internal_versions,
         unattached_projects,
-        import_placeholders
+        import_placeholders,
+        archived_tickets
     );
     if !before.dependencies.ptr_eq(&after.dependencies) {
         for index in 0..before.dependencies.len().max(after.dependencies.len()) {
@@ -945,7 +951,7 @@ impl Store {
     ) -> Result<()> {
         let payload = ("add_ticket", &ticket, &dependencies);
         self.change(op, &payload, |s| {
-            if !s.projects.contains_key(&ticket.project_id) || s.tickets.contains_key(&ticket.id) {
+            if !s.projects.contains_key(&ticket.project_id) || s.tickets.contains_key(&ticket.id) || s.deleted_tickets.contains_key(&ticket.id) {
                 return Err(Error::Invalid("missing project or duplicate ticket".into()));
             }
             if dependencies.iter().any(|d| {
@@ -1042,6 +1048,7 @@ impl Store {
             if let Some(selection) = state.workflow_selections.remove(project_id) { private_versions.insert(selection.effective_version_id); }
             state.projects.remove(project_id);
             state.tickets.remove_where(|ticket| ticket.project_id == project_id);
+            state.archived_tickets.retain(|id| !tickets.contains(id));
             state.dependencies.retain(|dependency| !tickets.contains(&dependency.ticket_id) && !tickets.contains(&dependency.depends_on_ticket_id));
             state.runs.remove_where(|run| run.project_id == project_id);
             state.executions.remove_where(|execution| runs.contains(&execution.run_id));
@@ -1086,6 +1093,48 @@ impl Store {
             restored.deleted_projects.remove(project_id);
             *state = restored;
             Ok(project_id.into())
+        })
+    }
+
+    pub fn set_ticket_archived(&mut self, op: &str, ticket_id: &str, archived: bool) -> Result<()> {
+        self.change(op, &("set_ticket_archived", ticket_id, archived), |state| {
+            let ticket = state.tickets.get(ticket_id).ok_or_else(|| Error::Invalid("Ticket not found.".into()))?;
+            let project_id = ticket.project_id.clone();
+            if archived { state.archived_tickets.insert(ticket_id.into()); }
+            else { state.archived_tickets.remove(ticket_id); }
+            Ok(project_id)
+        })
+    }
+
+    pub fn delete_ticket(&mut self, op: &str, ticket_id: &str) -> Result<()> {
+        self.change(op, &("delete_ticket", ticket_id), |state| {
+            let ticket = state.tickets.get(ticket_id).cloned().ok_or_else(|| Error::Invalid("Ticket not found.".into()))?;
+            if state.deleted_tickets.contains_key(ticket_id) { return Err(Error::Invalid("A deleted ticket with this id already exists.".into())); }
+            if state.chats.values().any(|chat| chat.ticket_id.as_deref() == Some(ticket_id) && chat.state == ChatState::Working) {
+                return Err(Error::Invalid("Wait for the ticket chat to finish first.".into()));
+            }
+            let before = serde_json::to_value(&*state)?;
+            state.tickets.remove(ticket_id);
+            state.archived_tickets.remove(ticket_id);
+            state.dependencies.retain(|dependency| dependency.ticket_id != ticket_id && dependency.depends_on_ticket_id != ticket_id);
+            let after = serde_json::to_value(&*state)?;
+            let removed = removed_values(&before, &after)?.ok_or_else(|| Error::Invalid("Nothing was deleted".into()))?;
+            state.deleted_tickets.insert(ticket_id.into(), DeletedProject { name: ticket.title, deleted_at: chrono::Utc::now().to_rfc3339(), removed });
+            Ok(ticket.project_id)
+        })
+    }
+
+    pub fn restore_ticket(&mut self, op: &str, ticket_id: &str) -> Result<()> {
+        self.change(op, &("restore_ticket", ticket_id), |state| {
+            let deleted = state.deleted_tickets.get(ticket_id).cloned().ok_or_else(|| Error::Invalid("Deleted ticket not found.".into()))?;
+            let mut value = serde_json::to_value(&*state)?;
+            restore_values(&mut value, &deleted.removed)?;
+            let mut restored: State = serde_json::from_value(value)?;
+            restored.deleted_tickets.remove(ticket_id);
+            let project_id = restored.tickets.get(ticket_id).ok_or_else(|| Error::Invalid("Ticket not found.".into()))?.project_id.clone();
+            if !restored.projects.contains_key(&project_id) { return Err(Error::Invalid("Restore the project first.".into())); }
+            *state = restored;
+            Ok(project_id)
         })
     }
 
@@ -3151,6 +3200,7 @@ impl State {
             .collect();
         let open_plan_change_count = open_changes.len();
         Ok(ProjectSnapshot {
+            archived_tickets: self.archived_tickets.iter().filter(|ticket_id| self.tickets.get(*ticket_id).is_some_and(|ticket| ticket.project_id == id)).cloned().collect(),
             plan_changes,
             chat_sessions,
             revision: self.revision,
@@ -3241,6 +3291,7 @@ impl State {
         }
         GlobalSnapshot {
             revision: self.revision,
+            deleted_tickets: self.deleted_tickets.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_projects: self.deleted_projects.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             spaces: self.spaces.values().cloned().collect(),
             events: self.events.values().cloned().collect(),

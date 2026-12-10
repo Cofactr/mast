@@ -1854,3 +1854,37 @@ fn project_restore_refuses_existing_ids_atomically() {
     assert_eq!(store.global_snapshot().unwrap(), before);
     assert_eq!(store.project_snapshot("p").unwrap().project.name, "Replacement");
 }
+
+#[test]
+fn deleted_ticket_restores_dependencies_and_archive_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket-one", ticket(), vec![]).unwrap();
+    let mut other = ticket();
+    other.id = "ENG-2".into();
+    let dependency = TicketDependency { ticket_id: other.id.clone(), depends_on_ticket_id: "ENG-1".into() };
+    store.add_ticket("ticket-two", other, vec![dependency.clone()]).unwrap();
+    store.set_ticket_archived("archive", "ENG-1", true).unwrap();
+    store.delete_ticket("delete", "ENG-1").unwrap();
+    assert!(store.project_snapshot("p").unwrap().dependencies.is_empty());
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().deleted_tickets[0].id, "ENG-1");
+    store.restore_ticket("restore", "ENG-1").unwrap();
+    let project = store.project_snapshot("p").unwrap();
+    assert_eq!(project.dependencies, vec![dependency]);
+    assert_eq!(project.archived_tickets, vec!["ENG-1"]);
+    store.set_ticket_archived("unarchive", "ENG-1", false).unwrap();
+    assert!(store.project_snapshot("p").unwrap().archived_tickets.is_empty());
+}
+
+#[test]
+fn ticket_delete_refuses_working_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"c","projectId":"p","ticketId":"ENG-1","name":"Worker","state":"working"})).unwrap();
+    store.put_chat("chat", chat).unwrap();
+    assert!(store.delete_ticket("delete", "ENG-1").unwrap_err().to_string().contains("finish"));
+    assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
+}

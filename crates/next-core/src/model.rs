@@ -808,6 +808,9 @@ pub struct ProjectWorkflowSummary {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_tickets: Vec<String>,
     #[ts(type = "number")]
     pub revision: u64,
     pub project: Project,
@@ -843,6 +846,9 @@ pub struct DeletedProjectSummary {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_tickets: Vec<DeletedProjectSummary>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub deleted_projects: Vec<DeletedProjectSummary>,
