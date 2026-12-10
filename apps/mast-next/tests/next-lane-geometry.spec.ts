@@ -43,10 +43,10 @@ for (const width of [1100, 1440]) {
       await expect(graph).toBeVisible();
       await expect(graph).toHaveAttribute("data-layout-ready", "true");
       if (version === "v3" && width === 1440 && process.env.MAST_NEXT_LANE_SCREENSHOT === "1") {
-        // Capture the whole scrollable graph at its actual layout width.
+        // Scale only the capture to show the whole graph in the scrollable viewport.
         await graph.screenshot({
           path: "/private/tmp/next-lane-layout-after.png",
-          style: ".we-surf { overflow: visible !important; }",
+          style: ".lc[data-testid='lane-canvas'] { zoom: 0.8 !important; }",
         });
       }
       if (version === "v3") {
