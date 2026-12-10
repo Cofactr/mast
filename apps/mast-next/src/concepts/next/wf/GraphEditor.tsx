@@ -83,11 +83,11 @@ export function GraphEditor({ file, workflowId, projectId, onClose }: {
   }}>
     <div className="graph-editor-bar" inert={busy || !!saved}>
       <label>Step kind <select aria-label="Step kind" value={kind} onChange={(event) => setKind(event.target.value as Kind)}>{KINDS.map((item) => <option key={item}>{item}</option>)}</select></label>
-      <button data-testid="graph-add" onClick={() => wf.addNode(name, kind)}>Add step</button>
-      <button disabled={!doc.history.length} onClick={() => wf.undo(name)}>Undo</button>
-      <button disabled={!doc.future?.length} onClick={() => wf.redo(name)}>Redo</button>
-      <button disabled={!valid || busy || !dirty} data-testid="graph-save" onClick={() => void save()}>Save</button>
-      <button onClick={cancel}>{confirmation === "cancel" ? "Discard changes" : "Cancel"}</button>
+      <button className="we-b" data-testid="graph-add" onClick={() => wf.addNode(name, kind)}>Add step</button>
+      <button className="we-b" disabled={!doc.history.length} onClick={() => wf.undo(name)}>Undo</button>
+      <button className="we-b" disabled={!doc.future?.length} onClick={() => wf.redo(name)}>Redo</button>
+      <button className="we-b p" disabled={!valid || busy || !dirty} data-testid="graph-save" onClick={() => void save()}>Save</button>
+      <button className="we-b" onClick={cancel}>{confirmation === "cancel" ? "Discard changes" : "Cancel"}</button>
     </div>
     {error && <p role="alert">{error}</p>}
     {saved && <div role="dialog" aria-label="Use workflow version"><p>{projectId ? "Use this version for this project?" : "Workflow version saved."}</p>{projectId && <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("mast-workflow-upgrade-requested", { detail: { projectId, versionId: saved } })); }}>Use this version</button>}<button onClick={onClose}>{projectId ? "Later" : "Done"}</button></div>}
@@ -101,7 +101,7 @@ export function GraphEditor({ file, workflowId, projectId, onClose }: {
           {node.kind === "agent" && <label>Instructions <textarea aria-label="Instructions" value={node.prompt ?? ""} onChange={(event) => wf.patchNode(name, selected, { prompt: event.target.value })} /></label>}
           {node.kind === "gate" && <><label>Gate type <select aria-label="Gate type" value={node.tp ?? ""} onChange={(event) => wf.patchNode(name, selected, { tp: event.target.value })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Question <textarea aria-label="Question" value={node.ask?.text ?? ""} onChange={(event) => wf.patchNode(name, selected, { ask: { ...(node.ask ?? { kind: "approve" }), text: event.target.value } })} /></label></>}
           {node.kind === "fanout" && <label>First repeated step <select aria-label="First repeated step" value={node.body?.entry ?? ""} onChange={(event) => wf.patchNode(name, selected, { body: event.target.value ? { ...node.body, entry: event.target.value } : undefined })}><option value="">Select a step</option>{Object.entries(fileDraft.nodes).filter(([id]) => id !== selected).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}</select></label>}
-          <button data-testid="graph-delete" onClick={remove}>{confirmation === "delete" ? "Press again to delete step" : "Delete step"}</button>
+          <button className="we-b" data-testid="graph-delete" onClick={remove}>{confirmation === "delete" ? "Press again to delete step" : "Delete step"}</button>
           {outcomesOf(node).map((outcome) => <div key={outcome}><label>{outcome} <select aria-label={`Target of ${outcome}`} value={fileDraft.edges.find((edge) => edge.from === selected && edge.on === outcome)?.to ?? ""} onChange={(event) => {
             const edge = fileDraft.edges.find((item) => item.from === selected && item.on === outcome);
             if (event.target.value) wf.connect(name, selected, outcome, event.target.value, edge?.loop); else wf.disconnect(name, selected, outcome);

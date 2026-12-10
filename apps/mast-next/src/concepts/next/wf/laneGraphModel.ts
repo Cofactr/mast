@@ -55,6 +55,7 @@ export function laneGraphModel(
   viewport: number,
   showItems: boolean,
   source?: string,
+  editing = false,
 ): LaneGraphModel {
   const model = modelOf(f);
   const elements: LaneGraphModel["elements"] = {};
@@ -129,7 +130,9 @@ export function laneGraphModel(
     ...sideIds,
     ...(model.fan ? [model.fan.id] : []),
   ]);
-  const extras = Object.keys(f.nodes).filter((id) => !known.has(id) && f.nodes[id].kind !== "end");
+  const bodyEnds = new Set(f.edges.filter((edge) => model.body.some((step) => step.id === edge.from) && f.nodes[edge.to]?.kind === "end").map((edge) => edge.to));
+  const fanEnds = editing && model.fan ? [...new Set(f.edges.filter((edge) => edge.from === model.fan!.id && f.nodes[edge.to]?.kind === "end").map((edge) => edge.to))] : [];
+  const extras = Object.keys(f.nodes).filter((id) => !known.has(id) && !bodyEnds.has(id) && !fanEnds.includes(id) && (editing || f.nodes[id].kind !== "end"));
   const side =
     sideIds.length || extras.length
       ? lane("side-lane", model.pre[0] ? `Beside ${model.pre[0].node.title}` : "Beside Planning", "frame-side")
@@ -140,9 +143,12 @@ export function laneGraphModel(
   const items = lane("items-lane", model.fan?.node.title, "frame-items");
   if (model.fan) {
     const anchor = "fan-anchor";
-    items.children!.push({ id: anchor, width: 1, height: 1 });
-    owner.set(anchor, items);
-    nodeGroups.set(model.fan.id, [anchor]);
+    if (editing) addNode(items, anchor, { type: "node", nodeId: model.fan.id, node: model.fan.node }, `node:${model.fan.id}`);
+    else {
+      items.children!.push({ id: anchor, width: 1, height: 1 });
+      owner.set(anchor, items);
+      nodeGroups.set(model.fan.id, [anchor]);
+    }
   }
   const ends = [
     ...new Set(
@@ -176,10 +182,11 @@ export function laneGraphModel(
     for (const id of ends)
       addNode(items, `item:${index}:${id}`, { type: "node", nodeId: id, node: f.nodes[id], seed, primary: index === 0 }, `node:${id}`);
   }
-  const post = model.post.length ? lane("post-lane", model.post[0].node.title, "frame-post") : undefined;
+  const post = model.post.length || fanEnds.length ? lane("post-lane", model.post[0]?.node.title, "frame-post") : undefined;
   model.post.forEach(
     (step) => post && addNode(post, `post:${step.id}`, { type: "node", nodeId: step.id, node: step.node, step }, `node:${step.id}`),
   );
+  for (const id of fanEnds) if (post) addNode(post, `post:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
   const segment = (container: ElkNode | undefined, from: string, to: string, info: LaneGraphModel["edges"][string], label?: string) => {
     const id = `edge-${edgeNumber++}`;
     edgeInfo[id] = info;

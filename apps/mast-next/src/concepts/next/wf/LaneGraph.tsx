@@ -269,8 +269,8 @@ export function LaneGraph({
     let cancelled = false;
     setResult(undefined);
     const start = performance.now();
-    const model = laneGraphModel(f, visible, measure(f, visible, width, edit ? problems : []), width, !!pid, source);
-    layoutLanes(model.graph)
+    const model = laneGraphModel(f, visible, measure(f, visible, width, edit ? problems : []), width, !!pid, source, !!edit);
+    layoutLanes(model.graph, edit ? definitionKey : undefined)
       .then((layout) => {
         if (!cancelled) setResult({ model, layout, calls: laneLayoutCalls(), duration: performance.now() - start, width });
       })
@@ -545,7 +545,7 @@ export function LaneGraph({
                       />
                     )}
                     {edit && step && seed && element.primary && (
-                      <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 14 }}>
+                      <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 24 }}>
                         <button
                           data-testid={`move-earlier-${nodeId}`}
                           aria-label={`Move ${node.title} earlier`}

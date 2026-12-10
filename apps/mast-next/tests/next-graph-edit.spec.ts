@@ -21,6 +21,7 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   await page.getByTestId("graph-edit").click();
   const editor = page.getByTestId("graph-editor");
   await expect(editor.getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
+  await expect(editor.getByTestId("wn-tickets")).toBeVisible();
   const overlap = await editor.evaluate((root) => {
     const intersects = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const nodes = [...root.querySelectorAll(".lcn")];
@@ -37,6 +38,9 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   const layoutCalls = Number(await editor.getByTestId("lane-canvas").getAttribute("data-layout-calls"));
   await editor.getByTestId("wn-planning").click();
   const title = editor.getByTestId("rename-planning");
+  const titleBox = await title.boundingBox();
+  const chipBox = await editor.getByTestId("wn-planning").locator(".lc-doc-chip").first().boundingBox();
+  expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(chipBox!.y);
   await title.fill("Planning revised");
   await title.press("Enter");
   await expect(editor.getByTestId("wn-planning")).toContainText("Planning revised");
@@ -51,6 +55,8 @@ test("edit a project graph, save a version, and use it", async ({ page, request 
   await editor.getByLabel("Target of plan_ready").selectOption("");
   await expect(editor.getByTestId("graph-save")).toBeDisabled();
   await expect(editor.getByTestId("graph-problems")).toBeVisible();
+  await expect(editor.getByTestId("lane-canvas")).toHaveAttribute("data-layout-ready", "true");
+  await expect(editor.getByTestId("wn-planning")).toContainText("nowhere to go");
   await page.screenshot({ path: "/private/tmp/next-graph-edit-errors.png" });
   await editor.press("Meta+z");
   await expect(editor.getByTestId("graph-save")).toBeEnabled();
@@ -88,6 +94,9 @@ test("create and delete a step, undo it, and discard the draft", async ({ page, 
   await expect(editor.getByLabel("Selected step")).toHaveValue("");
   await editor.getByRole("button", { name: "Undo" }).click();
   await expect(editor.getByLabel("Selected step").locator('option[value="agent-1"]')).toHaveCount(1);
+  await editor.getByLabel("Step kind").selectOption("end");
+  await editor.getByTestId("graph-add").click();
+  await expect(editor.getByTestId("wn-end-1")).toBeVisible();
   await editor.press("Escape");
   await editor.getByRole("button", { name: "Discard changes" }).click();
   await expect(editor).toHaveCount(0);
