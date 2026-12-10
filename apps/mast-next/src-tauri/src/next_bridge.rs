@@ -291,11 +291,18 @@ impl NextBridge {
     }
     #[cfg(unix)]
     pub async fn open_default()->Result<Self,String>{
+        let started=std::time::Instant::now();
         let directory=mast_next_core::data_dir().map_err(|e|e.to_string())?;
         let runtime=Arc::new(mast_next_runtime::process::ProcessRuntime::connect_or_start(directory.clone()).await.map_err(|e|e.to_string())?);
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup runtime={}ms",started.elapsed().as_millis());}
+        let store_started=std::time::Instant::now();
         let store=Store::open(&directory).map_err(|e|e.to_string())?;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup runner_store={}ms",store_started.elapsed().as_millis());}
         let runner=Arc::new(RunnerAdapter(mast_next_runner::runner::Runner::new(Arc::new(mast_next_runner::store::CoreStore::new(store)),runtime.clone())));
-        Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await
+        let recovery_started=std::time::Instant::now();
+        let bridge=Self::open_with_recovery(directory,Arc::new(EmbeddedAdapter(runtime)),runner).await;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("startup bridge_and_recovery={}ms",recovery_started.elapsed().as_millis());}
+        bridge
     }
     #[cfg(not(unix))]
     pub async fn open_default()->Result<Self,String>{Err("The process runtime is unavailable on this platform".into())}

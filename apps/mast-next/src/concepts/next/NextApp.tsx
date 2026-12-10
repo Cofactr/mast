@@ -386,8 +386,12 @@ export default function NextApp() {
     const f = (e: KeyboardEvent) => keyRef.current(e);
     window.addEventListener("keydown", f);
     const element = root.current;
+    performance.mark("startup-app-mounted");
     element?.setAttribute("data-shortcuts-ready", "true");
+    performance.mark("startup-shortcuts-ready");
+    const frame = requestAnimationFrame(() => performance.mark("startup-first-frame"));
     return () => {
+      cancelAnimationFrame(frame);
       element?.removeAttribute("data-shortcuts-ready");
       window.removeEventListener("keydown", f);
     };

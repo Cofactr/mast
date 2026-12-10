@@ -15,7 +15,9 @@ export async function startNext(): Promise<void> {
   const domain = createNextDomain(nextApi);
   setDomainStore(domain);
   const base = bridge.get();
+  performance.mark("startup-vitals-sent");
   const vitals = await nextApi.vitals();
+  performance.mark("startup-vitals-received");
   const show = (patch: Partial<typeof base.snapshot>, v = vitals) =>
     bridge.set({ ...bridge.get(), snapshot: { ...bridge.get().snapshot, ...patch }, vitals: v, hasWorkflows: true });
   show({ connection: "connected", ready: false });

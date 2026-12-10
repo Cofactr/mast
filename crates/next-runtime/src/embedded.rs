@@ -192,6 +192,7 @@ impl EmbeddedRuntime {
     }
     /// Reserve a profile-specific port before constructing the engine.
     pub async fn start_auto(path: PathBuf, port_override: Option<u16>) -> Result<Self, RuntimeError> {
+        let started=std::time::Instant::now();
         let home=PathBuf::from(std::env::var_os("HOME").ok_or_else(||failure("HOME is unavailable"))?);
         let protected=home.join(".zeron");
         validate_directory(&path,&protected)?;validate_directory(&path,&home.join(".mast"))?;
@@ -216,7 +217,9 @@ impl EmbeddedRuntime {
             }
         }
         let (listener,port)=selected.ok_or_else(||failure("Could not reserve a runtime port"))?;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("host port={}ms",started.elapsed().as_millis());}
         let runtime=Self::start_with_registry_listener(path,protected,Arc::new(mast_engine::registry::default_registry()),HarnessId::ClaudeCode,listener).await?;
+        if std::env::var_os("MAST_NEXT_STARTUP_TRACE").is_some() {eprintln!("host engine={}ms",started.elapsed().as_millis());}
         let pending=profile.join("runtime-port.pending");
         std::fs::write(&pending,format!("{port}\n"))?;std::fs::rename(pending,port_file)?;
         Ok(runtime)

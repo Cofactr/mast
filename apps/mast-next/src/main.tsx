@@ -12,6 +12,7 @@ import { seedWalkthrough } from "./concepts/next/tabs";
  * By default Mast Next runs on its own store through the bridge. VITE_MAST_API=mock runs the walkthrough instead: the synthetic world,
  * with stand-in data only and no bridge. The walkthrough config (playwright.walkthrough.config.ts) uses it; the Next specs never do.
  */
+performance.mark("startup-script");
 const walkthrough = (import.meta as ImportMeta & { env?: { VITE_MAST_API?: string } }).env?.VITE_MAST_API === "mock";
 const element = document.getElementById("root");
 const root = element ? createRoot(element) : null;
