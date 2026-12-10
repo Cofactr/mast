@@ -30,7 +30,7 @@ work (Mast, and Mast Next, its successor app).
 - **Branches:**
   - `work-outline-implementation`: the integration branch, branched from `main` at `3801cb5b`. It is the GitHub default
     branch. `main` is upstream's code at the fork point. **Never commit to `main`.**
-  - `mast-next-v1` (pushed; 8b6aad0cc): all Mast Next work. **Not merged into `work-outline-implementation`.**
+  - `mast-next-v1` (pushed; 009dcbd97): all Mast Next work. **Not merged into `work-outline-implementation`.**
   - Delete each other feature branch from `origin` once it is merged.
 - **Parent repo:** `Pluto8195/agent-mode-tools` (private) branch `zeron-work-outline` pins the `zeron` submodule
   (`.gitmodules` points at `Cofactr/mast`).
@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 8b6aad0cc and installed 2026-12-10 15:28. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 009dcbd97 and installed 2026-12-10 16:00. The
   previous build is `Mast Next.app.old`; every installed build is also archived in `~/zeron-dev-app-backups/mast-next-<sha>.app.tar.gz`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -105,8 +105,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 8b6aad0cc, installed, and not merged into `work-outline-implementation`.
-  Official gate 143/143, no retries, 4 skipped (two Map 2× layout exemptions, a duplicate approve-plan fixme and the
+- **Branch and install:** `mast-next-v1` is at 009dcbd97, installed, and not merged into `work-outline-implementation`.
+  Official gate 148/148, no retries, 4 skipped (two Map 2× layout exemptions, a duplicate approve-plan fixme and the
   opt-in startup sampling). Fixture rebuilt from b69042681; only frontend and test files changed after that. Every Rust
   suite was green on b69042681: next-core, next-runner, next-runtime, harness mock, src-tauri lib and startup.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
@@ -144,11 +144,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - **Graph editing** (Codex 15af5310, branch `next-graph-edit` at abc55d1c6 or later, item 1f3aaf68): an Edit button on
-    the project Graph; add, rename, delete and connect steps; undo; Save makes a new version and offers it to the project.
-    The coordinator sent it back on 12-10 because it showed a raw id title, the panel clipped the graph, a step rename
-    renamed lanes, and it used bare browser controls. The worker can't complete item 1f3aaf68 (outside its subtree), so the
-    coordinator completes it on merge.
+  - **Graph editing follow-ups** (not started): error text inside nodes makes them tall (move it to a badge plus the
+    panel); a step that becomes unreachable while editing can move to another lane.
   - **Real-use audit** (Codex ff48720d, Required Action fddcddc3 open for Michael): matrix, punch list and copy inventory in
     mast-artifact:0330a842 (rev 14).
   - **Compliance:** SentinelOne "First-observed application" alerts fired for each `mast-next-<sha>.app` backup bundle
@@ -158,7 +155,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - **Gates:** load the official gate at real scale: it creates about 14+ projects, so the Map opens at the fit-all card
     level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
     gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
-- **Done 12-10:** installed 8b6aad0cc at 15:28, batch 2:
+- **Done 12-10:** installed 009dcbd97 at 16:00: graph editing. Edit on the project Graph or a library version: add,
+  rename, delete and connect steps, with undo and redo; Save makes a new version and offers it to the project; inline
+  problems block Save. Before that, 8b6aad0cc at 15:28, batch 2:
   - plan → tickets: the planner proposes a ticket list, you edit it on the Approve card, and approving creates the tickets
     (or fans out on existing ones); Cofactr preset v4.
   - The real Review and merge screens: checkout diff, stored findings, checks.
