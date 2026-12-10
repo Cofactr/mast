@@ -213,6 +213,13 @@ mod tests {
     async fn permanent_deletion_requires_confirmation_and_is_audited() {
         let directory = tempfile::tempdir().unwrap(); seed(directory.path());
         let bridge = NextBridge::open(directory.path(), Arc::new(UnavailableRuntime)).unwrap();
+        let delete_ticket = || ItemCommand::DeleteTicket { ticket_id:"t".into(), operation_id:"delete-ticket-permanently".into() };
+        execute(&bridge, delete_ticket()).await.unwrap(); execute(&bridge, delete_ticket()).await.unwrap();
+        let remove_ticket = || ItemCommand::DeleteSnapshot { kind:"ticket".into(), id:"t".into(), operation_id:"remove-ticket-snapshot".into() };
+        assert_eq!(execute(&bridge, remove_ticket()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(bridge.global().unwrap().deleted_tickets.len(), 1);
+        assert_eq!(execute(&bridge, remove_ticket()).await.unwrap()["status"], "done");
+        assert!(bridge.global().unwrap().deleted_tickets.is_empty());
         let delete = || ItemCommand::DeleteProject { project_id:"p".into(), operation_id:"delete-project".into() };
         execute(&bridge, delete()).await.unwrap(); execute(&bridge, delete()).await.unwrap();
         let remove = || ItemCommand::DeleteProjectSnapshot { project_id:"p".into(), operation_id:"remove-snapshot".into() };
@@ -224,7 +231,7 @@ mod tests {
         assert_eq!(execute(&bridge, empty()).await.unwrap()["status"], "confirmationRequired");
         assert_eq!(execute(&bridge, empty()).await.unwrap()["status"], "done");
         let log = std::fs::read_to_string(directory.path().join("actions.jsonl")).unwrap();
-        assert!(log.contains("deleteProjectSnapshot:")); assert!(log.contains("emptyDeletedProjects:"));
+        assert!(log.contains("deleteProjectSnapshot:")); assert!(log.contains("deleteSnapshot:ticket:t")); assert!(log.contains("emptyDeletedProjects:"));
     }
     #[test]
     fn item_commands_reject_unclassified_or_extra_fields() {
