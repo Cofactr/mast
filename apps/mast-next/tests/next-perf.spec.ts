@@ -9,7 +9,10 @@ test("real-scale interactions are fast", async ({ page }) => {
   expect(fixture.tickets.length).toBeGreaterThan(900);
   expect(firstMs).toBeLessThan(5000);
   // The screen budget includes rendering each project's workflow label in its region header.
-  await expect(page.locator(".mn-real-region .rg-head .rg-workflow")).toHaveCount(fixture.projects.length);
+  // Count against the regions on screen: earlier specs in the same gate add projects to the shared fixture.
+  const regions = await page.locator(".mn-real-region").count();
+  expect(regions).toBeGreaterThanOrEqual(fixture.projects.length);
+  await expect(page.locator(".mn-real-region .rg-head .rg-workflow")).toHaveCount(regions);
   const timed = async (testid: string) => {
     const t = await page.evaluate(
       (id) =>
