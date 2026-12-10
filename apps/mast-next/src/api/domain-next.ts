@@ -73,14 +73,16 @@ export function standInFromCore(core: Core, now = Date.now()): StandIn {
     // the planner is the chat session the project keeps under a planner key
     const planner = (p.chatSessions ?? []).find((s) => s.chatKey === "planner");
     if (planner) planners[p.project.id] = { chatId: planner.chatId, chatKey: planner.chatKey, runId: planner.runId };
-    for (const a of p.asks)
-      decisions.push(
-        askRecord(
-          a,
-          now,
-          p.reviews.find((r) => r.id === a.id),
-        ),
-      );
+    // Older review asks have no category. Resolve their node against the run's
+    // pinned workflow version so they still open the review screen.
+    const runVersions = new Map(p.runs.map((run) => [run.id, run.workflowVersionId]));
+    const versions = new Map(p.workflowVersions.map((version) => [version.id, version]));
+    for (const a of p.asks) {
+      const versionId = a.runId ? runVersions.get(a.runId) : undefined;
+      const node = versionId && a.nodeId ? versions.get(versionId)?.definition.nodes[a.nodeId] : undefined;
+      const ask = !a.category && node?.kind === "review" ? { ...a, category: "review" } : a;
+      decisions.push(askRecord(ask, now, p.reviews.find((r) => r.id === a.id)));
+    }
     const v = p.workflowVersions.find((x) => x.id === p.projectWorkflow?.effectiveVersionId);
     if (v) workflows[`project-workflow:${p.project.id}`] = toWfFile(v.definition as never, (v.layout ?? undefined) as never);
     for (const r of p.runs) {

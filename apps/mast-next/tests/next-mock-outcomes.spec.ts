@@ -186,8 +186,11 @@ test("a mock reviewer records findings on a ticket review", async ({ request, pa
   await openReviewFixture(request, page);
 });
 
-// Product gap: Review.tsx renders fixed example files and findings instead of stored evidence.
-test.fixme("the review screen shows the ticket's recorded finding", async ({ request, page }) => {
+test("the review screen shows the ticket's recorded finding", async ({ request, page }) => {
   const finding = await openReviewFixture(request, page);
-  await expect(page.getByTestId("evidence-pane")).toContainText(finding);
+  const pane = page.getByTestId("evidence-pane");
+  await expect(pane.getByRole("heading", { name: "General" }).locator("..")).toContainText(finding);
+  await expect(pane).toContainText("fixture.txt:1");
+  await expect(pane).toContainText("No diff yet");
+  await expect(pane).not.toContainText(/printer/i);
 });
