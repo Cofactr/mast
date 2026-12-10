@@ -7,12 +7,10 @@ test.describe("code review, read-only", () => {
     await open(page);
     await page.getByTestId("evidence-q-depot-review-109").first().click();
     await expect(page.getByTestId("review-file-header")).toBeVisible();
-    await expect(page.getByTestId("ev-pr")).toBeVisible();
-    await page.getByTestId("finding-accept-0").click();
-    await page.getByTestId("review-line-10").click();
-    await page.getByLabel("Comment", { exact: true }).fill("Show the unavailable printer.");
+    await page.getByTestId("review-line-1").click();
+    await page.getByLabel("Comment", { exact: true }).fill("Check the value.");
     await page.getByTestId("review-save").click();
-    await expect(page.getByText("Show the unavailable printer.")).toBeVisible();
+    await expect(page.getByText("Check the value.")).toBeVisible();
     await expect(page.getByText("Drafts stay in this window")).toBeVisible();
     await expect(page.getByTestId("ev-decide")).toHaveAttribute("href", /^mast:\/\/open\//);
     w.clean();

@@ -7,7 +7,7 @@ import { Diff } from "../../inbox/Inbox";
 import { itemOf } from "../proj/sim";
 import { tabs } from "../tabs";
 import { evKind, EV_TAB, type EvKind } from "./data";
-import { Review } from "../review/Review";
+import { StoredReview } from "../review/StoredReview";
 import { DockMockA, DockMockB, MOCKS } from "./mocks";
 
 export const evTabId = (id: string) => `evidence:${id}`;
@@ -74,7 +74,8 @@ export function EvidencePane({ id }: { id: string }) {
         This item is no longer available.
       </div>
     );
-  if (a?.cat === "review" && !(a.inputs ?? []).includes("theirpr")) return <Review key={id} ask={a} close={close} kind={kind} />;
+  if (w.source === "next" && (a.cat === "review" || a.kind === "Ready to merge" || inp.includes("diff") || inp.includes("pr") || inp.includes("branch") || inp.includes("theirpr"))) return <StoredReview key={id} ask={a} close={close} kind={kind} />;
+  if (w.source !== "next" && a.cat === "review" && !inp.includes("theirpr")) return <StoredReview key={id} ask={a} close={close} kind={kind} />;
   const ticket = a?.ticket ?? a?.owner ?? "Mast";
   const head = a?.title ?? "";
   const seed = a?.project && a.ticket ? itemOf(w, a.project, a.ticket) : undefined;

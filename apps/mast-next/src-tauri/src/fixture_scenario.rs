@@ -292,6 +292,10 @@ pub async fn run(directory: &Path, runner: &dyn RunExecutor) -> Result<ScenarioS
                 && ask.options.iter().any(|option| option.danger)
         });
         if approval > 0 && review > 0 && merge > 0 && evidence > 0 && findings > 0 && dangerous {
+            // Give the review fixture a known finding anchored to its committed diff.
+            let mut finding_evidence = snapshot.evidence.iter().find(|item| item.ticket_id.as_ref() == selected.get(1) && matches!(item.details, Some(mast_next_core::EvidenceDetails::Findings { .. }))).cloned().ok_or("Missing fixture finding")?;
+            finding_evidence.details = Some(mast_next_core::EvidenceDetails::Findings { findings: vec![mast_next_core::Finding { id: "fixture-finding".into(), file: Some(EXAMPLE_FILE.into()), line: Some(1), text: "Check the example change.".into(), severity: None }, mast_next_core::Finding { id: "fixture-general-finding".into(), file: Some("outside-diff.txt".into()), line: Some(3), text: "Check the related behavior.".into(), severity: None }] });
+            store.put_evidence("fixture-anchored-finding", finding_evidence).map_err(|error| error.to_string())?;
             let ticket_run = |ticket: &str| -> Result<String, String> {
                 children.iter().find(|run| run.ticket_id.as_deref() == Some(ticket))
                     .map(|run| run.id.clone()).ok_or_else(|| "Missing fixture ticket run".into())
