@@ -31,6 +31,8 @@ export function LaneGraph({
   const [k, setK] = useState(1);
   const M = modelOf(f);
   const pid = w.standIn.projectMeta.find((p) => p.workflowDoc === name)?.id;
+  // A template trigger is not evidence that a real project has a ticket source.
+  const source = pid && w.source === "next" ? undefined : f.trigger.source;
   const seeds: ItemSeed[] = pid ? seedsOf(w, pid) : [{ id: "item", title: "", at: "implement", flags: {} }];
   const memo = {};
   const inflight = seeds.filter((s) => s.at !== "merged").slice(0, 4);
@@ -178,10 +180,10 @@ export function LaneGraph({
         className="lc-band"
         data-testid="orch-band"
         style={{ left: bandX, top: 10, width: bandW, height: 34 }}
-        title={f.trigger.source}
+        title={source}
         onClick={() => wf.select({ t: "trigger", id: "trigger" })}
       >
-        <b>{f.trigger.source}</b>
+        <b>{source}</b>
       </div>
       {framesDef.map((fr) => (
         <section
@@ -295,7 +297,7 @@ export function LaneGraph({
               [ix, FY + fh - 14],
             ],
             "",
-            f.trigger.source ? { t: `${fan.node.title} come from ${f.trigger.source}`, x: px + 24, y: FY + fh - 20 } : undefined,
+            source ? { t: `${fan.node.title} come from ${source}`, x: px + 24, y: FY + fh - 20 } : undefined,
           )}
         {lanes.map((seed, i) => {
           const lx = ix + 16 + i * 195;

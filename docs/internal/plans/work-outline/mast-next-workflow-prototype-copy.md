@@ -13,7 +13,7 @@ Prototype copy still exists in workflow definitions and adjacent editor UI. It i
 - “Orchestrator: watching, never approves for you” and “Starts from: …”: removed the fallbacks; the band uses the defined source if present.
 - “First steps”, “Beside …”, “Items”, and “After every item is merged”: removed the fallback or derived lane labels; lane labels use defined titles when available.
 - “starts” and “reports”: removed invented spoke labels.
-- “<items> are created from the source”: replaced with “<items> come from <source>” only when a source is defined; otherwise no edge label is guessed.
+- “<items> are created from the source”: replaced with “<items> come from <source>” only when a source is defined for the graph; a project template trigger is not treated as a project source. Otherwise no edge label is guessed.
 - “done”, “changes → back to …”, “no …: skips”, and “every item merged”: removed fallback or synthesized edge labels; actual outcome names are retained.
 - “only”, “after”, “Merged”, “Added steps”, and “one item”: removed the synthesized words or use a defined value.
 - “marks where you act. Dashed arrows are loops you are part of.”: removed the legend, added the dot tooltip and outcome-based loop tooltips.
