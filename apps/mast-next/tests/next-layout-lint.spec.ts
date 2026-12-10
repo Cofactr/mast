@@ -18,7 +18,7 @@ async function check(page: Page, info: TestInfo, name: string, known?: string) {
   // Only the identified defects are expected: another problem on the same
   // screen must still fail, and the fixme disappears once the defect is gone.
   const expected = (issue: (typeof issues)[number]) => {
-    if (known === "next-map-header" || known === "Map fit-all: unreadable nodes and overlapping titles") {
+    if (known === "next-map-header") {
       return (issue.kind === "font" && issue.element.includes("[world]")) ||
         (["text-overlap", "text-box-overlap"].includes(issue.kind) && issue.element.includes("[world]") && /region-title|\.cst/.test(issue.element));
     }
@@ -29,8 +29,6 @@ async function check(page: Page, info: TestInfo, name: string, known?: string) {
         (issue.kind === "text-overlap" && (/Answer the Human Doc questions|answer \/ choose/.test(issue.detail) ||
           (issue.element.includes("[ticket-lane]") && /no tickets with ui details|ticket-| \/ after/.test(issue.detail))));
     }
-    if (known === "Form 1100: preview covers fields") return issue.kind === "text-overlap" && issue.element.includes("data-testid=pv-");
-    if (known === "Inbox: long decision title covers Answer") return issue.kind === "text-overlap" && issue.element.includes("data-testid=decide-");
     return false;
   };
   const unexpected = issues.filter((issue) => !expected(issue));
@@ -43,13 +41,22 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
     test.use({ viewport: size });
     for (const zoom of ["fit", "1x", "2x"] as const) test(`map ${zoom}`, async ({ page }, info) => {
       await open(page);
-      if (zoom !== "fit") await page.getByTestId("world").evaluate((world, k) => { (world as HTMLElement).style.transform = `translate(40px, 100px) scale(${k})`; }, zoom === "1x" ? 1 : 2);
-      await check(page, info, `map-${zoom}`, zoom === "fit" ? "Map fit-all: unreadable nodes and overlapping titles" : "next-map-header");
+      if (zoom !== "fit") {
+        await page.getByTestId(`region-${busiest.id}`).dispatchEvent("click");
+        await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "2");
+        await page.getByTestId("world").evaluate((world, k) => {
+          const stage = world.parentElement!;
+          for (const [name, size] of Object.entries({ "--region-title-size": 16, "--region-meta-size": 12, "--region-inset": 8, "--region-head-top": 6, "--region-head-height": 22, "--region-gap": 8, "--region-content-top": 34 })) stage.style.setProperty(name, `${size / k}px`);
+          (world as HTMLElement).style.transition = "none";
+          (world as HTMLElement).style.transform = `translate(40px, 100px) scale(${k})`;
+        }, zoom === "1x" ? 1 : 2);
+      }
+      await check(page, info, `map-${zoom}`, zoom === "fit" ? undefined : "next-map-header");
     });
     for (const view of ["board", "tree", "form", "prose", "graph"] as const) test(`project ${view}`, async ({ page }, info) => {
       await open(page); await openProject(page, busiest.id);
       await page.getByTestId(view === "board" || view === "graph" ? `wf-${view}` : `setupsw-${view}`).click();
-      await check(page, info, `project-${view}`, view === "graph" ? "next-lane-layout" : view === "form" && size.width === 1100 ? "Form 1100: preview covers fields" : undefined);
+      await check(page, info, `project-${view}`, view === "graph" ? "next-lane-layout" : undefined);
     });
     for (const screen of ["layers", "inbox", "palette", "library", "recently-deleted"] as const) test(screen, async ({ page }, info) => {
       await open(page);
@@ -60,7 +67,7 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
         if (screen === "library") { await page.getByTestId("palette-input").fill("Workflows"); await page.getByTestId("cmd-lib-store").click(); }
         if (screen === "recently-deleted") { await page.getByTestId("palette-input").fill("Recently deleted"); await page.getByTestId("cmd-recently-deleted").click(); }
       }
-      await check(page, info, screen, screen === "inbox" ? "Inbox: long decision title covers Answer" : undefined);
+      await check(page, info, screen);
     });
     test("chat with tool log and image", async ({ page, request }, info) => {
       const chat = (await scenario(request)).chats.find((c) => c.role === "reviewer")!;
@@ -74,11 +81,16 @@ for (const size of [{ width: 1100, height: 700 }, { width: 1440, height: 900 }])
     });
     test("large import preview", async ({ page }, info) => {
       const dir = process.env.MAST_NEXT_IMPORT_SOURCE!;
-      const rows = [{ id: "layout-space", kind: "spaces", fields: { path: "Layout project" } }, ...Array.from({ length: 220 }, (_, i) => ({ id: `layout-${i}`, kind: "workItems", fields: { spaceId: "layout-space", title: `Ticket ${i}`, status: "active", parentWorkItemId: null, createdAt: 1, updatedAt: 1 } }))];
+      const longName = `Layout ${"W".repeat(113)}`;
+      const rows = [{ id: "layout-space", kind: "spaces", fields: { path: longName } }, ...Array.from({ length: 220 }, (_, i) => ({ id: `layout-${i}`, kind: "workItems", fields: { spaceId: "layout-space", title: `Ticket ${i}`, status: "active", parentWorkItemId: null, createdAt: 1, updatedAt: 1 } }))];
       const registry = join(dir, "registry.json"); writeFileSync(registry, JSON.stringify({ v: 1, rows }));
       execFileSync("sqlite3", [join(dir, "docs.sqlite3"), `DELETE FROM snapshots; INSERT INTO snapshots VALUES ('registry1', readfile('${registry.replaceAll("'", "''")}'));`]);
       await open(page); await page.keyboard.press("Control+k"); await page.getByTestId("palette-input").fill("Import a project"); await page.getByTestId("cmd-import-project").click();
-      const dialog = page.getByRole("dialog", { name: "Import a project" }); await dialog.getByRole("button", { name: "Read from Mast" }).click(); await dialog.getByLabel("Project").selectOption("space:layout-space"); await dialog.getByRole("button", { name: "Preview" }).click(); await expect(dialog.locator("tbody tr")).toHaveCount(220);
+      const dialog = page.getByRole("dialog", { name: "Import a project" }); await dialog.getByRole("button", { name: "Read from Mast" }).click(); await dialog.getByLabel("Project").selectOption("space:layout-space");
+      await expect(dialog.getByLabel("Project")).toHaveAttribute("title", longName);
+      await expect(dialog.getByLabel("Project")).toHaveCSS("text-overflow", "ellipsis");
+      await check(page, info, "import-selector");
+      await dialog.getByRole("button", { name: "Preview" }).click(); await expect(dialog.locator("tbody tr")).toHaveCount(220);
       await check(page, info, "import-preview");
     });
   });

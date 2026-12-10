@@ -22,13 +22,17 @@ test.describe("map", () => {
     const p = fixture.projects.find((x) => ticketsOf(x.id).length > 0)!;
     await openProject(page, p.id);
   });
-  test("the Map starts on All projects, and the lane draws one current step for the project's active run", async ({ page, request }) => {
+  test("the Map starts with project summaries and shows the current step after zooming in", async ({ page, request }) => {
     expect(activeRunOf(await scenario(request))).toBeTruthy();
     const w = await open(page);
     await expect(page.locator("[data-level]").first()).toHaveAttribute("data-level", "1");
     const current = page.locator(`[data-testid^="node-flow-${busiest.id}-"].cur`);
     await expect(current).toHaveCount(1);
     await expect(current).toHaveAttribute("data-state", /running|waiting/);
+    await expect(current).toBeHidden();
+    await expect(page.getByTestId(`region-overview-${busiest.id}`)).toBeVisible();
+    await page.getByTestId(`region-${busiest.id}`).dispatchEvent("click");
+    await expect(current).toBeVisible();
     w.clean();
   });
   test("zooming back into a workflow starts on the run's current step", async ({ page }) => {
@@ -37,11 +41,8 @@ test.describe("map", () => {
     const level = page.locator("[data-level]").first();
     const lane = page.locator(`[data-testid^="node-flow-${busiest.id}-"]`);
     const current = (await lane.locator("xpath=self::*[contains(@class,' cur')]").first().getAttribute("data-testid"))!;
-    // pressing a step on the All projects map opens its project (level 2); zooming in goes to the run's current step, not the pressed one
-    const other = (
-      await lane.evaluateAll((els) => els.filter((e) => !/\bcur\b/.test(e.className)).map((e) => e.getAttribute("data-testid")!))
-    )[0];
-    await page.getByTestId(other).dispatchEvent("click");
+    // Open a project summary, then zoom to the run's current step.
+    await page.getByTestId(`region-${busiest.id}`).dispatchEvent("click");
     await expect(level).toHaveAttribute("data-level", "2");
     await page.getByTestId("zoom-in").click();
     await expect(level).toHaveAttribute("data-level", "3");
@@ -65,14 +66,14 @@ test("project headers stay inside their regions and above nodes at every scale",
   await expect(page.getByTestId("inbox-panel-wrap")).toBeVisible();
   const region = page.getByTestId(`region-${busiest.id}`);
   const title = page.getByTestId(`region-title-${busiest.id}`);
-  const verify = async (expectTruncation = false) => {
+  const verify = async (expectTruncation = false, summary = false) => {
     const geometry = await region.evaluate((element) => {
       const name = element.querySelector<HTMLElement>(".mn-region-title")!;
       const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
       const world = element.closest<HTMLElement>('[data-testid="world"]')!;
       const status = element.querySelector<HTMLElement>(".rg-head .cst")!;
       const workflow = element.querySelector<HTMLElement>(".rg-head .rg-workflow")!;
-      return { region: rect(element), title: rect(name), workflow: rect(workflow), nodes: [...element.querySelectorAll(".cn")].map(rect), scale: new DOMMatrix(getComputedStyle(world).transform).a, font: parseFloat(getComputedStyle(name).fontSize), statusFont: parseFloat(getComputedStyle(status).fontSize), weight: getComputedStyle(name).fontWeight, overflow: getComputedStyle(name).textOverflow, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth, tooltip: name.title, text: name.textContent };
+      return { region: rect(element), title: rect(name), workflow: rect(workflow), nodes: [...element.querySelectorAll(".cn")].filter((node) => getComputedStyle(node.closest(".wfb")!).display !== "none").map(rect), scale: new DOMMatrix(getComputedStyle(world).transform).a, font: parseFloat(getComputedStyle(name).fontSize), statusFont: parseFloat(getComputedStyle(status).fontSize), weight: getComputedStyle(name).fontWeight, overflow: getComputedStyle(name).textOverflow, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth, tooltip: name.title, text: name.textContent };
     });
     expect(geometry.font * geometry.scale).toBeGreaterThanOrEqual(11);
     expect(geometry.font * geometry.scale).toBeLessThanOrEqual(18);
@@ -83,7 +84,7 @@ test("project headers stay inside their regions and above nodes at every scale",
     expect(geometry.title.right).toBeLessThanOrEqual(geometry.region.right);
     expect(geometry.title.top).toBeGreaterThanOrEqual(geometry.region.top);
     expect(geometry.title.bottom).toBeLessThanOrEqual(geometry.region.bottom);
-    expect(geometry.nodes.length).toBeGreaterThan(0);
+    if (summary) expect(geometry.nodes.length).toBe(0); else expect(geometry.nodes.length).toBeGreaterThan(0);
     for (const node of geometry.nodes) {
       expect(geometry.title.bottom).toBeLessThanOrEqual(node.top);
       expect(geometry.workflow.bottom).toBeLessThanOrEqual(node.top);
@@ -92,13 +93,11 @@ test("project headers stay inside their regions and above nodes at every scale",
     if (expectTruncation) expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth);
     expect(geometry.tooltip).toBe(geometry.text);
   };
-  await verify(true); // the real fit-all camera at 1100 px with Inbox open
+  await verify(true, true); // the real fit-all camera at 1100 px with Inbox open
   await region.dispatchEvent("click");
   await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "2");
   await expect.poll(() => page.getByTestId("world").evaluate((world) => Math.abs(new DOMMatrix(getComputedStyle(world).transform).a - Number((world as HTMLElement).dataset.k)))).toBeLessThan(0.005);
   await verify(); // the semantic Project zoom uses the application's computed scale
-  await page.getByTestId("zoom-out").click();
-  await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "1");
   for (const scale of [1, 2]) {
     // Exercise exact scales, including 2x, which the current semantic zoom controls do not expose.
     await region.evaluate((element, k) => {

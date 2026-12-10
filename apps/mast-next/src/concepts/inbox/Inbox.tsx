@@ -196,7 +196,7 @@ function CardImpl({
         <div className="ix-main">
           <div className="ix-t">
             <span className="ix-kl">{K.label}</span>
-            <h3>
+            <h3 title={it.title}>
               {it.ask?.createdAt !== undefined && it.ask.createdAt > since && (
                 <i className="mn-newdot" data-testid="new-dot" title="New since you were last here" />
               )}
