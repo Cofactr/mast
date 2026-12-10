@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { activeRunOf, busiest, counts, fixture, open, openProject, projectControl, scenario, ticketsOf } from "./next-helpers";
 
-const projectName = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$| \\u00b7)`);
+const projectName = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$| )`);
 
 /** The canvas Map on the real-shaped fixture. */
 test.describe("map", () => {
