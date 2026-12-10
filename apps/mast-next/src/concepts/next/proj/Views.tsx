@@ -58,7 +58,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
         {p.source.text}
       </p>
       <button type="button" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button>
-      <StageStrip stages={p.stages} />
+      {domain.source !== "next" && <StageStrip stages={p.stages} />}
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {runStatuses.length > 0 && (
         <section aria-label="Run status" data-testid="run-statuses">
