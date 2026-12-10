@@ -8,6 +8,8 @@ test("real-scale interactions are fast", async ({ page }) => {
   const firstMs = Date.now() - t0;
   expect(fixture.tickets.length).toBeGreaterThan(900);
   expect(firstMs).toBeLessThan(5000);
+  // The screen budget includes rendering each project's workflow label in its region header.
+  await expect(page.locator(".mn-real-region .rg-head .rg-workflow")).toHaveCount(fixture.projects.length);
   const timed = async (testid: string) => {
     const t = await page.evaluate(
       (id) =>
