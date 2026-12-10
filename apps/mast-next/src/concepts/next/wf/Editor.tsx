@@ -222,7 +222,6 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                 disabled={ro}
                 data-testid={`add-${k}`}
                 onClick={() => wf.addNode(name, k)}
-                title={`Add a ${k} step`}
               >
                 <Icon n={ICON[k]} />
                 {({ gate: "approval", code: "you edit", fanout: "per item" } as Record<string, string>)[k] ?? k}
@@ -393,7 +392,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                         <b>{nd.title}</b>
                         {dIdx >= 0 && <em>{dIdx + 1}</em>}
                         {nd.kind === "agent" && nd.stayOpen && (
-                          <span className="open" title="stays open">
+                          <span className="open">
                             ⟳
                           </span>
                         )}
@@ -419,7 +418,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                         </div>
                       )}
                       {badNode(id) && (
-                        <span className="errdot" title="problems">
+                        <span className="errdot">
                           !
                         </span>
                       )}

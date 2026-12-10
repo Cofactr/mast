@@ -116,7 +116,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                     <tr key={t.id} data-testid={`row-${t.id}`}>
                       <th scope="row">
                         {/* the store has no tracker address for a ticket, so its id is not a link */}
-                        <b className="pj-idl" title={p.source.link || undefined}>
+                        <b className="pj-idl">
                           {t.id}
                         </b>{" "}
                         <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}

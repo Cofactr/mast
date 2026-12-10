@@ -48,7 +48,6 @@ export function NextSheet({ wf, node, view, w, ask, onPress, onClose }: SheetArg
             <button
               className="btn sm"
               data-testid="open-in-tab"
-              title="Move this chat into its own tab"
               onClick={() => tabs.open(`chat:${agent.id}`)}
             >
               Open in tab

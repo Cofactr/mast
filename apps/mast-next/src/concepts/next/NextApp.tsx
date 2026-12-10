@@ -606,7 +606,6 @@ export default function NextApp() {
             <button
               className={`mn-btn${menu ? " on" : ""}`}
               data-testid="layers-btn"
-              title="Layers (L)"
               aria-haspopup="menu"
               aria-expanded={menu}
               onClick={() => setMenu(!menu)}
@@ -618,7 +617,6 @@ export default function NextApp() {
           <button
             className={`mn-btn${S.panelOpen ? " on" : ""}`}
             data-testid="panel-toggle"
-            title="Inbox (I)"
             aria-pressed={S.questions === "tab" ? tab === "inbox" : S.panelOpen}
             onClick={S.questions === "tab" ? openQuestions : togglePanel}
           >

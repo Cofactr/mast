@@ -89,7 +89,6 @@ function PrototypeVersionLine({ pid }: { pid: string }) {
         data-testid="proj-version"
         aria-expanded={open}
         onClick={() => lib.setOpen(open ? null : pid)}
-        title="What is different from the workflow"
       >
         {projectLabel(pid)} v{l.v}
         {ch.length ? ` · ${ch.length} change${ch.length === 1 ? "" : "s"}` : ""}

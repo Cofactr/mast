@@ -335,7 +335,6 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
               <button
                 key={k}
                 className="chip"
-                title={`Insert {{${k}}}`}
                 onClick={() => set(id, { prompt: `${n.prompt ?? ""} {{${k}}}` })}
               >{`{{${k}}}`}</button>
             ))}
