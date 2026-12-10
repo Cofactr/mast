@@ -343,7 +343,7 @@ function CanvasMapInner(props: MapProps & { G: Geo; DEFS: Geo["defs"]; REGIONS: 
           dragRef.current = null;
           setTimeout(() => setDrag(false), 0);
         }}
-        style={{ ["--gx" as string]: `${cx}px`, ["--gy" as string]: `${cy}px`, ["--gk" as string]: cam.k, ["--region-title-size" as string]: `${Math.max(76, 11 / cam.k)}px` }}
+        style={{ ["--gx" as string]: `${cx}px`, ["--gy" as string]: `${cy}px`, ["--gk" as string]: cam.k, ["--region-title-size" as string]: `${16 / cam.k}px`, ["--region-meta-size" as string]: `${12 / cam.k}px`, ["--region-inset" as string]: `${8 / cam.k}px`, ["--region-head-top" as string]: `${6 / cam.k}px`, ["--region-head-height" as string]: `${22 / cam.k}px`, ["--region-gap" as string]: `${8 / cam.k}px`, ["--region-content-top" as string]: `${34 / cam.k}px` }}
       >
         <div
           className={`cv-world${drag ? " drag" : ""}`}
@@ -543,7 +543,8 @@ function Region({
   onWf: (wf: string) => void;
   onNode: (wf: string, node: string) => void;
 }) {
-  const { RW, RH } = useContext(GeoCtx);
+  const G = useContext(GeoCtx);
+  const { RW, RH } = G;
   const st = regionStatus(r, w);
   const planChanges = openPlanChanges(w, r.id).length;
   const sel = nav.project === r.id;
@@ -553,7 +554,7 @@ function Region({
     st.status === "needs" ? `${st.needs} need${st.needs === 1 ? "s" : ""} you` : st.status === "working" ? `${st.live} running` : "idle";
   return (
     <section
-      className={`cv-region st-${st.status}${sel ? " sel" : ""}`}
+      className={`cv-region${w.source === "next" ? " mn-real-region" : ""} st-${st.status}${sel ? " sel" : ""}`}
       data-testid={`region-${r.id}`}
       data-region={r.id}
       data-status={st.status}
@@ -568,7 +569,7 @@ function Region({
           <button
             className="mn-region-title"
             data-testid={`region-title-${r.id}`}
-            title="Open the project"
+            title={r.name}
             onClick={(e) => {
               e.stopPropagation();
               onOpenProject(r.id);
@@ -579,6 +580,7 @@ function Region({
         ) : (
           <b>{r.name}</b>
         )}
+        {w.source === "next" && r.wfs.map((workflow) => <button key={workflow.id} className="rg-workflow" data-testid={`wf-title-${workflow.id}`} title={G.defs[workflow.id]?.title} onClick={(event) => { event.stopPropagation(); onWf(workflow.id); }}>{G.defs[workflow.id]?.title}</button>)}
         <small>{r.sub}</small>
         <span className={`cst s-${st.status}`}>{label}</span>
         {onOpenProject && (
@@ -617,6 +619,7 @@ function Region({
           id={x.id}
           x={x.x}
           y={x.y}
+          inHeader={w.source === "next"}
           view={views[x.id]}
           nav={nav}
           armed={armed}
@@ -666,6 +669,7 @@ function WfBlock({
   id,
   x,
   y,
+  inHeader,
   view,
   nav,
   armed,
@@ -677,6 +681,7 @@ function WfBlock({
   id: string;
   x: number;
   y: number;
+  inHeader: boolean;
   view: WfView;
   nav: Nav;
   armed: string | null;
@@ -695,13 +700,13 @@ function WfBlock({
       className={`wfb${sel ? " sel" : ""}${view.live ? " live" : ""}`}
       data-testid={`wf-${id}`}
       data-live={view.live}
-      style={{ left: x, top: y, width: d.w, height: d.h }}
+      style={{ left: x, top: inHeader ? `max(${y}px, var(--region-content-top))` : y, width: d.w, height: d.h }}
     >
-      <button className="wf-title" onClick={onWf} data-testid={`wf-title-${id}`}>
+      {!inHeader && <button className="wf-title" onClick={onWf} data-testid={`wf-title-${id}`}>
         <b>{d.title}</b>
         <span>{view.runTitle}</span>
         {view.live && <i className="ldot" />}
-      </button>
+      </button>}
       <svg className="wf-edges" width={d.w} height={H} aria-hidden="true">
         <defs>
           <marker id={`ar-${id}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
