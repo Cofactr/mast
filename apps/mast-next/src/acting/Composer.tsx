@@ -64,9 +64,14 @@ export function Composer({ chat, onEditLastQueued, queueDraft }: { chat: Chat; o
       () => api.sendMessage(chat.id, t, files),
       (x) => (x.status === "queued" ? "Queued" : "Sent."),
     );
-    if (r.ok) {
-      set("");
-      setFiles([]);
+    if (r.ok && activeChat.current === chat.id) {
+      setText((current) => {
+        if (activeChat.current !== chat.id || current !== text) return current;
+        drafts.set(chat.id, "");
+        return "";
+      });
+      const sentIds = new Set(files.map((file) => file.uploadId));
+      setFiles((current) => activeChat.current === chat.id ? current.filter((file) => !sentIds.has(file.uploadId)) : current);
     }
   };
   /** Stage images from the picker, a paste or a drop. Images only, and each under 24 MB. */
