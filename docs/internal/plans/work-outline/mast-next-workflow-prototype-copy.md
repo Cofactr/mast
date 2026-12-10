@@ -4,7 +4,7 @@ The lane graph previously synthesized labels for the orchestrator, starts and re
 
 Prototype copy still exists in workflow definitions and adjacent editor UI. It is data or copy outside the lane graph and needs a separate product decision before changing existing workflows:
 
-- `apps/mast-next/src/concepts/next/wf/schema.ts`: Northwind and other sample preset descriptions, `orchestrator` strings, ask text and generated sample titles.
+- `apps/mast-next/src/concepts/next/wf/schema.ts`: Northwind and other sample preset descriptions, ask text and generated sample titles.
 - `apps/mast-next/src/concepts/next/wf/Dialogs.tsx`: preset descriptions and template-copy explanations.
 - `apps/mast-next/src/concepts/next/wf/Inspector.tsx`: role option labels such as “You (the owner)”.
 
@@ -37,57 +37,57 @@ These are workflow definition data, rather than graph-authored fallback copy. Th
 - Line 310: `{ id: "doc-human", title: "Human Doc", note: "Your brief · “Open questions (planning agent)”", step: "planning", mode: "both" },` — retained as preset data.
 - Line 314: `note: "Written by the agent, synced with the plan",` — retained as preset data.
 - Line 321: `note: "Artifact · workers read decided rows only",` — retained as preset data.
-- Line 333: `blurb: "Issues with a label become work items. You review the branch, then the agent opens a ready PR; CI must pass before you merge.",` — retained as preset data.
-- Line 346: `note: "One work item per open issue with the label “agent-ready”. Items run in parallel.",` — retained as preset data.
-- Line 357: `sub: "implement-issue",` — retained as preset data.
-- Line 374: `ask: { kind: "review", text: "Review the branch: <ID>" },` — retained as preset data.
-- Line 381: `sub: "not a draft",` — retained as preset data.
-- Line 393: `sub: "build, tests, lint",` — retained as preset data.
-- Line 409: `ask: { kind: "handoff", text: "Ready to merge: <PR>. CI is green. You merge; the worker never does." },` — retained as preset data.
-- Line 431: `blurb: "No ticket source. A coordinator chat splits your request into work items; each ends at Ready to merge, then one release step.",` — retained as preset data.
-- Line 445: `sub: "stays open",` — retained as preset data.
-- Line 456: `note: "One worker chat per work item. The coordinator creates the items itself.",` — retained as preset data.
-- Line 467: `sub: "worker chat in a worktree",` — retained as preset data.
-- Line 484: `ask: { kind: "handoff", text: "Ready to merge: <ID>. Tests pass. You merge; the worker never does." },` — retained as preset data.
-- Line 493: `sub: "build, tests, soak, install",` — retained as preset data.
-- Line 507: `ask: { kind: "handoff", text: "The release is installed. Restart Mast to pick it up." },` — retained as preset data.
-- Line 526: `blurb: "One Linear ticket. A ticket plan, then build, Open PR?, review and merge. No decision sheet.",` — retained as preset data.
-- Line 540: `sub: "ticket-planner skill",` — retained as preset data.
-- Line 553: `ask: { kind: "approve", text: "Approve the ticket plan: <ID>?" },` — retained as preset data.
-- Line 561: `sub: "implement-ticket",` — retained as preset data.
-- Line 576: `ask: { kind: "approve", text: "Open PR: <ID>?" },` — retained as preset data.
-- Line 598: `ask: { kind: "review", text: "Ready for review: <PR>" },` — retained as preset data.
-- Line 608: `ask: { kind: "handoff", text: "Ready to merge: <PR>. You merge; the worker never does." },` — retained as preset data.
-- Line 629: `blurb: "A question you type in. Research, an answer written as a doc, and you mark it answered. Optionally turn it into a ticket.",` — retained as preset data.
-- Line 665: `ask: { kind: "handoff", text: "Mark the question answered?" },` — retained as preset data.
-- Line 694: `blurb: "Starts when GitHub asks you to review. An agent reviews; you pick which findings to post. It never approves for you.",` — retained as preset data.
-- Line 707: `sub: "review-pr and code-review skills",` — retained as preset data.
-- Line 721: `ask: { kind: "review", text: "Pick the findings to post on <PR>" },` — retained as preset data.
-- Line 741: `ask: { kind: "handoff", text: "Approve <PR> on GitHub? You press Approve; the agent never does." },` — retained as preset data.
-- Line 758: `blurb: "A Linear bug. Reproduce, fix, Open PR?, review and merge.",` — retained as preset data.
-- Line 796: `ask: { kind: "approve", text: "Open PR: <ID>?" },` — retained as preset data.
-- Line 818: `ask: { kind: "review", text: "Ready for review: <PR>" },` — retained as preset data.
-- Line 828: `ask: { kind: "handoff", text: "Ready to merge: <PR>. You merge; the worker never does." },` — retained as preset data.
-- Line 848: `blurb: "Every week an agent drafts the project update; you approve it and it is posted.",` — retained as preset data.
-- Line 861: `sub: "project-updater skill",` — retained as preset data.
-- Line 874: `ask: { kind: "approve", text: "Approve the update?" },` — retained as preset data.
-- Line 900: `blurb: "Plan, approve, implement, review, release. The feature workflow.",` — retained as preset data.
-- Line 928: `ask: { kind: "approve", text: "Approve the plan for {{ticket.title}}?", priority: "blocking" },` — retained as preset data.
-- Line 986: `blurb: "An alert starts it, an agent sorts it by severity, and a severity 1 pages you.",` — retained as preset data.
-- Line 1007: `ask: { kind: "notice", text: "SEV1: {{alert.title}}. Acknowledge.", priority: "blocking" },` — retained as preset data.
-- Line 1033: `ask: { kind: "approve", text: "Fix for {{cause.summary}}?" },` — retained as preset data.
-- Line 1081: `blurb: "One run per Linear ticket: do it, hand it over to merge, and loop back at most twice.",` — retained as preset data.
-- Line 1104: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
-- Line 1111: `ask: { kind: "ask", text: "Two attempts failed review on {{ticket.id}}. Reply or take over." },` — retained as preset data.
-- Line 1128: `blurb: "You write the code. Agents prepare the branch, run the checks and review it.",` — retained as preset data.
-- Line 1183: `ask: { kind: "ask", text: "Checks failed 5 times. Hand to an agent?" },` — retained as preset data.
-- Line 1190: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
-- Line 1214: `blurb: "A coordinator splits a request into tasks, one worker handles each, and each ends in Ready to merge. Then it releases.",` — retained as preset data.
-- Line 1244: `ask: { kind: "ask", text: "What is missing from the request?" },` — retained as preset data.
-- Line 1272: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
-- Line 1300: `ask: { kind: "ask", text: "Release failed twice. Direction?" },` — retained as preset data.
-- Line 1307: `ask: { kind: "approve", text: "Restart and try the new release." },` — retained as preset data.
-- Line 1336: `blurb: "One agent step and an end. Add steps from the toolbar.",` — retained as preset data.
-- Line 1375: `ask: { kind: "approve", text: "Approve?" },` — retained as preset data.
+- Line 332: `blurb: "Issues with a label become work items. You review the branch, then the agent opens a ready PR; CI must pass before you merge.",` — retained as preset data.
+- Line 344: `note: "One work item per open issue with the label “agent-ready”. Items run in parallel.",` — retained as preset data.
+- Line 355: `sub: "implement-issue",` — retained as preset data.
+- Line 372: `ask: { kind: "review", text: "Review the branch: <ID>" },` — retained as preset data.
+- Line 379: `sub: "not a draft",` — retained as preset data.
+- Line 391: `sub: "build, tests, lint",` — retained as preset data.
+- Line 407: `ask: { kind: "handoff", text: "Ready to merge: <PR>. CI is green. You merge; the worker never does." },` — retained as preset data.
+- Line 429: `blurb: "No ticket source. A coordinator chat splits your request into work items; each ends at Ready to merge, then one release step.",` — retained as preset data.
+- Line 442: `sub: "stays open",` — retained as preset data.
+- Line 453: `note: "One worker chat per work item. The coordinator creates the items itself.",` — retained as preset data.
+- Line 464: `sub: "worker chat in a worktree",` — retained as preset data.
+- Line 481: `ask: { kind: "handoff", text: "Ready to merge: <ID>. Tests pass. You merge; the worker never does." },` — retained as preset data.
+- Line 490: `sub: "build, tests, soak, install",` — retained as preset data.
+- Line 504: `ask: { kind: "handoff", text: "The release is installed. Restart Mast to pick it up." },` — retained as preset data.
+- Line 523: `blurb: "One Linear ticket. A ticket plan, then build, Open PR?, review and merge. No decision sheet.",` — retained as preset data.
+- Line 536: `sub: "ticket-planner skill",` — retained as preset data.
+- Line 549: `ask: { kind: "approve", text: "Approve the ticket plan: <ID>?" },` — retained as preset data.
+- Line 557: `sub: "implement-ticket",` — retained as preset data.
+- Line 572: `ask: { kind: "approve", text: "Open PR: <ID>?" },` — retained as preset data.
+- Line 594: `ask: { kind: "review", text: "Ready for review: <PR>" },` — retained as preset data.
+- Line 604: `ask: { kind: "handoff", text: "Ready to merge: <PR>. You merge; the worker never does." },` — retained as preset data.
+- Line 625: `blurb: "A question you type in. Research, an answer written as a doc, and you mark it answered. Optionally turn it into a ticket.",` — retained as preset data.
+- Line 661: `ask: { kind: "handoff", text: "Mark the question answered?" },` — retained as preset data.
+- Line 690: `blurb: "Starts when GitHub asks you to review. An agent reviews; you pick which findings to post. It never approves for you.",` — retained as preset data.
+- Line 703: `sub: "review-pr and code-review skills",` — retained as preset data.
+- Line 717: `ask: { kind: "review", text: "Pick the findings to post on <PR>" },` — retained as preset data.
+- Line 737: `ask: { kind: "handoff", text: "Approve <PR> on GitHub? You press Approve; the agent never does." },` — retained as preset data.
+- Line 754: `blurb: "A Linear bug. Reproduce, fix, Open PR?, review and merge.",` — retained as preset data.
+- Line 791: `ask: { kind: "approve", text: "Open PR: <ID>?" },` — retained as preset data.
+- Line 813: `ask: { kind: "review", text: "Ready for review: <PR>" },` — retained as preset data.
+- Line 823: `ask: { kind: "handoff", text: "Ready to merge: <PR>. You merge; the worker never does." },` — retained as preset data.
+- Line 843: `blurb: "Every week an agent drafts the project update; you approve it and it is posted.",` — retained as preset data.
+- Line 856: `sub: "project-updater skill",` — retained as preset data.
+- Line 869: `ask: { kind: "approve", text: "Approve the update?" },` — retained as preset data.
+- Line 895: `blurb: "Plan, approve, implement, review, release. The feature workflow.",` — retained as preset data.
+- Line 923: `ask: { kind: "approve", text: "Approve the plan for {{ticket.title}}?", priority: "blocking" },` — retained as preset data.
+- Line 981: `blurb: "An alert starts it, an agent sorts it by severity, and a severity 1 pages you.",` — retained as preset data.
+- Line 1002: `ask: { kind: "notice", text: "SEV1: {{alert.title}}. Acknowledge.", priority: "blocking" },` — retained as preset data.
+- Line 1028: `ask: { kind: "approve", text: "Fix for {{cause.summary}}?" },` — retained as preset data.
+- Line 1076: `blurb: "One run per Linear ticket: do it, hand it over to merge, and loop back at most twice.",` — retained as preset data.
+- Line 1099: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
+- Line 1106: `ask: { kind: "ask", text: "Two attempts failed review on {{ticket.id}}. Reply or take over." },` — retained as preset data.
+- Line 1123: `blurb: "You write the code. Agents prepare the branch, run the checks and review it.",` — retained as preset data.
+- Line 1178: `ask: { kind: "ask", text: "Checks failed 5 times. Hand to an agent?" },` — retained as preset data.
+- Line 1185: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
+- Line 1209: `blurb: "A coordinator splits a request into tasks, one worker handles each, and each ends in Ready to merge. Then it releases.",` — retained as preset data.
+- Line 1239: `ask: { kind: "ask", text: "What is missing from the request?" },` — retained as preset data.
+- Line 1267: `ask: { kind: "handoff", text: "Ready to merge: {{pr.branch}}" },` — retained as preset data.
+- Line 1295: `ask: { kind: "ask", text: "Release failed twice. Direction?" },` — retained as preset data.
+- Line 1302: `ask: { kind: "approve", text: "Restart and try the new release." },` — retained as preset data.
+- Line 1331: `blurb: "One agent step and an end. Add steps from the toolbar.",` — retained as preset data.
+- Line 1370: `ask: { kind: "approve", text: "Approve?" },` — retained as preset data.
 
 The hard-coded prototype `orchestrator` strings in the TypeScript presets were removed. The optional definition field remains supported for existing stored JSON; the graph does not render it.
