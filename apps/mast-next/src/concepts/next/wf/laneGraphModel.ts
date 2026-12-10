@@ -72,7 +72,7 @@ export function laneGraphModel(
         "elk.alignment": "TOP",
         "elk.edgeRouting": "ORTHOGONAL",
         "elk.portConstraints": "FIXED_SIDE",
-        "elk.padding": "[top=42,left=22,bottom=22,right=22]",
+        "elk.padding": "[top=52,left=22,bottom=22,right=22]",
         "elk.spacing.nodeNode": "20",
         "elk.layered.spacing.nodeNodeBetweenLayers": "28",
         "elk.nodeSize.constraints": "MINIMUM_SIZE",
