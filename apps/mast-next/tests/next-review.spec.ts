@@ -13,6 +13,11 @@ test.describe("review and evidence", () => {
     await expect(page.getByTestId("ev-diff")).toBeVisible();
     await expect(page.getByTestId("ev-diff")).toContainText("example.txt");
     await expect(page.getByTestId("ev-diff")).toContainText(`Example change for ${review.ticketId}`);
+    const findings = sc.evidence.find((entry) => entry.ticketId === review.ticketId && entry.details?.kind === "findings")?.details;
+    expect(findings?.kind).toBe("findings");
+    if (findings?.kind !== "findings") throw new Error("Expected findings");
+    for (const finding of findings.findings) await expect(page.getByTestId("evidence-pane")).toContainText(finding.text);
+    await expect(page.getByTestId("evidence-pane")).not.toContainText(/printer/i);
     await expect(page.getByTestId("ev-tests")).toBeVisible();
     w.clean();
   });
