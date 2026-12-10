@@ -41,7 +41,6 @@ import { useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
 
-const PITCH = "One map of all your projects, with your decisions, system status and chats beside it.";
 
 /** The chat that most needs you, else the latest one: what the C key opens on the real store. */
 function mostWanted(chats: Domain["core"]["global"]["chats"]) {
@@ -110,7 +109,6 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
-      <p className="mut">The side panel lets you decide without leaving the map. The Inbox tab is for working through the whole list.</p>
     </div>
   );
 }
@@ -149,7 +147,7 @@ function RecentlyDeleted({ entries, loading, loadError, onClose, onRestore }: { 
     <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Recently deleted" data-testid="recently-deleted">
       <h3>Recently deleted</h3>
       <label>Search deleted items<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <p>Deleted items are kept for 30 days.</p>
+      <p>30-day retention</p>
       {loading && <p>Loading deleted items…</p>}
       {loadError && <p role="alert">{loadError}</p>}
       {visible.map((entry) => <div key={`${entry.kind}:${entry.id}`} data-testid={`deleted-${entry.kind}-${entry.id}`}>
@@ -522,7 +520,6 @@ export default function NextApp() {
     {
       id: "reset-tabs",
       label: "Reset tabs",
-      hint: "back to Map, Inbox, Mast Dev, the Depot dashboard coordinator and the project",
       run: () => tabs.reset(),
     },
     { id: "layers", label: "Layers…", hint: "L", run: () => setMenu(true) },
@@ -595,15 +592,12 @@ export default function NextApp() {
         Skip to the tabs
       </a>
       <header className="mn-top">
-        <div className="mn-brand" title={PITCH}>
+        <div className="mn-brand">
           <b>Mast</b>
           <span className="mn-name" data-testid="concept-name">
             Next
           </span>
           <ConnectionNote />
-          <span className="mn-sr" data-testid="concept-pitch">
-            {PITCH}
-          </span>
         </div>
         <span className="grow" />
         <Vitals />
