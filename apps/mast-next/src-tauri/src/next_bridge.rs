@@ -219,7 +219,7 @@ impl From<String> for GuardError {fn from(value:String)->Self {Self::Definite(va
 impl From<&str> for GuardError {fn from(value:&str)->Self {Self::Definite(value.to_owned())}}
 fn failed(message:impl ToString)->CommandError {CommandError{code:"failed",message:message.to_string()}}
 
-pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf,last_deleted_purge:Mutex<std::time::Instant>}
+pub struct NextBridge {pub(crate) store:Mutex<Store>,policy:tokio::sync::Mutex<WritePolicy>,pub(crate) runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>,directory:PathBuf,last_deleted_purge:Mutex<std::time::Instant>,pub(crate) diff_cache:crate::extensions::ticket_diff::DiffCache}
 impl NextBridge {
     /// Guard one extension command. `command_kind` must identify the immutable
     /// command and its input; use a deterministic digest when inputs vary.
@@ -265,7 +265,7 @@ impl NextBridge {
         let mut store=Store::open(&directory).map_err(|e|e.to_string())?;
         store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).map_err(|e|e.to_string())?;
         crate::extensions::workflows_next::seed_store(&mut store).map_err(|e|e.to_string())?;
-        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory,last_deleted_purge:Mutex::new(std::time::Instant::now())})
+        Ok(Self {store:Mutex::new(store),policy:tokio::sync::Mutex::new(WritePolicy::load(directory.clone())),runtime,runner,directory,last_deleted_purge:Mutex::new(std::time::Instant::now()),diff_cache:Default::default()})
     }
     pub async fn open_with_recovery(directory:impl AsRef<Path>,runtime:Arc<dyn Runtime>,runner:Arc<dyn RunExecutor>)->Result<Self,String>{
         let bridge=Self::open_with_runner(directory,runtime,runner)?;
