@@ -77,7 +77,6 @@ export function PlannerLink({ pid }: { pid: string }) {
     <button
       className="pl-planner"
       data-testid="planner-chat"
-      title="The planning chat stays open for the whole project"
       onClick={() => tabs.open(`chat:${planner.chatId}`)}
     >
       <span className="pl-pin" aria-hidden="true">
@@ -112,8 +111,7 @@ export function InboxPlanChanges({ pid }: { pid: string }) {
 
 /** The starter text of a new chat on a project's plan; the bridge adds the pointer to the planner chat and the project. */
 export function planPrompt(w: ReturnType<typeof useDomain>, pid: string): string {
-  const name = w.standIn.projectMeta.find((p) => p.id === pid)?.name ?? pid;
-  return `Continue the planning work on ${name}.`;
+  return "Continue planning.";
 }
 /** Starts a new chat on the project's plan. The planner chat is only read: it keeps running, and nothing here compacts or hands it off. */
 export function NewChatOnPlan({ pid }: { pid: string }) {
@@ -124,7 +122,6 @@ export function NewChatOnPlan({ pid }: { pid: string }) {
     <button
       className="btn sm pl-newchat"
       data-testid="new-chat-on-plan"
-      title="Start a chat on this plan. The planner chat keeps running."
       onClick={() => startChat.open({ kind: "project", id: pid }, { prompt: planPrompt(w, pid), plannerChatId: planner.chatId })}
     >
       New chat on this plan
