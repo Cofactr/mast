@@ -33,7 +33,7 @@ export const modelFor = (w: Domain, pid: string): Model => modelOf(fileFor(w, pi
 // The project record does not currently carry a project-wide source.
 export const sourceFor = (w: Domain, pid: string): Source => w.source === "next" ? { kind: "none", text: "" } : sourceOf(fileFor(w, pid));
 // the model the item's position is measured against: the preset the project started from, or its own file when that preset is not one of ours
-const presetModel = (w: Domain, pid: string) => modelOf(PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid));
+const presetModel = (w: Domain, pid: string) => modelOf(w.source === "next" ? fileFor(w, pid) : (PRESETS.find((p) => p.id === metaOf(w, pid).preset)?.file ?? fileFor(w, pid)));
 
 /* ---------- ids and asks ---------- */
 const n3 = (id: string) => {

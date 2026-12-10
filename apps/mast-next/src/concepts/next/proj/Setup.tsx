@@ -1,5 +1,5 @@
 
-import { toDefinition } from "../../../workflow/adapter.ts";
+import { workflowSummary } from "./summary.ts";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useDomain } from "../../../api/domain";
 import { isGate, modelOf, type Step } from "./model";
@@ -320,22 +320,13 @@ export function SetupForm({ name }: { name: string }) {
 export function SetupProse({ name }: { name: string }) {
   const f = doc(name);
   if (!f) return <div className="we-empty">No such workflow.</div>;
-  const definition = toDefinition(f);
   return (
     <div className="su-body">
       <div className="su-main" data-testid="setup-prose" data-wf={name}>
         <label className="su-prose">
           <b>{f.title}</b>
           <pre className="su-prose-text" data-testid="prose-text">
-            {[
-              `Source: ${[definition.trigger.kind, definition.trigger.source, definition.trigger.label].filter(Boolean).join(" · ")}`,
-              ...Object.entries(definition.nodes).flatMap(([id, node]) => [
-                `\n${node.title}`,
-                ...(node.chatKey ? [`Chat: ${node.chatKey}`] : []),
-                ...(node.when?.text ? [`Condition: ${node.when.text}`] : []),
-                ...definition.edges.filter((edge) => edge.from === id).map((edge) => `${edge.on} → ${definition.nodes[edge.to]?.title ?? edge.to}${edge.loop?.open ? " · Unlimited loop" : edge.loop?.cap !== undefined ? ` · Limit: ${edge.loop.cap} → ${edge.loop.onCap ? definition.nodes[edge.loop.onCap]?.title ?? edge.loop.onCap : ""}` : ""}`),
-              ]),
-            ].join("\n")}
+            {workflowSummary(f)}
           </pre>
         </label>
         {rowsOf(f).rows.map(({ id, node }) => (
