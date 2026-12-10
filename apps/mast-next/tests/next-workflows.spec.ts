@@ -12,6 +12,15 @@ test("imported project can attach the preset and start a run", async ({ page, re
   prepareImportFixture(directory, sourceId);
   const library = await (await request.get(`${bridge}/next/workflows`, { headers })).json();
   expect(library.workflows.some((workflow: { name: string }) => workflow.name === "Cofactr project")).toBeTruthy();
+  // Another spec can leave an attached project with the same display name in the shared fixture.
+  const existingId = `a-existing-${crypto.randomUUID()}`;
+  const existing = await request.post(`${bridge}/next/projects/create`, { headers, data: {
+    projectId: existingId, name: "Workflow import test", executionRoot: "/private/tmp",
+    workflowVersionId: library.versions.filter((version: { workflowId: string }) => version.workflowId === "cofactr-project").at(-1).id,
+    operationId: crypto.randomUUID(),
+  } });
+  expect(existing.ok()).toBeTruthy();
+  expect(await (await request.get(`${bridge}/next/projects/${existingId}/workflow`, { headers })).json()).not.toBeNull();
   await open(page);
   await page.keyboard.press("Meta+k");
   await page.getByPlaceholder("Type a command…").fill("Import a project");
@@ -20,12 +29,17 @@ test("imported project can attach the preset and start a run", async ({ page, re
   await dialog.getByRole("button", { name: "Read from Mast" }).click();
   await dialog.getByLabel("Show empty").check();
   await dialog.getByLabel("Project").selectOption(`space:${sourceId}`);
+  const previewResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/next/import/preview" && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Preview" }).click();
+  const importedProjectId = (await (await previewResponse).json()).plan.project.id as string;
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(dialog.getByText("Project imported.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   const global = await (await request.get(`${bridge}/next/global`, { headers })).json();
-  const project = global.map.projects.find((entry: { project: { name: string } }) => entry.project.name === "Workflow import test").project;
+  const sameName = global.map.projects.filter((entry: { project: { name: string } }) => entry.project.name === "Workflow import test");
+  expect(sameName.length).toBeGreaterThanOrEqual(2);
+  const project = sameName.find((entry: { project: { id: string } }) => entry.project.id === importedProjectId)?.project;
+  expect(project, "the imported project is found by its preview id").toBeTruthy();
   expect(await (await request.get(`${bridge}/next/projects/${project.id}/workflow`, { headers })).json()).toBeNull();
   await page.getByTestId(`region-title-${project.id}`).dispatchEvent("click");
   await page.getByTestId(`actions-btn-${project.id}`).click();
