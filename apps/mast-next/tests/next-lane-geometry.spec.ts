@@ -1,0 +1,61 @@
+import { expect, test } from "@playwright/test";
+import { busiest, open, openProject, testBridge, testOrigin } from "./next-helpers";
+
+for (const width of [1100, 1440]) {
+  for (const version of ["cofactr-project-initial", "cofactr-project-v2", "cofactr-project-v3", "fixture"]) {
+    test(`lane geometry ${version} at ${width}px`, async ({ page, request }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let projectId = busiest.id;
+      if (version !== "fixture") {
+        projectId = crypto.randomUUID();
+        const response = await request.post(`${testBridge}/next/projects/create`, {
+          headers: { Origin: testOrigin },
+          data: {
+            projectId,
+            name: `Geometry ${version} ${width}`,
+            executionRoot: "/private/tmp",
+            workflowVersionId: version,
+            operationId: crypto.randomUUID(),
+          },
+        });
+        expect(response.ok(), await response.text()).toBeTruthy();
+      }
+      await open(page);
+      await openProject(page, projectId);
+      await page.getByTestId("wf-graph").click();
+      const graph = page.getByTestId("lane-canvas");
+      await expect(graph).toBeVisible();
+      const geometry = await graph.evaluate((root) => {
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+        };
+        const describe = (el: Element) => ({
+          name: el.getAttribute("data-testid") || el.textContent?.trim() || el.className.toString(),
+          ...rect(el),
+        });
+        const visible = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+        const frames = [...root.querySelectorAll(".lc-frame")].filter(visible).map(describe);
+        const objects = [...root.querySelectorAll(".lcn, .lc-doc, .lc-lane, .lc-end, .lc-frame header, .lc-e text")]
+          .filter(visible)
+          .map(describe);
+        const legend = root.querySelector('[data-testid="lane-legend"]');
+        return { frames, objects, legend: legend && visible(legend) ? describe(legend) : null };
+      });
+      const intersects = (a: (typeof geometry.objects)[number], b: (typeof geometry.objects)[number]) =>
+        Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1;
+      for (const [i, object] of geometry.objects.entries()) {
+        const frame = geometry.frames.find(
+          (f) => object.x >= f.x - 1 && object.y >= f.y - 1 && object.right <= f.right + 1 && object.bottom <= f.bottom + 1,
+        );
+        expect.soft(frame, `${object.name} must fit inside a lane`).toBeTruthy();
+        for (const other of geometry.objects.slice(i + 1))
+          expect.soft(intersects(object, other), `${object.name} overlaps ${other.name}`).toBeFalsy();
+      }
+      if (geometry.legend) for (const frame of geometry.frames) expect.soft(geometry.legend.y).toBeGreaterThanOrEqual(frame.bottom);
+    });
+  }
+}
