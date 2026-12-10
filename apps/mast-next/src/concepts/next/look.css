@@ -2108,25 +2108,65 @@ body:has(.mn) .cmenu {
   font-weight: 400;
 }
 
-/* all-projects view: names readable even though everything is small */
-.mn .lv1 .rg-head {
+/* Region headers stay in screen pixels as the world scales. */
+.mn .mn-real-region .rg-head {
   z-index: 1;
+  left: var(--region-inset);
+  right: var(--region-inset);
+  top: var(--region-head-top);
+  height: var(--region-head-height);
+  gap: var(--region-gap);
+  align-items: center;
+  overflow: hidden;
 }
-.mn .lv1 .rg-head b,
-.mn .lv1 .rg-head .mn-region-title {
-  font-size: var(--region-title-size, 76px);
+.mn .mn-real-region .mn-region-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font: 600 var(--region-title-size) / 1.2 var(--font);
 }
-.mn .lv1 .rg-head .cst {
-  font-size: 40px;
+.mn .mn-real-region .rg-workflow {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--mn-ink-3);
+  font: 400 var(--region-meta-size) / 1.2 var(--font);
+  cursor: pointer;
 }
-.mn .lv1 .rg-head .mn-open-project,
-.mn .lv1 .rg-head small {
+.mn .mn-real-region .rg-head .cst {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--mn-ink-3);
+  padding: 0;
+  font: 400 var(--region-meta-size) / 1.2 var(--font);
+}
+.mn .mn-real-region .rg-head .cst::before {
   display: none;
 }
-.mn .lv1 .wf-title b {
+.mn .mn-real-region .rg-head .mn-open-project {
+  display: none;
+}
+.mn .lv1 .cv-region:not(.mn-real-region) .rg-head b {
+  font-size: 76px;
+}
+.mn .lv1 .cv-region:not(.mn-real-region) .rg-head .cst {
+  font-size: 40px;
+}
+.mn .lv1 .cv-region:not(.mn-real-region) .wf-title b {
   font-size: 30px;
 }
-.mn .lv1 .wf-title span {
+.mn .lv1 .cv-region:not(.mn-real-region) .wf-title span {
   display: none;
 }
 .mn .mn-batch,

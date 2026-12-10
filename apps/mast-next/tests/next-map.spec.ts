@@ -58,3 +58,57 @@ test("project titles are readable and clickable at 1100 pixels with Inbox open",
   await title.click();
   await expect(page.getByTestId("project-hub")).toBeVisible();
 });
+
+test("project headers stay inside their regions and above nodes at every scale", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await open(page);
+  await expect(page.getByTestId("inbox-panel-wrap")).toBeVisible();
+  const region = page.getByTestId(`region-${busiest.id}`);
+  const title = page.getByTestId(`region-title-${busiest.id}`);
+  const verify = async (expectTruncation = false) => {
+    const geometry = await region.evaluate((element) => {
+      const name = element.querySelector<HTMLElement>(".mn-region-title")!;
+      const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+      const world = element.closest<HTMLElement>('[data-testid="world"]')!;
+      const status = element.querySelector<HTMLElement>(".rg-head .cst")!;
+      const workflow = element.querySelector<HTMLElement>(".rg-head .rg-workflow")!;
+      return { region: rect(element), title: rect(name), workflow: rect(workflow), nodes: [...element.querySelectorAll(".cn")].map(rect), scale: new DOMMatrix(getComputedStyle(world).transform).a, font: parseFloat(getComputedStyle(name).fontSize), statusFont: parseFloat(getComputedStyle(status).fontSize), weight: getComputedStyle(name).fontWeight, overflow: getComputedStyle(name).textOverflow, scrollWidth: name.scrollWidth, clientWidth: name.clientWidth, tooltip: name.title, text: name.textContent };
+    });
+    expect(geometry.font * geometry.scale).toBeGreaterThanOrEqual(11);
+    expect(geometry.font * geometry.scale).toBeLessThanOrEqual(18);
+    expect(geometry.statusFont * geometry.scale).toBeGreaterThanOrEqual(11);
+    expect(geometry.statusFont * geometry.scale).toBeLessThanOrEqual(13);
+    expect(geometry.weight).toBe("600");
+    expect(geometry.title.left).toBeGreaterThanOrEqual(geometry.region.left);
+    expect(geometry.title.right).toBeLessThanOrEqual(geometry.region.right);
+    expect(geometry.title.top).toBeGreaterThanOrEqual(geometry.region.top);
+    expect(geometry.title.bottom).toBeLessThanOrEqual(geometry.region.bottom);
+    expect(geometry.nodes.length).toBeGreaterThan(0);
+    for (const node of geometry.nodes) {
+      expect(geometry.title.bottom).toBeLessThanOrEqual(node.top);
+      expect(geometry.workflow.bottom).toBeLessThanOrEqual(node.top);
+    }
+    expect(geometry.overflow).toBe("ellipsis");
+    if (expectTruncation) expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth);
+    expect(geometry.tooltip).toBe(geometry.text);
+  };
+  await verify(true); // the real fit-all camera at 1100 px with Inbox open
+  await region.dispatchEvent("click");
+  await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "2");
+  await expect.poll(() => page.getByTestId("world").evaluate((world) => Math.abs(new DOMMatrix(getComputedStyle(world).transform).a - Number((world as HTMLElement).dataset.k)))).toBeLessThan(0.005);
+  await verify(); // the semantic Project zoom uses the application's computed scale
+  await page.getByTestId("zoom-out").click();
+  await expect(page.getByTestId("canvas-root")).toHaveAttribute("data-level", "1");
+  for (const scale of [1, 2]) {
+    // Exercise exact scales, including 2x, which the current semantic zoom controls do not expose.
+    await region.evaluate((element, k) => {
+      const world = element.closest<HTMLElement>('[data-testid="world"]')!;
+      const stage = world.parentElement!;
+      for (const [name, size] of Object.entries({ "--region-title-size": 16, "--region-meta-size": 12, "--region-inset": 8, "--region-head-top": 6, "--region-head-height": 22, "--region-gap": 8, "--region-content-top": 34 })) stage.style.setProperty(name, `${size / k}px`);
+      world.style.transition = "none";
+      world.style.transform = `translate(${30 - (element as HTMLElement).offsetLeft * k}px, ${90 - (element as HTMLElement).offsetTop * k}px) scale(${k})`;
+    }, scale);
+    await verify();
+    if (scale === 1 && process.env.MAST_NEXT_CAPTURE_MAP_HEADER) await page.screenshot({ path: "/private/tmp/next-map-header-after.png" });
+  }
+});
