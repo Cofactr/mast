@@ -535,6 +535,11 @@
   top: 0;
   flex: none;
 }
+@media (max-width: 1199px) {
+  .su-body { flex-direction: column; }
+  .su-main, .su-prev { width: 100%; }
+  .su-prev { position: static; }
+}
 .su-prev h5 {
   margin: 0 0 6px;
   font: 700 11px var(--mono);

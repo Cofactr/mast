@@ -596,6 +596,9 @@ function Region({
           </button>
         )}
       </header>
+      {w.source === "next" && <div className="rg-overview" data-testid={`region-overview-${r.id}`} title={`${r.wfs.length} workflows · ${st.needs} decisions`}>
+        {r.wfs.length} {r.wfs.length === 1 ? "workflow" : "workflows"} · {st.needs} {st.needs === 1 ? "decision" : "decisions"}
+      </div>}
       <div className="rg-cover" aria-hidden="true">
         <span className="rg-n">{r.name}</span>
         <span className="rg-s">{r.sub}</span>

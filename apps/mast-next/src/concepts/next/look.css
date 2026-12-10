@@ -2157,6 +2157,31 @@ body:has(.mn) .cmenu {
 .mn .mn-real-region .rg-head .mn-open-project {
   display: none;
 }
+.mn .mn-real-region .rg-overview {
+  display: none;
+}
+.mn .lv1 .mn-real-region .wfb,
+.mn .lv1 .mn-real-region .rg-workflow,
+.mn .lv1 .mn-real-region .rg-roster,
+.mn .lv1 .mn-real-region .rg-note {
+  display: none;
+}
+.mn .lv1 .mn-real-region .mn-region-title {
+  flex: 1 1 auto;
+  max-width: none;
+}
+.mn .lv1 .mn-real-region .rg-overview {
+  display: block;
+  position: absolute;
+  top: var(--region-content-top);
+  left: var(--region-inset);
+  right: var(--region-inset);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mn-ink-3);
+  font: 400 var(--region-meta-size) / 1.2 var(--font);
+}
 .mn .lv1 .cv-region:not(.mn-real-region) .rg-head b {
   font-size: 76px;
 }
