@@ -1,0 +1,6 @@
+elkjs 0.12.2
+Copyright (c) Kiel University, TypeFox and other contributors.
+License: Eclipse Public License 2.0 (see elkjs-EPL-2.0.md).
+Source: https://github.com/kieler/elkjs/tree/v0.12.2
+Package: https://registry.npmjs.org/elkjs/-/elkjs-0.12.2.tgz
+Mast uses elkjs without modifying its source.

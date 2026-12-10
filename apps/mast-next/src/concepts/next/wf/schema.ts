@@ -83,7 +83,7 @@ export interface TriggerF {
 export interface WfFile {
   /** Template and version this file was copied from; a changed version means an older copy is stale. */ template?: string;
   canvas?: CanvasHints;
-  /** What the orchestrator band says. */ orchestrator?: string;
+  /** Legacy descriptive metadata retained when reading workflow definitions. */ orchestrator?: string;
   /** Documents beside the first steps: a name, a note, and the step that reads or writes it. */ docs?: {
     id: string;
     title: string;
@@ -324,7 +324,6 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
           art: true,
         },
       ],
-      orchestrator: "Orchestrator: watching, never approves for you",
     }),
   },
   {
@@ -337,7 +336,6 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
       template: "github-issues@1",
       title: "GitHub issues project",
       trigger: { kind: "github", source: "northwind/supplier-portal", label: "agent-ready", into: "project" },
-      orchestrator: "Orchestrator: watching, never approves for you",
       start: "issues",
       nodes: {
         issues: {
@@ -435,7 +433,6 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
       template: "mast-dev@1",
       title: "Mast Dev",
       trigger: { kind: "none", into: "request" },
-      orchestrator: "Mast Dev: stays open, splits your request into work items and merges what is ready",
       start: "coordinator",
       nodes: {
         coordinator: {
@@ -530,7 +527,6 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
       template: "one-off-ticket@1",
       title: "One-off ticket",
       trigger: { kind: "ticket", source: "linear", into: "ticket" },
-      orchestrator: "Orchestrator: watching, never approves for you",
       start: "plan",
       nodes: {
         plan: {
@@ -762,7 +758,6 @@ export const PRESETS: { id: string; name: string; blurb: string; file: WfFile }[
       template: "bug@1",
       title: "Bug",
       trigger: { kind: "ticket", source: "linear bug", into: "bug" },
-      orchestrator: "Orchestrator: watching, never approves for you",
       start: "reproduce",
       nodes: {
         reproduce: {
