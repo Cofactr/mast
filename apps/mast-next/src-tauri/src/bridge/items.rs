@@ -26,18 +26,22 @@ pub enum ItemCommand {
     DeleteProject { project_id: String, operation_id: String },
     #[serde(rename_all = "camelCase")]
     RestoreProject { project_id: String, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    DeleteProjectSnapshot { project_id: String, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    EmptyDeletedProjects { operation_id: String },
 }
 impl ItemCommand {
     fn operation_id(&self) -> &str {
-        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } => operation_id }
+        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } | Self::DeleteProjectSnapshot { operation_id, .. } | Self::EmptyDeletedProjects { operation_id } => operation_id }
     }
 }
 
 pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_json::Value, CommandError> {
     let operation_id = command.operation_id().to_owned();
-    let dangerous = matches!(command, ItemCommand::ArchiveChat { .. } | ItemCommand::DeleteProject { .. });
+    let dangerous = matches!(command, ItemCommand::ArchiveChat { .. } | ItemCommand::DeleteProject { .. } | ItemCommand::DeleteProjectSnapshot { .. } | ItemCommand::EmptyDeletedProjects { .. });
     let payload = serde_json::to_vec(&command).map_err(|error| CommandError { code: "failed", message: error.to_string() })?;
-    let label = match &command { ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"), ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"), ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"), _ => "item".into() };
+    let label = match &command { ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"), ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"), ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"), ItemCommand::DeleteProjectSnapshot { project_id, .. } => format!("deleteProjectSnapshot:{project_id}"), ItemCommand::EmptyDeletedProjects { .. } => "emptyDeletedProjects".into(), _ => "item".into() };
     let kind = format!("{label}:{:x}", Sha256::digest(payload));
     bridge.guarded_store(&kind, &operation_id, dangerous, move |context| -> Pin<Box<dyn Future<Output = Result<serde_json::Value, GuardError>> + Send + '_>> {
         Box::pin(async move {
@@ -51,6 +55,8 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
                 ItemCommand::RenameProject { project_id, name, operation_id } => store.rename_project(&operation_id, &project_id, &name),
                 ItemCommand::DeleteProject { project_id, operation_id } => store.delete_project(&operation_id, &project_id),
                 ItemCommand::RestoreProject { project_id, operation_id } => store.restore_project(&operation_id, &project_id),
+                ItemCommand::DeleteProjectSnapshot { project_id, operation_id } => store.delete_project_snapshot(&operation_id, &project_id),
+                ItemCommand::EmptyDeletedProjects { operation_id } => store.empty_deleted_projects(&operation_id),
             }.map_err(|error| GuardError::Definite(error.to_string()))?;
             Ok(serde_json::json!({"status": "done"}))
         })
@@ -134,6 +140,23 @@ mod tests {
         let log = std::fs::read_to_string(directory.path().join("actions.jsonl")).unwrap();
         assert!(log.contains("deleteProject:"));
         assert!(log.contains("restoreProject:"));
+    }
+    #[tokio::test]
+    async fn permanent_deletion_requires_confirmation_and_is_audited() {
+        let directory = tempfile::tempdir().unwrap(); seed(directory.path());
+        let bridge = NextBridge::open(directory.path(), Arc::new(UnavailableRuntime)).unwrap();
+        let delete = || ItemCommand::DeleteProject { project_id:"p".into(), operation_id:"delete-project".into() };
+        execute(&bridge, delete()).await.unwrap(); execute(&bridge, delete()).await.unwrap();
+        let remove = || ItemCommand::DeleteProjectSnapshot { project_id:"p".into(), operation_id:"remove-snapshot".into() };
+        assert_eq!(execute(&bridge, remove()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(bridge.global().unwrap().deleted_projects.len(), 1);
+        assert_eq!(execute(&bridge, remove()).await.unwrap()["status"], "done");
+        assert!(bridge.global().unwrap().deleted_projects.is_empty());
+        let empty = || ItemCommand::EmptyDeletedProjects { operation_id:"empty-snapshots".into() };
+        assert_eq!(execute(&bridge, empty()).await.unwrap()["status"], "confirmationRequired");
+        assert_eq!(execute(&bridge, empty()).await.unwrap()["status"], "done");
+        let log = std::fs::read_to_string(directory.path().join("actions.jsonl")).unwrap();
+        assert!(log.contains("deleteProjectSnapshot:")); assert!(log.contains("emptyDeletedProjects:"));
     }
     #[test]
     fn item_commands_reject_unclassified_or_extra_fields() {

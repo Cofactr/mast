@@ -112,6 +112,51 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
   );
 }
 
+function DeletedProjects({ projects, onClose, onRestore }: { projects: NonNullable<Domain["core"]["global"]["deletedProjects"]>; onClose: () => void; onRestore: (id: string) => void }) {
+  const [query, setQuery] = useState("");
+  const [armed, setArmed] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const operations = useRef(new Map<string, string>());
+  const ordered = useMemo(() => [...projects].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)), [projects]);
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    const matches = [];
+    for (const project of ordered) {
+      if (!needle || project.name.toLocaleLowerCase().includes(needle)) matches.push(project);
+      if (matches.length === 20) break;
+    }
+    return matches;
+  }, [ordered, query]);
+  useEscapeLayer(onClose);
+  async function remove(id?: string) {
+    const key = id ?? "all";
+    const operationId = operations.current.get(key) ?? crypto.randomUUID();
+    operations.current.set(key, operationId);
+    setBusy(true); setError("");
+    try {
+      const result = await nextApi.itemAction(id ? { type: "deleteProjectSnapshot", projectId: id, operationId } : { type: "emptyDeletedProjects", operationId });
+      if (result.status === "confirmationRequired") setArmed(key);
+      else { setArmed(""); operations.current.delete(key); }
+    } catch (failure) { setError((failure as { message?: string }).message || "Could not delete projects."); }
+    finally { setBusy(false); }
+  }
+  return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Recently deleted" data-testid="recently-deleted">
+      <h3>Recently deleted</h3>
+      <label>Search deleted projects<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <p>Projects are kept for 30 days.</p>
+      {visible.map((project) => <div key={project.id} data-testid={`deleted-project-${project.id}`}>
+        <span>{project.name}</span> <button disabled={busy} onClick={() => { onRestore(project.id); onClose(); }}>Restore</button>{" "}
+        <button disabled={busy} onClick={() => void remove(project.id)}>{armed === project.id ? "Press again to delete permanently" : "Delete permanently"}</button>
+      </div>)}
+      {projects.length > 0 && <button disabled={busy} onClick={() => void remove()}>{armed === "all" ? "Press again to empty Recently deleted" : "Empty Recently deleted"}</button>}
+      {error && <p role="alert">{error}</p>}
+      <button onClick={onClose}>Close</button>
+    </div>
+  </div>;
+}
+
 export default function NextApp() {
   useEffect(() => {
     const prev = document.documentElement.dataset.theme;
@@ -150,6 +195,7 @@ export default function NextApp() {
   const [pal, setPal] = useState<false | string>(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [deletedOpen, setDeletedOpen] = useState(false);
   const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
   const [restoreError, setRestoreError] = useState("");
   useEffect(() => {
@@ -355,10 +401,7 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
-    ...(w.core.global.deletedProjects ?? []).map((project) => ({
-      id: `restore-project:${project.id}`, label: `Restore deleted project: ${project.name}`,
-      group: "Recently deleted", run: () => void restoreProject(project.id),
-    })),
+    { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
     ...chatCmds,
@@ -629,6 +672,7 @@ export default function NextApp() {
           }}
         />
       )}
+      {deletedOpen && <DeletedProjects projects={w.core.global.deletedProjects ?? []} onClose={() => setDeletedOpen(false)} onRestore={(id) => void restoreProject(id)} />}
       {importOpen && <ImportProject api={importProjectApi} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette

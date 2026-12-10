@@ -46,6 +46,19 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     };
     let fixture_started=std::time::Instant::now();
     if scenario.as_deref()!=Some("workflow") { next_bridge::seed_fixture(&directory)?; }
+    // Stand-in snapshots for the palette budget test, written only to the
+    // explicitly supplied temporary fixture store before the bridge opens it.
+    if run_scenario && std::env::var("MAST_NEXT_FIXTURE_DELETED_PROJECTS").as_deref() == Ok("500") {
+        let timestamp = chrono::Utc::now().to_rfc3339();
+        let mut sql = String::from("BEGIN;");
+        for index in 0..500 {
+            let record = serde_json::json!({"name":format!("Deleted project {index:03}"),"deleted_at":timestamp,"removed":{"Object":{}}}).to_string().replace('\'', "''");
+            sql.push_str(&format!("INSERT INTO records(collection,id,json) VALUES('deleted_projects','fixture-deleted-{index:03}','{record}');"));
+        }
+        sql.push_str("COMMIT;");
+        let output = std::process::Command::new("sqlite3").arg(directory.join("mast-next.sqlite3")).arg(sql).output()?;
+        if !output.status.success() { return Err(format!("Could not seed deleted fixture: {}", String::from_utf8_lossy(&output.stderr)).into()); }
+    }
     if scenario.is_some() {eprintln!("fixture phase: load={}ms",fixture_started.elapsed().as_millis());}
     let runtime_started=std::time::Instant::now();
     let bridge=Arc::new(if matches!(scenario.as_deref(),Some("cofactr"|"workflow")) {NextBridge::start_embedded_fixture(directory).await?} else {NextBridge::start_embedded(directory).await?});

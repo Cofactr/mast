@@ -109,3 +109,27 @@ test("refuses to delete a project while its run is active", async ({ page }) => 
   await page.getByTestId("act-delete-project").click();
   await expect(page.getByTestId("act-status")).toContainText("Stop the run first");
 });
+
+test("permanently deletes a recently deleted project after confirmation", async ({ page, request }) => {
+  const { mkdtempSync } = await import("node:fs");
+  const projectId = crypto.randomUUID();
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name: "Disposable project", executionRoot: mkdtempSync("/tmp/mast-next-delete-"), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await page.getByTestId("act-delete-project").click();
+  await expect(page.getByTestId("project-deleted-toast")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("cmd-recently-deleted").click();
+  const dialog = page.getByTestId("recently-deleted");
+  await dialog.getByLabel("Search deleted projects").fill("Disposable project");
+  const row = dialog.getByTestId(`deleted-project-${projectId}`);
+  await row.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(row.getByRole("button", { name: "Press again to delete permanently" })).toBeVisible();
+  await row.getByRole("button", { name: "Press again to delete permanently" }).click();
+  await expect(row).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Empty Recently deleted" }).click();
+  await expect(dialog.getByRole("button", { name: "Press again to empty Recently deleted" })).toBeVisible();
+});

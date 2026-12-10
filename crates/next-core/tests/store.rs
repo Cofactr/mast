@@ -1854,3 +1854,27 @@ fn project_restore_refuses_existing_ids_atomically() {
     assert_eq!(store.global_snapshot().unwrap(), before);
     assert_eq!(store.project_snapshot("p").unwrap().project.name, "Replacement");
 }
+
+#[test]
+fn purge_deleted_projects_only_removes_expired_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.delete_project("delete-old", "p").unwrap();
+    store.create_project_record("recent", "Recent", folder.path().to_str().unwrap(), None, "create-recent").unwrap();
+    store.delete_project("delete-recent", "recent").unwrap();
+    drop(store);
+    let db = Connection::open(dir.path().join("mast-next.sqlite3")).unwrap();
+    let old = (chrono::Utc::now() - chrono::Duration::days(31)).to_rfc3339();
+    let json: String = db.query_row("SELECT json FROM records WHERE collection='deleted_projects' AND id='p'", [], |row| row.get(0)).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    value["deleted_at"] = old.into();
+    db.execute("UPDATE records SET json=?1 WHERE collection='deleted_projects' AND id='p'", [value.to_string()]).unwrap();
+    drop(db);
+    let mut store = Store::open(dir.path()).unwrap();
+    store.purge_deleted_projects_before(chrono::Utc::now() - chrono::Duration::days(30)).unwrap();
+    let deleted = store.global_snapshot().unwrap().deleted_projects;
+    assert_eq!(deleted.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["recent"]);
+    assert!(store.restore_project("restore-old", "p").is_err());
+    store.restore_project("restore-recent", "recent").unwrap();
+}

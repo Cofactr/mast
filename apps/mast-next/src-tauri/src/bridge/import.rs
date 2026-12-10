@@ -140,6 +140,9 @@ fn read_mast_registry(profile: &std::path::Path) -> Result<import::Registry, Str
 }
 
 fn backup_database(program: &std::path::Path, uri: &str, destination: &str) -> Result<(), String> {
+    backup_database_with_delay(program, uri, destination, std::thread::sleep)
+}
+fn backup_database_with_delay(program: &std::path::Path, uri: &str, destination: &str, delay: impl Fn(std::time::Duration)) -> Result<(), String> {
     for attempt in 0..3 {
         let result = std::process::Command::new(program)
             .args(["-readonly", "-batch", uri, &format!(".backup \"{destination}\"")])
@@ -150,7 +153,7 @@ fn backup_database(program: &std::path::Path, uri: &str, destination: &str) -> R
         let lower = stderr.to_ascii_lowercase();
         let locked = lower.contains("locked") || lower.contains("busy");
         if locked && attempt < 2 {
-            std::thread::sleep(std::time::Duration::from_millis(if attempt == 0 { 500 } else { 1500 }));
+            delay(std::time::Duration::from_millis(if attempt == 0 { 500 } else { 1500 }));
             continue;
         }
         let cause = stderr.lines().find(|line| !line.trim().is_empty()).unwrap_or("unknown error").trim();
@@ -199,6 +202,20 @@ mod tests {
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         let error = backup_database(&program, "source", "destination").unwrap_err();
         assert!(error.contains("disk full: /example/docs.sqlite3"));
+    }
+    #[test]
+    fn locked_backup_obeys_retry_budget() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("sqlite3");
+        let calls = directory.path().join("calls");
+        std::fs::write(&program, format!("#!/bin/sh\necho x >> '{}'\necho 'database is locked' >&2\nexit 1\n", calls.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let delays = std::sync::Mutex::new(Vec::new());
+        let error = backup_database_with_delay(&program, "source", "destination", |delay| delays.lock().unwrap().push(delay)).unwrap_err();
+        assert!(error.contains("database is locked"));
+        assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(), 3);
+        assert_eq!(*delays.lock().unwrap(), vec![std::time::Duration::from_millis(500), std::time::Duration::from_millis(1500)]);
     }
     #[test]
     fn online_backup_reads_source_without_modifying_it() {

@@ -1089,6 +1089,28 @@ impl Store {
         })
     }
 
+    pub fn delete_project_snapshot(&mut self, op: &str, project_id: &str) -> Result<()> {
+        self.change(op, &("delete_project_snapshot", project_id), |state| {
+            state.deleted_projects.remove(project_id).ok_or_else(|| Error::Invalid("Deleted project not found.".into()))?;
+            Ok(String::new())
+        })
+    }
+    pub fn empty_deleted_projects(&mut self, op: &str) -> Result<()> {
+        self.change(op, &("empty_deleted_projects",), |state| {
+            state.deleted_projects = RecordMap::default();
+            Ok(String::new())
+        })
+    }
+    pub fn purge_deleted_projects_before(&mut self, cutoff: chrono::DateTime<chrono::Utc>) -> Result<()> {
+        let expired = |deleted: &DeletedProject| chrono::DateTime::parse_from_rfc3339(&deleted.deleted_at).is_ok_and(|time| time < cutoff);
+        if !self.hub.lock().unwrap().state.deleted_projects.values().any(expired) { return Ok(()); }
+        let op = format!("purge-deleted-{}", cutoff.timestamp_millis());
+        self.change(&op, &("purge_deleted_projects", cutoff.to_rfc3339()), |state| {
+            state.deleted_projects.remove_where(expired);
+            Ok(String::new())
+        })
+    }
+
     pub fn rename_ticket(&mut self, op: &str, ticket_id: &str, title: &str) -> Result<()> {
         let payload = ("rename_ticket", ticket_id, title);
         self.change(op, &payload, |state| {
