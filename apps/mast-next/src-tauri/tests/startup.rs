@@ -127,11 +127,13 @@ async fn side_chat_starts_through_process_runtime() {
 #[ignore = "manual startup timing on an idle host"]
 async fn measure_native_startup() {
     let _guard = ENVIRONMENT.lock().unwrap_or_else(|error| error.into_inner());
-    for sample in 1..=10 {
+    let samples=std::env::var("MAST_NEXT_STARTUP_SAMPLES").ok().and_then(|value|value.parse().ok()).unwrap_or(10);
+    for sample in 1..=samples {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().canonicalize().unwrap();
         let _host = TestHost(path.clone());
         configure(&path);
+        if let Some(executable)=std::env::var_os("MAST_NEXT_SAMPLE_EXECUTABLE") {unsafe {std::env::set_var("MAST_NEXT_ENGINE_EXECUTABLE",executable);}}
         unsafe { std::env::set_var("MAST_NEXT_RUNTIME_PORT", "27670"); }
         unsafe { std::env::set_var("MAST_NEXT_STARTUP_TRACE", "1"); }
         let start = std::time::Instant::now();
