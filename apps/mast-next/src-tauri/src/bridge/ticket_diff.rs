@@ -55,22 +55,23 @@ impl DiffCache {
         if cache.len() > CACHE_SIZE { cache.pop_front(); } Ok(result)
     }
 }
-fn execute(bridge: &NextBridge, project: &str, ticket: &str) -> Result<TicketDiff, String> {
+fn execute(bridge: &NextBridge, project: &str, ask_id: &str) -> Result<TicketDiff, String> {
     let snapshot = bridge.project(project)?;
-    let checkout = snapshot.runs.iter().rev().find(|run| run.ticket_id.as_deref() == Some(ticket) && run.checkout.is_some()).and_then(|run| run.checkout.as_ref());
+    let ask = snapshot.asks.iter().find(|ask| ask.id == ask_id).ok_or("Review ask not found")?;
+    let checkout = ask.run_id.as_deref().and_then(|id| snapshot.runs.iter().find(|run| run.id == id)).and_then(|run| run.checkout.as_ref());
     match checkout { Some(checkout) => match checkout.base_commit.as_deref() { Some(base) => bridge.diff_cache.read(&checkout.path, base), None => Ok(TicketDiff { files: vec![], truncated: false }) }, None => Ok(TicketDiff { files: vec![], truncated: false }) }
 }
 #[tauri::command]
-pub async fn next_ticket_diff(state: tauri::State<'_, Arc<NextBridge>>, project_id: String, ticket_id: String) -> Result<TicketDiff, String> {
-    let bridge = state.inner().clone(); tokio::task::spawn_blocking(move || execute(&bridge, &project_id, &ticket_id)).await.map_err(|e| e.to_string())?
+pub async fn next_ticket_diff(state: tauri::State<'_, Arc<NextBridge>>, project_id: String, ask_id: String) -> Result<TicketDiff, String> {
+    let bridge = state.inner().clone(); tokio::task::spawn_blocking(move || execute(&bridge, &project_id, &ask_id)).await.map_err(|e| e.to_string())?
 }
-async fn route(State(bridge): State<Arc<NextBridge>>, Path((project, ticket)): Path<(String, String)>, headers: HeaderMap) -> Response {
+async fn route(State(bridge): State<Arc<NextBridge>>, Path((project, ask)): Path<(String, String)>, headers: HeaderMap) -> Response {
     let Some(origin) = headers.get(header::ORIGIN).filter(|v| crate::extensions::is_fixture_origin(v) || *v == "http://127.0.0.1:5180" || *v == "http://127.0.0.1:5182").cloned() else { return StatusCode::FORBIDDEN.into_response() };
-    let result = tokio::task::spawn_blocking(move || execute(&bridge, &project, &ticket)).await;
+    let result = tokio::task::spawn_blocking(move || execute(&bridge, &project, &ask)).await;
     let mut response = match result { Ok(Ok(value)) => Json(value).into_response(), _ => StatusCode::CONFLICT.into_response() };
     response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin); response
 }
-pub fn routes() -> Router<Arc<NextBridge>> { Router::new().route("/next/projects/{project}/tickets/{ticket}/diff", get(route)) }
+pub fn routes() -> Router<Arc<NextBridge>> { Router::new().route("/next/projects/{project}/asks/{ask}/diff", get(route)) }
 
 #[cfg(test)]
 mod tests {

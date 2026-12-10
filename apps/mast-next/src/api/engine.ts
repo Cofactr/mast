@@ -62,8 +62,8 @@ export type FolderSuggestion = { path: string; name: string; displayPath: string
 export type FolderResults = { suggestions: FolderSuggestion[]; exists: boolean | null };
 export type PostReview = { projectId: string; reviewId: string; event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body: string; operationId: string };
 export const nextApi = {
-  ticketDiff: (projectId: string, ticketId: string): Promise<{ files: import("./generated/DiffFile").DiffFile[]; truncated: boolean }> =>
-    tauri()?.core.invoke("next_ticket_diff", { projectId, ticketId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/tickets/${encodeURIComponent(ticketId)}/diff`),
+  ticketDiff: (projectId: string, askId: string): Promise<{ files: import("./generated/DiffFile").DiffFile[]; truncated: boolean }> =>
+    tauri()?.core.invoke("next_ticket_diff", { projectId, askId }) ?? nextGet(`/next/projects/${encodeURIComponent(projectId)}/asks/${encodeURIComponent(askId)}/diff`),
   recovery: (): Promise<import("./generated/RecoverySnapshot").RecoverySnapshot> => tauri()?.core.invoke("next_recovery") ?? nextGet("/next/recovery"),
   async readAttachment(chatId: string, path: string, offset: number): Promise<{ name: string; mimeType: string; data: string; nextOffset: number; done: boolean }> {
     const input = { chatId, path, offset };
