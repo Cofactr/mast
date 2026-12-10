@@ -58,7 +58,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   const pos = (id: string) => doc.layout[id] ?? auto[id] ?? { x: 0, y: 0 };
   const errors = problems.filter((p) => p.sev === "error");
   const warns = problems.length - errors.length;
-  const run = S.run && S.run.name === name ? S.run : null;
+  const run = w.source !== "next" && S.run && S.run.name === name ? S.run : null;
   const dry = S.dry;
   const startPos = pos(f.start);
   const trigY = startPos.y + 10;
@@ -164,7 +164,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       e.preventDefault();
       return;
     }
-    if (!viewOnly && (e.metaKey || e.ctrlKey) && k === "Enter") {
+    if (!viewOnly && w.source !== "next" && (e.metaKey || e.ctrlKey) && k === "Enter") {
       if (!errors.length) wf.runStart(name);
       e.preventDefault();
       return;
@@ -254,9 +254,9 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
           >
             Dry run
           </button>
-          <button className="we-b p" disabled={!!errors.length} data-testid="wf-start" onClick={() => wf.runStart(name)}>
+          {w.source !== "next" && <button className="we-b p" disabled={!!errors.length} data-testid="wf-start" onClick={() => wf.runStart(name)}>
             Start run<kbd className="cc-kbd">⌘↵</kbd>
-          </button>
+          </button>}
           <button className={`we-b${S.textOpen ? " on" : ""}`} data-testid="wf-text-toggle" onClick={() => wf.toggleText()}>
             JSON<kbd className="cc-kbd">⌘J</kbd>
           </button>
