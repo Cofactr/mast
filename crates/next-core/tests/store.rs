@@ -1933,3 +1933,13 @@ fn workflow_delete_checks_usage_and_restores_archived_versions() {
     store.restore_workflow("restore-workflow", "w2", false).unwrap();
     assert!(store.workflow_library().unwrap().versions.iter().any(|v| v.id == "v2"));
 }
+
+#[test]
+fn chat_delete_refuses_a_working_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    let chat: Chat = serde_json::from_value(serde_json::json!({"id":"working-chat","projectId":"p","name":"Working","state":"working"})).unwrap();
+    store.put_chat("add-working-chat", chat).unwrap();
+    assert!(store.delete_chat("delete-working-chat", "working-chat").unwrap_err().to_string().contains("turn"));
+    assert_eq!(store.global_snapshot().unwrap().chats.len(), 1);
+}
