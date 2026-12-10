@@ -34,6 +34,9 @@ for (const withSource of [true, false]) {
     await expect(graph).toBeVisible();
     await expect(graph.getByTestId("orch-band")).toHaveText("Planner");
     await expect(graph.getByTestId("lane-legend")).toHaveCount(0);
+    await expect(graph.getByTestId("spoke-planning")).toHaveCount(1);
+    await expect(graph.getByTestId("spoke-items")).toHaveCount(1);
+    await expect(graph.getByTestId("doclink")).toHaveCount(3);
     await expect(graph.locator(".lc-flag").first()).toHaveAttribute("title", "You act here");
     await expect(graph.locator(".lc-e.loop title").first()).toHaveText(/answered|chosen/);
     // A preset trigger is not a project source; neither case should invent one.

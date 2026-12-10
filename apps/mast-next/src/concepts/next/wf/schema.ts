@@ -83,7 +83,7 @@ export interface TriggerF {
 export interface WfFile {
   /** Template and version this file was copied from; a changed version means an older copy is stale. */ template?: string;
   canvas?: CanvasHints;
-  /** What the orchestrator band says. */ orchestrator?: string;
+  /** Legacy descriptive metadata retained when reading workflow definitions. */ orchestrator?: string;
   /** Documents beside the first steps: a name, a note, and the step that reads or writes it. */ docs?: {
     id: string;
     title: string;

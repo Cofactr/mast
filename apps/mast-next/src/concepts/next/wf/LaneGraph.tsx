@@ -166,18 +166,51 @@ export function LaneGraph({
     // The serialized keys contain all shape-changing definition and item data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [definitionKey, shapeKey, width, pid, source]);
-  const view = useMemo(
-    () =>
-      result
-        ? {
-            positions: positions(result.layout),
-            edges: laidOutEdges(result.layout),
-            elements: Object.entries(result.model.elements),
-            lanes: Object.entries(result.model.lanes),
-          }
-        : undefined,
-    [result],
-  );
+  const view = useMemo(() => {
+    if (!result) return undefined;
+    const groups = new Map<string, ReturnType<typeof laidOutEdges>>();
+    for (const item of laidOutEdges(result.layout)) {
+      const info = result.model.edges[item.edge.id];
+      if (info?.hidden) continue;
+      const key = info?.spokeLane ? `spoke-${info.spokeLane}` : info?.lane ? `lane-edges-${info.lane}` : "other";
+      const group = groups.get(key) ?? [];
+      group.push(item);
+      groups.set(key, group);
+    }
+    const rects = positions(result.layout);
+    const elementGroups = new Map<string, [string, LaneGraphModel["elements"][string]][]>();
+    const designs = new Map<string, Rect>();
+    for (const entry of Object.entries(result.model.elements)) {
+      const [id, element] = entry;
+      const seed = element.type === "node" || element.type === "item" ? element.seed : undefined;
+      const key = element.type === "node" && element.extra ? "lc-extras" : seed && pid ? `lane-${seed.id}` : "other";
+      const group = elementGroups.get(key) ?? [];
+      group.push(entry);
+      elementGroups.set(key, group);
+      if (element.type === "node" && seed && element.node.when && seed.flags?.[element.node.when.flag] && rects[id]) {
+        const rect = rects[id],
+          previous = designs.get(seed.id);
+        if (!previous) designs.set(seed.id, { ...rect });
+        else {
+          const x = Math.min(previous.x, rect.x),
+            y = Math.min(previous.y, rect.y);
+          designs.set(seed.id, {
+            x,
+            y,
+            width: Math.max(previous.x + previous.width, rect.x + rect.width) - x,
+            height: Math.max(previous.y + previous.height, rect.y + rect.height) - y,
+          });
+        }
+      }
+    }
+    return {
+      positions: rects,
+      edgeGroups: [...groups],
+      elementGroups: [...elementGroups],
+      designs: [...designs],
+      lanes: Object.entries(result.model.lanes),
+    };
+  }, [result, pid]);
   const position = view?.positions ?? {};
   const H = result?.layout.height ?? 200;
   const W = result?.layout.width ?? width;
@@ -201,6 +234,7 @@ export function LaneGraph({
       ref={container}
       style={{ width: W, height: H + 38, zoom: Math.min(1, width / W) }}
       data-testid="lane-canvas"
+      data-zoom={Math.min(1, width / W).toFixed(2)}
       data-layout-ready={!!result}
       data-layout-calls={result?.calls ?? 0}
       data-layout-ms={result?.duration ?? 0}
@@ -222,138 +256,158 @@ export function LaneGraph({
               </section>
             );
           })}
+          {view!.designs.map(([id, rect]) => (
+            <div
+              key={id}
+              className="lc-design"
+              data-testid={`design-${id}`}
+              style={{ left: rect.x - 8, top: rect.y - 8, width: rect.width + 16, height: rect.height + 16 }}
+            />
+          ))}
           <svg className="lc-svg" width={W} height={H} aria-hidden="false">
             <defs>
               <marker id="lca" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
                 <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
               </marker>
             </defs>
-            {view!.edges.map(({ edge, x, y }) => {
-              const info = result.model.edges[edge.id];
-              if (info?.hidden) return null;
-              return (
-                <g
-                  key={edge.id}
-                  transform={`translate(${x} ${y})`}
-                  className={`lc-e${info?.loop ? " open loop" : ""}${info?.doc ? " doclink" : ""}${info?.spoke ? " spoke" : ""}`}
-                  style={info?.loop ? { pointerEvents: "stroke" } : undefined}
-                >
-                  {info?.loop && info.outcome && <title>{info.outcome}</title>}
-                  {edge.sections?.map((section) => (
-                    <path
-                      key={section.id}
-                      d={(info?.reverse
-                        ? [section.endPoint, ...(section.bendPoints ?? []).slice().reverse(), section.startPoint]
-                        : [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
-                      )
-                        .map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`)
-                        .join(" ")}
-                      markerEnd={info?.terminal ? "url(#lca)" : undefined}
-                    />
-                  ))}
-                  {edge.labels?.map((label, index) => (
-                    <text key={index} x={label.x} y={(label.y ?? 0) + (label.height ?? 0) - 3}>
-                      {label.text}
-                    </text>
-                  ))}
-                </g>
-              );
-            })}
+            {view!.edgeGroups.map(([group, edges]) => (
+              <g key={group} data-testid={group === "other" ? undefined : group}>
+                {edges.map(({ edge, x, y }) => {
+                  const info = result.model.edges[edge.id];
+                  if (info?.hidden) return null;
+                  return (
+                    <g
+                      key={edge.id}
+                      data-testid={info?.doc && (info.part === "source" || info.part === "whole") ? "doclink" : undefined}
+                      data-from={info?.docFrom}
+                      data-to={info?.docId}
+                      data-mode={info?.docMode}
+                      transform={`translate(${x} ${y})`}
+                      className={`lc-e${info?.loop ? " open loop" : ""}${info?.doc ? " doclink" : ""}${info?.spoke ? " spoke" : ""}`}
+                      style={info?.loop ? { pointerEvents: "stroke" } : undefined}
+                    >
+                      {info?.loop && info.outcome && <title>{info.outcome}</title>}
+                      {edge.sections?.map((section) => (
+                        <path
+                          key={section.id}
+                          d={(info?.reverse
+                            ? [section.endPoint, ...(section.bendPoints ?? []).slice().reverse(), section.startPoint]
+                            : [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
+                          )
+                            .map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`)
+                            .join(" ")}
+                          markerEnd={info?.terminal ? "url(#lca)" : undefined}
+                        />
+                      ))}
+                      {edge.labels?.map((label, index) => (
+                        <text key={index} x={label.x} y={(label.y ?? 0) + (label.height ?? 0) - 3}>
+                          {label.text}
+                        </text>
+                      ))}
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
           </svg>
-          {view!.elements.map(([id, element]) => {
-            const rect = position[id];
-            if (!rect) return null;
-            if (element.type === "orchestrator")
-              return planner && plannerChat ? (
-                <button
-                  key={id}
-                  className="lc-band"
-                  data-testid="orch-band"
-                  style={rectStyle(rect)}
-                  onClick={() => tabs.open(`chat:${planner.chatId}`)}
-                >
-                  <b>{plannerChat.name}</b>
-                  <span className="lc-status"> · {plannerStatus}</span>
-                </button>
-              ) : (
-                <div key={id} className="lc-band" data-testid="orch-band" style={rectStyle(rect)}>
-                  <b>Planner</b>
-                </div>
-              );
-            if (element.type === "empty")
-              return (
-                <small key={id} className="lc-empty" style={rectStyle(rect)}>
-                  No steps yet
-                </small>
-              );
-            if (element.type === "doc")
-              return (
-                <div
-                  key={id}
-                  className={`lc-doc${element.doc.art ? " art" : ""}`}
-                  data-testid={element.doc.id.startsWith("doc-") ? element.doc.id : `doc-${element.doc.id}`}
-                  style={rectStyle(rect)}
-                >
-                  <Icon n="file" />
-                  <b>{element.doc.title}</b>
-                </div>
-              );
-            if (element.type === "item")
-              return (
-                <div key={id} data-testid={`lane-${element.seed.id}`} className="lc-lane" style={rectStyle(rect)}>
-                  <b>{element.seed.id}</b>
-                  <span>{element.seed.title}</span>
-                </div>
-              );
-            const { node, nodeId, seed, step } = element;
-            const status = state(seed, step, nodeId);
-            const tp = touchpoint(node);
-            const bad = problemNodes.has(nodeId);
-            return (
-              <div key={id}>
-                <button
-                  className={`lcn k-${node.kind}${tp ? " tp" : ""} st-${status.st}${selection?.t === "node" && selection.id === nodeId ? " sel" : ""}${bad ? " bad" : ""}`}
-                  style={rectStyle(rect)}
-                  data-testid={element.primary === false ? `wn-${nodeId}@${seed?.id}` : `wn-${nodeId}`}
-                  data-node={nodeId}
-                  data-lane={seed?.id ?? ""}
-                  data-state={status.st}
-                  data-tp={tp}
-                  data-bad={bad}
-                  title={node.title}
-                  onClick={() => {
-                    wf.select({ t: "node", id: nodeId });
-                    if (status.st === "needs" && status.ask) onOpenAsk?.(status.ask);
-                  }}
-                >
-                  {tp && <i className="mn-wdot lc-flag" title="You act here" />}
-                  <b>{node.title}</b>
-                </button>
-                {edit && step && seed && element.primary && (
-                  <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 14 }}>
+          {view!.elementGroups.map(([group, elements]) => (
+            <div key={group} data-testid={group === "other" ? undefined : group}>
+              {elements.map(([id, element]) => {
+                const rect = position[id];
+                if (!rect) return null;
+                if (element.type === "orchestrator")
+                  return planner && plannerChat ? (
                     <button
-                      data-testid={`move-earlier-${nodeId}`}
-                      aria-label={`Move ${node.title} earlier`}
-                      title="Move earlier"
-                      disabled={step.idx === 0}
-                      onClick={() => wf.moveStep(name, nodeId, -1)}
+                      key={id}
+                      className="lc-band"
+                      data-testid="orch-band"
+                      style={rectStyle(rect)}
+                      onClick={() => tabs.open(`chat:${planner.chatId}`)}
                     >
-                      ↑
+                      <b>{plannerChat.name}</b>
+                      <span className="lc-status"> · {plannerStatus}</span>
                     </button>
+                  ) : (
+                    <div key={id} className="lc-band" data-testid="orch-band" style={rectStyle(rect)}>
+                      <b>Planner</b>
+                    </div>
+                  );
+                if (element.type === "empty")
+                  return (
+                    <small key={id} className="lc-empty" style={rectStyle(rect)}>
+                      No steps yet
+                    </small>
+                  );
+                if (element.type === "doc")
+                  return (
+                    <div
+                      key={id}
+                      className={`lc-doc${element.doc.art ? " art" : ""}`}
+                      data-testid={element.doc.id.startsWith("doc-") ? element.doc.id : `doc-${element.doc.id}`}
+                      style={rectStyle(rect)}
+                    >
+                      <Icon n="file" />
+                      <b>{element.doc.title}</b>
+                    </div>
+                  );
+                if (element.type === "item")
+                  return (
+                    <div key={id} className="lc-lane" style={rectStyle(rect)}>
+                      <b>{element.seed.id}</b>
+                      <span>{element.seed.title}</span>
+                    </div>
+                  );
+                const { node, nodeId, seed, step } = element;
+                const status = state(seed, step, nodeId);
+                const tp = touchpoint(node);
+                const bad = problemNodes.has(nodeId);
+                return (
+                  <div key={id}>
                     <button
-                      data-testid={`move-later-${nodeId}`}
-                      aria-label={`Move ${node.title} later`}
-                      title="Move later"
-                      disabled={step.idx === model.body.length - 1}
-                      onClick={() => wf.moveStep(name, nodeId, 1)}
+                      className={`lcn k-${node.kind}${tp ? " tp" : ""} st-${status.st}${selection?.t === "node" && selection.id === nodeId ? " sel" : ""}${bad ? " bad" : ""}`}
+                      style={rectStyle(rect)}
+                      data-testid={element.primary === false ? `wn-${nodeId}@${seed?.id}` : `wn-${nodeId}`}
+                      data-node={nodeId}
+                      data-lane={seed?.id ?? ""}
+                      data-state={status.st}
+                      data-tp={tp}
+                      data-bad={bad}
+                      title={node.title}
+                      onClick={() => {
+                        wf.select({ t: "node", id: nodeId });
+                        if (status.st === "needs" && status.ask) onOpenAsk?.(status.ask);
+                      }}
                     >
-                      ↓
+                      {tp && <i className="mn-wdot lc-flag" title="You act here" />}
+                      <b>{node.title}</b>
                     </button>
-                  </span>
-                )}
-              </div>
-            );
-          })}
+                    {edit && step && seed && element.primary && (
+                      <span className="lc-move" style={{ left: rect.x + rect.width - 46, top: rect.y - 14 }}>
+                        <button
+                          data-testid={`move-earlier-${nodeId}`}
+                          aria-label={`Move ${node.title} earlier`}
+                          title="Move earlier"
+                          disabled={step.idx === 0}
+                          onClick={() => wf.moveStep(name, nodeId, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          data-testid={`move-later-${nodeId}`}
+                          aria-label={`Move ${node.title} later`}
+                          title="Move later"
+                          disabled={step.idx === model.body.length - 1}
+                          onClick={() => wf.moveStep(name, nodeId, 1)}
+                        >
+                          ↓
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
           {visible.length < inflight.length && (
             <span className="lc-legend" data-testid="lane-count" style={{ left: 20, top: H + 10 }}>
               Showing {visible.length} items in progress; the rest are on the Board.

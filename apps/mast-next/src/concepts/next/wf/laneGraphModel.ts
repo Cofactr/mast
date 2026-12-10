@@ -4,7 +4,7 @@ import type { ItemSeed } from "../proj/sim";
 import type { NodeF, WfFile } from "./schema";
 
 export type LaneElement =
-  | { type: "node"; nodeId: string; node: NodeF; seed?: ItemSeed; step?: Step; primary?: boolean }
+  | { type: "node"; nodeId: string; node: NodeF; seed?: ItemSeed; step?: Step; primary?: boolean; extra?: boolean }
   | { type: "doc"; doc: NonNullable<WfFile["docs"]>[number] }
   | { type: "item"; seed: ItemSeed }
   | { type: "orchestrator" }
@@ -15,7 +15,21 @@ export interface LaneGraphModel {
   lanes: Record<string, { title?: string; testId: string }>;
   edges: Record<
     string,
-    { outcome?: string; loop?: boolean; doc?: boolean; spoke?: boolean; hidden?: boolean; terminal?: boolean; reverse?: boolean }
+    {
+      outcome?: string;
+      loop?: boolean;
+      doc?: boolean;
+      spoke?: boolean;
+      hidden?: boolean;
+      terminal?: boolean;
+      reverse?: boolean;
+      lane?: string;
+      spokeLane?: string;
+      docId?: string;
+      docFrom?: string;
+      docMode?: string;
+      part?: string;
+    }
   >;
 }
 export type LaneSizes = Record<string, { width: number; height: number }>;
@@ -92,8 +106,9 @@ export function laneGraphModel(
   ]);
   const extras = Object.keys(f.nodes).filter((id) => !known.has(id) && f.nodes[id].kind !== "end");
   const side = sideIds.length || extras.length || f.docs?.length ? lane("side-lane", undefined, "frame-side") : undefined;
-  for (const id of [...sideIds, ...extras])
-    if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
+  for (const id of sideIds) if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id] }, `node:${id}`);
+  for (const id of extras)
+    if (side) addNode(side, `side:${id}`, { type: "node", nodeId: id, node: f.nodes[id], extra: true }, `node:${id}`);
   for (const doc of f.docs ?? []) if (side) addNode(side, `doc:${doc.id}`, { type: "doc", doc }, `doc:${doc.id}`);
   const items = lane("items-lane", model.fan?.node.title, "frame-items");
   if (model.fan) {
@@ -153,7 +168,7 @@ export function laneGraphModel(
     const a = owner.get(from),
       b = owner.get(to);
     if (!a || !b) return;
-    if (a === b) return segment(a, from, to, { ...info, terminal: true }, label);
+    if (a === b) return segment(a, from, to, { ...info, terminal: !(info.doc && info.docMode === "read"), part: "whole" }, label);
     const forward = children.indexOf(a) < children.indexOf(b);
     const suffix = edgeNumber++;
     const aPort: ElkPort = {
@@ -170,9 +185,9 @@ export function laneGraphModel(
     };
     a.ports!.push(aPort);
     b.ports!.push(bPort);
-    segment(a, from, aPort.id!, info, label);
-    segment(undefined, aPort.id!, bPort.id!, info);
-    segment(b, bPort.id!, to, { ...info, terminal: true });
+    segment(a, from, aPort.id!, { ...info, part: "source" }, label);
+    segment(undefined, aPort.id!, bPort.id!, { ...info, part: "bridge" });
+    segment(b, bPort.id!, to, { ...info, terminal: !(info.doc && info.docMode === "read"), part: "target" });
   };
   if (elements["items-empty"] && owner.has("fan-anchor")) segment(items, "fan-anchor", "items-empty", { hidden: true });
   // Keep auxiliary steps and documents in a single, stable vertical sequence.
@@ -185,19 +200,20 @@ export function laneGraphModel(
       const label = source && edge.to === model.fan?.id ? `${model.fan.node.title} come from ${source}` : edge.on;
       connect(from, to, { outcome: edge.on, loop: !!edge.loop }, label);
     }
-    seeds.forEach((_, index) => {
+    seeds.forEach((seed, index) => {
       const a = `item:${index}:${edge.from}`,
         b = `item:${index}:${edge.to}`;
-      if (elements[a] && elements[b]) connect(a, b, { outcome: edge.on, loop: !!edge.loop }, edge.on);
+      if (elements[a] && elements[b]) connect(a, b, { outcome: edge.on, loop: !!edge.loop, lane: seed.id }, edge.on);
     });
   }
   seeds.forEach((seed, index) => {
     const step = model.body.find((item) => !item.node.when || seed.flags?.[item.node.when.flag]);
-    if (showItems && step) connect(`item:${index}`, `item:${index}:${step.id}`, {});
+    if (showItems && step) connect(`item:${index}`, `item:${index}:${step.id}`, { lane: seed.id });
   });
   for (const doc of f.docs ?? []) {
     const from = global(doc.step);
-    if (from && elements[`doc:${doc.id}`]) connect(from, `doc:${doc.id}`, { doc: true });
+    if (from && elements[`doc:${doc.id}`])
+      connect(from, `doc:${doc.id}`, { doc: true, docId: doc.id, docFrom: doc.step, docMode: doc.mode });
   }
   // Non-rendered ordering edges keep otherwise disconnected compound lanes in columns.
   children.slice(0, -1).forEach((group, index) => segment(undefined, group.id, children[index + 1].id, { hidden: true }));
@@ -222,7 +238,7 @@ export function laneGraphModel(
     headerPorts.push(hp);
     wrapperPorts.push(wp);
     group.ports!.push(gp);
-    const info = { spoke: true, reverse: returning };
+    const info = { spoke: true, reverse: returning, spokeLane: target === "fan-anchor" ? "items" : "planning" };
     segment(undefined, wp.id!, gp.id!, info);
     segment(group, gp.id!, target, { ...info, terminal: !returning });
     const id = `edge-${edgeNumber++}`;

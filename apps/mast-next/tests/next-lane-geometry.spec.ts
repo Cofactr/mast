@@ -75,6 +75,15 @@ for (const width of [1100, 1440]) {
           footer: footer && visible(footer) ? describe(footer) : null,
         };
       });
+      if (version === "fixture") {
+        const lanes = graph.locator('[data-testid^="lane-"]').filter({ has: page.locator(".lc-lane") });
+        expect(await lanes.count()).toBeGreaterThan(0);
+        for (const lane of await lanes.all()) {
+          const id = (await lane.getAttribute("data-testid"))!.slice("lane-".length);
+          await expect(graph.getByTestId(`lane-edges-${id}`)).toHaveCount(1);
+          expect(await lane.locator(".lcn").count()).toBeGreaterThan(0);
+        }
+      }
       expect(geometry.frames.length).toBeGreaterThan(0);
       expect(geometry.objects.length).toBeGreaterThan(0);
       const intersects = (a: (typeof geometry.objects)[number], b: (typeof geometry.objects)[number]) =>
