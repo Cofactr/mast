@@ -123,8 +123,8 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                         <TicketChoice projectId={pid} ticketId={t.id} />{" "}
                         {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
                         <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />{" "}
-                        {chatOf(t.id) ? (
-                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${chatOf(t.id)}`)}>
+                        {(domain.source === "next" ? t.chatId : chatOf(t.id)) ? (
+                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${domain.source === "next" ? t.chatId : chatOf(t.id)}`)}>
                             {t.title}
                           </button>
                         ) : (

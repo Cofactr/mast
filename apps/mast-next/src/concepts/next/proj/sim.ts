@@ -254,6 +254,7 @@ export interface Ticket {
   dep?: string;
   cells: Record<string, Cell>;
   group: string;
+  chatId?: string;
 }
 export interface Stage {
   id: string;
@@ -285,6 +286,10 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
     }
     const asks = new Map<string, (typeof snapshot.asks)[number]>();
     for (const ask of snapshot?.asks ?? []) if (!ask.resolution && ask.ticketId && ask.nodeId) asks.set(`${ask.ticketId}\0${ask.nodeId}`, ask);
+    const sessions = new Map<string, string>();
+    for (const session of snapshot?.chatSessions ?? []) {
+      if (!sessions.has(session.runId) || session.chatKey === "ticket") sessions.set(session.runId, session.chatId);
+    }
     const dependencies = new Map((snapshot?.dependencies ?? []).map((entry) => [entry.ticketId, entry.dependsOnTicketId]));
     const columnIds = new Set(cols.map((col) => col.id));
     const tickets = (snapshot?.tickets ?? []).map((ticket): Ticket => {
@@ -302,7 +307,7 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
         } else cells[col.id] = { state: "future", text: "—" };
       }
       const group = ticket.status === "done" ? "merged" : ticket.nodeId && columnIds.has(ticket.nodeId) ? ticket.nodeId : "queued";
-      return { id: ticket.id, title: ticket.title, hold: ticket.hold?.reason, flags: Object.fromEntries((ticket.flags ?? []).map((flag) => [flag, true])), dep: dependencies.get(ticket.id), cells, group };
+      return { id: ticket.id, title: ticket.title, hold: ticket.hold?.reason, flags: Object.fromEntries((ticket.flags ?? []).map((flag) => [flag, true])), dep: dependencies.get(ticket.id), cells, group, chatId: run ? sessions.get(run.id) : undefined };
     });
     const result = { cols: cols.map((col) => ({ id: col.id, label: col.node.board!.col, group: col.node.board!.group ?? col.node.board!.col })), tickets };
     if (snapshot) {
