@@ -1954,7 +1954,9 @@ impl Store {
                 return Err(Error::Invalid("ask already resolved".into()));
             }
             if ask.proposed_tickets.is_some() && resolution.key == "approved" {
-                return Err(Error::Invalid("Plan approval must create its tickets.".into()));
+                return Err(Error::Invalid(
+                    "Plan approval must create its tickets.".into(),
+                ));
             }
             if !ask
                 .options
@@ -1965,13 +1967,23 @@ impl Store {
             }
             if ask.category.as_deref() == Some("existingTickets")
                 && resolution.key == "approved"
-                && !s.tickets.values().any(|ticket| ticket.project_id == ask.project_id && ticket.status != TicketStatus::Done)
+                && !s.tickets.values().any(|ticket| {
+                    ticket.project_id == ask.project_id && ticket.status != TicketStatus::Done
+                })
             {
                 ask.proposed_tickets = Some(vec![]);
-                ask.proposal_error = Some("The planner proposed no tickets, and the project has no open tickets.".into());
+                ask.proposal_error = Some(
+                    "The planner proposed no tickets, and the project has no open tickets.".into(),
+                );
                 if let Some(run_id) = &ask.run_id {
-                    let run = s.runs.get_mut(run_id).ok_or_else(|| Error::Invalid("ask run not found".into()))?;
-                    run.generation = run.generation.checked_add(1).ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+                    let run = s
+                        .runs
+                        .get_mut(run_id)
+                        .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+                    run.generation = run
+                        .generation
+                        .checked_add(1)
+                        .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
                 }
                 return Ok(ask.project_id.clone());
             }
@@ -2143,6 +2155,56 @@ impl Store {
             Ok(project_id)
         })
     }
+    pub fn use_existing_plan_tickets(
+        &mut self,
+        op: &str,
+        id: &str,
+        expected_generation: u64,
+    ) -> Result<()> {
+        let payload = ("use_existing_plan_tickets", id, expected_generation);
+        self.change(op, &payload, |state| {
+            let ask = state
+                .asks
+                .get_mut(id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some()
+                || ask.plan_feedback.is_some()
+                || !ask.proposed_tickets.as_ref().is_some_and(Vec::is_empty)
+                || !ask
+                    .proposal_error
+                    .as_deref()
+                    .is_some_and(crate::ticket_proposal::is_missing_proposal)
+                || !state.tickets.values().any(|ticket| {
+                    ticket.project_id == ask.project_id && ticket.status != TicketStatus::Done
+                })
+            {
+                return Err(Error::RunnerConflict);
+            }
+            let run_id = ask
+                .run_id
+                .clone()
+                .ok_or_else(|| Error::Invalid("plan ask has no run".into()))?;
+            let run = state
+                .runs
+                .get_mut(&run_id)
+                .ok_or_else(|| Error::Invalid("ask run not found".into()))?;
+            if run.generation != expected_generation
+                || run.state != RunState::Waiting
+                || run.project_id != ask.project_id
+                || run.ticket_id.is_some()
+            {
+                return Err(Error::RunnerConflict);
+            }
+            ask.proposed_tickets = None;
+            ask.proposal_error = None;
+            ask.category = Some("existingTickets".into());
+            run.generation = run
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| Error::Invalid("generation overflow".into()))?;
+            Ok(ask.project_id.clone())
+        })
+    }
     pub fn revise_plan_proposal(
         &mut self,
         op: &str,
@@ -2177,7 +2239,7 @@ impl Store {
                 .get_mut(id)
                 .ok_or_else(|| Error::Invalid("ask not found".into()))?;
             if ask.resolution.is_some()
-                || ask.proposed_tickets.is_none()
+                || (ask.proposed_tickets.is_none() && ask.category.as_deref() != Some("existingTickets"))
                 || ask.proposal_turn_id != expected_turn
                 || ask
                     .plan_feedback
@@ -2201,7 +2263,10 @@ impl Store {
             }
             if let Some(tickets) = &tickets {
                 ask.proposed_tickets = Some(tickets.clone());
+            } else if ask.proposed_tickets.is_none() {
+                ask.proposed_tickets = Some(vec![]);
             }
+            ask.category = None;
             ask.proposal_turn_id = Some(turn.clone());
             ask.proposal_error = error.clone();
             ask.plan_feedback = None;
