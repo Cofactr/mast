@@ -108,6 +108,91 @@ function laidOutEdges(root: ElkNode) {
   return edges;
 }
 
+type CrossRoute = {
+  id: string;
+  from: string;
+  to: string;
+  fromLane: string;
+  toLane: string;
+  sx: number;
+  sy: number;
+  tx: number;
+  ty: number;
+  channel: number;
+  label?: string;
+  forward: boolean;
+};
+
+/** Draw only cross-lane edges from ELK's node positions; in-lane edges stay as ELK routed them. */
+function crossLaneRoutes(model: LaneGraphModel, rects: Record<string, Rect>): CrossRoute[] {
+  const lanes = Object.keys(model.lanes)
+    .map((id) => ({ id, rect: rects[id] }))
+    .filter((lane) => !!lane.rect)
+    .sort((a, b) => a.rect.x - b.rect.x);
+  const candidates: (CrossRoute & { gap: number; gapLeft: number; gapRight: number })[] = [];
+  const outgoing = new Map<string, typeof model.crossEdges>();
+  for (const edge of model.crossEdges) {
+    const group = outgoing.get(edge.from) ?? [];
+    group.push(edge);
+    outgoing.set(edge.from, group);
+  }
+  for (const group of outgoing.values()) group.sort((a, b) => (rects[a.to]?.y ?? 0) - (rects[b.to]?.y ?? 0) || a.id.localeCompare(b.id));
+  for (const edge of model.crossEdges) {
+    const { id, from: fromId, to: toId, fromLane: fromLaneId, toLane: toLaneId } = edge;
+    const from = rects[fromId],
+      to = rects[toId],
+      sourceLane = rects[fromLaneId],
+      targetLane = rects[toLaneId];
+    if (!from || !to || !sourceLane || !targetLane) continue;
+    const targetIndex = lanes.findIndex((lane) => lane.id === toLaneId),
+      sourceIndex = lanes.findIndex((lane) => lane.id === fromLaneId);
+    if (targetIndex < 0 || sourceIndex < 0 || targetIndex === sourceIndex) continue;
+    const forward = targetIndex > sourceIndex;
+    const siblings = outgoing.get(fromId)!;
+    let sy = from.y + (from.height * (siblings.indexOf(edge) + 1)) / (siblings.length + 1);
+    const between = lanes.slice(Math.min(sourceIndex, targetIndex) + 1, Math.max(sourceIndex, targetIndex));
+    if (between.some((lane) => sy > lane.rect.y && sy < lane.rect.y + lane.rect.height)) {
+      const below = Math.max(...between.map((lane) => lane.rect.y + lane.rect.height)) + 4;
+      const above = Math.min(...between.map((lane) => lane.rect.y)) - 4;
+      if (below < from.y + from.height - 1) sy = Math.max(sy, below);
+      else if (above > from.y + 1) sy = Math.min(sy, above);
+    }
+    const gap = forward ? targetIndex : sourceIndex;
+    const preceding = lanes[gap - 1].rect;
+    const following = lanes[gap].rect;
+    candidates.push({
+      id,
+      from: fromId,
+      to: toId,
+      fromLane: fromLaneId,
+      toLane: toLaneId,
+      sx: forward ? from.x + from.width : from.x,
+      sy,
+      tx: forward ? to.x : to.x + to.width,
+      ty: to.y + to.height / 2,
+      channel: 0,
+      label: edge.label,
+      forward,
+      gap,
+      gapLeft: preceding.x + preceding.width,
+      gapRight: following.x,
+    });
+  }
+  const gapGroups = new Map<number, typeof candidates>();
+  for (const route of candidates) {
+    const group = gapGroups.get(route.gap) ?? [];
+    group.push(route);
+    gapGroups.set(route.gap, group);
+  }
+  for (const group of gapGroups.values()) {
+    group.sort((a, b) => a.ty - b.ty || a.id.localeCompare(b.id));
+    group.forEach((route, index) => {
+      route.channel = (route.gapLeft + route.gapRight) / 2 + (index - (group.length - 1) / 2) * 10;
+    });
+  }
+  return candidates;
+}
+
 export function LaneGraph({
   name,
   f,
@@ -188,7 +273,10 @@ export function LaneGraph({
   const view = useMemo(() => {
     if (!result) return undefined;
     const groups = new Map<string, ReturnType<typeof laidOutEdges>>();
-    for (const item of laidOutEdges(result.layout)) {
+    const allEdges = laidOutEdges(result.layout);
+    const rects = positions(result.layout);
+    const routes = crossLaneRoutes(result.model, rects);
+    for (const item of allEdges) {
       const info = result.model.edges[item.edge.id];
       if (info?.hidden) continue;
       const key = info?.spokeLane ? `spoke-${info.spokeLane}` : info?.lane ? `lane-edges-${info.lane}` : "other";
@@ -196,7 +284,6 @@ export function LaneGraph({
       group.push(item);
       groups.set(key, group);
     }
-    const rects = positions(result.layout);
     const elementGroups = new Map<string, [string, LaneGraphModel["elements"][string]][]>();
     const designs = new Map<string, Rect>();
     for (const entry of Object.entries(result.model.elements)) {
@@ -225,6 +312,7 @@ export function LaneGraph({
     return {
       positions: rects,
       edgeGroups: [...groups],
+      routes,
       elementGroups: [...elementGroups],
       designs: [...designs],
       lanes: Object.entries(result.model.lanes),
@@ -289,6 +377,28 @@ export function LaneGraph({
                 <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
               </marker>
             </defs>
+            {view!.routes.map((route) => (
+              <g
+                key={`cross-${route.id}`}
+                className="lc-e"
+                data-edge-from={route.from}
+                data-edge-to={route.to}
+                data-edge-from-lane={route.fromLane}
+                data-edge-to-lane={route.toLane}
+                data-edge-part="whole"
+                data-edge-route={route.id}
+              >
+                <path
+                  d={`M${route.sx},${route.sy} L${route.channel},${route.sy} L${route.channel},${route.ty} L${route.tx},${route.ty}`}
+                  markerEnd="url(#lca)"
+                />
+                {route.label && (
+                  <text x={route.sx + (route.forward ? 5 : -5)} y={route.sy - 5} textAnchor={route.forward ? undefined : "end"}>
+                    {route.label}
+                  </text>
+                )}
+              </g>
+            ))}
             {view!.edgeGroups.map(([group, edges]) => (
               <g key={group} data-testid={group === "other" ? undefined : group}>
                 {edges.map(({ edge, x, y }) => {
@@ -303,6 +413,7 @@ export function LaneGraph({
                       data-edge-from-lane={info?.fromLane}
                       data-edge-to-lane={info?.toLane}
                       data-edge-part={info?.part}
+                      data-edge-route={info?.routeId}
                       data-from={info?.docFrom}
                       data-to={info?.docId}
                       data-mode={info?.docMode}

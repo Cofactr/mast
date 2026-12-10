@@ -1,4 +1,4 @@
-import type { ElkExtendedEdge, ElkNode, ElkPort } from "elkjs/lib/elk-api";
+import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { modelOf, type Step } from "../proj/model";
 import type { ItemSeed } from "../proj/sim";
 import type { NodeF, WfFile } from "./schema";
@@ -8,8 +8,17 @@ export type LaneElement =
   | { type: "item"; seed: ItemSeed }
   | { type: "orchestrator" }
   | { type: "empty" };
+export interface CrossLaneEdge {
+  id: string;
+  from: string;
+  to: string;
+  fromLane: string;
+  toLane: string;
+  label?: string;
+}
 export interface LaneGraphModel {
   graph: ElkNode;
+  crossEdges: CrossLaneEdge[];
   elements: Record<string, LaneElement>;
   lanes: Record<string, { title?: string; testId: string }>;
   edges: Record<
@@ -32,13 +41,13 @@ export interface LaneGraphModel {
       toNode?: string;
       fromLane?: string;
       toLane?: string;
+      routeId?: string;
     }
   >;
 }
 export type LaneSizes = Record<string, { width: number; height: number }>;
 
-/** Compound lanes have their own downward ELK layout. Cross-lane edges use
- * ports, so ELK routes each segment without flattening the lane hierarchy. */
+/** ELK lays out each compound lane and its internal edges. */
 export function laneGraphModel(
   f: WfFile,
   seeds: ItemSeed[],
@@ -52,6 +61,7 @@ export function laneGraphModel(
   const lanes: LaneGraphModel["lanes"] = {};
   const edgeInfo: LaneGraphModel["edges"] = {};
   const rootEdges: ElkExtendedEdge[] = [];
+  const crossEdges: CrossLaneEdge[] = [];
   const children: ElkNode[] = [];
   const owner = new Map<string, ElkNode>();
   const nodeGroups = new Map<string, string[]>();
@@ -93,6 +103,7 @@ export function laneGraphModel(
         "elk.nodeSize.minimum": "(200, 76)",
       },
     };
+    if (id === "planning-lane") group.layoutOptions!["elk.layered.spacing.nodeNodeBetweenLayers"] = "52";
     if (id === "side-lane") group.layoutOptions!["elk.layered.nodePlacement.strategy"] = "SIMPLE";
     children.push(group);
     return group;
@@ -186,36 +197,7 @@ export function laneGraphModel(
     if (!a || !b) return;
     const meta = { ...info, fromNode: from, toNode: to, fromLane: a.id, toLane: b.id };
     if (a === b) return segment(a, from, to, { ...meta, terminal: true, part: "whole" }, label);
-    const forward = children.indexOf(a) < children.indexOf(b);
-    // Reserve two edge spacings above an intermediate lane for a long connection.
-    if (to === "fan-anchor" && children.indexOf(b) - children.indexOf(a) > 1) b.y = 32;
-    const suffix = edgeNumber++;
-    const fromNode = a.children!.find((node) => node.id === from)!;
-    const toNode = b.children!.find((node) => node.id === to)!;
-    const fromPort: ElkPort = { id: `node-out-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "EAST" } };
-    const toPort: ElkPort = { id: `node-in-${suffix}`, width: 2, height: 2, layoutOptions: { "elk.port.side": "WEST" } };
-    (fromNode.ports ??= []).push(fromPort);
-    (toNode.ports ??= []).push(toPort);
-    const aPort: ElkPort = {
-      id: `port-out-${suffix}`,
-      width: 2,
-      height: 2,
-      layoutOptions: {
-        "elk.port.side":
-          to === "fan-anchor" && children.indexOf(b) - children.indexOf(a) > 1 ? "NORTH" : info.loop ? "SOUTH" : forward ? "EAST" : "WEST",
-      },
-    };
-    const bPort: ElkPort = {
-      id: `port-in-${suffix}`,
-      width: 2,
-      height: 2,
-      layoutOptions: { "elk.port.side": info.loop ? "SOUTH" : forward ? "WEST" : "EAST" },
-    };
-    a.ports!.push(aPort);
-    b.ports!.push(bPort);
-    segment(a, fromPort.id!, aPort.id!, { ...meta, part: "source" }, label);
-    segment(undefined, aPort.id!, bPort.id!, { ...meta, part: "bridge" });
-    segment(b, bPort.id!, toPort.id!, { ...meta, terminal: true, part: "target" });
+    crossEdges.push({ id: String(edgeNumber++), from, to, fromLane: a.id, toLane: b.id, label });
   };
   if (elements["items-empty"] && owner.has("fan-anchor")) segment(items, "fan-anchor", "items-empty", { hidden: true });
   // Keep auxiliary steps and documents in a single, stable vertical sequence.
@@ -239,12 +221,28 @@ export function laneGraphModel(
     const step = model.body.find((item) => !item.node.when || seed.flags?.[item.node.when.flag]);
     if (showItems && step) connect(`item:${index}`, `item:${index}:${step.id}`, { lane: seed.id });
   });
+  // Reserve room for each cross-lane label beside its first horizontal segment.
+  for (const lane of children) {
+    const labels = crossEdges
+      .filter((edge) => edge.fromLane === lane.id && edge.label)
+      .map((edge) => sizes[`label:${edge.label}`]?.width ?? edge.label!.length * 7);
+    if (labels.length)
+      lane.layoutOptions!["elk.padding"] = `[top=52,left=22,bottom=22,right=${Math.max(22, Math.ceil(Math.max(...labels)) + 12)}]`;
+  }
   // Non-rendered ordering edges keep otherwise disconnected compound lanes in columns.
   children.slice(0, -1).forEach((group, index) => segment(undefined, group.id, children[index + 1].id, { hidden: true }));
   const outerEdges: ElkExtendedEdge[] = [{ id: "header-order", sources: ["orchestrator"], targets: ["lanes-wrapper"] }];
   edgeInfo["header-order"] = { hidden: true };
   const header: ElkNode = { id: "orchestrator", width: Math.max(260, viewport - 48), height: 38 };
   elements.orchestrator = { type: "orchestrator" };
+  const gapCounts = new Map<number, number>();
+  for (const edge of crossEdges) {
+    const source = children.findIndex((lane) => lane.id === edge.fromLane),
+      target = children.findIndex((lane) => lane.id === edge.toLane);
+    const gap = Math.max(source, target);
+    gapCounts.set(gap, (gapCounts.get(gap) ?? 0) + 1);
+  }
+  const gapWidth = Math.max(50, ...[...gapCounts.values()].map((count) => 20 + Math.max(0, count - 1) * 10));
   const wrapper: ElkNode = {
     id: "lanes-wrapper",
     children,
@@ -257,9 +255,10 @@ export function laneGraphModel(
       "elk.spacing.edgeEdge": "16",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.edgeRouting": "ORTHOGONAL",
+      "elk.layered.nodePlacement.favorStraightEdges": "true",
       "elk.portConstraints": "FIXED_SIDE",
       "elk.spacing.nodeNode": "24",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "50",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(gapWidth),
       "elk.layered.nodePlacement.strategy": "INTERACTIVE",
       "elk.padding": "[top=12,left=12,bottom=12,right=12]",
     },
@@ -278,6 +277,7 @@ export function laneGraphModel(
         "elk.padding": "[top=12,left=12,bottom=12,right=12]",
       },
     },
+    crossEdges,
     elements,
     lanes,
     edges: edgeInfo,
