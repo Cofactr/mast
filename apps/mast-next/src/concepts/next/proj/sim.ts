@@ -270,8 +270,13 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
     const idxs0 = (id: string) => M.body.findIndex((s) => s.id === id);
     const curIdx0 = st.cur ? idxs0(st.cur.id) : 99;
     const nextCol = cols.find((c) => idxs0(c.id) >= curIdx0);
+    const notStarted = w.source === "next" && seed.at === "queued";
     cols.forEach((c) => {
       const b = c.node.board!;
+      if (notStarted && !st.blocked) {
+        cells[c.id] = { state: "future", text: "—" };
+        return;
+      }
       if (!st.steps.some((s) => s.id === c.id)) {
         cells[c.id] = { state: "future", text: "—" };
         return;
@@ -322,7 +327,7 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
     const curIdx = st.cur ? idxs(st.cur.id) : 99;
     const col = cols.find((c) => idxs(c.id) >= curIdx);
     // with no steps to place an item on, an unfinished item is not merged
-    const group = st.merged ? "merged" : st.blocked ? "queued" : (col?.id ?? (st.steps.length === 0 ? "queued" : "merged"));
+    const group = st.merged ? "merged" : st.blocked || notStarted ? "queued" : (col?.id ?? (st.steps.length === 0 ? "queued" : "merged"));
     return { id: seed.id, title: seed.title, hold: seed.hold, flags: seed.flags ?? {}, dep: seed.at === "queued" ? seed.dep : undefined, cells, group };
   });
   return { cols: cols.map((c) => ({ id: c.id, label: c.node.board!.col, group: c.node.board!.group ?? c.node.board!.col })), tickets };
@@ -365,8 +370,8 @@ export function project(w: Domain, pid: string): Project {
           {
             id: "plan",
             name: M.pre[0].node.short ?? M.pre[0].node.title,
-            state: (planned ? "done" : "active") as Stage["state"],
-            count: planned ? "Approved" : "In progress",
+            state: (planned ? "done" : started ? "active" : "future") as Stage["state"],
+            count: planned ? "Approved" : started ? "In progress" : "Not started",
           },
         ]
       : []),

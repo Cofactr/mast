@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { open, testBridge, testOrigin } from "./next-helpers";
+import { open, testBridge, testOrigin, waitForNextApp } from "./next-helpers";
 import { prepareImportFixture } from "./import-fixture";
 
 const bridge = testBridge;
@@ -84,7 +84,7 @@ test("imported project can attach the preset and start a run", async ({ page, re
   const pinned = await (await request.get(`${bridge}/next/projects/${project.id}`, { headers })).json();
   expect(pinned.runs.some((run: { workflowVersionId: string }) => run.workflowVersionId === selected.effectiveVersionId)).toBeTruthy();
   await page.reload();
-  await expect(page.getByTestId("next-app")).toBeVisible();
+  await waitForNextApp(page);
   await page.getByTestId(`region-title-${project.id}`).dispatchEvent("click");
   await page.getByTestId("setupsw-tree").click();
   const restored = page.locator('[data-testid^="name-"]').first();

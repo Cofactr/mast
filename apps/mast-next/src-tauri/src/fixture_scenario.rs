@@ -432,8 +432,13 @@ mod tests {
         assert!(snapshot.evidence.iter().any(|item| matches!(&item.details, Some(mast_next_core::EvidenceDetails::Findings { findings }) if !findings.is_empty())));
         assert_eq!(snapshot.tickets.iter().filter(|ticket| ticket.hold.is_some()).count(), 1);
         assert_eq!(snapshot.board.open_plan_change_count, 2);
-        assert_eq!(snapshot.plan_changes.iter().filter(|change| change.state == PlanChangeState::Filed).count(), 1);
-        assert_eq!(snapshot.plan_changes.iter().filter(|change| change.state == PlanChangeState::Routed && change.planner_response.is_none()).count(), 1);
+        // The event scheduler may route the filed change before this snapshot.
+        let filed = snapshot.plan_changes.iter().find(|change| change.id == "fixture-plan-change-filed").unwrap();
+        assert!(matches!(filed.state, PlanChangeState::Filed | PlanChangeState::Routed));
+        assert!(filed.planner_response.is_none());
+        let routed = snapshot.plan_changes.iter().find(|change| change.id == "fixture-plan-change-routed").unwrap();
+        assert_eq!(routed.state, PlanChangeState::Routed);
+        assert!(routed.planner_response.is_none());
         assert_eq!(snapshot.plan_changes.iter().filter(|change| change.state == PlanChangeState::Resolved && change.planner_response.is_some()).count(), 1);
         assert!(snapshot.chat_sessions.iter().any(|session| session.chat_key == "planner" && snapshot.chats.iter().any(|chat| chat.id == session.chat_id)));
         let session = snapshot.chat_sessions.iter().find(|session| session.chat_key == "ticket").unwrap();

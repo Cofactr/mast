@@ -68,6 +68,12 @@ pub mod storage {
     #[derive(Clone, Debug, Serialize, Deserialize, TS)]
     #[serde(rename_all = "camelCase")]
     pub struct WorkflowLibrary {
+        #[serde(default)]
+        #[ts(as = "Option<_>", optional)]
+        pub archived_workflows: Vec<String>,
+        #[serde(default)]
+        #[ts(as = "Option<_>", optional)]
+        pub archived_versions: Vec<String>,
         pub workflows: Vec<Workflow>,
         pub versions: Vec<WorkflowVersion>,
     }

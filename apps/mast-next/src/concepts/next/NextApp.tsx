@@ -1,5 +1,8 @@
 import { useEscapeLayer } from "../../escape";
 import { transport, useBridge } from "../../api/bridge";
+import { useRecovery } from "../../api/useRecovery";
+import type { RecoverySnapshot } from "../../api/generated/RecoverySnapshot";
+import { nextApi } from "../../api/engine";
 import { stamp } from "../../acting/visit";
 import { Loading } from "../../acting/Loading";
 import { ConnectionNote } from "./connection";
@@ -16,6 +19,7 @@ import { NextSheet } from "./sheet";
 import { Vitals } from "./vitals";
 import { LAYER_INFO, layers, settings } from "./state";
 import { WfEditor } from "./wf/Editor";
+import { ticketCommands } from "./proj/ticketCommands";
 import { ProjectHub, projectParams } from "./proj/Hub";
 import { RegionProject } from "./proj/RegionProject";
 import { hasProject, orchestratorsOf, projectTabsOf } from "./proj/mock";
@@ -48,8 +52,8 @@ function mostWanted(chats: Domain["core"]["global"]["chats"]) {
   )[0];
 }
 /** Whether a saved tab still points at something the store has. Tabs of other kinds are not the store's to judge. */
-function tabExists(w: Domain, id: string) {
-  if (id.startsWith("chat:")) return w.core.global.chats.some((c) => c.id === id.slice(5));
+function tabExists(w: Domain, id: string, recovery: RecoverySnapshot | null) {
+  if (id.startsWith("chat:")) return [...w.core.global.chats, ...(recovery?.archivedChats ?? [])].some((c) => c.id === id.slice(5));
   if (id.startsWith("project:")) return w.core.global.map.projects.some((m) => m.project.id === id.slice(8));
   if (id.startsWith("evidence:")) return w.standIn.decisions.some((a) => a.id === id.slice(9));
   return true;
@@ -111,6 +115,54 @@ function LayersMenu({ onClose }: { onClose: () => void }) {
   );
 }
 
+type DeletedEntry = { kind: "project" | "ticket" | "chat" | "workflow" | "workflowVersion"; id: string; name: string; deletedAt: string };
+function RecentlyDeleted({ entries, loading, loadError, onClose, onRestore }: { entries: DeletedEntry[]; loading: boolean; loadError: string; onClose: () => void; onRestore: (entry: DeletedEntry) => void }) {
+  const [query, setQuery] = useState("");
+  const [armed, setArmed] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const operations = useRef(new Map<string, string>());
+  const ordered = useMemo(() => [...entries].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)), [entries]);
+  const visible = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    const matches = [];
+    for (const entry of ordered) {
+      if (!needle || entry.name.toLocaleLowerCase().includes(needle)) matches.push(entry);
+      if (matches.length === 20) break;
+    }
+    return matches;
+  }, [ordered, query]);
+  useEscapeLayer(onClose);
+  async function remove(entry?: DeletedEntry) {
+    const key = entry ? `${entry.kind}:${entry.id}` : "all";
+    const operationId = operations.current.get(key) ?? crypto.randomUUID();
+    operations.current.set(key, operationId);
+    setBusy(true); setError("");
+    try {
+      const result = await nextApi.itemAction(entry ? entry.kind === "project" ? { type: "deleteProjectSnapshot", projectId: entry.id, operationId } : { type: "deleteSnapshot", kind: entry.kind, id: entry.id, operationId } : { type: "emptyDeletedProjects", operationId });
+      if (result.status === "confirmationRequired") setArmed(key);
+      else { setArmed(""); operations.current.delete(key); }
+    } catch (failure) { setError((failure as { message?: string }).message || "Could not delete items."); }
+    finally { setBusy(false); }
+  }
+  return <div className="mn-dialog-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="mn-dialog" role="dialog" aria-modal="true" aria-label="Recently deleted" data-testid="recently-deleted">
+      <h3>Recently deleted</h3>
+      <label>Search deleted items<input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <p>Deleted items are kept for 30 days.</p>
+      {loading && <p>Loading deleted items…</p>}
+      {loadError && <p role="alert">{loadError}</p>}
+      {visible.map((entry) => <div key={`${entry.kind}:${entry.id}`} data-testid={`deleted-${entry.kind}-${entry.id}`}>
+        <span>{entry.name} · {entry.kind === "workflowVersion" ? "workflow version" : entry.kind}</span> <button disabled={busy} onClick={() => { onRestore(entry); onClose(); }}>Restore</button>{" "}
+        <button disabled={busy} onClick={() => void remove(entry)}>{armed === `${entry.kind}:${entry.id}` ? "Press again to delete permanently" : "Delete permanently"}</button>
+      </div>)}
+      {entries.length > 0 && <button disabled={busy} onClick={() => void remove()}>{armed === "all" ? "Press again to empty Recently deleted" : "Empty Recently deleted"}</button>}
+      {error && <p role="alert">{error}</p>}
+      <button onClick={onClose}>Close</button>
+    </div>
+  </div>;
+}
+
 export default function NextApp() {
   useEffect(() => {
     const prev = document.documentElement.dataset.theme;
@@ -124,10 +176,6 @@ export default function NextApp() {
   // starting a chat needs the host's actions; the walkthrough has none
   const canStart = !!transport.api?.actions;
   const loading = snapshot.ready === false;
-  // tabs saved by an earlier session that name chats or projects this store does not have (a prototype's, a deleted one) are dropped once
-  useEffect(() => {
-    if (w.source === "next" && !loading) tabs.pruneSaved((id) => tabExists(w, id));
-  }, [w, loading]);
   const L = layers.use();
   const S = settings.use();
   const { open } = useItems({ noStale: true });
@@ -149,6 +197,78 @@ export default function NextApp() {
   const [pal, setPal] = useState<false | string>(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [deletedOpen, setDeletedOpen] = useState(false);
+  const unknownChat = w.source === "next" && !loading && T.list.some((entry) => entry.id.startsWith("chat:") && !w.core.global.chats.some((chat) => chat.id === entry.id.slice(5)));
+  const recovery = useRecovery(w.source === "next" && (pal !== false || deletedOpen || unknownChat), w.core.global.revision);
+  useEffect(() => {
+    if (w.source === "next" && !loading && (!unknownChat || (recovery.ready && !recovery.error))) tabs.pruneSaved((id) => tabExists(w, id, recovery.data));
+  }, [w, loading, unknownChat, recovery.ready, recovery.data, recovery.error]);
+  const [deletedNotice, setDeletedNotice] = useState<{ id: string; name: string } | null>(null);
+  const [deletedWorkflow, setDeletedWorkflow] = useState<{ id: string; name: string; version: boolean } | null>(null);
+  const [deletedChat, setDeletedChat] = useState<{ id: string; name: string } | null>(null);
+  const [deletedTicket, setDeletedTicket] = useState<{ id: string; name: string; projectId: string } | null>(null);
+  const [restoreError, setRestoreError] = useState("");
+  useEffect(() => {
+    const deleted = (event: Event) => { setRestoreError(""); setDeletedNotice((event as CustomEvent<{ id: string; name: string }>).detail); };
+    const ticketDeleted = (event: Event) => { setRestoreError(""); setDeletedTicket((event as CustomEvent<{ id: string; name: string; projectId: string }>).detail); };
+    const workflowDeleted = (event: Event) => { setRestoreError(""); setDeletedWorkflow((event as CustomEvent<{ id: string; name: string; version: boolean }>).detail); };
+    const chatDeleted = (event: Event) => { setRestoreError(""); setDeletedChat((event as CustomEvent<{ id: string; name: string }>).detail); };
+    const archivedChats = () => setPal("Archived chat");
+    window.addEventListener("mast-workflow-deleted", workflowDeleted);
+    window.addEventListener("mast-chat-deleted", chatDeleted);
+    window.addEventListener("mast-open-archived-chats", archivedChats);
+    window.addEventListener("mast-project-deleted", deleted);
+    window.addEventListener("mast-ticket-deleted", ticketDeleted);
+    return () => { window.removeEventListener("mast-workflow-deleted", workflowDeleted); window.removeEventListener("mast-chat-deleted", chatDeleted); window.removeEventListener("mast-open-archived-chats", archivedChats); window.removeEventListener("mast-project-deleted", deleted); window.removeEventListener("mast-ticket-deleted", ticketDeleted); };
+  }, []);
+  const restoreProject = async (id: string) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "restoreProject", projectId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore project.");
+      setDeletedNotice(null);
+      tabs.open(`project:${id}`);
+    } catch (error) {
+      setRestoreError((error as { message?: string }).message || "Could not restore project.");
+    }
+  };
+  const restoreTicket = async (id: string, projectId?: string) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "restoreTicket", ticketId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore ticket.");
+      if (projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: projectId }));
+      setDeletedTicket(null);
+    } catch (error) {
+      setRestoreError((error as { message?: string }).message || "Could not restore ticket.");
+    }
+  };
+  const restoreChat = async (id: string, archived: boolean) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction(archived
+        ? { type: "restoreArchivedChat", chatId: id, operationId: crypto.randomUUID() }
+        : { type: "restoreDeletedChat", chatId: id, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore chat.");
+      setDeletedChat(null);
+      tabs.open(`chat:${id}`);
+    } catch (error) { setRestoreError((error as { message?: string }).message || "Could not restore chat."); }
+  };
+  const restoreWorkflow = async (id: string, version: boolean) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "restoreWorkflow", id, version, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not restore workflow.");
+      setDeletedWorkflow(null); window.dispatchEvent(new Event("mast-workflow-library-changed"));
+    } catch (error) { setRestoreError((error as { message?: string }).message || "Could not restore workflow."); }
+  };
+  const deletedEntries = useMemo<DeletedEntry[]>(() => deletedOpen ? [
+    ...(recovery.data?.deletedProjects ?? []).map((entry) => ({ ...entry, kind: "project" as const })),
+    ...(recovery.data?.deletedTickets ?? []).map((entry) => ({ ...entry, kind: "ticket" as const })),
+    ...(recovery.data?.deletedChats ?? []).map((entry) => ({ ...entry, kind: "chat" as const })),
+    ...(recovery.data?.deletedWorkflows ?? []).map((entry) => ({ ...entry, kind: "workflow" as const })),
+    ...(recovery.data?.deletedWorkflowVersions ?? []).map((entry) => ({ ...entry, kind: "workflowVersion" as const })),
+  ] : [], [recovery.data, deletedOpen]);
   const W = useWf();
   const jumpRef = useRef<((p: string, wf?: string, n?: string) => void) | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -329,6 +449,35 @@ export default function NextApp() {
           hint: `the ${SPACE_NAME[sp]} workflow library`,
           run: () => tabs.open(`library:${sp}`),
         }));
+  const ticketSnapshot = tab.startsWith("project:") ? w.core.projects[tab.slice(8)] : undefined;
+  const ticketActionCommands = useMemo<Cmd[]>(() => {
+    if (!ticketSnapshot || pal === false) return [];
+    return ticketCommands(ticketSnapshot).map((ticket) => ({
+      id: `ticket-actions:${ticket.id}`, label: `Ticket actions: ${ticket.title}`, hint: "Rename, archive, or delete", hidden: true,
+      run: () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="wf-board"]')?.click();
+        requestAnimationFrame(() => {
+          const filter = document.querySelector<HTMLButtonElement>('[data-testid="board-archived-filter"]');
+          if (filter && (filter.getAttribute("aria-pressed") === "true") !== ticket.archived) filter.click();
+          requestAnimationFrame(() => {
+            let button = document.querySelector<HTMLButtonElement>(`[data-testid="actions-btn-${CSS.escape(ticket.id)}"]`);
+            if (!button) document.querySelector<HTMLButtonElement>('[data-testid="group-toggle-merged"][aria-expanded="false"]')?.click();
+            requestAnimationFrame(() => {
+              button = document.querySelector<HTMLButtonElement>(`[data-testid="actions-btn-${CSS.escape(ticket.id)}"]`);
+              button?.click();
+              requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+            });
+          });
+        });
+      },
+    }));
+  }, [ticketSnapshot, pal === false]);
+  const chatActionCommands: Cmd[] = tab.startsWith("chat:") && w.core.global.chats.some((chat) => chat.id === tab.slice(5)) ? [{
+    id: "chat-actions", label: "Chat actions", hint: "Rename, archive, or delete", run: () => requestAnimationFrame(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-testid="pane-chat"] .mn-chath [data-testid^="actions-btn-"]');
+      button?.click(); requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+    }),
+  }] : [];
   const cmds: Cmd[] = [
     ...(w.source === "next"
       ? [
@@ -336,8 +485,12 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
+    ...(recovery.data?.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
+    { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
     ...libraryCmds,
+    ...ticketActionCommands,
+    ...chatActionCommands,
     ...chatCmds,
     ...showMoreWaiting,
     ...showAllChats,
@@ -478,6 +631,7 @@ export default function NextApp() {
             onClose={closeTab}
             onTogglePin={tabs.toggle}
             onNew={() => (canStart ? setPal("New chat") : setPal("Open"))}
+            onRenameChat={w.source === "next" ? async (id, name) => { await nextApi.itemAction({ type: "renameChat", chatId: id, name, operationId: crypto.randomUUID() }); } : undefined}
           />
           <main className="mn-main">
             <div
@@ -606,6 +760,12 @@ export default function NextApp() {
           }}
         />
       )}
+      {deletedOpen && <RecentlyDeleted entries={deletedEntries} loading={!recovery.ready} loadError={recovery.error} onClose={() => setDeletedOpen(false)} onRestore={(entry) => {
+        if (entry.kind === "project") void restoreProject(entry.id);
+        else if (entry.kind === "ticket") void restoreTicket(entry.id);
+        else if (entry.kind === "chat") void restoreChat(entry.id, false);
+        else void restoreWorkflow(entry.id, entry.kind === "workflowVersion");
+      }} />}
       {importOpen && <ImportProject api={importProjectApi} onClose={() => setImportOpen(false)} />}
       {pal !== false && (
         <Palette
@@ -616,6 +776,13 @@ export default function NextApp() {
           extra={(q) => <SearchSections chatId={tab.startsWith("chat:") ? tab.slice(5) : null} query={q} />}
         />
       )}
+      {deletedWorkflow && <div className="toast" role="status" data-testid="workflow-deleted-toast"><span>{deletedWorkflow.name} deleted.</span> <button onClick={() => void restoreWorkflow(deletedWorkflow.id, deletedWorkflow.version)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedWorkflow(null)}>×</button></div>}
+      {deletedChat && <div className="toast" role="status" data-testid="chat-deleted-toast"><span>{deletedChat.name} deleted.</span> <button onClick={() => void restoreChat(deletedChat.id, false)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedChat(null)}>×</button></div>}
+      {deletedTicket && <div className="toast" role="status" data-testid="ticket-deleted-toast"><span>{deletedTicket.name} deleted.</span> <button onClick={() => void restoreTicket(deletedTicket.id, deletedTicket.projectId)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedTicket(null)}>×</button></div>}
+      {(deletedNotice || restoreError) && <div className="toast" role="status" data-testid="project-deleted-toast">
+        {deletedNotice && <><span>{deletedNotice.name} deleted.</span> <button onClick={() => void restoreProject(deletedNotice.id)}>Undo</button> <button aria-label="Dismiss" onClick={() => setDeletedNotice(null)}>×</button></>}
+        {restoreError && <span role="alert">{restoreError}</span>}
+      </div>}
       <span className="mn-lamp" data-testid="next-lamp" data-lamp={sm.lamp} hidden />
     </div>
   );

@@ -52,13 +52,17 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const domain = useDomain();
   const runStatuses = runStatusesOf(domain.core.projects[pid]);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
-  const empty = p.tickets.length === 0;
+  const [showArchived, setShowArchived] = useState(false);
+  const archived = new Set(domain.core.projects[pid]?.archivedTickets ?? []);
+  const visibleTickets = p.tickets.filter((ticket) => archived.has(ticket.id) === showArchived);
+  const empty = visibleTickets.length === 0;
   const isOpen = (g: string) => open[g] ?? true;
   return (
     <div className="pj-board" data-testid="view-board" data-count={p.tickets.length} data-source={p.source.kind}>
       <p className="pj-src" data-testid="board-source">
         {p.source.text}
       </p>
+      <button type="button" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button>
       <StageStrip stages={p.stages} />
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {runStatuses.length > 0 && (
@@ -73,7 +77,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
       )}
       {empty && (
         <p className="pj-empty" data-testid="board-empty">
-          No items yet. They appear here when the plan is approved.
+          {showArchived ? "No archived tickets." : "No items yet. They appear here when the plan is approved."}
         </p>
       )}
       {!empty && (
@@ -89,7 +93,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
             </tr>
           </thead>
           {p.groups.map((g) => {
-            const rows = p.tickets.filter((t) => t.group === g.id);
+            const rows = visibleTickets.filter((t) => t.group === g.id);
             if (!rows.length) return null;
             const need = rows.filter((t) => Object.values(t.cells).some((c) => c.state === "needs")).length;
             return (

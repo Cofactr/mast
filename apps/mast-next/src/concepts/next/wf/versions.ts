@@ -2,14 +2,18 @@ import type { WorkflowLibrary } from "../../../api/generated/bridge/workflows";
 
 /** The store returns versions in creation order, including UUID-named versions. */
 export function workflowVersions(library: WorkflowLibrary) {
-  return library.workflows.flatMap((workflow) => {
+  return library.workflows.filter((workflow) => !(library.archivedWorkflows ?? []).includes(workflow.id)).flatMap((workflow) => {
     const versions = library.versions.filter((version) => version.workflowId === workflow.id);
-    return versions.map((version, index) => ({
+    const archived = new Set(library.archivedVersions ?? []);
+    const visible = versions.map((version, index) => ({ version, index })).filter(({ version }) => !archived.has(version.id));
+    return visible.map(({ version, index }) => {
+      const latest = version.id === visible.at(-1)?.version.id;
+      return ({
       version,
       number: index + 1,
-      latest: index === versions.length - 1,
-      label: `${workflow.name} · v${index + 1}${index === versions.length - 1 ? " (latest)" : ""}`,
-    })).reverse();
+      latest,
+      label: `${workflow.name} · v${index + 1}${latest ? " (latest)" : ""}`,
+    }); }).reverse();
   });
 }
 

@@ -62,6 +62,7 @@ export type FolderSuggestion = { path: string; name: string; displayPath: string
 export type FolderResults = { suggestions: FolderSuggestion[]; exists: boolean | null };
 export type PostReview = { projectId: string; reviewId: string; event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"; body: string; operationId: string };
 export const nextApi = {
+  recovery: (): Promise<import("./generated/RecoverySnapshot").RecoverySnapshot> => tauri()?.core.invoke("next_recovery") ?? nextGet("/next/recovery"),
   async postReview(command: PostReview): Promise<NextCommandResult> {
     const native = tauri();
     if (!native) throw new Error("Posting a review is available only in the Mast Next app.");

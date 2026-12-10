@@ -1,3 +1,5 @@
+import { useRecovery } from "../api/useRecovery";
+import { nextApi } from "../api/engine";
 import { useDomain } from "../api/domain";
 import { tabs } from "../concepts/next/tabs";
 import { Composer } from "./Composer";
@@ -24,6 +26,11 @@ export function ChatView({ id }: { id: string }) {
   const w = useDomain();
   const convo = useTranscript(id);
   const chat = w.core.global.chats.find((c) => c.id === id);
+  const recovery = useRecovery(!chat, w.core.global.revision);
+  const archived = (recovery.data?.archivedChats ?? []).find((c) => c.id === id);
+  if (!chat && !recovery.ready) return <div className="mn-empty" role="status">Loading chat…</div>;
+  if (!chat && recovery.error) return <div className="mn-empty" role="alert">{recovery.error}</div>;
+  if (!chat && archived) return <div className="mn-empty" data-testid="chat-archived">Archived <button onClick={() => void nextApi.itemAction({ type: "restoreArchivedChat", chatId: id, operationId: crypto.randomUUID() })}>Restore</button></div>;
   if (!chat)
     return (
       <div className="mn-empty" data-testid="chat-missing">

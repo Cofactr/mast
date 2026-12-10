@@ -135,11 +135,32 @@ fn read_mast_registry(profile: &std::path::Path) -> Result<import::Registry, Str
     uri.push_str("?mode=ro");
     let backup = temporary.0.join("docs.sqlite3");
     let destination = backup.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
-    let result = std::process::Command::new("sqlite3")
-        .args(["-readonly", "-batch", &uri, &format!(".backup \"{destination}\"")])
-        .output().map_err(|error| error.to_string())?;
-    if !result.status.success() { return Err("could not back up Mast's database".into()); }
+    backup_database(std::path::Path::new("sqlite3"), &uri, &destination)?;
     import::read_registry(&backup).map_err(|error| error.to_string())
+}
+
+fn backup_database(program: &std::path::Path, uri: &str, destination: &str) -> Result<(), String> {
+    backup_database_with_delay(program, uri, destination, std::thread::sleep)
+}
+fn backup_database_with_delay(program: &std::path::Path, uri: &str, destination: &str, delay: impl Fn(std::time::Duration)) -> Result<(), String> {
+    for attempt in 0..3 {
+        let result = std::process::Command::new(program)
+            .args(["-readonly", "-batch", uri, &format!(".backup \"{destination}\"")])
+            .output().map_err(|error| format!("could not back up Mast's database: {error}"))?;
+        if result.status.success() { return Ok(()); }
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        eprintln!("Mast database backup failed ({}): {}", result.status, stderr);
+        let lower = stderr.to_ascii_lowercase();
+        let locked = lower.contains("locked") || lower.contains("busy");
+        if locked && attempt < 2 {
+            delay(std::time::Duration::from_millis(if attempt == 0 { 500 } else { 1500 }));
+            continue;
+        }
+        let cause = stderr.lines().find(|line| !line.trim().is_empty()).unwrap_or("unknown error").trim();
+        let cause: String = cause.chars().take(240).collect();
+        return Err(format!("could not back up Mast's database: {cause}"));
+    }
+    unreachable!()
 }
 
 pub(crate) fn folder_paths() -> Result<Vec<String>, String> {
@@ -172,6 +193,30 @@ pub fn preview_project(selection: &ImportSelection) -> Result<ImportPreview, Str
 mod tests {
     use super::*;
     use rusqlite::Connection;
+    #[test]
+    fn backup_reports_sqlite_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("sqlite3");
+        std::fs::write(&program, "#!/bin/sh\necho 'disk full: /example/docs.sqlite3' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = backup_database(&program, "source", "destination").unwrap_err();
+        assert!(error.contains("disk full: /example/docs.sqlite3"));
+    }
+    #[test]
+    fn locked_backup_obeys_retry_budget() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let program = directory.path().join("sqlite3");
+        let calls = directory.path().join("calls");
+        std::fs::write(&program, format!("#!/bin/sh\necho x >> '{}'\necho 'database is locked' >&2\nexit 1\n", calls.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let delays = std::sync::Mutex::new(Vec::new());
+        let error = backup_database_with_delay(&program, "source", "destination", |delay| delays.lock().unwrap().push(delay)).unwrap_err();
+        assert!(error.contains("database is locked"));
+        assert_eq!(std::fs::read_to_string(calls).unwrap().lines().count(), 3);
+        assert_eq!(*delays.lock().unwrap(), vec![std::time::Duration::from_millis(500), std::time::Duration::from_millis(1500)]);
+    }
     #[test]
     fn online_backup_reads_source_without_modifying_it() {
         use std::os::unix::fs::PermissionsExt;

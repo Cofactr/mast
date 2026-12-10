@@ -9,7 +9,7 @@ import type { RunState } from '../RunState';
 import type { Problem } from '../Problem';
 
 export type PatchOperation = { op: string, path: string, value?: JsonValue | null, };
-export type WorkflowLibrary = { workflows: Array<Workflow>, versions: Array<WorkflowVersion>, };
+export type WorkflowLibrary = { archivedWorkflows?: Array<string>, archivedVersions?: Array<string>, workflows: Array<Workflow>, versions: Array<WorkflowVersion>, };
 export type ProjectWorkflow = { projectId: string, workflowId: string, versionId: string, overrides: Array<PatchOperation>, effectiveVersionId: string, effectiveDefinition: Definition, layout: Layout | null, };
 export type WorkflowPinnedRun = { runId: string, ticketId: string | null, workflowVersionId: string, state: RunState, };
 export type WorkflowUpgradePreview = { projectId: string, current: ProjectWorkflow | null, proposed: ProjectWorkflow, pinnedRuns: Array<WorkflowPinnedRun>, affectedTickets: Array<Ticket>, };

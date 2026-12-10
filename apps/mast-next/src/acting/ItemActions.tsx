@@ -11,12 +11,16 @@ import { tabs } from "../concepts/next/tabs";
 import "./act.css";
 
 const DONE = /done|complete|merged|closed|shipped|cancel/i;
-type Mode = "menu" | "rename" | "child";
+type Mode = "menu" | "rename" | "rename-chat" | "child";
 type ItemGateway = {
   setTicketStatus(ticketId: string, status: "queued" | "done", operationId: string): Promise<ActionResult>;
   renameTicket(ticketId: string, title: string, operationId: string): Promise<ActionResult>;
   addTicket(input: { projectId: string; title: string; ticketId: string; createdAt: string }, operationId: string): Promise<ActionResult>;
+  renameChat(chatId: string, name: string, operationId: string): Promise<ActionResult>;
+  deleteChat(chatId: string, operationId: string): Promise<ActionResult>;
   archiveChat(chatId: string, operationId: string): Promise<ActionResult>;
+  setTicketArchived(ticketId: string, archived: boolean, operationId: string): Promise<ActionResult>;
+  deleteTicket(ticketId: string, operationId: string): Promise<ActionResult>;
   renameProject(projectId: string, name: string, operationId: string): Promise<ActionResult>;
   deleteProject(projectId: string, operationId: string): Promise<ActionResult>;
 };
@@ -42,6 +46,10 @@ const itemGateway: ItemGateway = {
         sideGate: null,
       },
     }),
+  setTicketArchived: (ticketId, archived, operationId) => nextApi.itemAction({ type: "setTicketArchived", ticketId, archived, operationId }),
+  deleteTicket: (ticketId, operationId) => nextApi.itemAction({ type: "deleteTicket", ticketId, operationId }),
+  renameChat: (chatId, name, operationId) => nextApi.itemAction({ type: "renameChat", chatId, name, operationId }),
+  deleteChat: (chatId, operationId) => nextApi.itemAction({ type: "deleteChat", chatId, operationId }),
   archiveChat: (chatId, operationId) => nextApi.itemAction({ type: "archiveChat", chatId, operationId }),
   renameProject: (projectId, name, operationId) => nextApi.itemAction({ type: "renameProject", projectId, name, operationId }),
   deleteProject: (projectId, operationId) => nextApi.itemAction({ type: "deleteProject", projectId, operationId }),
@@ -118,6 +126,8 @@ export function ItemActions({
   if (!item && !project && !chat) return null;
   const projectOnly = project && !item && !chat ? project : undefined;
   const projectName = domain.core.global.map.projects.find((entry) => entry.project.id === projectOnly)?.project.name ?? "";
+  const archived = !!storedItem && (domain.core.projects[storedItem.projectId]?.archivedTickets ?? []).includes(storedItem.id);
+  const refreshProject = () => { if (storedItem?.projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: storedItem.projectId })); };
   const done = item ? DONE.test(item.status) : false;
   const target = item ? ({ kind: "item", id: item.id } as const) : project ? ({ kind: "project", id: project } as const) : null;
   const name = item?.title ?? chat?.title ?? "";
@@ -198,11 +208,32 @@ export function ItemActions({
                   Rename
                 </button>
               )}
+              {storedItem && !walkthrough && <>
+                <button role="menuitem" data-testid="act-archive-ticket" onClick={() => void doIt("archive-ticket", async () => {
+                  const result = await invoke(`archive-ticket:${storedItem.id}:${!archived}`, ({ operationId }) => itemGateway.setTicketArchived(storedItem.id, !archived, operationId));
+                  if (result.status === "done") refreshProject();
+                  return result;
+                }, archived ? "Ticket restored." : "Ticket archived.")}>{archived ? "Unarchive ticket" : "Archive ticket"}</button>
+                <button role="menuitem" data-testid="act-delete-ticket" onClick={() => void doIt("delete-ticket", async () => {
+                  const result = await invoke(`delete-ticket:${storedItem.id}`, ({ operationId }) => itemGateway.deleteTicket(storedItem.id, operationId));
+                  if (result.status === "done") { refreshProject(); window.dispatchEvent(new CustomEvent("mast-ticket-deleted", { detail: { id: storedItem.id, name: storedItem.title, projectId: storedItem.projectId } })); }
+                  return result;
+                }, "Ticket deleted.")}>{ask === "delete-ticket" ? "Press again to delete ticket" : "Delete ticket"}</button>
+              </>}
               {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-delete-project" onClick={() => void doIt("delete-project", async () => {
                 const result = await invoke(`delete-project:${projectOnly}`, ({ operationId }) => itemGateway.deleteProject(projectOnly, operationId));
-                if (result.status === "done") { tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
+                if (result.status === "done") { window.dispatchEvent(new CustomEvent("mast-project-deleted", { detail: { id: projectOnly, name: projectName } })); tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
                 return result;
               }, "Project deleted.")}>{ask === "delete-project" ? "Press again to delete project" : "Delete project"}</button>}
+              {storedChat && !walkthrough && <>
+                <button role="menuitem" data-testid="act-archived-chats" onClick={() => { close(); window.dispatchEvent(new Event("mast-open-archived-chats")); }}>Archived chats</button>
+                <button role="menuitem" data-testid="act-rename-chat" onClick={() => { setText(storedChat.name); setMode("rename-chat"); }}>Rename chat</button>
+                <button role="menuitem" data-testid="act-delete-chat" onClick={() => void doIt("delete-chat", async () => {
+                  const result = await invoke(`delete-chat:${storedChat.id}`, ({ operationId }) => itemGateway.deleteChat(storedChat.id, operationId));
+                  if (result.status === "done") window.dispatchEvent(new CustomEvent("mast-chat-deleted", { detail: { id: storedChat.id, name: storedChat.name } }));
+                  return result;
+                }, "Chat deleted.")}>{ask === "delete-chat" ? "Press again to delete Mast Next record; engine chat stays" : "Delete chat"}</button>
+              </>}
               {chat && (
                 <button
                   role="menuitem"
@@ -228,7 +259,12 @@ export function ItemActions({
               onSubmit={(e) => {
                 e.preventDefault();
                 const t = text.trim();
-                if (!t || !target) return;
+                if (!t) return;
+                if (mode === "rename-chat" && storedChat) {
+                  void doIt("rename-chat", () => invoke(`rename-chat:${storedChat.id}:${t}`, ({ operationId }) => itemGateway.renameChat(storedChat.id, t, operationId)), "Renamed.");
+                  return;
+                }
+                if (!target) return;
                 if (mode === "rename" && projectOnly && !walkthrough)
                   void doIt("rename", () => invoke(`rename-project:${projectOnly}:${t}`, ({ operationId }) => itemGateway.renameProject(projectOnly, t, operationId)), "Renamed.");
                 else if (mode === "rename" && item)
@@ -237,7 +273,10 @@ export function ItemActions({
                     () =>
                       walkthrough
                         ? api.renameItem(item.id, t)
-                        : invoke(`rename:${item.id}:${t}`, ({ operationId }) => itemGateway.renameTicket(item.id, t, operationId)),
+                        : invoke(`rename:${item.id}:${t}`, ({ operationId }) => itemGateway.renameTicket(item.id, t, operationId)).then((result) => {
+                            if (result.status === "done" && storedItem?.projectId) window.dispatchEvent(new CustomEvent("mast-next-workflow-changed", { detail: storedItem.projectId }));
+                            return result;
+                          }),
                     "Renamed.",
                   );
                 else {
@@ -260,14 +299,14 @@ export function ItemActions({
             >
               <input
                 autoFocus
-                aria-label={mode === "rename" ? "New name" : "Title of the new item"}
+                aria-label={mode !== "child" ? "New name" : "Title of the new item"}
                 data-testid="act-input"
-                placeholder={mode === "rename" ? "New name" : "Title"}
+                placeholder={mode !== "child" ? "New name" : "Title"}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
               <button className="btn sm primary" data-testid="act-submit" disabled={!text.trim() || run.run.t === "sending"}>
-                {mode === "rename" ? "Rename" : "Add"}
+                {mode !== "child" ? "Rename" : "Add"}
               </button>
             </form>
           )}

@@ -9,6 +9,7 @@ fn response(headers:&HeaderMap,value:serde_json::Value)->axum::response::Respons
 fn failure(headers:&HeaderMap,error:impl ToString)->axum::response::Response {let mut response=response(headers,serde_json::json!({"code":"failed","message":error.to_string()}));*response.status_mut()=StatusCode::CONFLICT;response}
 async fn preflight(headers:HeaderMap)->axum::response::Response {let Some(origin)=origin(&headers) else{return StatusCode::FORBIDDEN.into_response()};let mut reply=StatusCode::NO_CONTENT.into_response();reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);reply.headers_mut().insert(header::VARY,"Origin".parse().unwrap());reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_METHODS,"POST, OPTIONS".parse().unwrap());reply.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_HEADERS,"content-type".parse().unwrap());reply}
 async fn global(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.global(){Ok(snapshot)=>response(&headers,serde_json::json!(snapshot)),Err(error)=>failure(&headers,error)}}
+async fn recovery(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.recovery(){Ok(snapshot)=>response(&headers,serde_json::json!(snapshot)),Err(error)=>failure(&headers,error)}}
 async fn project(State(bridge):State<Arc<NextBridge>>,Path(id):Path<String>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}match bridge.project(&id){Ok(snapshot)=>response(&headers,serde_json::json!(snapshot)),Err(error)=>failure(&headers,error)}}
 fn fixture_catalog()->bool {matches!(std::env::var("MAST_NEXT_FIXTURE_SCENARIO").as_deref(),Ok("workflow"|"cofactr"))}
 async fn harnesses(State(bridge):State<Arc<NextBridge>>,headers:HeaderMap)->axum::response::Response{if origin(&headers).is_none(){return StatusCode::FORBIDDEN.into_response()}if fixture_catalog(){return response(&headers,serde_json::json!([{"id":"mock","name":"Fixture","supportsSteering":false,"steeringMode":"none","reasoningLevels":[],"installed":true,"canInstall":false,"enabled":true}]))}match bridge.list_harnesses().await{Ok(items)=>response(&headers,serde_json::json!(items)),Err(error)=>failure(&headers,error)}}
@@ -46,12 +47,31 @@ async fn main()->Result<(),Box<dyn std::error::Error>> {
     };
     let fixture_started=std::time::Instant::now();
     if scenario.as_deref()!=Some("workflow") { next_bridge::seed_fixture(&directory)?; }
+    // Stand-in snapshots for the palette budget test, written only to the
+    // explicitly supplied temporary fixture store before the bridge opens it.
+    if run_scenario && std::env::var("MAST_NEXT_FIXTURE_DELETED_PROJECTS").as_deref() == Ok("500") {
+        let timestamp = chrono::Utc::now().to_rfc3339();
+        let mut sql = String::from("BEGIN;");
+        for index in 0..500 {
+            let record = serde_json::json!({"name":format!("Deleted project {index:03}"),"deleted_at":timestamp,"removed":{"Object":{}}}).to_string().replace('\'', "''");
+            sql.push_str(&format!("INSERT INTO records(collection,id,json) VALUES('deleted_projects','fixture-deleted-{index:03}','{record}');"));
+        }
+        for collection in ["deleted_tickets", "deleted_chats", "deleted_workflows", "deleted_workflow_versions"] {
+            for index in 0..125 {
+                let record = serde_json::json!({"name":format!("{collection} {index:03}"),"deleted_at":timestamp,"removed":{"Object":{}}}).to_string().replace('\'', "''");
+                sql.push_str(&format!("INSERT INTO records(collection,id,json) VALUES('{collection}','fixture-{collection}-{index:03}','{record}');"));
+            }
+        }
+        sql.push_str("COMMIT;");
+        let output = std::process::Command::new("sqlite3").arg(directory.join("mast-next.sqlite3")).arg(sql).output()?;
+        if !output.status.success() { return Err(format!("Could not seed deleted fixture: {}", String::from_utf8_lossy(&output.stderr)).into()); }
+    }
     if scenario.is_some() {eprintln!("fixture phase: load={}ms",fixture_started.elapsed().as_millis());}
     let runtime_started=std::time::Instant::now();
     let bridge=Arc::new(if matches!(scenario.as_deref(),Some("cofactr"|"workflow")) {NextBridge::start_embedded_fixture(directory).await?} else {NextBridge::start_embedded(directory).await?});
     if scenario.is_some() {eprintln!("fixture phase: runtime={}ms",runtime_started.elapsed().as_millis());}
     if run_scenario {let started=std::time::Instant::now();let summary=bridge.run_fixture_scenario().await?;eprintln!("fixture phase: scenario={}ms (includes mock transcript events)",started.elapsed().as_millis());eprintln!("fixture scenario: {}",serde_json::to_string(&summary)?);}
-    let app=Router::new().route("/next/global",get(global)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight).layer(mast_next_shell::extensions::attachment_body_limit())).route("/vitals",get(vitals)).merge(mast_next_shell::extensions::routes()).with_state(bridge);
+    let app=Router::new().route("/next/global",get(global)).route("/next/recovery",get(recovery)).route("/next/projects/{id}",get(project)).route("/next/harnesses",get(harnesses)).route("/next/harnesses/{harness}/models",get(models)).route("/next/interrupted-runs",get(interrupted_runs)).route("/next/chats/{chat_id}/queue/events",get(queue_events)).route("/next/global/events",get(global_events)).route("/next/projects/{id}/events",get(project_events)).route("/next/command",post(command).options(preflight).layer(mast_next_shell::extensions::attachment_body_limit())).route("/vitals",get(vitals)).merge(mast_next_shell::extensions::routes()).with_state(bridge);
     let port=bridge_port(std::env::var("MAST_NEXT_BRIDGE_PORT").ok().as_deref())?;
     let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await?;if scenario.is_some() {eprintln!("fixture phase: ready={}ms",startup_started.elapsed().as_millis());}axum::serve(listener,app).await?;Ok(())
 }

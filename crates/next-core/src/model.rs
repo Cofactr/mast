@@ -59,6 +59,12 @@ pub struct WorkflowVersion {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowLibrary {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_workflows: Vec<String>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_versions: Vec<String>,
     pub workflows: Vec<Workflow>,
     pub versions: Vec<WorkflowVersion>,
 }
@@ -808,6 +814,9 @@ pub struct ProjectWorkflowSummary {
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_tickets: Vec<String>,
     #[ts(type = "number")]
     pub revision: u64,
     pub project: Project,
@@ -832,6 +841,35 @@ pub struct ProjectSnapshot {
     pub reviews: Vec<Review>,
     pub events: Vec<Event>,
     pub board: BoardView,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedProjectSummary {
+    pub id: String,
+    pub name: String,
+    pub deleted_at: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoverySnapshot {
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_workflows: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_workflow_versions: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub archived_chats: Vec<Chat>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_chats: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_tickets: Vec<DeletedProjectSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
+    pub deleted_projects: Vec<DeletedProjectSummary>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]

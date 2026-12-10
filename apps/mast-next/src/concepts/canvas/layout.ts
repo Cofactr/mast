@@ -1,3 +1,4 @@
+import { workingChatsByProject } from "./workingChats";
 import type { Hue } from "../../dots";
 import { NODE_H, NODE_W, WORKFLOWS, type WorkflowDef } from "../../workflows";
 import type { Agent, Ask, NS, Panel } from "../../world";
@@ -270,7 +271,7 @@ export function wfView(id: string, w: Domain): WfView {
     const v = base(def, ns, {
       cur: p.started && M.fan ? M.fan.id : null,
       live: p.started,
-      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : "Linear project · not started",
+      runTitle: p.planned ? `${p.merged} of ${p.total} items merged` : p.started ? "planning" : w.source === "next" ? "Not started" : "Linear project · not started",
     });
     return v;
   }
@@ -334,7 +335,9 @@ export function askHome(a: Ask, w: Domain): { project: string; wf?: string; node
 }
 export function regionStatus(r: RegionDef, w: Domain) {
   const asks = w.standIn.decisions.filter((a) => !a.res && askHome(a, w).project === r.id).length;
-  const live = r.wfs.filter((x) => defsOf(w)[x.id] && wfView(x.id, w).live).length;
+  const live = w.source === "next"
+    ? workingChatsByProject(w.core.global.chats).get(r.id) ?? 0
+    : r.wfs.filter((x) => defsOf(w)[x.id] && wfView(x.id, w).live).length;
   return { needs: asks, live, status: (asks ? "needs" : live ? "working" : "idle") as "needs" | "working" | "idle" };
 }
 
