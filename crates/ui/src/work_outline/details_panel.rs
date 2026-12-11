@@ -1364,7 +1364,7 @@ impl Render for WorkItemDetails {
                 );
         };
         let snapshot = self.snapshot.clone().expect("item implies snapshot");
-        let needs_count = item.rollup.subtree_unresolved_user_action_count as usize + self.pending_proposal_count;
+        let needs_count = item.rollup.subtree_unresolved_user_action_count.max(item.rollup.unresolved_user_action_count) as usize + self.pending_proposal_count;
         let selected_tab = *self.selected_tab.get_or_insert(if needs_count > 0 { DetailsTab::NeedsYou } else { DetailsTab::Overview });
 
         // Breadcrumbs: ancestors are links.
