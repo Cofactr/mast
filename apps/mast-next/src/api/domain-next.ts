@@ -328,7 +328,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     const projects = Object.fromEntries(Object.entries(core.projects).filter(([id]) => ids.has(id)));
     publish({ global: g, projects });
     for (const m of g.map.projects)
-      if ((g.revision > previousRevision && (g.changedProjectId === m.project.id || !g.changedProjectId || g.revision > previousRevision + 1)) || before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}` || (previousProposals.get(m.project.id) ?? "[]") !== (nextProposals.get(m.project.id) ?? "[]")) void refresh(m.project.id).catch(() => {});
+      if ((g.revision > previousRevision && (g.changedProjectId === m.project.id || g.changedProjectId === undefined || g.revision > previousRevision + 1)) || before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}` || (previousProposals.get(m.project.id) ?? "[]") !== (nextProposals.get(m.project.id) ?? "[]")) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,

@@ -190,6 +190,10 @@ test("a project change refreshes its snapshot even when map counts stay the same
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(reads, [project.project.id]);
   assert.equal(domain.get().core.projects[project.project.id].tickets[0].title, "Renamed ticket");
+  reads.length = 0;
+  notify({ ...global, revision: global.revision + 2, changedProjectId: "" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(reads, []);
   domain.stop();
 });
 test("a destructive ask is sent twice with the same operation id; the id is dropped once it succeeds", async () => {
