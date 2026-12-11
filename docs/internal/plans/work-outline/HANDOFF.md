@@ -148,6 +148,14 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
+  - **Blockers before Michael's first supervised real run** (Michael 12-11: "get all those blockers done"). Plan: fix the
+    blockers, then do a supervised smoke test with Michael on a throwaway repo (one ticket, one real Claude turn and one Codex
+    turn, with the coordinator reading `~/.mast-next/logs`), then one small real Cofactr ticket end to end.
+    - A: Codex f5d941e6, branch `next-run-state`, ports 5188/27660/5184. Stop shown as an error, fake Planning Approved and
+      Building on new tickets, a stale Board after rename or Mark done, and a mock walk of the whole run path.
+    - B: Codex 4821998b, branch `next-basic-gaps`, ports 5197/27664/5198. A re-check of the basic-actions matrix at 009dcbd97,
+      project archive, the sent image shown as a path, and prototype copy still on real-data screens.
+    - Merge both into `mast-next-v1`, run the official gate at real scale, then install.
   - Idle Mast Next workers: 2e2926b2 (map and layout), 15af5310 (lane graph and graph edit), e5fda717 (queue edit),
     1c880132 (copy cleanup), 803adffb (plan → tickets), b69b61e2 (Review), 8530944c (startup), 698d688b (mock outcomes),
     ff48720d (audit). Archive them when they're no longer needed.
