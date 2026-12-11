@@ -302,8 +302,8 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
         if (ask) cells[col.id] = { state: "needs", text: ask.title, ask: ask.id };
         else if (execution) {
           const state = execution.state === "done" || execution.state === "completed" || execution.state === "auto" ? "done"
-            : execution.state === "running" ? "working" : execution.state === "waiting" ? "waiting" : "future";
-          cells[col.id] = { state, text: execution.state };
+            : execution.state === "running" ? "working" : execution.state === "waiting" || execution.state === "stopped" ? "waiting" : "future";
+          cells[col.id] = { state, text: execution.state === "stopped" ? "Stopped" : execution.state };
         } else cells[col.id] = { state: "future", text: "—" };
       }
       const group = ticket.status === "done" ? "merged" : ticket.nodeId && columnIds.has(ticket.nodeId) ? ticket.nodeId : "queued";

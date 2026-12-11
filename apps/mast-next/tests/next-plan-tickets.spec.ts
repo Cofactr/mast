@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { open, openProject, testBridge, testOrigin } from "./next-helpers";
+import { cpSync, mkdtempSync } from "node:fs";
+import { busiest, open, openProject, testBridge, testOrigin } from "./next-helpers";
 
 test("approving a plan creates tickets and their dependencies", async ({ page, request }) => {
   test.setTimeout(90_000);
@@ -13,13 +14,19 @@ test("approving a plan creates tickets and their dependencies", async ({ page, r
   version.definition.nodes.planning.model = "mock-1";
   version.definition.nodes.planning.prompt = "plan-ticket-approval-fixture";
   version.definition.nodes.planning.chatKey = "planner";
+  version.definition.nodes.implement.prompt = "[mock:slow] [mock:outcome=pushed] Build the ticket.";
   const saved = await request.post(`${testBridge}/next/workflows/action`, {
     headers, data: { type: "saveVersion", version, operationId: crypto.randomUUID() },
   });
   expect(saved.ok()).toBeTruthy();
   const projectId = crypto.randomUUID();
+  const fixture = await (await request.get(`${testBridge}/next/projects/${busiest.id}`, { headers })).json();
+  const fixtureRoot = fixture.runs.find((run: { id: string }) => run.id === "fixture-cofactr-run")?.cwd;
+  expect(fixtureRoot).toBeTruthy();
+  const executionRoot = mkdtempSync("/tmp/mast-next-plan-repo-");
+  cpSync(fixtureRoot, executionRoot, { recursive: true });
   const created = await request.post(`${testBridge}/next/projects/create`, {
-    headers, data: { projectId, name: `Plan ticket approval ${projectId}`, executionRoot: "/private/tmp", workflowVersionId: version.id, operationId: crypto.randomUUID() },
+    headers, data: { projectId, name: `Plan ticket approval ${projectId}`, executionRoot, workflowVersionId: version.id, operationId: crypto.randomUUID() },
   });
   expect(created.ok()).toBeTruthy();
   const existingId = crypto.randomUUID();
@@ -83,6 +90,21 @@ test("approving a plan creates tickets and their dependencies", async ({ page, r
   expect(state.dependencies).toContainEqual({ ticketId: interfaceTicket.id, dependsOnTicketId: foundation.id });
   await expect.poll(async () => (await snapshot()).runs.some((run: { ticketId: string | null }) => run.ticketId === foundation.id)).toBe(true);
   expect((await snapshot()).runs.some((run: { ticketId: string | null }) => run.ticketId === existingId)).toBe(false);
+  await page.getByTestId(`tab-project:${projectId}`).click();
+  await expect(page.getByTestId(`open-chat-${foundation.id}`)).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId(`open-chat-${foundation.id}`).click();
+  const stop = page.getByTestId("composer-stop");
+  await expect(stop).toBeVisible();
+  await stop.click();
+  await stop.click();
+  await expect.poll(async () => (await snapshot()).tickets.find((ticket: { id: string }) => ticket.id === foundation.id)?.status, { timeout: 15_000 }).toBe("stopped");
+  await expect(page.getByTestId("chat-line")).toContainText("Stopped by you");
+  await page.getByTestId(`tab-project:${projectId}`).click();
+  await expect(page.getByTestId(`row-${foundation.id}`)).toContainText("Stopped");
+  await page.getByTestId(`open-chat-${foundation.id}`).click();
+  await page.getByTestId("composer-input").fill("Continue the ticket");
+  await page.getByTestId("composer-send").click();
+  await expect.poll(async () => (await snapshot()).tickets.find((ticket: { id: string }) => ticket.id === foundation.id)?.status, { timeout: 30_000 }).not.toBe("stopped");
 });
 
 test("a 50-ticket proposal keeps dependency controls bounded", async ({ page, request }) => {
