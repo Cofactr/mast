@@ -59,6 +59,8 @@ test("first-use project and ticket actions on a store copy", async ({ page, requ
   await page.getByTestId(`actions-btn-${ticketId}`).click();
   await page.getByTestId("act-delete-ticket").click();
   await page.getByTestId("act-delete-ticket").click();
+  await expect(page.getByTestId(`row-${ticketId}`)).toHaveCount(0);
+  await page.getByTestId("next-app").focus();
   await page.keyboard.press("Control+k");
   await page.getByTestId("palette-input").fill("Recently deleted");
   await page.getByTestId("cmd-recently-deleted").click();
