@@ -269,6 +269,17 @@ fn persists_commands_and_emits_snapshots() {
     );
     assert!(s.global_snapshot().unwrap().inbox.groups.is_empty());
 }
+
+#[test]
+fn global_change_identifies_project_for_ticket_rename() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("add-ticket", ticket(), vec![]).unwrap();
+    let events = store.subscribe_global().unwrap();
+    assert!(matches!(events.recv().unwrap(), Change::Global(snapshot) if snapshot.changed_project_id.is_none()));
+    store.rename_ticket("rename-ticket", "ENG-1", "Renamed").unwrap();
+    assert!(matches!(events.recv().unwrap(), Change::Global(snapshot) if snapshot.changed_project_id.as_deref() == Some("p")));
+}
 #[test]
 fn migration_is_idempotent_and_rejects_newer_schema() {
     let dir = tempfile::tempdir().unwrap();

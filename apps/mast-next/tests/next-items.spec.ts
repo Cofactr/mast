@@ -39,7 +39,8 @@ test.describe.serial("item menu on the fixture store", () => {
         return snapshot.tickets.find((ticket: { id: string }) => ticket.id === id)?.title;
       })
       .toBe(renamed);
-    await expect(page.getByTestId(`row-${id}`)).toContainText(renamed);
+    await expect(page.getByTestId(`row-${id}`)).toContainText(renamed, { timeout: 1000 });
+    await page.screenshot({ path: "/tmp/next-run-state-rename-after.png" });
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill(`Ticket actions: ${renamed}`);
     await page.keyboard.press("Enter");
@@ -53,6 +54,7 @@ test.describe.serial("item menu on the fixture store", () => {
         return snapshot.tickets.find((ticket: { id: string }) => ticket.id === id)?.status;
       })
       .toBe("done");
+    await expect(page.getByTestId("group-merged").getByTestId(`row-${id}`)).toBeVisible({ timeout: 1000 });
   });
 
   test("archives, deletes and restores a ticket", async ({ page, request }) => {
@@ -258,6 +260,7 @@ test("a ticket without a run stays not started", async ({ page, request }) => {
   await expect(page.getByTestId("group-queued").getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).toBeVisible();
   await expect(page.getByTestId(`row-${id}`)).not.toContainText("Building");
+  await page.screenshot({ path: "/tmp/next-run-state-unstarted-after.png" });
 });
 
 test("permanently deletes a recently deleted project after confirmation", async ({ page, request }) => {

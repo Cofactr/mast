@@ -65,6 +65,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await expect(page.getByTestId("chat-line")).toContainText("Stopped by you");
   await expect(page.getByTestId("chat-step")).toContainText("stopped");
   await expect(page.getByTestId("chat-line")).not.toContainText("error");
+  await page.screenshot({ path: "/tmp/next-run-state-stop-after.png" });
   await page.getByTestId("composer-input").fill("Continue the plan");
   await page.getByTestId("composer-send").click();
   const queued = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Continue the plan" });

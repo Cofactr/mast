@@ -161,7 +161,7 @@ test("proposal updates refresh only their project and unchanged snapshots do not
   reads.length = 0;
   const revised = { ...ask, proposalTurnId: "turn-2", proposedTickets: [{ ...ask.proposedTickets[0], title: "Revised" }] };
   project.asks = [revised];
-  const next = { ...global, revision: global.revision + 1, inbox: { groups: [{ projectId: project.project.id, asks: [revised] }] } } as typeof global;
+  const next = { ...global, revision: global.revision + 1, changedProjectId: project.project.id, inbox: { groups: [{ projectId: project.project.id, asks: [revised] }] } } as typeof global;
   notify(next);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(reads, [project.project.id]);
@@ -170,6 +170,26 @@ test("proposal updates refresh only their project and unchanged snapshots do not
   notify(next);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(reads, []);
+  domain.stop();
+});
+test("a project change refreshes its snapshot even when map counts stay the same", async () => {
+  const snaps = snapshots();
+  const api = apiOf(snaps);
+  const project = Object.values(snaps).find((entry) => entry.tickets.length > 0)!;
+  const global = await api.getGlobal();
+  let notify!: (snapshot: typeof global) => void;
+  api.watchGlobal = (callback) => { notify = callback; return () => {}; };
+  const reads: string[] = [];
+  api.getProject = async (id) => { reads.push(id); return structuredClone(snaps[id]); };
+  const domain = createNextDomain(api);
+  await domain.start();
+  reads.length = 0;
+  project.tickets[0].title = "Renamed ticket";
+  project.revision = global.revision + 1;
+  notify({ ...global, revision: global.revision + 1, changedProjectId: project.project.id });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(reads, [project.project.id]);
+  assert.equal(domain.get().core.projects[project.project.id].tickets[0].title, "Renamed ticket");
   domain.stop();
 });
 test("a destructive ask is sent twice with the same operation id; the id is dropped once it succeeds", async () => {
