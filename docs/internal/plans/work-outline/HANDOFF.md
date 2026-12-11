@@ -148,8 +148,6 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - The local `mast-next-v1` (worktree `.worktrees/zeron/mast-next-v1`) has one ungated commit past origin: 7903e4ccd, two
-    extra assertions in next-mock-outcomes.spec.ts. Gate it with the next Mast Next change, then push.
   - Idle Mast Next workers: 2e2926b2 (map and layout), 15af5310 (lane graph and graph edit), e5fda717 (queue edit),
     1c880132 (copy cleanup), 803adffb (plan → tickets), b69b61e2 (Review), 8530944c (startup), 698d688b (mock outcomes),
     ff48720d (audit). Archive them when they're no longer needed.
