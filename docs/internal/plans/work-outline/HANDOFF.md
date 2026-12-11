@@ -48,7 +48,7 @@ work (Mast, and Mast Next, its successor app).
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
 - **Data dirs:**
   - Mast.app: `~/.zeron` (new installs would use `~/.mast`). Logs: `~/.zeron/logs/mast-headed.log`.
-  - Mast Next: `~/.mast-next` (its own store; logs in `~/.mast-next/logs`).
+  - Mast Next: `~/.mast-next` (its own store; engine log `~/.mast-next/runtime/engine-host.log`, app crashes in `~/Library/Logs/DiagnosticReports`).
   - The iOS companion bridge (node, port 27655, ios-companion worktree) is Michael's long-running tool; don't stop it.
 
 ## Working model (since 2026-10-20)
@@ -150,7 +150,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
   - **Next: a supervised smoke test with Michael** on a throwaway repo: one ticket, one real Claude turn and one Codex turn,
-    with the coordinator reading `~/.mast-next/logs` and crash reports. Then one small real Cofactr ticket end to end. Keep
+    with the coordinator reading the engine log and crash reports. Then one small real Cofactr ticket end to end. Keep
     Mast.app as the daily tool until that ticket works without workarounds. The blockers before it were fixed and installed
     in adf1551f4 (see the archive, 2026-12-11).
   - Idle Mast Next workers that know the code: f5d941e6 (run state), 4821998b (basic actions), 15af5310 (graph edit),
