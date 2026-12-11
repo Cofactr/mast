@@ -63,7 +63,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
     return snapshot.nodeExecutions.find((entry: { nodeId: string }) => entry.nodeId === "planning")?.state;
   }).toBe("stopped");
   await expect(page.getByTestId("chat-line")).toContainText("Stopped by you");
-  await expect(page.getByTestId("chat-step")).toContainText("stopped");
+  await expect(page.getByTestId("chat-step")).toContainText("Stopped");
   await expect(page.getByTestId("chat-line")).not.toContainText("error");
   await page.screenshot({ path: "/tmp/next-run-state-stop-after.png" });
   await page.getByTestId("composer-input").fill("Continue the plan");

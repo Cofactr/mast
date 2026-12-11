@@ -73,7 +73,7 @@ export function ChatView({ id }: { id: string }) {
         {ticket && chat.projectId && <TicketChoice projectId={chat.projectId} ticketId={ticket.id} />}
         {run && exec && (
           <span data-testid="chat-step">
-            Step {exec.nodeId} · {exec.state}
+            Step {exec.nodeId} · {exec.state === "stopped" ? "Stopped" : exec.state}
           </span>
         )}
       </div>
