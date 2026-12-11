@@ -43,6 +43,11 @@ test("first-use project and ticket actions on a store copy", async ({ page, requ
     await page.getByTestId(view).click();
     await checkCopy(page);
   }
+  await page.getByTestId("wf-graph").click();
+  await page.getByTestId("graph-edit").click();
+  await expect(page.getByTestId("graph-editor")).toBeVisible();
+  await checkCopy(page);
+  await page.getByTestId("graph-editor").getByRole("button", { name: "Cancel" }).click();
   await page.getByTestId("wf-board").click();
   await page.getByTestId(`actions-btn-${project.id}`).click();
   await page.getByTestId("act-child").click();

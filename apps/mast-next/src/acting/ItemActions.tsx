@@ -24,6 +24,7 @@ type ItemGateway = {
   renameProject(projectId: string, name: string, operationId: string): Promise<ActionResult>;
   deleteProject(projectId: string, operationId: string): Promise<ActionResult>;
   setProjectArchived(projectId: string, archived: boolean, operationId: string): Promise<ActionResult>;
+  duplicateProject(projectId: string, duplicateId: string, operationId: string): Promise<ActionResult>;
 };
 const itemGateway: ItemGateway = {
   setTicketStatus: (ticketId, status, operationId) => nextApi.itemAction({ type: "setTicketStatus", ticketId, status, operationId }),
@@ -53,6 +54,7 @@ const itemGateway: ItemGateway = {
   deleteChat: (chatId, operationId) => nextApi.itemAction({ type: "deleteChat", chatId, operationId }),
   archiveChat: (chatId, operationId) => nextApi.itemAction({ type: "archiveChat", chatId, operationId }),
   renameProject: (projectId, name, operationId) => nextApi.itemAction({ type: "renameProject", projectId, name, operationId }),
+  duplicateProject: (projectId, duplicateId, operationId) => nextApi.itemAction({ type: "duplicateProject", projectId, duplicateId, operationId }),
   setProjectArchived: (projectId, archived, operationId) => nextApi.itemAction({ type: "setProjectArchived", projectId, archived, operationId }),
   deleteProject: (projectId, operationId) => nextApi.itemAction({ type: "deleteProject", projectId, operationId }),
 };
@@ -222,6 +224,10 @@ export function ItemActions({
                   return result;
                 }, "Ticket deleted.")}>{ask === "delete-ticket" ? "Press again to delete ticket" : "Delete ticket"}</button>
               </>}
+              {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-duplicate-project" onClick={() => void doIt("duplicate-project", async () => {
+                const result = await invoke(`duplicate-project:${projectOnly}`, ({ operationId }) => itemGateway.duplicateProject(projectOnly, operationId, operationId));
+                return result;
+              }, "Project duplicated. Find it on the map or with ⌘K.")}>Duplicate project</button>}
               {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-archive-project" onClick={() => void doIt("archive-project", async () => {
                 const result = await invoke(`archive-project:${projectOnly}`, ({ operationId }) => itemGateway.setProjectArchived(projectOnly, true, operationId));
                 if (result.status === "done") { tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }

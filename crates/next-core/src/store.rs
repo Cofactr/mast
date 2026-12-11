@@ -1096,6 +1096,23 @@ impl Store {
         })
     }
 
+    /// Copy project settings and workflow selection without copying tickets or runs.
+    pub fn duplicate_project(&mut self, op: &str, project_id: &str, duplicate_id: &str) -> Result<()> {
+        self.change(op, &("duplicate_project", project_id, duplicate_id), |state| {
+            if duplicate_id.is_empty() || state.projects.contains_key(duplicate_id) || state.deleted_projects.contains_key(duplicate_id) {
+                return Err(Error::Invalid("A unique project id is required.".into()));
+            }
+            let mut project = state.projects.get(project_id).cloned().ok_or_else(|| Error::Invalid("Project not found.".into()))?;
+            project.id = duplicate_id.into();
+            project.name = format!("Copy of {}", project.name);
+            project.state = None;
+            state.projects.insert(duplicate_id.into(), project);
+            if let Some(selection) = state.workflow_selections.get(project_id).cloned() { state.workflow_selections.insert(duplicate_id.into(), selection); }
+            if state.unattached_projects.contains(project_id) { state.unattached_projects.insert(duplicate_id.into()); }
+            Ok(duplicate_id.into())
+        })
+    }
+
     pub fn set_project_archived(&mut self, op: &str, project_id: &str, archived: bool) -> Result<()> {
         self.change(op, &("set_project_archived", project_id, archived), |state| {
             if !state.projects.contains_key(project_id) { return Err(Error::Invalid("Project not found.".into())); }

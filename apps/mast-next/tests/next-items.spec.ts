@@ -306,3 +306,31 @@ test("archives a project and restores it from the keyboard palette", async ({ pa
   await command.click();
   await expect(page.getByTestId("project-title")).toHaveText(name);
 });
+
+
+test("duplicates project settings without tickets", async ({ page, request }) => {
+  const projectId = crypto.randomUUID();
+  const name = `Original project ${projectId.slice(0, 8)}`;
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name, executionRoot: process.cwd(), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await expect(page.getByTestId("act-duplicate-project")).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-duplicate.png" });
+  await page.getByTestId("act-duplicate-project").click();
+  let duplicateId = "";
+  await expect.poll(async () => {
+    const global = await (await request.get(`${fixtureBridge}/next/global`, { headers: origin })).json();
+    duplicateId = global.map.projects.find((entry: { project: { name: string } }) => entry.project.name === `Copy of ${name}`)?.project.id ?? "";
+    return duplicateId;
+  }).not.toBe("");
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(`Copy of ${name}`);
+  await page.getByTestId(`cmd-project:${duplicateId}`).click();
+  await expect(page.getByTestId("project-title")).toHaveText(`Copy of ${name}`);
+  const copy = await (await request.get(`${fixtureBridge}/next/projects/${duplicateId}`, { headers: origin })).json();
+  expect(copy.tickets).toHaveLength(0);
+  expect(copy.runs).toHaveLength(0);
+});

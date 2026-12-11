@@ -1934,6 +1934,24 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
 }
 
 #[test]
+fn duplicate_project_preserves_workflow_without_copying_tickets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.add_ticket("ticket", ticket(), vec![]).unwrap();
+    store.duplicate_project("duplicate", "p", "copy").unwrap();
+    store.duplicate_project("duplicate", "p", "copy").unwrap();
+    let original = store.project_snapshot("p").unwrap();
+    let copy = store.project_snapshot("copy").unwrap();
+    assert_eq!(copy.project.name, format!("Copy of {}", original.project.name));
+    assert_eq!(copy.project.workflow_id, original.project.workflow_id);
+    assert_eq!(copy.project.execution_root, original.project.execution_root);
+    assert!(copy.tickets.is_empty());
+    assert!(copy.runs.is_empty());
+    drop(store);
+    assert_eq!(Store::open(dir.path()).unwrap().project_snapshot("copy").unwrap().project.name, copy.project.name);
+}
+
+#[test]
 fn project_archive_persists_and_can_be_reversed() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = setup(dir.path());
