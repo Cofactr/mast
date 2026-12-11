@@ -110,6 +110,7 @@ impl WorkItemDetails {
     /// Open the editor prefilled with the scope's resolved configuration
     /// (an inherited one becomes this scope's own row on Save).
     pub(crate) fn begin_execution_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_space_root() { self.select_tab(DetailsTab::Instructions, cx); }
         if self.execution_draft.is_some() {
             return;
         }
