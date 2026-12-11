@@ -1224,6 +1224,22 @@ keeping the registry row.
 
 ## 2026-12-11 (coordinator ca184956)
 
+- Installed Mast Next adf1551f4 at 16:10: the blockers before Michael's first supervised real run (Michael: "get all those
+  blockers done").
+  - `next-run-state` (Codex f5d941e6): a stopped ticket is saved as Stopped, not Waiting; a message after a stop continues the
+    same chat (the bridge waits up to 10 s for the interrupt to settle); the global store stream names the changed project, so
+    the Board, Map and Inbox refresh after any store change. Unstarted tickets and planning stops were already right at
+    009dcbd97.
+  - `next-basic-gaps` (Codex 4821998b): project archive and unarchive (unarchive from ⌘K), project duplicate (settings and
+    workflow, no tickets or runs), and leftover invented workflow-source copy removed. The rest of the audit's blocker rows
+    were already fixed at 009dcbd97 and were re-checked by clicking through them. A copied-profile spec walks Michael's
+    project.
+  - Gate on the merge: 150 passed, 6 skipped, 0 retries; next-core and next-runner green. Mock walk on a copy of Michael's
+    store: start → plan → approve → tickets → stop → continue, then hold and resume and a review Ask. His store has no chats,
+    so chat actions were tested on the fixture only. Data backup: `mast-next-data-pre-adf1551f4/`.
+- Release 125 perf check about 26 minutes after Michael's restart: a burst of 90–115 % CPU in Work Outline instruction hashing
+  (`canonical_revision_hash`, `persist_snapshot`), then 3–15 % steady; footprint 2.6 GB, peak 7.0 GB. That code predates
+  release 125. Filed as bug 9435edab.
 - Installed release 125 (dd5a1ad2b) at about 13:05. It merges `item-panel-tabs` and `audit-fixes-2-4`.
   - The Work Item details panel has tabs: Needs you (N), Overview, Instructions, Setup.
   - Needs you lists compact one-line Required action rows grouped Blocking, Normal and FYI, with "Show N more" after 30 rows

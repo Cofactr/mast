@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 009dcbd97 and installed 2026-12-10 16:00. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` adf1551f4 and installed 2026-12-11 16:10. The
   previous build is `Mast Next.app.old`; every installed build is also archived in `~/zeron-dev-app-backups/mast-next-<sha>.app.tar.gz`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -109,10 +109,11 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at 009dcbd97, installed, and not merged into `work-outline-implementation`.
-  Official gate 148/148, no retries, 4 skipped (two Map 2× layout exemptions, a duplicate approve-plan fixme and the
-  opt-in startup sampling). Fixture rebuilt from b69042681; only frontend and test files changed after that. Every Rust
-  suite was green on b69042681: next-core, next-runner, next-runtime, harness mock, src-tauri lib and startup.
+- **Branch and install:** `mast-next-v1` is at adf1551f4, installed, and not merged into `work-outline-implementation`.
+  Official gate 150 passed, 6 skipped, `--retries=0`, with the fixture rebuilt from adf1551f4. The skips are two Map 2×
+  layout exemptions, a duplicate approve-plan fixme, the copied-profile spec (it needs `MAST_NEXT_TEST_PROFILE`) and two
+  opt-in startup sampling specs. next-core and next-runner are green with `MAST_NO_LOGIN_SHELL=1`, which the runner
+  suite requires.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
   `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
 - **Architecture:** Mast Next owns its data (`~/.mast-next`, crates/next-core). Its engine runs in-process on its own profile
@@ -148,30 +149,25 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - **Blockers before Michael's first supervised real run** (Michael 12-11: "get all those blockers done"). Plan: fix the
-    blockers, then do a supervised smoke test with Michael on a throwaway repo (one ticket, one real Claude turn and one Codex
-    turn, with the coordinator reading `~/.mast-next/logs`), then one small real Cofactr ticket end to end.
-    - A: Codex f5d941e6, branch `next-run-state`, ports 5188/27660/5184. Stop shown as an error, fake Planning Approved and
-      Building on new tickets, a stale Board after rename or Mark done, and a mock walk of the whole run path.
-    - B: Codex 4821998b, branch `next-basic-gaps`, ports 5197/27664/5198. A re-check of the basic-actions matrix at 009dcbd97,
-      project archive, the sent image shown as a path, and prototype copy still on real-data screens.
-    - Merge both into `mast-next-v1`, run the official gate at real scale, then install.
-  - Idle Mast Next workers: 2e2926b2 (map and layout), 15af5310 (lane graph and graph edit), e5fda717 (queue edit),
-    1c880132 (copy cleanup), 803adffb (plan → tickets), b69b61e2 (Review), 8530944c (startup), 698d688b (mock outcomes),
-    ff48720d (audit). Archive them when they're no longer needed.
+  - **Next: a supervised smoke test with Michael** on a throwaway repo: one ticket, one real Claude turn and one Codex turn,
+    with the coordinator reading `~/.mast-next/logs` and crash reports. Then one small real Cofactr ticket end to end. Keep
+    Mast.app as the daily tool until that ticket works without workarounds. The blockers before it were fixed and installed
+    in adf1551f4 (see the archive, 2026-12-11).
+  - Idle Mast Next workers that know the code: f5d941e6 (run state), 4821998b (basic actions), 15af5310 (graph edit),
+    ff48720d (audit). The other 12-10 workers were archived.
   - **Graph editing follow-ups** (not started): error text inside nodes makes them tall (move it to a badge plus the
     panel); a step that becomes unreachable while editing can move to another lane.
   - **Real-use audit** (Codex ff48720d, Required Action fddcddc3 open for Michael): matrix, punch list and copy inventory in
     mast-artifact:0330a842 (rev 14).
-  - **Compliance:** SentinelOne "First-observed application" alerts fired for each `mast-next-<sha>.app` backup bundle
-    (#compliance-monitor, 12-09 and 12-10). Backups are now `.tar.gz` (see Install). Older `.app` backups in
-    `~/zeron-dev-app-backups/` are still there, waiting for Michael's OK to archive them. Signed and notarized builds were
-    proposed to IT (draft given to Michael).
+  - **Compliance:** SentinelOne flagged each `mast-next-<sha>.app` backup bundle (12-09, 12-10), so backups are now
+    `.tar.gz`. The older `.app` backups wait for Michael's OK to archive. Signed builds were proposed to IT.
   - **Gates:** load the official gate at real scale: it creates about 14+ projects, so the Map opens at the fit-all card
     level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
     gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
-- **Installed builds:** 009dcbd97 (graph editing) and 8b6aad0cc (batch 2: plan → tickets, Review screen, queue edit, lane
-  graph), both 12-10 and both tested on stand-in data only. Details are in `HANDOFF-archive.md`.
+- **Installed builds:**
+  - adf1551f4 (12-11): the blockers for the first supervised run.
+  - 009dcbd97 (graph editing) and 8b6aad0cc (batch 2), both 12-10.
+  All tested with the mock harness only; no live agent has run. Details are in `HANDOFF-archive.md`.
 - **Michael's real data** (`~/.mast-next`): one project, "New Project" for `~/Projects/cofactr/workspace`, created on
   Cofactr v1. He should press "Use latest version" to move it to the new shape. Seed upgrades exist to v2 (and v3 after
   T15).
