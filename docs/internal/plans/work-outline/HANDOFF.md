@@ -338,7 +338,8 @@ status write-back, a "Waiting for input" group (declined), Tod-style action log 
   computer-use.
 - Never write to live `~/.zeron` stores; inspect with read-only sqlite `.backup` copies.
 - No real Linear/GitHub API calls in tests. Nothing is ever written to Linear.
-- Never commit to `main` directly; the coordinator fast-forwards it to the integration head after each push.
+- Never commit or push to `main` directly. After a release, the coordinator opens a PR from `work-outline-implementation`
+  into `main` and merges it with a merge commit (Michael, 2026-12-11; release 125 went in as Cofactr/mast#2).
 - Registry operation ids must be ≤ 64 characters; hash long keys with `derive_id`.
 - **The Mast repo is public.** Never write these into it (docs, commits, fixtures):
   - device IDs (UDIDs), team IDs, account logins or emails
