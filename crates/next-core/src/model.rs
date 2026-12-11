@@ -907,6 +907,9 @@ pub struct RecoverySnapshot {
 pub struct GlobalSnapshot {
     #[ts(type = "number")]
     pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub changed_project_id: Option<String>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
     pub spaces: Vec<Space>,
