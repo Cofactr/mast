@@ -193,6 +193,17 @@ test("renames and deletes a project without touching its folder", async ({ page,
   await page.getByTestId("project-deleted-toast").getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(200);
   await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await page.getByTestId("act-delete-project").click();
+  await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(409);
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Recently deleted");
+  await page.getByTestId("cmd-recently-deleted").click();
+  await page.getByLabel("Search deleted items").fill("Renamed project");
+  await page.getByTestId(`deleted-project-${projectId}`).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
 });
 
 test("refuses to delete a project while its run is active", async ({ page }) => {
