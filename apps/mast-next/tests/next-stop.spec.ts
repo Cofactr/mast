@@ -68,12 +68,7 @@ test("stopping a planning turn is neutral and leaves its step stopped", async ({
   await page.screenshot({ path: "/tmp/next-run-state-stop-after.png" });
   await page.getByTestId("composer-input").fill("Continue the plan");
   await page.getByTestId("composer-send").click();
-  const queued = page.locator('li[data-testid^="queued-"]').filter({ hasText: "Continue the plan" });
-  await expect(queued).toBeVisible();
-  await queued.getByRole("button", { name: "Send now" }).click();
-  const confirm = queued.getByRole("button", { name: "Press again to stop the turn and send" });
-  await expect(confirm).toBeVisible();
-  await confirm.click();
+  await expect(page.locator('li[data-testid^="queued-"]').filter({ hasText: "Continue the plan" })).toHaveCount(0);
   await expect.poll(async () => {
     const snapshot = await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
     return snapshot.nodeExecutions.find((entry: { nodeId: string }) => entry.nodeId === "planning")?.state;
