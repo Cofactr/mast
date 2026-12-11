@@ -41,6 +41,8 @@ test.describe.serial("item menu on the fixture store", () => {
       .toBe(renamed);
     await expect(page.getByTestId(`row-${id}`)).toContainText(renamed, { timeout: 1000 });
     await page.screenshot({ path: "/tmp/next-run-state-rename-after.png" });
+    const doneGroup = page.getByTestId("group-toggle-merged");
+    if (await doneGroup.getAttribute("aria-expanded") === "false") await doneGroup.click();
     await page.keyboard.press("Control+k");
     await page.getByTestId("palette-input").fill(`Ticket actions: ${renamed}`);
     await page.keyboard.press("Enter");

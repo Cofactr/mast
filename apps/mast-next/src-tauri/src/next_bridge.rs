@@ -112,7 +112,25 @@ impl Runtime for EmbeddedAdapter {
         request.attachments=paths;
         self.0.send_message(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id,request,command.operation_id.clone()).await.map(|_|()).map_err(|e|e.to_string())
     })}
-    fn interrupt<'a>(&'a self,command:&'a Interrupt)->RuntimeFuture<'a> {Box::pin(async move {self.0.interrupt(&mast_next_runtime::runtime::ChatId(command.chat_id.clone()),&command.operation_id).await.map(|_|()).map_err(|e|e.to_string())})}
+    fn interrupt<'a>(&'a self,command:&'a Interrupt)->RuntimeFuture<'a> {Box::pin(async move {
+        use mast_next_runtime::runtime::{ChatId, CommandStatus};
+        let id=ChatId(command.chat_id.clone());
+        let command_id=self.0.interrupt(&id,&command.operation_id).await.map_err(|e|e.to_string())?;
+        let mut commands=self.0.watch_command_status(&id,&command_id).await.map_err(|e|e.to_string())?;
+        let mut sessions=self.0.watch_sessions().await.map_err(|e|e.to_string())?;
+        tokio::time::timeout(std::time::Duration::from_secs(10),async {
+            loop {match commands.recv().await.ok_or("Stop confirmation closed.")?.map_err(|e|e.to_string())? {
+                CommandStatus::Accepted=>break,
+                CommandStatus::Rejected{reason}=>return Err(reason),
+                CommandStatus::Expired=>return Err("Stop command expired.".into()),
+                CommandStatus::Pending=>{},
+            }}
+            loop {
+                let rows=sessions.recv().await.ok_or("Session watch closed.")?;
+                if rows.iter().find(|session|session.chat_id==id.0).is_none_or(|session|!matches!(session.status,mast_proto::SessionStatus::Working|mast_proto::SessionStatus::AwaitingInput)) {return Ok(());}
+            }
+        }).await.map_err(|_|"The turn is still stopping. Try again shortly.".to_owned())?
+    })}
 }
 fn composer_request(chat:mast_proto::Chat,text:&str)->Result<mast_proto::RunRequest,String> {
     let cwd=chat.cwd.ok_or("Chat working directory is unavailable.")?;
