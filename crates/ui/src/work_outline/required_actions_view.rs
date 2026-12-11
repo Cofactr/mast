@@ -1013,6 +1013,9 @@ outcome,
     // ----------------------------------------------------------------------
 
     fn pending_command_approvals(&self, cx: &gpui::App) -> Vec<(String, String, String, mast_proto::UserInputQuestion)> {
+        if matches!(self.scope, RequestScope::Subtree { .. }) {
+            return Vec::new();
+        }
         let state = self.state.read(cx);
         let mut pending = Vec::new();
         for session in &state.sessions {
