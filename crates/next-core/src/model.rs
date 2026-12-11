@@ -885,6 +885,9 @@ pub struct DeletedProjectSummary {
 pub struct RecoverySnapshot {
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
+    pub archived_projects: Vec<Project>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub deleted_workflows: Vec<DeletedProjectSummary>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]

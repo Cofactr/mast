@@ -71,6 +71,7 @@ test("sent images render as thumbnails without showing their internal paths", as
   const message = page.getByTestId("msg-you").filter({ hasText: "Review this diagram" }).last();
   await expect(message.getByRole("button", { name: "Enlarge diagram.png" })).toBeEnabled();
   await expect(message.locator("img")).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-sent-image.png" });
   await expect(message).not.toContainText("/uploads/");
   await expect(message).not.toContainText("Attached images (local files");
   await message.getByRole("button", { name: "Enlarge diagram.png" }).click();

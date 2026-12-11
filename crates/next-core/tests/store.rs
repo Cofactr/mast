@@ -1898,6 +1898,7 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
     let chat: Chat = serde_json::from_value(serde_json::json!({"id":"chat", "projectId":null, "ticketId":"ENG-1", "role":null, "name":"Chat", "harness":null, "model":null, "state":"idle", "startedAt":null, "waitingOnAskId":null})).unwrap();
     store.put_chat("chat", chat).unwrap();
     store.put_chat_session("session", ChatSession { run_id:"run".into(), chat_key:"ticket".into(), chat_id:"chat".into(), ended:false }).unwrap();
+    assert_eq!(store.set_project_archived("archive-active", "p", true).unwrap_err().to_string(), "Stop the run first");
     assert_eq!(store.delete_project("delete", "p").unwrap_err().to_string(), "Stop the run first");
     assert_eq!(store.project_snapshot("p").unwrap().tickets.len(), 1);
     run.state = RunState::Stopped; run.generation = 1;
@@ -1930,6 +1931,21 @@ fn project_rename_and_delete_preserve_folder_and_refuse_active_runs() {
     store.restore_project("restore", "p").unwrap();
     assert_eq!(records(dir.path()), before);
     assert!(store.recovery_snapshot().unwrap().deleted_projects.is_empty());
+}
+
+#[test]
+fn project_archive_persists_and_can_be_reversed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = setup(dir.path());
+    store.set_project_archived("archive", "p", true).unwrap();
+    assert!(store.global_snapshot().unwrap().map.projects.is_empty());
+    assert_eq!(store.recovery_snapshot().unwrap().archived_projects[0].id, "p");
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert!(store.global_snapshot().unwrap().map.projects.is_empty());
+    store.set_project_archived("unarchive", "p", false).unwrap();
+    assert_eq!(store.global_snapshot().unwrap().map.projects[0].project.id, "p");
+    assert!(store.recovery_snapshot().unwrap().archived_projects.is_empty());
 }
 
 #[test]

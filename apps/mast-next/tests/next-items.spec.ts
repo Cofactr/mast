@@ -283,3 +283,26 @@ test("permanently deletes a recently deleted project after confirmation", async 
   await dialog.getByRole("button", { name: "Empty Recently deleted" }).click();
   await expect(dialog.getByRole("button", { name: "Press again to empty Recently deleted" })).toBeVisible();
 });
+
+test("archives a project and restores it from the keyboard palette", async ({ page, request }) => {
+  const projectId = crypto.randomUUID();
+  const name = `Archive project ${projectId.slice(0, 8)}`;
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name, executionRoot: process.cwd(), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await expect(page.getByTestId("act-archive-project")).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-archive.png" });
+  await page.getByTestId("act-archive-project").click();
+  await expect(page.getByTestId(`region-title-${projectId}`)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("next-app")).toHaveAttribute("data-shortcuts-ready", "true");
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(name);
+  const command = page.getByTestId(`cmd-unarchive-project:${projectId}`);
+  await expect(command).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-unarchive.png" });
+  await command.click();
+  await expect(page.getByTestId("project-title")).toHaveText(name);
+});

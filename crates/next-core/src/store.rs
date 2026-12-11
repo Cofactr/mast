@@ -162,6 +162,8 @@ struct State {
     archived_workflow_versions: std::collections::BTreeSet<String>,
     #[serde(default)]
     archived_tickets: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    archived_projects: std::collections::BTreeSet<String>,
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct DeletedProject {
@@ -368,6 +370,7 @@ fn persist_changes(db: &Connection, before: &State, after: &State) -> Result<()>
         unattached_projects,
         import_placeholders,
         archived_tickets,
+        archived_projects,
         archived_workflows,
         archived_workflow_versions,
         suppressed_chats
@@ -1093,6 +1096,18 @@ impl Store {
         })
     }
 
+    pub fn set_project_archived(&mut self, op: &str, project_id: &str, archived: bool) -> Result<()> {
+        self.change(op, &("set_project_archived", project_id, archived), |state| {
+            if !state.projects.contains_key(project_id) { return Err(Error::Invalid("Project not found.".into())); }
+            if archived && state.runs.values().any(|run| run.project_id == project_id && matches!(run.state, RunState::Queued | RunState::Running | RunState::Waiting)) {
+                return Err(Error::Invalid("Stop the run first".into()));
+            }
+            if archived { state.archived_projects.insert(project_id.into()); }
+            else { state.archived_projects.remove(project_id); }
+            Ok(project_id.into())
+        })
+    }
+
     pub fn delete_project(&mut self, op: &str, project_id: &str) -> Result<()> {
         let payload = ("delete_project", project_id);
         // Effective versions from past project overrides are private to the
@@ -1120,6 +1135,7 @@ impl Store {
             private_versions.extend(state.runs.values().filter(|run| runs.contains(&run.id)).map(|run| run.workflow_version_id.clone()));
             if let Some(selection) = state.workflow_selections.remove(project_id) { private_versions.insert(selection.effective_version_id); }
             state.projects.remove(project_id);
+            state.archived_projects.remove(project_id);
             state.tickets.remove_where(|ticket| ticket.project_id == project_id);
             state.archived_tickets.retain(|id| !tickets.contains(id));
             state.dependencies.retain(|dependency| !tickets.contains(&dependency.ticket_id) && !tickets.contains(&dependency.depends_on_ticket_id));
@@ -3779,6 +3795,7 @@ impl State {
             chat
         };
         RecoverySnapshot {
+            archived_projects: self.projects.values().filter(|project| self.archived_projects.contains(&project.id)).cloned().collect(),
             deleted_workflows: self.deleted_workflows.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             deleted_workflow_versions: self.deleted_workflow_versions.iter().map(|(id, deleted)| DeletedProjectSummary { id: id.clone(), name: deleted.name.clone(), deleted_at: deleted.deleted_at.clone() }).collect(),
             archived_chats: self.chats.values().filter(|chat| chat.archived).map(&chat_with_project).collect(),
@@ -3790,7 +3807,7 @@ impl State {
     fn global(&self) -> GlobalSnapshot {
         let mut groups = Vec::new();
         let mut projects = Vec::new();
-        for project in self.projects.values() {
+        for project in self.projects.values().filter(|project| !self.archived_projects.contains(&project.id)) {
             let asks: Vec<_> = self
                 .asks
                 .values()
