@@ -224,10 +224,10 @@ export function ItemActions({
                   return result;
                 }, "Ticket deleted.")}>{ask === "delete-ticket" ? "Press again to delete ticket" : "Delete ticket"}</button>
               </>}
-              {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-duplicate-project" onClick={() => void doIt("duplicate-project", async () => {
+              {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-duplicate-project" title="Copies settings and workflow, using the same folder; tickets and runs are not copied." onClick={() => void doIt("duplicate-project", async () => {
                 const result = await invoke(`duplicate-project:${projectOnly}`, ({ operationId }) => itemGateway.duplicateProject(projectOnly, operationId, operationId));
                 return result;
-              }, "Project duplicated. Find it on the map or with ⌘K.")}>Duplicate project</button>}
+              }, "Project settings copied; the folder is shared and tickets and runs are not copied.")}>Duplicate project settings</button>}
               {projectOnly && !walkthrough && <button role="menuitem" data-testid="act-archive-project" onClick={() => void doIt("archive-project", async () => {
                 const result = await invoke(`archive-project:${projectOnly}`, ({ operationId }) => itemGateway.setProjectArchived(projectOnly, true, operationId));
                 if (result.status === "done") { tabs.unpin(`project:${projectOnly}`); tabs.close(`project:${projectOnly}`); tabs.open("map"); }
