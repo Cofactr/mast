@@ -681,7 +681,7 @@ impl Store {
             .any(|s| s.project.is_none())
             .then(|| {
                 let mut snapshot = state.global();
-                snapshot.changed_project_id = Some(project_id.clone());
+                snapshot.changed_project_id = (!project_id.is_empty()).then(|| project_id.clone());
                 snapshot
             });
         let has_project_subscribers = hub
