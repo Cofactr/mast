@@ -64,3 +64,31 @@ test("recently deleted palette stays within the interaction budget", async ({ pa
   await page.getByLabel("Search deleted items").fill("499");
   await expect(page.getByTestId("deleted-project-fixture-deleted-499")).toBeVisible();
 });
+
+
+test("archived project search stays within the interaction budget", async ({ page }) => {
+  await page.route("**/next/recovery", async (route) => {
+    const response = await route.fetch();
+    const recovery = await response.json();
+    recovery.archivedProjects = Array.from({ length: 1000 }, (_, index) => ({ id: `archived-${index}`, name: `Archived project ${index}`, workflowId: "workflow", executionRoot: null }));
+    await route.fulfill({ response, json: recovery });
+  });
+  await open(page);
+  const recovery = page.waitForResponse((response) => new URL(response.url()).pathname === "/next/recovery");
+  await page.keyboard.press("Control+k");
+  await recovery;
+  await expect(page.getByTestId("palette")).toBeVisible();
+  await expect(page.locator('[data-testid^="cmd-unarchive-project:"]')).toHaveCount(0);
+  await page.getByTestId("palette-input").fill("Archived project");
+  await expect(page.locator('[data-testid^="cmd-unarchive-project:"]')).toHaveCount(20);
+  const elapsed = await page.evaluate(() => new Promise<number>((resolve) => {
+    const start = performance.now();
+    const input = document.querySelector<HTMLInputElement>('[data-testid="palette-input"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "Archived project 999");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)));
+  }));
+  await expect(page.getByTestId("cmd-unarchive-project:archived-999")).toBeVisible();
+  expect(elapsed).toBeLessThan(500);
+});

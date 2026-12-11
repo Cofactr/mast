@@ -504,6 +504,9 @@ export default function NextApp() {
       button?.click(); requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
     }),
   }] : [];
+  const archivedProjectCommands = useMemo<Cmd[]>(() => (recovery.data?.archivedProjects ?? []).map((project) => ({
+    id: `unarchive-project:${project.id}`, label: `Archived project: ${project.name}`, group: "Archived projects", hidden: true, groupLimit: 20, run: () => void unarchiveProject(project.id),
+  })), [recovery.data]); // unarchiveProject only uses stable state setters
   const cmds: Cmd[] = [
     ...(w.source === "next"
       ? [
@@ -511,7 +514,7 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
-    ...(recovery.data?.archivedProjects ?? []).map((project) => ({ id: `unarchive-project:${project.id}`, label: `Archived project: ${project.name}`, group: "Archived projects", run: () => void unarchiveProject(project.id) })),
+    ...archivedProjectCommands,
     ...(recovery.data?.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
     { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },
