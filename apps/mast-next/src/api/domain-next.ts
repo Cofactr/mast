@@ -318,6 +318,8 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     if (typeof projectId === "string") void refresh(projectId).catch(() => {});
   };
   const onGlobal = (g: GlobalSnapshot) => {
+    const previousRevision = core.global.revision;
+    if (g.revision < previousRevision) return;
     const before = new Map(core.global.map.projects.map((m) => [m.project.id, `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}`]));
     const proposalVersions = (snapshot: GlobalSnapshot) => new Map(snapshot.inbox.groups.map((group) => [group.projectId, JSON.stringify(group.asks.filter((ask) => ask.proposedTickets).map((ask) => [ask.id, ask.proposalTurnId ?? JSON.stringify(ask.proposedTickets), ask.planFeedback?.id, ask.proposalError]))]));
     const previousProposals = proposalVersions(core.global);
@@ -326,7 +328,7 @@ export function createNextDomain(api: NextApi): DomainStore & { start(): Promise
     const projects = Object.fromEntries(Object.entries(core.projects).filter(([id]) => ids.has(id)));
     publish({ global: g, projects });
     for (const m of g.map.projects)
-      if (before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}` || (previousProposals.get(m.project.id) ?? "[]") !== (nextProposals.get(m.project.id) ?? "[]")) void refresh(m.project.id).catch(() => {});
+      if ((g.revision > previousRevision && (g.changedProjectId === m.project.id || g.changedProjectId === undefined || g.revision > previousRevision + 1)) || before.get(m.project.id) !== `${m.ticketCount}/${m.openAskCount}/${m.runningCount}/${JSON.stringify(m.project)}` || (previousProposals.get(m.project.id) ?? "[]") !== (nextProposals.get(m.project.id) ?? "[]")) void refresh(m.project.id).catch(() => {});
   };
   return {
     get: () => domain,

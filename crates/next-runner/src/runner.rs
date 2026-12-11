@@ -623,8 +623,13 @@ fn update_ticket(snapshot: &RunnerSnapshot, transition: &mut RunnerTransition) {
         {
             let mut ticket = ticket.clone();
             ticket.node_id = transition.run.current_node.clone();
+            let execution = transition.executions.iter()
+                .filter(|execution| Some(&execution.node_id) == transition.run.current_node.as_ref())
+                .max_by_key(|execution| execution.visit)
+                .or_else(|| current_execution(snapshot).filter(|execution| Some(&execution.node_id) == transition.run.current_node.as_ref()));
             ticket.status = match transition.run.state {
                 RunState::Queued => TicketStatus::Queued,
+                RunState::Waiting if execution.is_some_and(|execution| execution.state == NodeState::Stopped) => TicketStatus::Stopped,
                 RunState::Waiting => TicketStatus::Waiting,
                 RunState::Done | RunState::Completed => TicketStatus::Done,
                 RunState::Failed => TicketStatus::Failed,
@@ -6685,6 +6690,34 @@ mod tests {
         assert!(!keyed_turn_stopped(&[user.clone(), assistant.clone()], "message"));
         assistant.parts.clear();
         assert!(!keyed_turn_stopped(&[user.clone(), assistant, user], "message"));
+    }
+
+    #[tokio::test]
+    async fn stopped_ticket_remains_stopped_until_the_execution_continues() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = setup_workflow(directory.path(), definition());
+        let mut snapshot = store.snapshot("run").await.unwrap();
+        snapshot.run.ticket_id = Some("ticket".into());
+        snapshot.run.current_node = Some("agent".into());
+        snapshot.tickets.push(serde_json::from_value(serde_json::json!({
+            "id":"ticket", "projectId":"project", "title":"Ticket", "group":"Queued",
+            "status":"running", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"
+        })).unwrap());
+        let mut stopped = execution(&snapshot, "agent");
+        stopped.state = NodeState::Stopped;
+        let mut transition = empty_transition(&snapshot);
+        transition.run.state = RunState::Waiting;
+        transition.executions.push(stopped.clone());
+        update_ticket(&snapshot, &mut transition);
+        assert_eq!(transition.tickets[0].status, TicketStatus::Stopped);
+
+        snapshot.executions.push(stopped.clone());
+        let mut continued = empty_transition(&snapshot);
+        continued.run.state = RunState::Running;
+        stopped.state = NodeState::Running;
+        continued.executions.push(stopped);
+        update_ticket(&snapshot, &mut continued);
+        assert_eq!(continued.tickets[0].status, TicketStatus::Running);
     }
 
     #[tokio::test]

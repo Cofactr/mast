@@ -679,7 +679,11 @@ impl Store {
             .subscribers
             .iter()
             .any(|s| s.project.is_none())
-            .then(|| state.global());
+            .then(|| {
+                let mut snapshot = state.global();
+                snapshot.changed_project_id = Some(project_id.clone());
+                snapshot
+            });
         let has_project_subscribers = hub
             .subscribers
             .iter()
@@ -3853,6 +3857,7 @@ impl State {
         };
         GlobalSnapshot {
             revision: self.revision,
+            changed_project_id: None,
             spaces: self.spaces.values().cloned().collect(),
             events: self.events.values().cloned().collect(),
             map: MapView {
