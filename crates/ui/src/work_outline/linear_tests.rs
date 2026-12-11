@@ -194,6 +194,7 @@ fn paste_with_linear_off_is_a_plain_link_with_a_one_time_hint(cx: &mut gpui::Tes
     let dir = tempfile::tempdir().unwrap();
     let (overview, calls, vcx) = linear_overview(cx, dir.path(), linear_snapshot(false), default_reply);
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 1);
     details.update(vcx, |d, cx| {
         d.paste_reference_for_test("https://linear.app/acme/issue/eng-9/x", cx)
     });
@@ -1211,6 +1212,7 @@ fn slug_project_link_matches_and_fix_link_repairs_it(cx: &mut gpui::TestAppConte
     assert_eq!(order, ["linkLinearProject", "removeWorkItemExternalReference"]);
     // Details shows it too.
     open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 1);
     assert!(vcx.debug_bounds("work-item-linear-fix-link").is_some());
 }
 
@@ -1259,6 +1261,7 @@ fn add_issues_from_project_lists_marks_added_and_creates_under_the_item(
         assert_eq!(entry.label, "Add Issues from Launch\u{2026}");
     });
     open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 1);
     press(vcx, "work-item-linear-add-issues".into());
     let picker = overview.read_with(vcx, |o, _| {
         assert!(o.linear_panel().is_none(), "the Linear panel stays closed");

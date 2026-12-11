@@ -1,0 +1,573 @@
+use crate::model::*;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        mpsc::{self, Receiver, Sender},
+    },
+};
+
+const SCHEMA_VERSION: i64 = 1;
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("database error: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("data error: {0}")]
+    Data(#[from] serde_json::Error),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("database schema {found} is newer than supported schema {supported}")]
+    NewerSchema { found: i64, supported: i64 },
+    #[error("{0}")]
+    Invalid(String),
+}
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct State {
+    revision: u64,
+    projects: BTreeMap<String, Project>,
+    workflows: BTreeMap<String, Workflow>,
+    versions: BTreeMap<String, WorkflowVersion>,
+    #[serde(default)]
+    active_versions: BTreeMap<String, String>,
+    tickets: BTreeMap<String, Ticket>,
+    dependencies: Vec<TicketDependency>,
+    runs: BTreeMap<String, Run>,
+    executions: BTreeMap<String, NodeExecution>,
+    asks: BTreeMap<String, Ask>,
+    evidence: BTreeMap<String, Evidence>,
+    reviews: BTreeMap<String, Review>,
+    events: BTreeMap<String, Event>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Project(ProjectSnapshot),
+    Global(GlobalSnapshot),
+}
+struct Subscriber {
+    project: Option<String>,
+    sender: Sender<Change>,
+}
+pub struct Store {
+    db: Connection,
+    subscribers: Arc<Mutex<Vec<Subscriber>>>,
+}
+type Hubs = Mutex<BTreeMap<PathBuf, Weak<Mutex<Vec<Subscriber>>>>>;
+static HUBS: OnceLock<Hubs> = OnceLock::new();
+
+pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("MAST_NEXT_DATA_DIR") {
+        return Ok(dir.into());
+    }
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".mast-next"))
+        .ok_or_else(|| Error::Invalid("HOME is not set; set MAST_NEXT_DATA_DIR".into()))
+}
+impl Store {
+    pub fn open_default() -> Result<Self> {
+        Self::open(data_dir()?)
+    }
+    pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
+        std::fs::create_dir_all(dir.as_ref())?;
+        let db = Connection::open(dir.as_ref().join("mast-next.sqlite3"))?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        let found: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if found > SCHEMA_VERSION {
+            return Err(Error::NewerSchema {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        if found < 1 {
+            db.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, command TEXT NOT NULL); PRAGMA user_version=1; COMMIT;")?;
+        }
+        let path = std::fs::canonicalize(dir.as_ref())?;
+        let mut hubs = HUBS.get_or_init(Default::default).lock().unwrap();
+        let subscribers = hubs.get(&path).and_then(Weak::upgrade).unwrap_or_else(|| {
+            let hub = Arc::new(Mutex::new(Vec::new()));
+            hubs.insert(path, Arc::downgrade(&hub));
+            hub
+        });
+        Ok(Self { db, subscribers })
+    }
+    fn load(db: &Connection) -> Result<State> {
+        let json: Option<String> = db
+            .query_row("SELECT json FROM state WHERE id=1", [], |r| r.get(0))
+            .optional()?;
+        Ok(match json {
+            Some(s) => serde_json::from_str(&s)?,
+            None => State::default(),
+        })
+    }
+    fn change<T: Serialize>(
+        &mut self,
+        op: &str,
+        command: &T,
+        f: impl FnOnce(&mut State) -> Result<String>,
+    ) -> Result<()> {
+        if op.is_empty() {
+            return Err(Error::Invalid("operation id must not be empty".into()));
+        }
+        let command = serde_json::to_string(command)?;
+        let mut subscribers = self.subscribers.lock().unwrap();
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous: Option<String> = tx
+            .query_row("SELECT command FROM operations WHERE id=?1", [op], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if let Some(previous) = previous {
+            return if previous == command {
+                Ok(())
+            } else {
+                Err(Error::Invalid(
+                    "operation id reused for a different command".into(),
+                ))
+            };
+        }
+        let mut state = Self::load(&tx)?;
+        let project_id = f(&mut state)?;
+        state.revision += 1;
+        tx.execute("INSERT INTO state(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json", [serde_json::to_string(&state)?])?;
+        tx.execute(
+            "INSERT INTO operations(id,command) VALUES(?1,?2)",
+            params![op, command],
+        )?;
+        tx.commit()?;
+        let global = state.global();
+        let project = state.project(&project_id)?;
+        subscribers.retain(|s| {
+            let value = match &s.project {
+                None => Some(Change::Global(global.clone())),
+                Some(id) if id == &project_id => Some(Change::Project(project.clone())),
+                _ => None,
+            };
+            value.is_none_or(|v| s.sender.send(v).is_ok())
+        });
+        Ok(())
+    }
+    pub fn project_snapshot(&self, id: &str) -> Result<ProjectSnapshot> {
+        Self::load(&self.db)?.project(id)
+    }
+    pub fn global_snapshot(&self) -> Result<GlobalSnapshot> {
+        Ok(Self::load(&self.db)?.global())
+    }
+    pub fn subscribe_project(&mut self, id: &str) -> Result<Receiver<Change>> {
+        let mut subscribers = self.subscribers.lock().unwrap();
+        let snapshot = self.project_snapshot(id)?;
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Change::Project(snapshot));
+        subscribers.push(Subscriber {
+            project: Some(id.into()),
+            sender: tx,
+        });
+        Ok(rx)
+    }
+    pub fn subscribe_global(&mut self) -> Result<Receiver<Change>> {
+        let mut subscribers = self.subscribers.lock().unwrap();
+        let snapshot = self.global_snapshot()?;
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Change::Global(snapshot));
+        subscribers.push(Subscriber {
+            project: None,
+            sender: tx,
+        });
+        Ok(rx)
+    }
+    pub fn create_project(
+        &mut self,
+        op: &str,
+        project: Project,
+        workflow: Workflow,
+        version: WorkflowVersion,
+    ) -> Result<()> {
+        let payload = ("create_project", &project, &workflow, &version);
+        self.change(op, &payload, |s| {
+            if project.workflow_id != workflow.id
+                || version.workflow_id != workflow.id
+                || !mast_workflow::validate(&version.definition).is_empty()
+                || s.projects.contains_key(&project.id)
+                || s.workflows.contains_key(&workflow.id)
+                || s.versions.contains_key(&version.id)
+            {
+                return Err(Error::Invalid(
+                    "invalid or duplicate project workflow".into(),
+                ));
+            }
+            let id = project.id.clone();
+            s.projects.insert(id.clone(), project.clone());
+            s.workflows.insert(workflow.id.clone(), workflow.clone());
+            s.active_versions
+                .insert(workflow.id.clone(), version.id.clone());
+            s.versions.insert(version.id.clone(), version.clone());
+            Ok(id)
+        })
+    }
+    pub fn add_ticket(
+        &mut self,
+        op: &str,
+        ticket: Ticket,
+        dependencies: Vec<TicketDependency>,
+    ) -> Result<()> {
+        let payload = ("add_ticket", &ticket, &dependencies);
+        self.change(op, &payload, |s| {
+            if !s.projects.contains_key(&ticket.project_id) || s.tickets.contains_key(&ticket.id) {
+                return Err(Error::Invalid("missing project or duplicate ticket".into()));
+            }
+            if dependencies.iter().any(|d| {
+                d.ticket_id != ticket.id
+                    || d.depends_on_ticket_id == ticket.id
+                    || s.tickets
+                        .get(&d.depends_on_ticket_id)
+                        .is_none_or(|t| t.project_id != ticket.project_id)
+            }) {
+                return Err(Error::Invalid("invalid ticket dependency".into()));
+            }
+            s.dependencies.extend(dependencies.clone());
+            s.tickets.insert(ticket.id.clone(), ticket.clone());
+            Ok(ticket.project_id.clone())
+        })
+    }
+    pub fn update_ticket(&mut self, op: &str, ticket: Ticket) -> Result<()> {
+        let payload = ("update_ticket", &ticket);
+        self.change(op, &payload, |s| {
+            let previous = s
+                .tickets
+                .get(&ticket.id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if previous.project_id != ticket.project_id || previous.created_at != ticket.created_at
+            {
+                return Err(Error::Invalid(
+                    "ticket project and creation time cannot change".into(),
+                ));
+            }
+            s.tickets.insert(ticket.id.clone(), ticket.clone());
+            Ok(ticket.project_id.clone())
+        })
+    }
+    pub fn start_run(&mut self, op: &str, run: Run) -> Result<()> {
+        let payload = ("start_run", &run);
+        self.change(op, &payload, |s| {
+            let p = s
+                .projects
+                .get(&run.project_id)
+                .ok_or_else(|| Error::Invalid("project not found".into()))?;
+            if s.runs.contains_key(&run.id)
+                || s.versions
+                    .get(&run.workflow_version_id)
+                    .is_none_or(|v| v.workflow_id != p.workflow_id)
+                || run
+                    .ticket_id
+                    .as_ref()
+                    .is_some_and(|id| s.tickets.get(id).is_none_or(|t| t.project_id != p.id))
+            {
+                return Err(Error::Invalid("invalid run".into()));
+            }
+            s.runs.insert(run.id.clone(), run.clone());
+            Ok(run.project_id.clone())
+        })
+    }
+    pub fn advance_node(&mut self, op: &str, execution: NodeExecution) -> Result<()> {
+        let payload = ("advance_node", &execution);
+        self.change(op, &payload, |s| {
+            let run = s
+                .runs
+                .get_mut(&execution.run_id)
+                .ok_or_else(|| Error::Invalid("run not found".into()))?;
+            if s.executions
+                .get(&execution.id)
+                .is_some_and(|e| e.run_id != execution.run_id || e.node_id != execution.node_id)
+            {
+                return Err(Error::Invalid("execution identity changed".into()));
+            }
+            run.current_node = Some(execution.node_id.clone());
+            let id = run.project_id.clone();
+            s.executions.insert(execution.id.clone(), execution.clone());
+            Ok(id)
+        })
+    }
+    pub fn raise_ask(&mut self, op: &str, ask: Ask) -> Result<()> {
+        let payload = ("raise_ask", &ask);
+        self.change(op, &payload, |s| {
+            if !s.projects.contains_key(&ask.project_id)
+                || s.asks.contains_key(&ask.id)
+                || ask.resolution.is_some()
+            {
+                return Err(Error::Invalid("invalid or duplicate ask".into()));
+            }
+            s.asks.insert(ask.id.clone(), ask.clone());
+            Ok(ask.project_id.clone())
+        })
+    }
+    pub fn resolve_ask(&mut self, op: &str, id: &str, resolution: AskResolution) -> Result<()> {
+        let payload = ("resolve_ask", id, &resolution);
+        self.change(op, &payload, |s| {
+            let ask = s
+                .asks
+                .get_mut(id)
+                .ok_or_else(|| Error::Invalid("ask not found".into()))?;
+            if ask.resolution.is_some() {
+                return Err(Error::Invalid("ask already resolved".into()));
+            }
+            if !ask
+                .options
+                .iter()
+                .any(|o| o.key == resolution.key && o.label == resolution.label)
+            {
+                return Err(Error::Invalid("resolution is not an ask option".into()));
+            }
+            ask.resolution = Some(resolution.clone());
+            Ok(ask.project_id.clone())
+        })
+    }
+    pub fn append_event(&mut self, op: &str, event: Event) -> Result<()> {
+        let payload = ("append_event", &event);
+        self.change(op, &payload, |s| {
+            if !s.projects.contains_key(&event.project_id) || s.events.contains_key(&event.id) {
+                return Err(Error::Invalid("invalid or duplicate event".into()));
+            }
+            s.events.insert(event.id.clone(), event.clone());
+            Ok(event.project_id.clone())
+        })
+    }
+    pub fn add_dependency(&mut self, op: &str, dependency: TicketDependency) -> Result<()> {
+        let payload = ("add_dependency", &dependency);
+        self.change(op, &payload, |s| {
+            let ticket = s
+                .tickets
+                .get(&dependency.ticket_id)
+                .ok_or_else(|| Error::Invalid("ticket not found".into()))?;
+            if dependency.ticket_id == dependency.depends_on_ticket_id
+                || s.tickets
+                    .get(&dependency.depends_on_ticket_id)
+                    .is_none_or(|t| t.project_id != ticket.project_id)
+                || s.dependencies.contains(&dependency)
+            {
+                return Err(Error::Invalid("invalid or duplicate dependency".into()));
+            }
+            let id = ticket.project_id.clone();
+            s.dependencies.push(dependency.clone());
+            Ok(id)
+        })
+    }
+    pub fn put_evidence(&mut self, op: &str, evidence: Evidence) -> Result<()> {
+        let payload = ("put_evidence", &evidence);
+        self.change(op, &payload, |s| {
+            if !s.projects.contains_key(&evidence.project_id)
+                || s.evidence
+                    .get(&evidence.id)
+                    .is_some_and(|e| e.project_id != evidence.project_id)
+            {
+                return Err(Error::Invalid("invalid evidence project".into()));
+            }
+            s.evidence.insert(evidence.id.clone(), evidence.clone());
+            Ok(evidence.project_id.clone())
+        })
+    }
+    pub fn add_workflow_version(
+        &mut self,
+        op: &str,
+        project_id: &str,
+        version: WorkflowVersion,
+    ) -> Result<()> {
+        let payload = ("add_workflow_version", project_id, &version);
+        self.change(op, &payload, |s| {
+            let project = s
+                .projects
+                .get(project_id)
+                .ok_or_else(|| Error::Invalid("project not found".into()))?;
+            if version.workflow_id != project.workflow_id
+                || s.versions.contains_key(&version.id)
+                || !mast_workflow::validate(&version.definition).is_empty()
+            {
+                return Err(Error::Invalid(
+                    "invalid or duplicate workflow version".into(),
+                ));
+            }
+            s.active_versions
+                .insert(version.workflow_id.clone(), version.id.clone());
+            s.versions.insert(version.id.clone(), version.clone());
+            Ok(project_id.into())
+        })
+    }
+    pub fn put_review(&mut self, op: &str, review: Review) -> Result<()> {
+        let payload = ("put_review", &review);
+        self.change(op, &payload, |s| {
+            if !s.projects.contains_key(&review.project_id)
+                || s.reviews
+                    .get(&review.id)
+                    .is_some_and(|r| r.project_id != review.project_id)
+            {
+                return Err(Error::Invalid("invalid review project".into()));
+            }
+            s.reviews.insert(review.id.clone(), review.clone());
+            Ok(review.project_id.clone())
+        })
+    }
+}
+impl State {
+    fn project(&self, id: &str) -> Result<ProjectSnapshot> {
+        let project = self
+            .projects
+            .get(id)
+            .ok_or_else(|| Error::Invalid("project not found".into()))?
+            .clone();
+        let workflows: Vec<_> = self
+            .workflows
+            .values()
+            .filter(|w| w.id == project.workflow_id)
+            .cloned()
+            .collect();
+        let versions: Vec<_> = self
+            .versions
+            .values()
+            .filter(|v| v.workflow_id == project.workflow_id)
+            .cloned()
+            .collect();
+        let tickets: Vec<_> = self
+            .tickets
+            .values()
+            .filter(|t| t.project_id == id)
+            .cloned()
+            .collect();
+        let dependencies = self
+            .dependencies
+            .iter()
+            .filter(|d| tickets.iter().any(|t| t.id == d.ticket_id))
+            .cloned()
+            .collect();
+        let runs: Vec<_> = self
+            .runs
+            .values()
+            .filter(|r| r.project_id == id)
+            .cloned()
+            .collect();
+        let node_executions = self
+            .executions
+            .values()
+            .filter(|e| runs.iter().any(|r| r.id == e.run_id))
+            .cloned()
+            .collect();
+        let asks = self
+            .asks
+            .values()
+            .filter(|a| a.project_id == id)
+            .cloned()
+            .collect();
+        let evidence = self
+            .evidence
+            .values()
+            .filter(|e| e.project_id == id)
+            .cloned()
+            .collect();
+        let reviews = self
+            .reviews
+            .values()
+            .filter(|r| r.project_id == id)
+            .cloned()
+            .collect();
+        let events = self
+            .events
+            .values()
+            .filter(|e| e.project_id == id)
+            .cloned()
+            .collect();
+        let mut columns: Vec<BoardColumn> = Vec::new();
+        if let Some(version) = self
+            .active_versions
+            .get(&project.workflow_id)
+            .and_then(|id| self.versions.get(id))
+        {
+            for (id, node) in &version.definition.nodes {
+                if node.body.is_some() {
+                    for label in mast_workflow::board_columns(&version.definition, id) {
+                        if !columns.iter().any(|c| c.label == label) {
+                            columns.push(BoardColumn {
+                                label,
+                                tickets: Vec::new(),
+                            });
+                        }
+                    }
+                }
+            }
+            for (id, node) in &version.definition.nodes {
+                if let Some(board) = &node.board {
+                    if !columns.iter().any(|c| c.label == board.col) {
+                        columns.push(BoardColumn {
+                            label: board.col.clone(),
+                            tickets: Vec::new(),
+                        });
+                    }
+                    let column = columns.iter_mut().find(|c| c.label == board.col).unwrap();
+                    column.tickets.extend(
+                        tickets
+                            .iter()
+                            .filter(|t| t.node_id.as_deref() == Some(id))
+                            .cloned(),
+                    );
+                }
+            }
+        }
+        Ok(ProjectSnapshot {
+            revision: self.revision,
+            project,
+            workflows,
+            workflow_versions: versions,
+            tickets,
+            dependencies,
+            runs,
+            node_executions,
+            asks,
+            evidence,
+            reviews,
+            events,
+            board: BoardView {
+                project_id: id.into(),
+                columns,
+            },
+        })
+    }
+    fn global(&self) -> GlobalSnapshot {
+        let mut groups = Vec::new();
+        let mut projects = Vec::new();
+        for project in self.projects.values() {
+            let asks: Vec<_> = self
+                .asks
+                .values()
+                .filter(|a| a.project_id == project.id && a.resolution.is_none())
+                .cloned()
+                .collect();
+            projects.push(MapProject {
+                project: project.clone(),
+                ticket_count: self
+                    .tickets
+                    .values()
+                    .filter(|t| t.project_id == project.id)
+                    .count(),
+                open_ask_count: asks.len(),
+                running_count: self
+                    .runs
+                    .values()
+                    .filter(|r| r.project_id == project.id && r.state == "running")
+                    .count(),
+            });
+            if !asks.is_empty() {
+                groups.push(InboxGroup {
+                    project_id: project.id.clone(),
+                    asks,
+                });
+            }
+        }
+        GlobalSnapshot {
+            revision: self.revision,
+            map: MapView { projects },
+            inbox: InboxView { groups },
+        }
+    }
+}

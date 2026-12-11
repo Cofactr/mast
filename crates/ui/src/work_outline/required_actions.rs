@@ -389,6 +389,8 @@ fn row_for(
                 by: resolution.map_or("Mast", |r| {
                     if r.answered_by_user() {
                         actor_label(WorkOutlineActorKind::User)
+                    } else if r.via.as_deref() == Some("mast-next") && r.by.kind == WorkOutlineActorKind::User {
+                        "Mast Next"
                     } else if r.via.as_deref() == Some("prMerged")
                         && r.by.kind == WorkOutlineActorKind::System
                     {
@@ -810,6 +812,7 @@ pub(crate) mod fixture {
         text: &str,
     ) -> UserActionRequestView {
         UserActionRequestView {
+            revision: 0,
             options: Vec::new(),
             kind: None,
             priority: None,
@@ -1108,6 +1111,16 @@ mod tests {
             (resolution.by, resolution.note.as_deref()),
             ("you", Some("Done"))
         );
+    }
+
+    #[test]
+    fn mast_next_resolution_shows_its_source() {
+        let mut snap = snapshot("s1");
+        let request = snap.user_action_requests.iter_mut().find(|r| r.id == R_AUTH).unwrap();
+        resolve(request, NOW + 10, Some("Done"));
+        request.resolution.as_mut().unwrap().via = Some("mast-next".into());
+        let rows = collect_rows(&spaces(snap), &[chat(CHAT_UI, false), chat(CHAT_AUTH, false)], &RequestScope::Global);
+        assert_eq!(rows.resolved[0].resolution.as_ref().unwrap().by, "Mast Next");
     }
 
     #[test]

@@ -44,6 +44,7 @@ fn proposal_role_is_pinned() {
 #[test]
 fn user_action_request_view_field_names_are_pinned() {
     let view = UserActionRequestView {
+        revision: 0,
         options: Vec::new(),
         links: Vec::new(),
         facts: Vec::new(),
@@ -77,7 +78,7 @@ fn user_action_request_view_field_names_are_pinned() {
     round_trip(
         &view,
         json!({
-            "id": "r-1",
+            "revision": 0, "id": "r-1",
             "links": [],
             "facts": [],
             "spaceId": "sp",
@@ -200,6 +201,7 @@ fn mutation_field_names_are_pinned() {
     );
     round_trip(
         &WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+            expected_revision: None,
             outcome: None,
             values: None,
             via: None,
@@ -215,6 +217,11 @@ fn mutation_field_names_are_pinned() {
             "operationId": "op-2"
         }),
     );
+    let checked: ResolveUserActionRequestParams = serde_json::from_value(json!({
+        "userActionRequestId": "r-1", "operationId": "op-checked", "expectedRevision": 42
+    })).unwrap();
+    assert_eq!(checked.expected_revision, Some(42));
+    assert_eq!(serde_json::to_value(checked).unwrap()["expectedRevision"], 42);
     round_trip(
         &WorkOutlineMutation::ProposeWorkItemInstruction(ProposeWorkItemInstructionParams {
             space_id: Some("sp".into()),

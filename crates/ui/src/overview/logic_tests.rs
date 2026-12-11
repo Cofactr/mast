@@ -2795,6 +2795,13 @@ fn open_details(
     overview.read_with(vcx, |o, _| o.work_item_details.clone().unwrap())
 }
 
+fn select_details_tab(vcx: &mut gpui::VisualTestContext, index: usize) {
+    let bounds = row_bounds(vcx, format!("work-item-tab-{index}")).expect("details tab renders");
+    vcx.simulate_click(bounds.center(), gpui::Modifiers::default());
+    vcx.run_until_parked();
+    draw(vcx);
+}
+
 fn ops(calls: &OutlineCalls) -> Vec<String> {
     calls
         .lock()
@@ -2818,6 +2825,7 @@ fn instruction_drafts_save_only_on_save_and_ask_before_discarding(
         reply_ok,
     );
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 2);
     // Collapsed until opened.
     assert!(vcx.debug_bounds("work-item-instructions").is_some());
     assert!(vcx.debug_bounds("work-item-instruction-add").is_none());
@@ -3019,6 +3027,7 @@ fn inheritance_toggle_and_association_confirm_only_when_effective_changes(
         reply_ok,
     );
     let details = open_details(&overview, vcx, API_AUTH);
+    select_details_tab(vcx, 2);
     details.update(vcx, |d, cx| {
         d.instructions_open = true;
         cx.notify();
@@ -3097,6 +3106,7 @@ fn details_chat_association_toasts_drift_instead_of_confirming(cx: &mut gpui::Te
 
     // Housekeeping gains the Space-root instruction for the loose chat.
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 1);
     click(vcx, "work-item-associate-toggle");
     click(vcx, "work-item-associate-0");
     assert!(details.read_with(vcx, |d, _| d.captured_drift.is_none()));
@@ -3117,6 +3127,7 @@ fn details_chat_association_toasts_drift_instead_of_confirming(cx: &mut gpui::Te
     // Disassociating chat-ui from Launch loses its instructions: toast
     // with Undo that re-assigns it.
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 1);
     click(vcx, "work-item-chat-remove-0");
     assert!(details.read_with(vcx, |d, _| d.captured_drift.is_none()));
     assert_eq!(
@@ -3197,6 +3208,7 @@ fn effective_view_orders_entries_marks_inherited_and_shows_budget(
         reply_ok,
     );
     let details = open_details(&overview, vcx, API_AUTH);
+    select_details_tab(vcx, 2);
     assert!(vcx.debug_bounds("work-item-effective").is_some());
     assert!(
         vcx.debug_bounds("work-item-effective-entry-0").is_none(),
@@ -3431,6 +3443,7 @@ fn unsupported_engine_shows_a_calm_instruction_error(cx: &mut gpui::TestAppConte
             ))
         });
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 2);
     vcx.update(|window, cx| {
         details.update(cx, |d, cx| {
             d.begin_instruction_draft(None, window, cx);
@@ -3538,6 +3551,7 @@ fn execution_section_shows_resolution_reset_and_exceptions(cx: &mut gpui::TestAp
     );
 
     let details = open_details(&overview, vcx, API);
+    select_details_tab(vcx, 2);
     assert!(vcx.debug_bounds("work-item-execution").is_some());
     assert!(
         vcx.debug_bounds("work-item-execution-exceptions-marker")
@@ -3562,6 +3576,7 @@ fn execution_section_shows_resolution_reset_and_exceptions(cx: &mut gpui::TestAp
 
     // UI inherits from Launch: no Reset, no exceptions.
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 2);
     details.update(vcx, |d, cx| {
         d.execution_open = true;
         cx.notify();
@@ -3588,6 +3603,7 @@ fn execution_edits_save_explicitly_and_confirm_drift(cx: &mut gpui::TestAppConte
         execution_reply(validate_ok()),
     );
     let details = open_details(&overview, vcx, UI);
+    select_details_tab(vcx, 2);
     vcx.update(|window, cx| details.update(cx, |d, cx| d.begin_execution_draft(window, cx)));
     vcx.run_until_parked();
     draw(vcx);
@@ -3724,6 +3740,7 @@ fn execution_repositories_are_described_and_non_git_folders_refused(
         execution_reply(validate_ok()),
     );
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 2);
     vcx.update(|window, cx| details.update(cx, |d, cx| d.begin_execution_draft(window, cx)));
     draw(vcx);
     details.read_with(vcx, |d, cx| {
@@ -3802,6 +3819,7 @@ fn execution_validation_shows_remediation_and_distinct_owner_states(
         execution_reply(validate.clone()),
     );
     let details = open_details(&overview, vcx, API);
+    select_details_tab(vcx, 2);
     details.update(vcx, |d, cx| {
         d.execution_open = true;
         cx.notify();

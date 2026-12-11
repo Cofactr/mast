@@ -15,6 +15,7 @@ fn the_project_toggle_and_worker_destination_send_updates_and_are_not_undoable(
         reply_ok,
     );
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     let at = vcx
         .debug_bounds("work-item-project-toggle")
         .expect("project toggle")

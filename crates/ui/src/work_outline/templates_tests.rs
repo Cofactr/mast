@@ -242,6 +242,7 @@ fn save_as_template_sends_the_mutation_and_is_not_undoable(cx: &mut gpui::TestAp
     let (overview, outline, calls, vcx) =
         template_overview(cx, dir.path(), template_fixture(), template_reply);
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     click(vcx, "work-item-save-template");
     assert!(row_bounds(vcx, "work-item-template-save".into()).is_some());
     assert!(
@@ -292,6 +293,7 @@ fn a_project_linked_to_a_template_offers_update_or_save_as_new(cx: &mut gpui::Te
     let (overview, outline, calls, vcx) =
         template_overview(cx, dir.path(), snapshot, template_reply);
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     click(vcx, "work-item-save-template");
     assert!(row_bounds(vcx, "work-item-template-update".into()).is_some());
     assert!(row_bounds(vcx, "work-item-template-new-copy".into()).is_some());
@@ -320,6 +322,7 @@ fn a_failing_save_shows_an_error_and_keeps_the_prompt(cx: &mut gpui::TestAppCont
             template_reply(method, params)
         });
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     click(vcx, "work-item-save-template");
     click(vcx, "work-item-template-save");
     let error = outline.read_with(vcx, |o, _| {

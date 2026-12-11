@@ -196,6 +196,7 @@ fn the_wizard_previews_without_writing_then_applies_as_one_undo_step(
     let dir = tempfile::tempdir().unwrap();
     let (overview, outline, calls, vcx) = convert_overview(cx, dir.path());
     open_details(&overview, vcx, LAUNCH);
+    select_details_tab(vcx, 3);
     click(vcx, "work-item-convert-project");
     click(vcx, "convert-template-t-kit");
     assert!(row_bounds(vcx, "convert-preview".to_string()).is_some(), "the preview shows");

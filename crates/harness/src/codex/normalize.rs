@@ -24,6 +24,14 @@ fn cap_output(text: &str) -> String {
     format!("{}\n… [truncated]", &text[..end])
 }
 
+fn empty_search_exit(command: &str, exit_code: Option<i32>, output: Option<&str>) -> bool {
+    if exit_code != Some(1) || output.is_some_and(|text| !text.is_empty())
+        || command.chars().any(|c| "|;&<>\n`$()".contains(c)) {
+        return false;
+    }
+    matches!(command.split_whitespace().next(), Some("rg" | "grep"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
     Started,
@@ -482,10 +490,13 @@ pub(crate) fn map_item(phase: Phase, item: &Value) -> Vec<AgentEvent> {
                 let exit_code = field(item, &["exitCode", "exit_code"])
                     .and_then(Value::as_i64)
                     .and_then(|value| i32::try_from(value).ok());
-                let output = field(item, &["aggregatedOutput", "aggregated_output"])
+                let raw_output = field(item, &["aggregatedOutput", "aggregated_output"])
                     .and_then(Value::as_str)
-                    .filter(|text| !text.is_empty())
-                    .map(cap_output);
+                    .filter(|text| !text.is_empty());
+                let command = str_field(item, &["command"]);
+                let output = if empty_search_exit(&command, exit_code, raw_output) {
+                    Some("Search returned no matches (exit code 1).".to_owned())
+                } else { raw_output.map(cap_output) };
                 vec![AgentEvent::ToolResult {
                     id,
                     is_error: status == "failed" || exit_code.is_some_and(|code| code != 0),
@@ -1021,6 +1032,17 @@ mod tests {
                 diff: None,
             }]
         );
+    }
+
+    #[test]
+    fn search_no_matches_is_distinct_from_errors_and_compound_commands() {
+        assert!(empty_search_exit("rg pattern src", Some(1), None));
+        assert!(empty_search_exit("grep pattern file", Some(1), Some("")));
+        assert!(!empty_search_exit("rg pattern missing", Some(2), None));
+        assert!(!empty_search_exit("rg pattern file", Some(1), Some("permission denied")));
+        assert!(!empty_search_exit("rg pattern file | head", Some(1), None));
+        let events = map_item(Phase::Completed, &json!({"type":"commandExecution", "id":"s", "command":"rg pattern src", "exitCode":1}));
+        assert!(matches!(&events[..], [AgentEvent::ToolResult { is_error: true, output: Some(message), exit_code: Some(1), .. }] if message.contains("no matches")));
     }
 
     #[test]

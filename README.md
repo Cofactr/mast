@@ -39,7 +39,7 @@ You need:
 - Optional: [`gh`](https://cli.github.com), signed in with `gh auth login`, for the PR page and PR sync.
 
 ```bash
-git clone https://github.com/Pluto8195/mast.git
+git clone https://github.com/Cofactr/mast.git
 cd mast                                   # the default branch is work-outline-implementation
 cargo build --profile installed -p mast   # optimised build
 ```

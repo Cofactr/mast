@@ -514,7 +514,8 @@ fn outline_with_requests(space: &str) -> mast_proto::WorkOutlineSnapshot {
         ("preview-review", "Review the implementation"),
     ] {
         snapshot.user_action_requests.push(UserActionRequestView {
-            id: id.into(),
+            revision: 0,
+id: id.into(),
             space_id: space.into(),
             work_item_id: fixture_ids::API.into(),
             chat_id: "fixture-chat".into(),
@@ -536,6 +537,19 @@ fn outline_with_requests(space: &str) -> mast_proto::WorkOutlineSnapshot {
             deduped: false,
             origin_chat_available: true,
         });
+    }
+    if std::env::var_os("MAST_PREVIEW_ITEM_TABS").is_some() {
+        if let Some(item) = snapshot.items.iter_mut().find(|item| item.id == fixture_ids::API) {
+            item.rollup.unresolved_user_action_count = 98;
+            item.rollup.subtree_unresolved_user_action_count = 98;
+        }
+        let template = snapshot.user_action_requests.last().unwrap().clone();
+        for index in 2..98 {
+            let mut request = template.clone();
+            request.id = format!("preview-request-{index}");
+            request.text = format!("Review requested action {}", index + 1);
+            snapshot.user_action_requests.push(request);
+        }
     }
     snapshot
 }
@@ -592,11 +606,15 @@ pub fn outline_fixture(data_dir: PathBuf, cx: &mut App) -> Entity<impl Render + 
             cx,
         )
     });
-    details.update(cx, |details, _| {
+    details.update(cx, |details, cx| {
         details.set_data(
             Some(Arc::new(outline_with_requests("s1"))),
             Arc::new(Vec::new()),
-        )
+        );
+        if let Ok(index) = std::env::var("MAST_PREVIEW_ITEM_TABS")
+            && let Ok(index) = index.parse() {
+                details.select_snapshot_tab(index, cx);
+            }
     });
     cx.new(|_| OutlineFixture {
         outline,

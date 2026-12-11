@@ -721,7 +721,7 @@ fn deserialize_review_target(value: Value) -> Outcome<mast_proto::ReviewTarget> 
     // Internally tagged enum deserialization buffers fields and loses their paths.
     if let Some(object) = value.as_object() {
         let fields: &[&str] = match object.get("kind").and_then(Value::as_str) {
-            Some("pr") => &["repo", "number", "headSha", "baseSha"],
+            Some("pr") => &["repo", "number", "headSha", "baseSha", "checkoutPath"],
             Some("branch") => &["repo", "checkoutPath", "checkout", "branch", "baseRef", "baseSha", "headSha"],
             _ => &[],
         };
@@ -2566,6 +2566,42 @@ impl ArtifactsService {
             {
                 return Err(ArtifactError::invalid("review.pr does not match target"));
             }
+        if !matches!(&target, Some(mast_proto::ReviewTarget::Branch { .. })) {
+            let bound = self.workspace().chat_diff_targets(&caller.chat_id).ok().flatten()
+                .and_then(|row| row.ref_targets.into_iter().find(|entry| {
+                    entry.pr_number == Some(review.pr.number)
+                        && entry.pr_url.as_deref()
+                            .and_then(crate::work_outline_pr_links::pull_request_from_url)
+                            .is_some_and(|pr| review.pr.repo.eq_ignore_ascii_case(&format!("{}/{}", pr.owner, pr.repo)))
+                }).map(|entry| entry.path));
+            let discovered = crate::pr_review_launch::checkout_for_repo(&space, &review.pr.repo)
+                .map(|path| path.to_string_lossy().into_owned());
+            let explicit = arguments.get("target").and_then(|v| v.get("checkoutPath"))
+                .and_then(Value::as_str);
+            if let Some(path) = explicit {
+                let matches = [bound.as_deref(), discovered.as_deref()].into_iter().flatten()
+                    .any(|known| canonical(Path::new(known)) == canonical(Path::new(path)));
+                if !matches {
+                    return Err(ArtifactError::invalid("target.checkoutPath must match the bound PR checkout or the Space repository"));
+                }
+                cwd = path.to_owned();
+            } else if let Some(path) = bound.or(discovered) {
+                cwd = path;
+            }
+            if let Some(remote) = git(Path::new(&cwd), &["remote", "get-url", "origin"])
+                && crate::pr_review_launch::github_slug(&remote)
+                    .is_none_or(|slug| !slug.eq_ignore_ascii_case(&review.pr.repo))
+            {
+                return Err(ArtifactError::invalid(format!("review repository {} does not match the origin of checkout {}", review.pr.repo, cwd)));
+            }
+            for (field, sha) in [("review.pr.headSha", &review.pr.head_sha), ("review.pr.baseSha", &review.pr.base_sha)] {
+                if !(sha.len() == 40 || sha.len() == 64) || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+                    || git(Path::new(&cwd), &["rev-parse", "--verify", &format!("{sha}^{{commit}}")]).is_none()
+                {
+                    return Err(ArtifactError::invalid(format!("{field} does not resolve to a commit in checkout {cwd}")));
+                }
+            }
+        }
         review.target = target;
         crate::review_sidecar::validate_review(Path::new(&cwd), &mut review, &head)
             .map_err(ArtifactError::invalid)?;

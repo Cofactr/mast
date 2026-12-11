@@ -92,6 +92,7 @@ fn instruction_editors_insert_skills_as_plain_text(cx: &mut gpui::TestAppContext
     let (overview, calls, vcx) =
         instruction_overview(cx, dir.path(), skills_snapshot(), reply_with_skills);
     let details = open_details(&overview, vcx, API_AUTH);
+    select_details_tab(vcx, 2);
     vcx.update(|window, cx| {
         details.update(cx, |d, cx| d.begin_instruction_draft(None, window, cx))
     });
@@ -227,6 +228,7 @@ fn instruction_editor_lists_the_subfolder_root_skills_without_leaking_the_space_
     let (overview, calls, vcx) =
         instruction_overview(cx, dir.path(), skills_snapshot(), reply_by_folder);
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 2);
     vcx.update(|window, cx| {
         details.update(cx, |d, cx| d.begin_instruction_draft(None, window, cx))
     });
@@ -266,6 +268,7 @@ fn details_editors_grow_to_the_cap_then_scroll(cx: &mut gpui::TestAppContext) {
     let (overview, _calls, vcx) =
         instruction_overview(cx, dir.path(), skills_snapshot(), reply_with_skills);
     let details = open_details(&overview, vcx, API_AUTH);
+    select_details_tab(vcx, 2);
     let window_height = vcx.update(|window, _| f32::from(window.viewport_size().height));
     let long = (0..200)
         .map(|n| format!("step {n}"))

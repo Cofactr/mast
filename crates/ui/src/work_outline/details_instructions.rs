@@ -84,6 +84,7 @@ impl WorkItemDetails {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_space_root() { self.select_tab(DetailsTab::Instructions, cx); }
         if self.instruction_draft_dirty(cx) {
             self.instructions_error = Some("Save or cancel the open instruction first".into());
             cx.notify();

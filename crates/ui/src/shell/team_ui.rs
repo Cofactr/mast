@@ -781,6 +781,7 @@ impl Shell {
 
     fn resolve_tracker_stale_request(&mut self, request_id: String, cx: &mut Context<Self>) {
         let task = self.state.read(cx).work_outline_actions().resolve_user_action_request(mast_proto::ResolveUserActionRequestParams {
+            expected_revision: None,
             user_action_request_id: request_id, outcome: Some("done".into()),
             note: Some("PR merged".into()), answer: None, values: None, via: Some("tracker".into()),
             operation_id: crate::work_outline::actions::new_operation_id(),
@@ -1138,6 +1139,7 @@ impl Shell {
                 origin_kind: Default::default(), message_id: None, tool_call_id: None, info: None, options: Vec::new(),
                 links: Vec::new(), facts: Vec::new(), dedupe_key: None, created_by: None, created_at: 1,
                 state: mast_proto::UserActionRequestState::Open, resolution: None, deduped: false, origin_chat_available: true,
+                revision: 0,
             });
             snapshot.user_action_requests.push(mast_proto::UserActionRequestView {
                 id: "fixture-stale-review".into(), space_id: "fixture-space".into(), work_item_id: "fixture-item-3".into(),
@@ -1146,6 +1148,7 @@ impl Shell {
                 origin_kind: Default::default(), message_id: None, tool_call_id: None, info: None, options: Vec::new(),
                 links: Vec::new(), facts: Vec::new(), dedupe_key: None, created_by: None, created_at: 1,
                 state: mast_proto::UserActionRequestState::Open, resolution: None, deduped: false, origin_chat_available: true,
+                revision: 0,
             });
             snapshot.user_action_requests.push(mast_proto::UserActionRequestView {
                 id: "fixture-merged-question".into(), space_id: "fixture-space".into(), work_item_id: "fixture-item-2".into(),
@@ -1154,6 +1157,7 @@ impl Shell {
                 origin_kind: Default::default(), message_id: None, tool_call_id: None, info: None, options: Vec::new(),
                 links: Vec::new(), facts: Vec::new(), dedupe_key: None, created_by: None, created_at: 1,
                 state: mast_proto::UserActionRequestState::Open, resolution: None, deduped: false, origin_chat_available: true,
+                revision: 0,
             });
             snapshot.user_action_requests.push(mast_proto::UserActionRequestView {
                 id: "fixture-question".into(), space_id: "fixture-space".into(), work_item_id: "fixture-root".into(),
@@ -1162,6 +1166,7 @@ impl Shell {
                 origin_kind: Default::default(), message_id: None, tool_call_id: None, info: None, options: Vec::new(),
                 links: Vec::new(), facts: Vec::new(), dedupe_key: None, created_by: None, created_at: 1,
                 state: mast_proto::UserActionRequestState::Open, resolution: None, deduped: false, origin_chat_available: true,
+                revision: 0,
             });
             state.set_work_outline_for_test(snapshot);
         });

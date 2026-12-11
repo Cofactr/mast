@@ -26,6 +26,7 @@ const LATEST_PROTOCOL: &str = "2025-11-25";
 /// tool descriptions (`tools.rs`).
 const INSTRUCTIONS: &str = "\
 Mast runs coding agents in Space chats.\n\
+Discover paths from the workspace root. Standalone rg/grep exit 1 means no matches; exit 2 is an error.\n\
 For status, workers, jobs, tests, releases or decisions, call a display tool. Write at most one line; do not restate the card.\n\
 If you hit a bug, a failed tool call, or need a workaround, report it with `report_friction`.\n\
 \n\
@@ -33,19 +34,18 @@ Worktrees: after `git worktree add` or resuming a worktree for \
 this chat, call `bind_chat_worktree` with its absolute top-level \
 path.\n\
 \n\
-Blocked decisions: if blocked on the user, call \
+Blocked decisions: call \
 `work_outline_create_user_action_request` (one-line question, context in \
-`detail`, a `dedupeKey` per topic) as well as asking in chat; resolve it \
-with `work_outline_resolve_user_action_request` once answered. Use built-in questions for small clarifications.\n\
+`detail`, a `dedupeKey` per topic); resolve with \
+`work_outline_resolve_user_action_request` once answered.\n\
 \n\
-Planning artifacts: publish plans, docs and mockups you want the user to \
-review with `artifact_publish`, linking the returned \
+Planning artifacts: publish plans, docs and mockups with `artifact_publish`, linking the returned \
 `mast-artifact:<id>` URL, never a path. Under a work item, call \
 `artifact_get_plan` at chat start. After changing a visual artifact run \
 `artifact_render_check` and fix what it reports.\n\
 \n\
-Chats: reference by id, unique prefix, or exact title; `whoami` is yours. `send_message` with `wait: true` (or `wait_for_turn` later) returns \
-the reply once that turn finishes; answer an `awaitingInput` chat with \
+Chats: reference by id, prefix, or exact title; `whoami` is yours. `send_message` with `wait: true` (or `wait_for_turn` later) returns \
+the reply; answer an `awaitingInput` chat with \
 `respond_to_input`.\n\
 \n\
 Work Outline tools (`work_outline_*`) manage your item and descendants. Mutations and `create_chat` need an idempotency key: reuse it for retries, \
@@ -282,6 +282,8 @@ mod instructions_tests {
             "idempotency",
             "at most one line",
             "do not restate the card",
+            "Discover paths from the workspace root",
+            "exit 1 means no matches",
         ] {
             assert!(INSTRUCTIONS.contains(phrase), "missing `{phrase}`");
         }

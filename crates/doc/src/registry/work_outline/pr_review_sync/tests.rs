@@ -292,6 +292,7 @@ fn system_origin_requests_need_the_system_actor_and_have_no_chat() {
         &mut doc,
         WorkOutlineActorKind::System,
         WorkOutlineMutation::ResolveUserActionRequest(ResolveUserActionRequestParams {
+            expected_revision: None,
             outcome: None,
             values: None,
             via: None,

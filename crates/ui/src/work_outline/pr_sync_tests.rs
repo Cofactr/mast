@@ -1259,6 +1259,7 @@ fn pr_rows_show_icon_slots_instead_of_chip_text(cx: &mut gpui::TestAppContext) {
     assert!(!present(vcx, format!("outline-pr-slots-{plain}")));
     // The details panel keeps the full text chip.
     open_details(&overview, vcx, API);
+    select_details_tab(vcx, 1);
     assert!(present(vcx, "work-item-pr-chip".into()));
 }
 

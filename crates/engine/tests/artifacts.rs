@@ -310,6 +310,44 @@ async fn review_publish_and_get_validate_identity_and_scope() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn review_publish_uses_bound_pr_checkout_and_preflights_commits() {
+    let rig = rig().await;
+    let checkout = rig.root.join("other-repo");
+    git_init(&checkout);
+    git(&checkout, &["remote", "add", "origin", "https://github.com/example/repository.git"]);
+    let base = git(&checkout, &["rev-parse", "HEAD"]);
+    std::fs::write(checkout.join("README.md"), "changed\n").unwrap();
+    git(&checkout, &["commit", "-qam", "change"]);
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    let url = "https://github.com/example/repository/pull/42";
+    rig.core.workspace.update_chat_diff_targets(CHAT, |row| {
+        row.ref_targets.push(mast_proto::StoredRefDiffTarget {
+            id: "pr-42".into(), kind: mast_proto::RefDiffKind::Pr,
+            path: checkout.to_string_lossy().into_owned(), repo_id: "repo-test".into(),
+            head_branch: "main".into(), head_ref: "refs/heads/main".into(),
+            base_branch: "main".into(), base_ref: "refs/heads/main".into(),
+            pr_number: Some(42), pr_url: Some(url.into()), bound_at: 0,
+        });
+    }).unwrap();
+    let review = json!({"schema":"mast.review/v1", "pr":{"repo":"example/repository","number":42,"headSha":head,"baseSha":base},
+        "summary":"Review", "steps":[], "highlights":[], "questions":[], "suggestedComments":[]});
+    let published = tool(&rig, &rig.token, "review_publish", json!({"prUrl":url,"headSha":head,"review":review})).await.unwrap();
+    assert!(published["artifactId"].is_string());
+    let target = json!({"kind":"pr", "repo":"example/repository", "number":42,
+        "headSha":head, "baseSha":base, "checkoutPath":checkout});
+    let published = tool(&rig, &rig.token, "review_publish", json!({"target":target,"review":review})).await.unwrap();
+    assert!(published["artifactId"].is_string());
+    let mut wrong_target = target.clone();
+    wrong_target["checkoutPath"] = json!(rig.worktree);
+    let error = tool(&rig, &rig.token, "review_publish", json!({"target":wrong_target,"review":review})).await.unwrap_err();
+    assert!(error.contains("target.checkoutPath"), "{error}");
+    let mut missing = review.clone();
+    missing["pr"]["baseSha"] = json!("0000000000000000000000000000000000000000");
+    let error = tool(&rig, &rig.token, "review_publish", json!({"prUrl":url,"headSha":head,"review":missing})).await.unwrap_err();
+    assert!(error.contains("review.pr.baseSha"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn branch_review_publish_validates_range_anchors() {
     let rig = rig().await;
     let base = git(&rig.worktree, &["rev-parse", "HEAD"]);

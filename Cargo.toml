@@ -2,12 +2,15 @@
 resolver = "2"
 members = [
     "crates/theme",
+    "crates/workflow",
+    "crates/next-core",
     "crates/proto",
     "crates/preview",
     "crates/doc",
     "crates/sync",
     "crates/harness",
     "crates/engine",
+    "crates/next-runtime",
     "crates/rpc",
     "crates/update",
     "crates/ui",

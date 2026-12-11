@@ -224,8 +224,13 @@ pub(crate) struct RequiredActionsList {
     pub(crate) scope: RequestScope,
     /// The global surface draws its own frame (title, count, close).
     global: bool,
+    pub(crate) compact: bool,
     spaces: Vec<SpaceSnapshot>,
     chats: Arc<Vec<OutlineChat>>,
+    cached_rows: Arc<RequiredActionRows>,
+    group_ranges: [(usize, usize); 3],
+    expanded_groups: [bool; 3],
+    visible_rows: usize,
     note_input: Entity<ComposerInput>,
     approval_label_input: Entity<ComposerInput>,
     approval_prefix_input: Entity<ComposerInput>,
@@ -312,8 +317,13 @@ impl RequiredActionsList {
             state,
             scope,
             global,
+            compact: false,
             spaces: Vec::new(),
             chats: Arc::default(),
+            cached_rows: Arc::default(),
+            group_ranges: [(0, 0); 3],
+            expanded_groups: [true, false, false],
+            visible_rows: 30,
             note_input,
             approval_label_input,
             approval_prefix_input,
@@ -344,6 +354,21 @@ impl RequiredActionsList {
 
     /// Fed by the host every frame it renders the list.
     pub(crate) fn set_data(&mut self, spaces: Vec<SpaceSnapshot>, chats: Arc<Vec<OutlineChat>>) {
+        let changed = !Arc::ptr_eq(&self.chats, &chats)
+            || self.spaces.len() != spaces.len()
+            || self.spaces.iter().zip(&spaces).any(|(previous, next)| {
+                previous.space_id != next.space_id || previous.label != next.label
+                    || !Arc::ptr_eq(&previous.snapshot, &next.snapshot)
+            });
+        if changed {
+            self.cached_rows = Arc::new(required_actions::collect_rows(&spaces, &chats, &self.scope));
+            let mut start = 0;
+            for (index, group) in NeedsGroup::ALL.iter().enumerate() {
+                let count = self.cached_rows.open[start..].iter().take_while(|row| row.group == *group).count();
+                self.group_ranges[index] = (start, start + count);
+                start += count;
+            }
+        }
         self.spaces = spaces;
         self.chats = chats;
     }
@@ -377,7 +402,11 @@ impl RequiredActionsList {
     }
 
     pub(crate) fn rows(&self) -> RequiredActionRows {
-        required_actions::collect_rows(&self.spaces, &self.chats, &self.scope)
+        self.cached_rows.as_ref().clone()
+    }
+
+    pub(crate) fn open_count(&self) -> usize {
+        self.cached_rows.open.len()
     }
 
     fn ensure_handoff_chat_links(&mut self, chat_id: String, cx: &mut Context<Self>) {
@@ -878,7 +907,8 @@ impl RequiredActionsList {
             .read(cx)
             .work_outline_actions()
             .resolve_user_action_request(ResolveUserActionRequestParams {
-                outcome,
+                expected_revision: None,
+outcome,
                 values,
                 via: Some(self.resolution_via.get(&request_id).cloned().unwrap_or_else(|| "card".into())),
                 user_action_request_id: request_id.clone(),
@@ -983,6 +1013,9 @@ impl RequiredActionsList {
     // ----------------------------------------------------------------------
 
     fn pending_command_approvals(&self, cx: &gpui::App) -> Vec<(String, String, String, mast_proto::UserInputQuestion)> {
+        if matches!(self.scope, RequestScope::Subtree { .. }) {
+            return Vec::new();
+        }
         let state = self.state.read(cx);
         let mut pending = Vec::new();
         for session in &state.sessions {
@@ -1504,7 +1537,7 @@ impl RequiredActionsList {
                     )
                 })
         });
-        let inline_reply = if open
+        let inline_reply = if !self.compact && open
             && !row.system
             && row.chat_available
             && row.kind == mast_proto::work_outline_user_actions::UserActionKind::Ask
@@ -1787,6 +1820,8 @@ impl RequiredActionsList {
         });
         crate::components::outline_required_action_row(SharedString::from(selector), theme)
             .when_some(choice_focus, |el, focus| el.track_focus(&focus))
+            .when(self.compact && open, |el| el.child(Self::button(SharedString::from(format!("required-actions-collapse-{id}")), "Close", true, theme)
+                .on_click(cx.listener(|this, _, _, cx| { this.selected_request = None; this.cancel_resolve(cx); cx.notify(); }))))
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                 if !keyboard_enabled || event.is_held || event.keystroke.modifiers != gpui::Modifiers::default() { return; }
                 if let Ok(index) = event.keystroke.key.parse::<usize>()
@@ -1844,6 +1879,65 @@ impl RequiredActionsList {
             .when_some(resolve_form, |el, form| {
                 el.child(div().pl(px(12.0)).child(form))
             })
+            .into_any_element()
+    }
+
+    fn render_compact_row(
+        &mut self,
+        row: RequiredActionRow,
+        now: chrono::DateTime<chrono::Utc>,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.selected_request.as_deref() == Some(row.request_id.as_str())
+            || self.resolving.as_deref() == Some(row.request_id.as_str())
+        {
+            return self.render_row(row, now, theme, window, cx);
+        }
+        let id = row.request_id.clone();
+        let selector = format!("required-actions-row-{id}");
+        let age = required_actions::age_label(row.created_at, now);
+        let focus = self.choice_focus.entry(id.clone()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone();
+        let key_id = id.clone();
+        let click_id = id.clone();
+        let reply_id = id.clone();
+        let can_reply = row.chat_available && !row.system;
+        let focused = focus.is_focused(window);
+        let show_path = !matches!(&self.scope, RequestScope::Subtree { item_id, .. } if item_id == &row.work_item_id);
+        crate::components::outline_required_action_row(SharedString::from(selector), theme)
+            .flex_row().items_center().h(px(24.0)).py(px(0.0)).gap(px(6.0))
+            .text_size(crate::typography::ui_rems(11.0))
+            .group("required-action-row")
+            .track_focus(&focus)
+            .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" && can_reply {
+                    this.selected_request = Some(key_id.clone());
+                    this.begin_resolve(key_id.clone(), window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(div().id(SharedString::from(format!("required-actions-compact-{id}")))
+                .debug_selector({ let selector = format!("required-actions-compact-{id}"); move || selector.clone() })
+                .flex().items_center().gap(px(6.0)).cursor_pointer().min_w_0().flex_1()
+                .child(crate::icons::icon(match row.kind {
+                    mast_proto::work_outline_user_actions::UserActionKind::Ask => crate::icons::CHAT_ROUND_LINE,
+                    mast_proto::work_outline_user_actions::UserActionKind::Review => crate::icons::EYE,
+                    mast_proto::work_outline_user_actions::UserActionKind::Approve => crate::icons::CHECK,
+                    mast_proto::work_outline_user_actions::UserActionKind::Choose => crate::icons::CHECKLIST,
+                    mast_proto::work_outline_user_actions::UserActionKind::Handoff => crate::icons::GIT_BRANCH,
+                    mast_proto::work_outline_user_actions::UserActionKind::Notice => crate::icons::INFO_CIRCLE,
+                }).size(px(12.0)).text_color(chips::attention_color(theme)))
+                .child(div().min_w_0().truncate().child(SharedString::from(row.text.clone())))
+                .child(div().flex_none().max_w(px(150.0)).min_w_0().truncate()
+                    .text_size(crate::typography::ui_rems(10.0)).text_color(theme.text_muted)
+                    .child(SharedString::from(if show_path { format!("{} · {age}", row.path) } else { age })))
+                .on_click(cx.listener(move |this, _, _, cx| { this.selected_request = Some(click_id.clone()); cx.notify(); })))
+            .child(div().flex().items_center().gap(px(6.0)).text_color(theme.text_muted)
+                .when(can_reply, |el| el.child(Self::button(SharedString::from(format!("required-actions-reply-{id}")), "Reply", true, theme)
+                    .debug_selector({ let selector = format!("required-actions-reply-{id}"); move || selector.clone() })
+                    .when(!focused, |el| el.opacity(0.0).group_hover("required-action-row", |style| style.opacity(1.0)))
+                    .on_click(cx.listener(move |this, _, window, cx| { this.selected_request = Some(reply_id.clone()); this.begin_resolve(reply_id.clone(), window, cx); })))))
             .into_any_element()
     }
 
@@ -1980,7 +2074,7 @@ impl RequiredActionsList {
     /// The list body: open rows, then the collapsed history.
     fn render_body(
         &mut self,
-        rows: RequiredActionRows,
+        rows: Arc<RequiredActionRows>,
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
@@ -2029,8 +2123,38 @@ impl RequiredActionsList {
         }
         // Grouped Blocking → Ready to merge → FYI (rows arrive sorted that
         // way); a heading with its count opens each group that has rows.
+        if self.compact {
+            let expanded_total: usize = self.group_ranges.iter().enumerate()
+                .filter(|(index, _)| self.expanded_groups[*index])
+                .map(|(_, (start, end))| end - start).sum();
+            let mut remaining = self.visible_rows;
+            for (index, group) in NeedsGroup::ALL.into_iter().enumerate() {
+                let (start, end) = self.group_ranges[index];
+                let count = end - start;
+                if count == 0 { continue; }
+                let label = match group { NeedsGroup::Blocking => "Blocking", NeedsGroup::ReadyToMerge => "Normal", NeedsGroup::Fyi => "FYI" };
+                let expanded = self.expanded_groups[index];
+                body = body.child(div().id(("required-actions-group", index)).cursor_pointer()
+                    .text_color(theme.text_muted)
+                    .child(SharedString::from(format!("{} {label} ({count})", if expanded { "▾" } else { "▸" })))
+                    .on_click(cx.listener(move |this, _, _, cx| { this.expanded_groups[index] = !expanded; cx.notify(); })));
+                if expanded {
+                    let visible_end = (start + remaining).min(end);
+                    remaining -= visible_end - start;
+                    for row in rows.open[start..visible_end].iter().cloned() {
+                        body = body.child(self.render_compact_row(row, now, theme, window, cx));
+                    }
+                }
+            }
+            if expanded_total > self.visible_rows {
+                let hidden = expanded_total - self.visible_rows;
+                body = body.child(div().id("required-actions-more").cursor_pointer()
+                    .text_color(theme.accent).child(SharedString::from(format!("Show {hidden} more")))
+                    .on_click(cx.listener(move |this, _, _, cx| { this.visible_rows = expanded_total; cx.notify(); })));
+            }
+        }
         let mut group: Option<NeedsGroup> = None;
-        let mut open_rows = rows.open;
+        let mut open_rows = if self.compact { Vec::new() } else { rows.open.clone() };
         if let Some(id) = &self.selected_request
             && let Some(index) = open_rows.iter().position(|row| &row.request_id == id) {
                 let selected = open_rows.remove(index);
@@ -2110,7 +2234,7 @@ impl RequiredActionsList {
                     })),
             );
             if self.history_open {
-                for row in rows.resolved {
+                for row in rows.resolved.iter().cloned() {
                     body = body.child(self.render_row(row, now, theme, window, cx));
                 }
             }
@@ -2203,7 +2327,7 @@ fn group_heading(group: NeedsGroup, count: usize, theme: &Theme) -> gpui::Div {
 impl Render for RequiredActionsList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(cx).clone();
-        let rows = self.rows();
+        let rows = self.cached_rows.clone();
         if !self.global {
             return div()
                 .id("required-actions-list")
