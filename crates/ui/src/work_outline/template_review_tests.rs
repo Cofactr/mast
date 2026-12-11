@@ -199,6 +199,7 @@ fn the_chip_shows_only_when_the_linked_revision_is_behind(cx: &mut gpui::TestApp
         "the text names both revisions"
     );
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     assert!(shown(vcx, "work-item-template-changed"));
     assert!(shown(vcx, "work-item-review-template"));
     assert!(sent(&calls).is_empty(), "a chip writes nothing");
@@ -258,6 +259,7 @@ fn the_review_lists_every_change_kind_and_writes_nothing(cx: &mut gpui::TestAppC
     let (overview, _outline, calls, vcx) =
         review_overview(cx, dir.path(), review_fixture(Some(1)));
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     assert!(!shown(vcx, "work-item-review-row-0"), "closed until asked");
     press(vcx, "work-item-review-template");
     for ix in 0..5 {
@@ -295,6 +297,7 @@ fn accept_sends_the_exact_mutations_and_the_last_one_advances_the_link(
     let (overview, outline, calls, vcx) =
         review_overview(cx, dir.path(), review_fixture(Some(1)));
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     press(vcx, "work-item-review-template");
 
     press(vcx, "work-item-review-accept-0");
@@ -350,6 +353,7 @@ fn skip_sends_nothing_and_a_skipped_change_keeps_the_link_back(cx: &mut gpui::Te
     let (overview, _outline, calls, vcx) =
         review_overview(cx, dir.path(), review_fixture(Some(1)));
     let details = open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     press(vcx, "work-item-review-template");
     press(vcx, "work-item-review-skip-0");
     assert!(sent(&calls).is_empty(), "Skip writes nothing");
@@ -382,6 +386,7 @@ fn mark_reviewed_sends_only_the_link_update(cx: &mut gpui::TestAppContext) {
     let (overview, outline, calls, vcx) =
         review_overview(cx, dir.path(), review_fixture(Some(1)));
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     press(vcx, "work-item-review-template");
     press(vcx, "work-item-review-mark-reviewed");
     let all = sent(&calls);
@@ -412,6 +417,7 @@ fn accept_all_applies_every_change_then_the_settled_snapshot_clears_the_chip(
     let (overview, _outline, calls, vcx) =
         review_overview(cx, dir.path(), review_fixture(Some(1)));
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     press(vcx, "work-item-review-template");
     press(vcx, "work-item-review-accept-all");
     let all = sent(&calls);
@@ -466,6 +472,7 @@ fn a_failing_change_stays_pending_and_the_link_does_not_move(cx: &mut gpui::Test
             ));
     });
     open_details(&overview, vcx, HOUSEKEEPING);
+    select_details_tab(vcx, 3);
     press(vcx, "work-item-review-template");
     press(vcx, "work-item-review-accept-all");
     let ops: Vec<String> = sent(&calls)

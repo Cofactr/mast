@@ -221,6 +221,7 @@ impl WorkItemDetails {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_space_root() { self.select_tab(DetailsTab::NeedsYou, cx); }
         if self.proposal_review_dirty(cx) {
             self.proposals_error = Some("Approve, reject, or cancel the open review first".into());
             cx.notify();
@@ -542,7 +543,7 @@ impl WorkItemDetails {
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(
+            .when(is_space_root, |el| el.child(
                 crate::components::outline_section_header(
                     "work-item-required-actions-toggle",
                     format!("Required actions ({open_count})"),
@@ -554,8 +555,8 @@ impl WorkItemDetails {
                     this.required_actions_open = Some(!open);
                     cx.notify();
                 })),
-            )
-            .when(open, |el| el.child(self.required_actions.clone()))
+            ))
+            .when(open || !is_space_root, |el| el.child(self.required_actions.clone()))
             .when(is_space_root, |el| el.child(
                 div()
                     .id("resolve-merged-handoffs")

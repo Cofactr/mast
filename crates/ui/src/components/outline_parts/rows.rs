@@ -336,27 +336,19 @@ pub fn outline_proposal_provenance(theme: &Theme) -> Div {
 }
 
 /// Waiting-date section and its label.
+pub fn outline_details_tab(index: usize, theme: &Theme) -> Stateful<Div> {
+    div().id(("work-item-tab", index)).cursor_pointer()
+        .text_size(crate::typography::ui_rems(11.0)).text_color(theme.text_muted)
+        .px(px(6.0)).py(px(2.0)).rounded(px(4.0))
+}
+
 pub fn outline_waiting_section(theme: &Theme) -> Div {
     div()
         .debug_selector(|| "work-item-waiting-control".into())
         .flex()
         .flex_col()
         .gap(px(4.0 * super::layout_spacing(theme)))
-        .child(
-            div()
-                .text_color(theme.text_muted)
-                .text_size(crate::typography::ui_rems(
-                    11.0 + super::layout_type_adjustment(theme),
-                ))
-                .when(super::is_horizon(theme), |el| {
-                    el.text_size(crate::typography::ui_rems(
-                        theme.ui_style.tokens.body_size.unwrap_or(13.0)
-                            + super::layout_type_adjustment(theme),
-                    ))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                })
-                .child("Waiting until…"),
-        )
+        .text_size(crate::typography::ui_rems(11.0 + super::layout_type_adjustment(theme)))
 }
 
 /// Preserve the original Default Minimal footer while sizing Archive in other appearances.

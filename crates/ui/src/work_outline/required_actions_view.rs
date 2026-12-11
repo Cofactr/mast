@@ -230,7 +230,7 @@ pub(crate) struct RequiredActionsList {
     cached_rows: Arc<RequiredActionRows>,
     group_ranges: [(usize, usize); 3],
     expanded_groups: [bool; 3],
-    visible_rows: [usize; 3],
+    visible_rows: usize,
     note_input: Entity<ComposerInput>,
     approval_label_input: Entity<ComposerInput>,
     approval_prefix_input: Entity<ComposerInput>,
@@ -323,7 +323,7 @@ impl RequiredActionsList {
             cached_rows: Arc::default(),
             group_ranges: [(0, 0); 3],
             expanded_groups: [true, false, false],
-            visible_rows: [30; 3],
+            visible_rows: 30,
             note_input,
             approval_label_input,
             approval_prefix_input,
@@ -1901,7 +1901,10 @@ outcome,
         let reply_id = id.clone();
         let can_reply = row.chat_available && !row.system;
         let focused = focus.is_focused(window);
+        let show_path = !matches!(&self.scope, RequestScope::Subtree { item_id, .. } if item_id == &row.work_item_id);
         crate::components::outline_required_action_row(SharedString::from(selector), theme)
+            .flex_row().items_center().h(px(24.0)).py(px(0.0)).gap(px(6.0))
+            .text_size(crate::typography::ui_rems(11.0))
             .group("required-action-row")
             .track_focus(&focus)
             .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
@@ -1913,7 +1916,7 @@ outcome,
             }))
             .child(div().id(SharedString::from(format!("required-actions-compact-{id}")))
                 .debug_selector({ let selector = format!("required-actions-compact-{id}"); move || selector.clone() })
-                .flex().items_center().gap(px(6.0)).cursor_pointer().min_w_0()
+                .flex().items_center().gap(px(6.0)).cursor_pointer().min_w_0().flex_1()
                 .child(crate::icons::icon(match row.kind {
                     mast_proto::work_outline_user_actions::UserActionKind::Ask => crate::icons::CHAT_ROUND_LINE,
                     mast_proto::work_outline_user_actions::UserActionKind::Review => crate::icons::EYE,
@@ -1923,9 +1926,11 @@ outcome,
                     mast_proto::work_outline_user_actions::UserActionKind::Notice => crate::icons::INFO_CIRCLE,
                 }).size(px(12.0)).text_color(chips::attention_color(theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(row.text.clone())))
+                .child(div().flex_none().max_w(px(150.0)).min_w_0().truncate()
+                    .text_size(crate::typography::ui_rems(10.0)).text_color(theme.text_muted)
+                    .child(SharedString::from(if show_path { format!("{} · {age}", row.path) } else { age })))
                 .on_click(cx.listener(move |this, _, _, cx| { this.selected_request = Some(click_id.clone()); cx.notify(); })))
             .child(div().flex().items_center().gap(px(6.0)).text_color(theme.text_muted)
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{} · {age}", row.path))))
                 .when(can_reply, |el| el.child(Self::button(SharedString::from(format!("required-actions-reply-{id}")), "Reply", true, theme)
                     .debug_selector({ let selector = format!("required-actions-reply-{id}"); move || selector.clone() })
                     .when(!focused, |el| el.opacity(0.0).group_hover("required-action-row", |style| style.opacity(1.0)))
@@ -2116,6 +2121,10 @@ outcome,
         // Grouped Blocking → Ready to merge → FYI (rows arrive sorted that
         // way); a heading with its count opens each group that has rows.
         if self.compact {
+            let expanded_total: usize = self.group_ranges.iter().enumerate()
+                .filter(|(index, _)| self.expanded_groups[*index])
+                .map(|(_, (start, end))| end - start).sum();
+            let mut remaining = self.visible_rows;
             for (index, group) in NeedsGroup::ALL.into_iter().enumerate() {
                 let (start, end) = self.group_ranges[index];
                 let count = end - start;
@@ -2127,17 +2136,18 @@ outcome,
                     .child(SharedString::from(format!("{} {label} ({count})", if expanded { "▾" } else { "▸" })))
                     .on_click(cx.listener(move |this, _, _, cx| { this.expanded_groups[index] = !expanded; cx.notify(); })));
                 if expanded {
-                    let visible_end = (start + self.visible_rows[index]).min(end);
+                    let visible_end = (start + remaining).min(end);
+                    remaining -= visible_end - start;
                     for row in rows.open[start..visible_end].iter().cloned() {
                         body = body.child(self.render_compact_row(row, now, theme, window, cx));
                     }
-                    if visible_end < end {
-                        let remaining = end - visible_end;
-                        body = body.child(div().id(("required-actions-more", index)).cursor_pointer()
-                            .text_color(theme.accent).child(SharedString::from(format!("Show {remaining} more")))
-                            .on_click(cx.listener(move |this, _, _, cx| { this.visible_rows[index] = end - start; cx.notify(); })));
-                    }
                 }
+            }
+            if expanded_total > self.visible_rows {
+                let hidden = expanded_total - self.visible_rows;
+                body = body.child(div().id("required-actions-more").cursor_pointer()
+                    .text_color(theme.accent).child(SharedString::from(format!("Show {hidden} more")))
+                    .on_click(cx.listener(move |this, _, _, cx| { this.visible_rows = expanded_total; cx.notify(); })));
             }
         }
         let mut group: Option<NeedsGroup> = None;

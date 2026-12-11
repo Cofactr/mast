@@ -710,6 +710,7 @@ impl WorkItemDetails {
     /// Open the description editor (tests).
     #[cfg(test)]
     pub(crate) fn begin_description_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_space_root() { self.select_tab(DetailsTab::Overview, cx); }
         self.description_open = true;
         self.begin_description_edit(window, cx);
     }
@@ -1836,10 +1837,10 @@ impl Render for WorkItemDetails {
                     DetailsTab::Instructions => "Instructions".to_owned(),
                     DetailsTab::Setup => "Setup".to_owned(),
                 };
-                div().id(("work-item-tab", index)).cursor_pointer().text_size(crate::typography::ui_rems(11.0))
+                crate::components::outline_details_tab(index, &theme)
                     .debug_selector(move || format!("work-item-tab-{index}"))
-                    .text_color(theme.text_muted).child(SharedString::from(label))
-                    .when(tab == selected_tab, |el| el.text_color(theme.accent))
+                    .child(SharedString::from(label))
+                    .when(tab == selected_tab, |el| el.bg(theme.element_active).text_color(theme.text))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
             }),
         );
@@ -1853,6 +1854,7 @@ impl Render for WorkItemDetails {
                 .child(self.render_execution_section(&snapshot, &theme, cx)))
             .when(selected_tab == DetailsTab::Setup, |el| el.child(crate::components::outline_waiting_section(&theme)
                     .child(crate::components::outline_action_row(&theme)
+                        .child(div().text_color(theme.text_muted).child("Waiting until"))
                         .when(item.waiting_until.is_none(), |el| el.child(div().text_color(theme.text_muted).child("Not waiting")))
                         .when_some(item.waiting_until, |el, until| {
                             let date = chrono::DateTime::from_timestamp_millis(until)
