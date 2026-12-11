@@ -13,10 +13,13 @@ const markers = [
   "One map of all your projects, with your decisions",
   "drawn from the project's workflow",
   "No ticket source: the coordinator splits your request",
+  "Items from a list typed into the project",
+  "Tickets from the Linear project",
 ];
 async function checkCopy(page: Page) {
   const text = await page.locator("body").evaluate((body) => [body.innerText, ...Array.from(body.querySelectorAll<HTMLElement>("*")).filter((node) => node.getClientRects().length > 0).flatMap((node) => [node.title, node.getAttribute("aria-label") ?? ""])].join("\n"));
   for (const marker of markers) expect(text, marker).not.toContain(marker);
+  expect(text).not.toMatch(/Issues in .+ labelled “agent-ready”/);
 }
 
 test("first-use project and ticket actions on a store copy", async ({ page, request }) => {
