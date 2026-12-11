@@ -1505,7 +1505,7 @@ outcome,
                     )
                 })
         });
-        let inline_reply = if open
+        let inline_reply = if self.global && open
             && !row.system
             && row.chat_available
             && row.kind == mast_proto::work_outline_user_actions::UserActionKind::Ask
