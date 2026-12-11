@@ -2,7 +2,7 @@ History (the "Built and installed" feature log and every dated snapshot) is in `
 
 # Work Outline — implementation handoff
 
-Prepared 2026-10-14, last updated 2026-12-10 (coordinator d1ba9c84). Read this first in a new chat picking up the Work Outline
+Prepared 2026-10-14, last updated 2026-12-11 (coordinator d1ba9c84, handing off). Read this first in a new chat picking up the Work Outline
 work (Mast, and Mast Next, its successor app).
 
 ## How to update this file
@@ -144,6 +144,11 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
+  - The local `mast-next-v1` (worktree `.worktrees/zeron/mast-next-v1`) has one ungated commit past origin: 7903e4ccd, two
+    extra assertions in next-mock-outcomes.spec.ts. Gate it with the next Mast Next change, then push.
+  - Idle Mast Next workers: 2e2926b2 (map and layout), 15af5310 (lane graph and graph edit), e5fda717 (queue edit),
+    1c880132 (copy cleanup), 803adffb (plan → tickets), b69b61e2 (Review), 8530944c (startup), 698d688b (mock outcomes),
+    ff48720d (audit). Archive them when they're no longer needed.
   - **Graph editing follow-ups** (not started): error text inside nodes makes them tall (move it to a badge plus the
     panel); a step that becomes unreachable while editing can move to another lane.
   - **Real-use audit** (Codex ff48720d, Required Action fddcddc3 open for Michael): matrix, punch list and copy inventory in
@@ -184,17 +189,29 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   not touch `~/.claude` or `~/.codex`, so Michael's first Start is the first real run.
 - **Open asks for Michael:**
   - OK to post reviews through his `gh` login (T8 credential source)?
-  - Hold new Mast Next features until the punch list is cleared?
-  - Release the Mast.app audit fixes now or later (see below)?
   - Is "New chat on this plan" (a side chat on the project's planning) what he meant (T16)?
   - Rename his "New Project" (for example to "Cofactr workspace")? Rename is installed.
-  - Accept the proposed approval rule for headless Mast Next Playwright runs by Codex (request 9a9515ed)?
+  - Accept the proposed approval rule for headless Mast Next Playwright runs by Codex (request 9a9515ed), and the
+    instruction proposal 8e80bee7 (headless page screenshots are allowed)?
+  - Archive the older `mast-next-<sha>.app` backups in `~/zeron-dev-app-backups/` as `.tar.gz`, to stop SentinelOne
+    first-observed alerts?
+  - A Cofactr org owner must make `Cofactr/mast` private (Michael has push only). Michael posted, or will post, a note to
+    Vageli proposing signed and notarized builds or an approved Rippling install path.
+  - Port David Wallach's fork features (review mast-artifact:9828e6f4)? Waiting on which feature David meant.
   - Follow on the map zoom bar: keep or drop.
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
   - Proposed Work Outline instruction: HANDOFF is edited in place (proposal 00ae75a9).
-- **Mast.app ready to release:** `audit-fixes-2-4` at 43c893100 (worker 65aecb92; Required Action 47dc5bfc). Release
-  script passed (nextest 2135/2135, UI 2962/2962, scenarios 5/5, budgets 3/3). A release restarts Mast.app, which
-  interrupts running workers. Coordinator's suggestion: release when no Mast Next worker is mid-ticket.
+- **Mast.app release in flight (next release, 125):**
+  - `item-panel-tabs` (Codex dd33318f, item fc4b944a, worktree `.worktrees/zeron/item-panel-tabs`): the Work Item details
+    panel gets tabs, Needs you (N) / Overview / Instructions / Setup, with compact Required action rows (Reply collapsed,
+    Blocking / Normal / FYI groups, "Show N more" after 30) and a one-line Waiting until. Michael asked for it on 12-11 with a
+    98-action screenshot. The coordinator chose tabs; Michael said "get it done". At hand-off the worker was rendering
+    offscreen previews (`scripts/ui-preview.sh --screens details`, approved; it uses Metal but opens no window). Review the
+    screenshots before merging. Its Ready to merge must include the Perf section and a 300-action budget test.
+  - Bundle it with `audit-fixes-2-4` (43c893100; release script passed on 12-09; Required Action 47dc5bfc; it still merges
+    cleanly onto the integration branch), so Michael restarts once. Michael said "get it done", so release it: merge both
+    `--no-ff`, `caffeinate -i scripts/run_release_tests.sh`, the perf soak, back up release 124, install with
+    `install-macos-app.sh`, then tell Michael to restart. Check `list_chats` for mid-turn workers before telling him.
 - **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
   ownership is a default, and a task may cross it if you say so in the prompt.
   - Mast Next UI fixes 2e2926b2, store 2eabe21d, basic actions 15af5310 (all idle, they know the punch-list code)
