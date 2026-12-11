@@ -1944,6 +1944,10 @@ fn duplicate_project_preserves_workflow_without_copying_tickets() {
     let copy = store.project_snapshot("copy").unwrap();
     assert_eq!(copy.project.name, format!("Copy of {}", original.project.name));
     assert_eq!(copy.project.workflow_id, original.project.workflow_id);
+    let selected = store.project_workflow("p").unwrap().unwrap();
+    let copied_selection = store.project_workflow("copy").unwrap().unwrap();
+    assert_eq!(copied_selection.version_id, selected.version_id);
+    assert_eq!(copied_selection.effective_version_id, selected.effective_version_id);
     assert_eq!(copy.project.execution_root, original.project.execution_root);
     assert!(copy.tickets.is_empty());
     assert!(copy.runs.is_empty());
