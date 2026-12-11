@@ -234,6 +234,7 @@ struct SendArgs {
 
 #[derive(Deserialize)]
 struct ReportArgs {
+    #[serde(alias = "message")]
     text: String,
 }
 

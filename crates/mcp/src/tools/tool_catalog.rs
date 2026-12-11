@@ -209,8 +209,10 @@ pub(super) fn catalog() -> Vec<ToolDef> {
             description: "Send your final report (or an important update) to the chat that started you. Suggested format: STATUS: done|progress|blocked|question / RESULT / NEXT, at most 5 lines; do not restate the task. It is queued and reaches the parent in its next \"Worker updates:\" batch once the parent is idle and the user is not typing in it (returns `delivery: queuedForParent`, plus `heldReason` while held). Text over ~4 KB is cut and marked. Errors when you have no parent chat. The parent can turn worker reports off; then you get `parentReportsOff` and nothing is queued.",
             input_schema: json!({
                 "type": "object",
-                "properties": { "text": { "type": "string", "description": "The report text." } },
-                "required": ["text"]
+                "properties": {
+                    "text": { "type": "string", "description": "The report text; required unless message is supplied." },
+                    "message": { "type": "string", "description": "Alias for text; provide only one of text or message." }
+                }
             }),
         },
         ToolDef {
@@ -639,7 +641,7 @@ fn review_target_schema() -> Value {
         "headSha": {"type": "string", "description": "Full head commit SHA; required for both kinds."},
         "baseSha": {"type": "string", "description": "Required for pr; for branch publishing supply baseSha or baseRef."},
         "baseRef": {"type": "string", "description": "For branch publishing, an alternative to baseSha."},
-        "checkoutPath": {"type": "string", "description": "For branch publishing, an alternative to repo."},
+        "checkoutPath": {"type": "string", "description": "Branch checkout, or the bound PR checkout or Space repository for a PR."},
         "checkout": {"type": "string", "description": "For branch, alias for checkoutPath."},
         "branch": {"type": "string", "description": "Optional branch name for branch targets."}
     }})
