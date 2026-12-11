@@ -57,7 +57,11 @@ impl WorkItemDetails {
                 item_id: item_id.to_owned(),
             }
         };
-        let list = cx.new(|cx| RequiredActionsList::new(state.clone(), scope, false, cx));
+        let list = cx.new(|cx| {
+            let mut list = RequiredActionsList::new(state.clone(), scope, false, cx);
+            list.compact = true;
+            list
+        });
         let events = cx.subscribe(&list, |_: &mut Self, _, event, cx| match event {
             RequiredActionsEvent::OpenChat(chat_id) => {
                 cx.emit(DetailsEvent::OpenChat(chat_id.clone()))
@@ -81,6 +85,7 @@ impl WorkItemDetails {
     /// Expand Proposed instructions (the Outline / chat-header indicators).
     pub(crate) fn open_proposals(&mut self, cx: &mut Context<Self>) {
         self.proposals_open = true;
+        self.select_tab(DetailsTab::NeedsYou, cx);
         cx.notify();
     }
 
@@ -519,8 +524,7 @@ impl WorkItemDetails {
         let chats = self.chats.clone();
         self.required_actions
             .update(cx, |list, _| list.set_data(spaces, chats));
-        let rows = self.required_actions.read(cx).rows();
-        let open_count = rows.open.len();
+        let open_count = self.required_actions.read(cx).open_count();
         // A Reply & resolve keeps the section open so its Open chat link
         // stays in reach after the last open request resolved.
         let open = self

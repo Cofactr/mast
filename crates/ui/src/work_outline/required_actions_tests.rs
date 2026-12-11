@@ -252,6 +252,7 @@ fn space_level_required_actions_in_details(cx: &mut gpui::TestAppContext) {
     let rows = details.read_with(vcx, |d, cx| d.required_actions_list().read(cx).rows());
     assert_eq!(rows.open.len(), 2);
     select_chat(&overview, vcx, CHAT_UI);
+    click(vcx, format!("required-actions-compact-{}", m4::R_UI));
     click(vcx, format!("required-actions-open-{}", m4::R_UI));
     overview.read_with(vcx, |o, _| {
         assert!(o.work_item_details.is_none());
@@ -279,11 +280,37 @@ fn waiting_control_sends_a_deadline(cx: &mut gpui::TestAppContext) {
     let (overview, calls, vcx) = m4_overview(cx, dir.path(), m4::snapshot("s1"), completion_reply);
     let _details = open_details(&overview, vcx, UI);
     draw(vcx);
+    click(vcx, "work-item-tab-3".into());
     assert!(row_bounds(vcx, "work-item-waiting-control".into()).is_some());
+    assert!(row_bounds(vcx, "waiting-tomorrow".into()).is_none());
+    click(vcx, "waiting-set".into());
     click(vcx, "waiting-tomorrow".into());
     vcx.run_until_parked();
     let recorded = calls.lock().unwrap();
     assert!(recorded.iter().any(|call| call["changes"]["waitingUntil"].is_i64()));
+}
+
+#[gpui::test]
+fn item_required_actions_render_budget(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut snapshot = m4::snapshot("s1");
+    let template = snapshot.user_action_requests.iter().find(|request| request.id == m4::R_UI).unwrap().clone();
+    snapshot.user_action_requests = (0..300).map(|index| {
+        let mut request = template.clone();
+        request.id = format!("budget-request-{index:03}");
+        request.dedupe_key = None;
+        request
+    }).collect();
+    let (overview, _, vcx) = m4_overview(cx, dir.path(), snapshot, reply_ok);
+    let details = open_details(&overview, vcx, UI);
+    let count = details.read_with(vcx, |details, cx| details.required_actions_list().read(cx).open_count());
+    assert_eq!(count, 300);
+    let started = std::time::Instant::now();
+    for _ in 0..10 { draw(vcx); }
+    let elapsed = started.elapsed();
+    eprintln!("BUDGET item required actions: {:?} per frame", elapsed / 10);
+    assert!(elapsed < std::time::Duration::from_secs(5), "ten item panel frames exceeded the budget: {elapsed:?}");
+    assert!(row_bounds(vcx, "required-actions-compact-budget-request-030".into()).is_none());
 }
 
 /// Completing an item with open requests asks first, then sends
@@ -1051,6 +1078,7 @@ fn container_template_button_shows_and_applies_proposal(cx: &mut gpui::TestAppCo
     overview.update(vcx, |o, cx| o.open_work_item_details("s1".into(), LAUNCH.into(), cx));
     vcx.run_until_parked();
     draw(vcx);
+    click(vcx, "work-item-tab-3".into());
     assert!(row_bounds(vcx, "work-item-template-proposals-inline".into()).is_none());
     click(vcx, "work-item-template-proposals".into());
     assert!(row_bounds(vcx, "work-item-template-proposals-inline".into()).is_some());

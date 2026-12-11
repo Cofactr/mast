@@ -16,7 +16,7 @@
 //! (`details_instructions.rs`). Instruction edits save only on an explicit
 //! Save; Cancel discards the draft; closing, switching items, or Escape with
 //! an unsaved draft asks "Keep Editing / Discard" first.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{
@@ -77,6 +77,26 @@ pub(crate) use user_actions_section::ProposalReview;
 
 /// `item_id` of the Space-root variant of the details surface.
 pub(crate) const SPACE_ROOT_ITEM_ID: &str = "";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DetailsTab {
+    NeedsYou,
+    Overview,
+    Instructions,
+    Setup,
+}
+
+#[derive(Default, Clone)]
+struct SelectedDetailsTabs(HashMap<(String, String), DetailsTab>);
+impl gpui::Global for SelectedDetailsTabs {}
+
+impl DetailsTab {
+    const ALL: [Self; 4] = [Self::NeedsYou, Self::Overview, Self::Instructions, Self::Setup];
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DetailsEvent {
@@ -201,6 +221,10 @@ pub(crate) struct WorkItemDetails {
     description_open: bool,
     description_input: Entity<ComposerInput>,
     waiting_input: Entity<ComposerInput>,
+    waiting_editor_open: bool,
+    selected_tab: Option<DetailsTab>,
+    tab_scroll: [gpui::ScrollHandle; 4],
+    pending_proposal_count: usize,
     editing_description: bool,
     references_open: bool,
     reference_input: Entity<ComposerInput>,
@@ -458,6 +482,8 @@ impl WorkItemDetails {
         if let Some(shell_entity) = shell.upgrade() {
             subscriptions.push(cx.observe(&shell_entity, |_, _, cx| cx.notify()));
         }
+        let selected_tab = cx.try_global::<SelectedDetailsTabs>()
+            .and_then(|tabs| tabs.0.get(&(space_id.clone(), item_id.clone())).copied());
         Self {
             state,
             shell,
@@ -471,6 +497,10 @@ impl WorkItemDetails {
             description_open: false,
             description_input,
             waiting_input,
+            waiting_editor_open: false,
+            selected_tab,
+            tab_scroll: std::array::from_fn(|_| gpui::ScrollHandle::new()),
+            pending_proposal_count: 0,
             editing_description: false,
             references_open: false,
             reference_input,
@@ -544,12 +574,32 @@ impl WorkItemDetails {
         snapshot: Option<Arc<WorkOutlineSnapshot>>,
         chats: Arc<Vec<OutlineChat>>,
     ) {
+        if let Some(snapshot) = &snapshot
+            && self.snapshot.as_ref().is_none_or(|previous| !Arc::ptr_eq(previous, snapshot))
+        {
+            self.pending_proposal_count = super::required_actions::pending_proposal_count(snapshot, Some(&self.item_id));
+        }
         self.snapshot = snapshot;
         self.chats = chats;
     }
 
     pub(crate) fn details_focus(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    fn select_tab(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
+        self.selected_tab = Some(tab);
+        let mut tabs = cx.try_global::<SelectedDetailsTabs>().cloned().unwrap_or_default();
+        tabs.0.insert((self.space_id.clone(), self.item_id.clone()), tab);
+        cx.set_global(tabs);
+        cx.notify();
+    }
+
+    #[cfg(feature = "snapshot")]
+    pub(crate) fn select_snapshot_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(tab) = DetailsTab::ALL.get(index) {
+            self.select_tab(*tab, cx);
+        }
     }
 
     fn item(&self) -> Option<&WorkItemView> {
@@ -1256,6 +1306,17 @@ impl Render for WorkItemDetails {
             .track_focus(&self.focus)
             .children(crate::ui_style::help_card("item-details", "Use item details to manage instructions, references, and work status.", &theme, cx))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.modifiers.platform {
+                    let index = match event.keystroke.key.as_str() {
+                        "1" => Some(0), "2" => Some(1), "3" => Some(2), "4" => Some(3), _ => None,
+                    };
+                    if let Some(index) = index {
+                        this.select_tab(DetailsTab::ALL[index], cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                }
                 if event.keystroke.key != "escape" {
                     return;
                 }
@@ -1303,6 +1364,8 @@ impl Render for WorkItemDetails {
                 );
         };
         let snapshot = self.snapshot.clone().expect("item implies snapshot");
+        let needs_count = item.rollup.subtree_unresolved_user_action_count as usize + self.pending_proposal_count;
+        let selected_tab = *self.selected_tab.get_or_insert(if needs_count > 0 { DetailsTab::NeedsYou } else { DetailsTab::Overview });
 
         // Breadcrumbs: ancestors are links.
         let path = model::item_path(&snapshot, &item.id);
@@ -1765,50 +1828,56 @@ impl Render for WorkItemDetails {
         let required_actions = self.render_required_actions_section(&snapshot, &theme, cx);
         let proposals = self.render_proposals_section(&snapshot, &theme, cx);
         let error = self.error.clone();
-        shell_frame.child(header).child(
-            crate::components::outline_details_body(&theme)
-                .child(title)
-                .children(title_synced)
-                .when_some(created_by, |el, line| el.child(line))
-                .child(status_row)
-                .child(crate::components::outline_waiting_section(&theme)
-                    .when_some(item.waiting_until, |el, until| {
-                        let date = chrono::DateTime::from_timestamp_millis(until)
-                            .map(|date| date.with_timezone(&chrono::Local).format("%b %-d, %Y").to_string()).unwrap_or_default();
-                        let reason = item.waiting_reason.as_deref().filter(|reason| !reason.is_empty())
-                            .map(|reason| format!(" · {reason}")).unwrap_or_default();
-                        el.child(div().text_color(theme.text_muted).child(SharedString::from(format!("{date}{reason}"))))
-                    })
+        let tabs = div().flex().gap(px(8.0)).children(
+            DetailsTab::ALL.into_iter().enumerate().map(|(index, tab)| {
+                let label = match tab {
+                    DetailsTab::NeedsYou => format!("Needs you ({needs_count})"),
+                    DetailsTab::Overview => "Overview".to_owned(),
+                    DetailsTab::Instructions => "Instructions".to_owned(),
+                    DetailsTab::Setup => "Setup".to_owned(),
+                };
+                div().id(("work-item-tab", index)).cursor_pointer().text_size(crate::typography::ui_rems(11.0))
+                    .debug_selector(move || format!("work-item-tab-{index}"))
+                    .text_color(theme.text_muted).child(SharedString::from(label))
+                    .when(tab == selected_tab, |el| el.text_color(theme.accent))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
+            }),
+        );
+        let body = crate::components::outline_details_body(&theme)
+            .track_scroll(&self.tab_scroll[selected_tab.index()])
+            .when(selected_tab == DetailsTab::NeedsYou, |el| el.child(required_actions).when_some(proposals, |el, section| el.child(section)))
+            .when(selected_tab == DetailsTab::Overview, |el| el.children(linear).children(pull_request).child(artifacts).child(description).child(chats_section).when_some(children_section, |el, section| el.child(section)).child(refs_section).children(linear_hint))
+            .when(selected_tab == DetailsTab::Instructions, |el| el
+                .child(self.render_instructions_section(Some(&item), &snapshot, &theme, cx))
+                .child(self.render_effective_section(&item, &snapshot, &theme, cx))
+                .child(self.render_execution_section(&snapshot, &theme, cx)))
+            .when(selected_tab == DetailsTab::Setup, |el| el.child(crate::components::outline_waiting_section(&theme)
                     .child(crate::components::outline_action_row(&theme)
+                        .when(item.waiting_until.is_none(), |el| el.child(div().text_color(theme.text_muted).child("Not waiting")))
+                        .when_some(item.waiting_until, |el, until| {
+                            let date = chrono::DateTime::from_timestamp_millis(until)
+                                .map(|date| date.with_timezone(&chrono::Local).format("%b %-d, %Y").to_string()).unwrap_or_default();
+                            let reason = item.waiting_reason.as_deref().filter(|reason| !reason.is_empty())
+                                .map(|reason| format!(" · {reason}")).unwrap_or_default();
+                            el.child(div().text_color(theme.text_muted).child(SharedString::from(format!("{date}{reason}"))))
+                        })
+                        .child(crate::work_outline::hints::details_button("waiting-set", if self.waiting_editor_open { "Cancel" } else { "Set…" }, &theme)
+                            .debug_selector(|| "waiting-set".into())
+                            .on_click(cx.listener(|this, _, _, cx| { this.waiting_editor_open = !this.waiting_editor_open; cx.notify(); })))
+                        .when(item.waiting_until.is_some(), |el| el.child(crate::work_outline::hints::details_button("waiting-clear", "Clear", &theme).on_click(cx.listener(|this, _, _, cx| this.set_waiting_until(None, cx))))))
+                    .when(self.waiting_editor_open, |el| el.child(crate::components::outline_action_row(&theme)
                         .child(crate::work_outline::hints::details_button("waiting-tomorrow", "Tomorrow", &theme).debug_selector(|| "waiting-tomorrow".into()).on_click(cx.listener(|this, _, _, cx| this.set_waiting_until(Some(chrono::Utc::now().timestamp_millis() + 86_400_000), cx))))
                         .child(crate::work_outline::hints::details_button("waiting-week", "1 week", &theme).on_click(cx.listener(|this, _, _, cx| this.set_waiting_until(Some(chrono::Utc::now().timestamp_millis() + 604_800_000), cx))))
-                        .child(crate::work_outline::hints::details_button("waiting-clear", "Clear", &theme).on_click(cx.listener(|this, _, _, cx| this.set_waiting_until(None, cx))))
-                    )
-                    .child(crate::components::outline_action_row(&theme).child(crate::components::outline_date_input_frame(&self.waiting_input, &theme, gpui::Focusable::focus_handle(self.waiting_input.read(cx), cx).is_focused(window)))
-                        .child(crate::work_outline::hints::details_button("waiting-custom", "Set date", &theme).on_click(cx.listener(|this, _, _, cx| this.save_waiting_date(cx)))))
-                )
-                .child(required_actions)
-                .children(linear)
-                .children(pull_request)
-                .child(artifacts)
-                .child(description)
-                .child(self.render_instructions_section(Some(&item), &snapshot, &theme, cx))
-                .when_some(proposals, |el, section| el.child(section))
-                .child(self.render_effective_section(&item, &snapshot, &theme, cx))
-                .child(self.render_execution_section(&snapshot, &theme, cx))
-                .child(chats_section)
-                .when_some(children_section, |el, section| el.child(section))
-                .child(refs_section)
-                .child(project_section)
-                .child(container_template_section)
-                .children(linear_hint)
-                .when_some(error, |el, error| {
-                    el.child(
-                        crate::components::outline_detail_text(error, 11.0, theme.warning, &theme)
-                            .debug_selector(|| "work-item-details-error".into()),
-                    )
-                })
-                .child(footer),
+                    ))
+                    .when(self.waiting_editor_open, |el| el.child(crate::components::outline_action_row(&theme).child(crate::components::outline_date_input_frame(&self.waiting_input, &theme, gpui::Focusable::focus_handle(self.waiting_input.read(cx), cx).is_focused(window)))
+                        .child(crate::work_outline::hints::details_button("waiting-custom", "Set date", &theme).on_click(cx.listener(|this, _, _, cx| this.save_waiting_date(cx))))))
+                ).child(project_section).child(container_template_section).child(footer))
+            .when_some(error, |el, error| el.child(crate::components::outline_detail_text(error, 11.0, theme.warning, &theme).debug_selector(|| "work-item-details-error".into())));
+        shell_frame.child(header).child(
+            div().flex_1().min_h_0().flex().flex_col()
+                .child(div().flex_none().flex().flex_col().gap(px(8.0)).px(px(14.0)).py(px(10.0))
+                    .child(title).children(title_synced).when_some(created_by, |el, line| el.child(line)).child(status_row).child(tabs))
+                .child(body),
         )
     }
 }
