@@ -1159,6 +1159,10 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 
 Lines 95, 92, 90, 85, 77 and 74 have no sha right after the paren, as in the original.
 
+- **Installed: release 118** (56e798600, 2026-11-23): context window fix (no 200K/1M option for 1M-native Claude models); nextest 2075/2075, UI 2940/0.
+- **Installed: release 117** (3b66d9ad3, 2026-11-23): tracker stage fix (tickets showed Building while in PR); nextest 2867/2867, UI 2938/0.
+- **Installed: release 116** (c256f2f12, 2026-11-19): startup CPU fix (provenance ref tips cached per git common dir); nextest 2839/2839, UI 2917/0.
+- **Installed: release 115** (aa41a65ff, 2026-11-19): scope map (folder treemap of a diff in Changes); full perf gate, soak CPU 6.1 vs 6.2 %.
 - **Installed: release 114** (c68a6d151, 2026-11-19): code review and navigation waves 2–4 (review phase 6 batched "Submit review…"); soak CPU 6.0 vs 5.7 %.
 - **Installed: release 113** (2a24619b4, 2026-11-18): refactor Phase C1.5 (`render_row`, `render_tool_group` split); Phase C1 complete.
 - **Installed: release 112** (68de4092a, 2026-11-18): refactor Phase C1 slices 1–4 (`Shell::render`, `Composer::send` splits).
@@ -1217,6 +1221,26 @@ keeping the registry row.
 - `/Applications/Zeron.app` (upstream 0.2.59, bundle id `sh.zeron.app`) went to the Trash. Old
   backup binaries were pruned to the last three installs.
 
+
+## 2026-12-11 (coordinator ca184956)
+
+- Installed release 125 (dd5a1ad2b) at about 13:05. It merges `item-panel-tabs` and `audit-fixes-2-4`.
+  - The Work Item details panel has tabs: Needs you (N), Overview, Instructions, Setup.
+  - Needs you lists compact one-line Required action rows grouped Blocking, Normal and FYI, with "Show N more" after 30 rows
+    and Reply collapsed. Waiting until is one line in Setup.
+  - The coordinator sent back the first previews (two-line rows at the 16 px default font, a duplicate header, a two-line
+    Waiting until); the second round was fine.
+  - From `audit-fixes-2-4`: review checkout resolution in submodules and linked worktrees, `report_to_parent` accepts
+    `message`, and path-discovery guidance for agents.
+- Release tests from 9a907cdce: nextest 2135/2135 (88 skipped), UI 2963/0 (18 ignored), budget tests pass, driver scenarios
+  5/5. Soak (real data, abba, after waiting for the VM load to drop): CPU 17.4 vs 16.1 %, steady CPU 0.8 vs 0.7 %, git
+  223.7 vs 219.8/min, footprint 847 vs 876 MB, peak footprint 1130 vs 1001 MB, growth −231 MB. Backup:
+  `~/zeron-dev-app-backups/mast-release124-76308a489`.
+- Mast Next detail moved from HANDOFF: on 12-10, 009dcbd97 (graph editing) was installed at 16:00. Edit on the project Graph
+  or a library version: add, rename, delete and connect steps, with undo and redo; Save makes a new version; inline
+  problems block Save. Batch 2 (8b6aad0cc, 15:28): plan → tickets, the real Review and merge screens, queue edit with undo,
+  mock outcome markers, the elkjs lane graph, the geometric layout check, copy cleanup (143 strings), native open
+  1.3 → 0.7 s. All of it was tested on stand-in fixture data only.
 
 ## 2026-12-10 afternoon (coordinator d1ba9c84)
 

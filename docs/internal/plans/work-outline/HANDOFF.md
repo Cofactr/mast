@@ -2,7 +2,7 @@ History (the "Built and installed" feature log and every dated snapshot) is in `
 
 # Work Outline — implementation handoff
 
-Prepared 2026-10-14, last updated 2026-12-11 (coordinator d1ba9c84, handing off). Read this first in a new chat picking up the Work Outline
+Prepared 2026-10-14, last updated 2026-12-11 (coordinator ca184956). Read this first in a new chat picking up the Work Outline
 work (Mast, and Mast Next, its successor app).
 
 ## How to update this file
@@ -38,7 +38,7 @@ work (Mast, and Mast Next, its successor app).
 - **Original spec:** `work-outline-implementation-specification.md` (copy of Mikey's spec, plus an
   "Implementation contract amendments" section). The binding contract is `m0-contract.md` in this
   folder; it wins where it differs from the spec.
-- **Mast.app:** `/Applications/Mast.app`, release 124. Bundle id `computer.mikey.mast.dev`, executable
+- **Mast.app:** `/Applications/Mast.app`, release 125. Bundle id `computer.mikey.mast.dev`, executable
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
@@ -92,16 +92,20 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast.app
 
-- At release 124 (76308a489), unchanged since 2026-12-04. It includes the merge of `engine-mast-next-hooks` (Mast Next
-  provenance, `expectedRevision` on resolve, `mast://open/item` links, EngineInfo capabilities).
+- At release 125 (dd5a1ad2b, 2026-12-11): Work Item details panel tabs (Needs you / Overview / Instructions / Setup) with
+  compact Required action rows, plus `audit-fixes-2-4`. UI changes are reviewed through offscreen previews
+  (`scripts/ui-preview.sh --screens <screen>`, no window); review the worker's PNGs yourself before merging.
 - `mast-next-v1` changes engine and proto crates that Mast.app shares: `EngineOptions` (external import, worktrees_root,
   auto_branch_rename) and `WorktreeSpec.branch`. All defaults are unchanged, but merging needs a full Mast release
   (`run_release_tests` plus the soak), done with Michael, not overnight. Don't do a Mast.app release overnight.
 - Perf gate gap: it doesn't combine stamps across commits, even when only docs differ (release 124 needed
   `--skip-perf-gate`, recorded in `docs/internal/perf-gate-overrides.md`). Possible fix: let a soak stamp inherit
   `release_tests` from a docs/tests-only ancestor.
-- Soaks under load: a busy VM (Virtualization.framework, Docker) invalidates a soak. Run it under `caffeinate -ims` and wait
-  for quiet load (1-min < 9, 5-min < 11) before starting; a soak that aborts on load is invalid and must be rerun.
+- Soaks and long gates: run them only on AC power with the Mac awake (`pmset -g batt`); caffeinate can't stop clamshell sleep
+  on battery. A busy VM (Virtualization.framework, Docker) invalidates a soak. Run it under `caffeinate -ims` and wait for
+  quiet load (1-min < 9, 5-min < 11) before starting; a soak that aborts on load is invalid and must be rerun.
+- Codex workers sometimes refuse coordinator follow-ups (friction 0a7e7942). Put every criterion in the first prompt, and
+  say that headless Playwright screenshots and the offscreen ui-preview are allowed.
 
 ### Mast Next
 
@@ -160,21 +164,8 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - **Gates:** load the official gate at real scale: it creates about 14+ projects, so the Map opens at the fit-all card
     level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
     gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
-- **Done 12-10:** installed 009dcbd97 at 16:00: graph editing. Edit on the project Graph or a library version: add,
-  rename, delete and connect steps, with undo and redo; Save makes a new version and offers it to the project; inline
-  problems block Save. Before that, 8b6aad0cc at 15:28, batch 2:
-  - plan → tickets: the planner proposes a ticket list, you edit it on the Approve card, and approving creates the tickets
-    (or fans out on existing ones); Cofactr preset v4.
-  - The real Review and merge screens: checkout diff, stored findings, checks.
-  - Queue edit with undo, and drafts kept while a send is pending.
-  - Mock outcome, plan-change and `[mock:slow]` markers.
-  - An elkjs lane graph with doc chips, side loops and channel-routed cross-lane edges.
-  - The geometric layout check, plus fixes for the Map at fit-all (named cards), Form, the Inbox tab and side panel, and the
-    import dialog.
-  - Copy cleanup: 143 strings, fake data removed, and a marker spec.
-  - Native open 1.3 s → 0.7 s; the engine host signals readiness over a socket.
-  All of it was tested on stand-in fixture data only.
-  Earlier installs (8b0962091, e4584931a, 12-09) are in `HANDOFF-archive.md`.
+- **Installed builds:** 009dcbd97 (graph editing) and 8b6aad0cc (batch 2: plan → tickets, Review screen, queue edit, lane
+  graph), both 12-10 and both tested on stand-in data only. Details are in `HANDOFF-archive.md`.
 - **Michael's real data** (`~/.mast-next`): one project, "New Project" for `~/Projects/cofactr/workspace`, created on
   Cofactr v1. He should press "Use latest version" to move it to the new shape. Seed upgrades exist to v2 (and v3 after
   T15).
@@ -201,26 +192,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - Follow on the map zoom bar: keep or drop.
   - Older items: pinned tabs A, the iOS research, the symbol-search shortcut.
   - Proposed Work Outline instruction: HANDOFF is edited in place (proposal 00ae75a9).
-- **Mast.app release in flight (next release, 125):**
-  - `item-panel-tabs` (Codex dd33318f, item fc4b944a, worktree `.worktrees/zeron/item-panel-tabs`): the Work Item details
-    panel gets tabs, Needs you (N) / Overview / Instructions / Setup, with compact Required action rows (Reply collapsed,
-    Blocking / Normal / FYI groups, "Show N more" after 30) and a one-line Waiting until. Michael asked for it on 12-11 with a
-    98-action screenshot. The coordinator chose tabs; Michael said "get it done". At hand-off the worker was rendering
-    offscreen previews (`scripts/ui-preview.sh --screens details`, approved; it uses Metal but opens no window). Review the
-    screenshots before merging. Its Ready to merge must include the Perf section and a 300-action budget test.
-  - Bundle it with `audit-fixes-2-4` (43c893100; release script passed on 12-09; Required Action 47dc5bfc; it still merges
-    cleanly onto the integration branch), so Michael restarts once. Michael said "get it done", so release it: merge both
-    `--no-ff`, `caffeinate -i scripts/run_release_tests.sh`, the perf soak, back up release 124, install with
-    `install-macos-app.sh`, then tell Michael to restart. Check `list_chats` for mid-turn workers before telling him.
-- **Workers** (as of 12-09; Codex terra unless noted; check `list_chats` before relying on this). Give tasks, not areas;
-  ownership is a default, and a task may cross it if you say so in the prompt.
-  - Mast Next UI fixes 2e2926b2, store 2eabe21d, basic actions 15af5310 (all idle, they know the punch-list code)
-  - bridge and fixtures 16e05ece: src-tauri, next-runtime, playwright configs, fixture binary
-  - store 7a5f68cf: next-core, generated API, create flows
-  - workflows f33284c7: crates/workflow, wf/
-  - runner f5f138f8: next-runner, attachments, transcripts
-  - UI, Sonnet 6f190e42: src/ apart from the above
-  - planner, Sonnet a818f204
+- **Workers** (all idle; Codex terra unless noted; check `list_chats`): bridge/fixtures 16e05ece, store 7a5f68cf,
+  workflows f33284c7, runner f5f138f8, UI (Sonnet) 6f190e42, planner (Sonnet) a818f204, store fixes 2eabe21d. Give tasks,
+  not areas; ownership is a default, and a task may cross it if the prompt says so.
 - **Plan cards:** workers can't read artifacts from child items. The exported cards (rev 20 T10–T16, rev 23 T7–T16, plus
   the planner-orchestrator model) are in `/tmp/mast-next-plan/`. They may be gone; regenerate from
   `~/.zeron/profiles/local/artifacts/<id>/`, read-only.
@@ -268,18 +242,15 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 ## Release log
 
 Mast.app releases, newest first. Code (crates/mcp/src/tools/display_results.rs) parses the hex sha after the marker, so
-keep that exact form. Releases 114 and older are in `HANDOFF-archive.md` ("Release log, older lines").
+keep that exact form. Releases 118 and older are in `HANDOFF-archive.md` ("Release log, older lines").
 
+- **Installed: release 125** (dd5a1ad2b, 2026-12-11): work item panel tabs and compact Required actions, plus `audit-fixes-2-4`; nextest 2135/2135, UI 2963/0; soak CPU 17.4 vs 16.1 %, growth −231 MB.
 - **Installed: release 124** (76308a489, 2026-12-04): merge of `engine-mast-next-hooks` (Mast Next provenance, `expectedRevision`, `mast://open/item` links, EngineInfo capabilities); needed `--skip-perf-gate` (stamps on different commits); soak CPU 0.6% vs 6.7%.
 - **Installed: release 123** (48fd25e6b, 2026-12-03): release tests nextest 2860/2860, UI 2959/0; soak vs 122 CPU 12.1 vs 12.2 %, growth −73 MB.
 - **Installed: release 122** (897ef1ee8, 2026-12-02): nextest 2859/2859, UI 2954/0; soak vs 121 CPU 11.6 vs 11.7 %, average footprint higher (708 vs 579 MB).
 - **Installed: release 121** (c30de77e7, 2026-12-01): nextest 2908/2908, UI 2951/0; soak vs 120 CPU 11.8 vs 11.9 %, footprint 710 vs 608 MB.
 - **Installed: release 120** (19067d80e, 2026-12-01): nextest 2891/2893 (2 engine tests that also fail on the base, bug item 9a68276e), UI 2940/0.
 - **Installed: release 119** (646da66b5, 2026-11-24): UI driver medium and scale worlds; nextest 2884/2884, UI 2940/0; soak CPU 11.8 vs 13.4 %.
-- **Installed: release 118** (56e798600, 2026-11-23): context window fix (no 200K/1M option for 1M-native Claude models); nextest 2075/2075, UI 2940/0.
-- **Installed: release 117** (3b66d9ad3, 2026-11-23): tracker stage fix (tickets showed Building while in PR); nextest 2867/2867, UI 2938/0.
-- **Installed: release 116** (c256f2f12, 2026-11-19): startup CPU fix (provenance ref tips cached per git common dir); nextest 2839/2839, UI 2917/0.
-- **Installed: release 115** (aa41a65ff, 2026-11-19): scope map (folder treemap of a diff in Changes); full perf gate, soak CPU 6.1 vs 6.2 %.
 
 ## Known test failures
 
