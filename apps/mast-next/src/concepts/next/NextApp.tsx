@@ -212,6 +212,13 @@ export default function NextApp() {
   const [deletedChat, setDeletedChat] = useState<{ id: string; name: string } | null>(null);
   const [deletedTicket, setDeletedTicket] = useState<{ id: string; name: string; projectId: string } | null>(null);
   const [restoreError, setRestoreError] = useState("");
+  const [unarchivedProject, setUnarchivedProject] = useState<string | null>(null);
+  useEffect(() => {
+    if (unarchivedProject && w.core.global.map.projects.some((entry) => entry.project.id === unarchivedProject)) {
+      tabs.open(`project:${unarchivedProject}`);
+      setUnarchivedProject(null);
+    }
+  }, [unarchivedProject, w.core.global.map.projects]);
   useEffect(() => {
     const deleted = (event: Event) => { setRestoreError(""); setDeletedNotice((event as CustomEvent<{ id: string; name: string }>).detail); };
     const ticketDeleted = (event: Event) => { setRestoreError(""); setDeletedTicket((event as CustomEvent<{ id: string; name: string; projectId: string }>).detail); };
@@ -235,6 +242,14 @@ export default function NextApp() {
     } catch (error) {
       setRestoreError((error as { message?: string }).message || "Could not restore project.");
     }
+  };
+  const unarchiveProject = async (id: string) => {
+    setRestoreError("");
+    try {
+      const result = await nextApi.itemAction({ type: "setProjectArchived", projectId: id, archived: false, operationId: crypto.randomUUID() });
+      if (result.status !== "done") throw new Error("Could not unarchive project.");
+      setUnarchivedProject(id);
+    } catch (error) { setRestoreError((error as { message?: string }).message || "Could not unarchive project."); }
   };
   const restoreTicket = async (id: string, projectId?: string) => {
     setRestoreError("");
@@ -489,6 +504,9 @@ export default function NextApp() {
       button?.click(); requestAnimationFrame(() => button?.parentElement?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
     }),
   }] : [];
+  const archivedProjectCommands = useMemo<Cmd[]>(() => (recovery.data?.archivedProjects ?? []).map((project) => ({
+    id: `unarchive-project:${project.id}`, label: `Archived project: ${project.name}`, group: "Archived projects", hidden: true, groupLimit: 20, run: () => void unarchiveProject(project.id),
+  })), [recovery.data]); // unarchiveProject only uses stable state setters
   const cmds: Cmd[] = [
     ...(w.source === "next"
       ? [
@@ -496,6 +514,7 @@ export default function NextApp() {
           { id: "create-workflow", label: "New workflow", run: () => wf.dialog(true) },
         ]
       : []),
+    ...archivedProjectCommands,
     ...(recovery.data?.archivedChats ?? []).map((chat) => ({ id: `restore-archived-chat:${chat.id}`, label: `Archived chat: ${chat.name}`, group: "Archived chats", run: () => void restoreChat(chat.id, true) })),
     { id: "recently-deleted", label: "Recently deleted", run: () => setDeletedOpen(true) },
     { id: "import-project", label: "Import a project", run: () => setImportOpen(true) },

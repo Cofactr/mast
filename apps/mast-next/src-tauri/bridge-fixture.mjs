@@ -4,7 +4,9 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
-const directory = await realpath(await mkdtemp(resolve(tmpdir(), "mast-next-fixture-")));
+const profile = process.env.MAST_NEXT_TEST_PROFILE;
+const directory = profile ? await realpath(profile) : await realpath(await mkdtemp(resolve(tmpdir(), "mast-next-fixture-")));
+if (profile && !/^\/private\/tmp\/mast-next-profile-[^/]+$/.test(directory)) throw new Error("Test profile must be a dedicated /tmp/mast-next-profile-* directory.");
 const binary = resolve(dirname(fileURLToPath(import.meta.url)), "../../../target/fixture-bridge/mast-next-dev-bridge");
 console.log(`Starting the prebuilt fixture bridge with data in ${directory}`);
 const child = spawn(binary, [], { stdio: "inherit", env: { ...process.env, MAST_NEXT_DATA_DIR: directory, MAST_NEXT_RUNTIME_PORT: process.env.MAST_NEXT_RUNTIME_PORT ?? "27656" } });

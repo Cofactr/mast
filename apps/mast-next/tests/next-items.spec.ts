@@ -197,6 +197,17 @@ test("renames and deletes a project without touching its folder", async ({ page,
   await page.getByTestId("project-deleted-toast").getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(200);
   await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-delete-project").click();
+  await page.getByTestId("act-delete-project").click();
+  await expect.poll(async () => (await request.get(`${fixtureBridge}/next/projects/${projectId}`, { headers: origin })).status()).toBe(409);
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Recently deleted");
+  await page.getByTestId("cmd-recently-deleted").click();
+  await page.getByLabel("Search deleted items").fill("Renamed project");
+  await page.getByTestId(`deleted-project-${projectId}`).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByTestId("project-title")).toHaveText("Renamed project");
 });
 
 test("refuses to delete a project while its run is active", async ({ page }) => {
@@ -227,6 +238,12 @@ test("archives and restores a workflow and version", async ({ page, request }) =
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   await page.getByTestId(`lib-version-${versionId}`).getByRole("button", { name: "Unarchive version" }).click();
   await page.getByRole("button", { name: "Show active workflows" }).click();
+  await row.getByRole("button", { name: "Archive workflow" }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await row.getByRole("button", { name: "Unarchive workflow" }).click();
+  await page.getByRole("button", { name: "Show active workflows" }).click();
+  await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Delete workflow", exact: true }).click();
   await row.getByRole("button", { name: "Press again to delete workflow" }).click();
   await page.getByTestId("workflow-deleted-toast").getByRole("button", { name: "Undo" }).click();
@@ -287,4 +304,55 @@ test("permanently deletes a recently deleted project after confirmation", async 
   await expect(row).toHaveCount(0);
   await dialog.getByRole("button", { name: "Empty Recently deleted" }).click();
   await expect(dialog.getByRole("button", { name: "Press again to empty Recently deleted" })).toBeVisible();
+});
+
+test("archives a project and restores it from the keyboard palette", async ({ page, request }) => {
+  const projectId = crypto.randomUUID();
+  const name = `Archive project ${projectId.slice(0, 8)}`;
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name, executionRoot: process.cwd(), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await expect(page.getByTestId("act-archive-project")).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-archive.png" });
+  await page.getByTestId("act-archive-project").click();
+  await expect(page.getByTestId(`region-title-${projectId}`)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("next-app")).toHaveAttribute("data-shortcuts-ready", "true");
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(name);
+  const command = page.getByTestId(`cmd-unarchive-project:${projectId}`);
+  await expect(command).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-unarchive.png" });
+  await command.click();
+  await expect(page.getByTestId("project-title")).toHaveText(name);
+});
+
+
+test("duplicates project settings without tickets", async ({ page, request }) => {
+  const projectId = crypto.randomUUID();
+  const name = `Original project ${projectId.slice(0, 8)}`;
+  const response = await request.post(`${fixtureBridge}/next/projects/create`, { headers: origin, data: { projectId, name, executionRoot: process.cwd(), workflowVersionId: null, operationId: crypto.randomUUID() } });
+  expect(response.ok()).toBeTruthy();
+  await open(page);
+  await openProject(page, projectId);
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await expect(page.getByTestId("act-duplicate-project")).toBeVisible();
+  await page.screenshot({ path: "/tmp/next-basic-project-duplicate.png" });
+  await page.getByTestId("act-duplicate-project").click();
+  let duplicateId = "";
+  await expect.poll(async () => {
+    const global = await (await request.get(`${fixtureBridge}/next/global`, { headers: origin })).json();
+    duplicateId = global.map.projects.find((entry: { project: { name: string } }) => entry.project.name === `Copy of ${name}`)?.project.id ?? "";
+    return duplicateId;
+  }).not.toBe("");
+  await page.getByTestId("next-app").focus();
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill(`Copy of ${name}`);
+  await page.getByTestId(`cmd-project:${duplicateId}`).click();
+  await expect(page.getByTestId("project-title")).toHaveText(`Copy of ${name}`);
+  const copy = await (await request.get(`${fixtureBridge}/next/projects/${duplicateId}`, { headers: origin })).json();
+  expect(copy.tickets).toHaveLength(0);
+  expect(copy.runs).toHaveLength(0);
 });

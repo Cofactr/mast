@@ -43,6 +43,10 @@ pub enum ItemCommand {
     #[serde(rename_all = "camelCase")]
     RenameProject { project_id: String, name: String, operation_id: String },
     #[serde(rename_all = "camelCase")]
+    SetProjectArchived { project_id: String, archived: bool, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    DuplicateProject { project_id: String, duplicate_id: String, operation_id: String },
+    #[serde(rename_all = "camelCase")]
     DeleteProject { project_id: String, operation_id: String },
     #[serde(rename_all = "camelCase")]
     RestoreProject { project_id: String, operation_id: String },
@@ -55,7 +59,7 @@ pub enum ItemCommand {
 }
 impl ItemCommand {
     fn operation_id(&self) -> &str {
-        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameChat { operation_id, .. } | Self::RestoreArchivedChat { operation_id, .. } | Self::DeleteChat { operation_id, .. } | Self::RestoreDeletedChat { operation_id, .. } | Self::SetTicketArchived { operation_id, .. } | Self::DeleteTicket { operation_id, .. } | Self::RestoreTicket { operation_id, .. } | Self::SetWorkflowArchived { operation_id, .. } | Self::DeleteWorkflow { operation_id, .. } | Self::RestoreWorkflow { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } | Self::DeleteProjectSnapshot { operation_id, .. } | Self::DeleteSnapshot { operation_id, .. } | Self::EmptyDeletedProjects { operation_id } => operation_id }
+        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameChat { operation_id, .. } | Self::RestoreArchivedChat { operation_id, .. } | Self::DeleteChat { operation_id, .. } | Self::RestoreDeletedChat { operation_id, .. } | Self::SetTicketArchived { operation_id, .. } | Self::DeleteTicket { operation_id, .. } | Self::RestoreTicket { operation_id, .. } | Self::SetWorkflowArchived { operation_id, .. } | Self::DeleteWorkflow { operation_id, .. } | Self::RestoreWorkflow { operation_id, .. } | Self::DuplicateProject { operation_id, .. } | Self::SetProjectArchived { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } | Self::DeleteProjectSnapshot { operation_id, .. } | Self::DeleteSnapshot { operation_id, .. } | Self::EmptyDeletedProjects { operation_id } => operation_id }
     }
 }
 
@@ -65,6 +69,8 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
     let payload = serde_json::to_vec(&command).map_err(|error| CommandError { code: "failed", message: error.to_string() })?;
     let label = match &command {
         ItemCommand::DeleteProject { project_id, .. } => format!("deleteProject:{project_id}"),
+        ItemCommand::DuplicateProject { project_id, .. } => format!("duplicateProject:{project_id}"),
+        ItemCommand::SetProjectArchived { project_id, archived, .. } => format!("{}Project:{project_id}", if *archived { "archive" } else { "unarchive" }),
         ItemCommand::RenameProject { project_id, .. } => format!("renameProject:{project_id}"),
         ItemCommand::RestoreProject { project_id, .. } => format!("restoreProject:{project_id}"),
         ItemCommand::SetTicketArchived { ticket_id, archived, .. } => format!("{}Ticket:{ticket_id}", if *archived { "archive" } else { "unarchive" }),
@@ -104,6 +110,8 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
                 ItemCommand::DeleteChat { chat_id, operation_id } => store.delete_chat(&operation_id, &chat_id),
                 ItemCommand::RestoreDeletedChat { chat_id, operation_id } => store.restore_deleted_chat(&operation_id, &chat_id),
                 ItemCommand::ArchiveChat { chat_id, operation_id } => store.archive_chat(&operation_id, &chat_id),
+                ItemCommand::DuplicateProject { project_id, duplicate_id, operation_id } => store.duplicate_project(&operation_id, &project_id, &duplicate_id),
+                ItemCommand::SetProjectArchived { project_id, archived, operation_id } => store.set_project_archived(&operation_id, &project_id, archived),
                 ItemCommand::RenameProject { project_id, name, operation_id } => store.rename_project(&operation_id, &project_id, &name),
                 ItemCommand::DeleteProject { project_id, operation_id } => store.delete_project(&operation_id, &project_id),
                 ItemCommand::RestoreProject { project_id, operation_id } => store.restore_project(&operation_id, &project_id),

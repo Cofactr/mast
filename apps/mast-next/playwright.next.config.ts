@@ -50,7 +50,7 @@ export default defineConfig({
   workers: 1,
   use: { baseURL: vite.origin, headless: true },
   webServer: [
-    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500", MAST_NEXT_MOCK_SCRIPT: process.env.MAST_NEXT_MOCK_SCRIPT ?? mockScript }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
+    { command: "npm run bridge:fixture", env: { MAST_NEXT_BRIDGE_PORT: bridge.port, MAST_NEXT_FIXTURE_SCENARIO: process.env.MAST_NEXT_TEST_PROFILE ? "workflow" : "cofactr", MAST_NEXT_FIXTURE_DELETED_PROJECTS: "500", MAST_NEXT_MOCK_SCRIPT: process.env.MAST_NEXT_MOCK_SCRIPT ?? mockScript }, url: `${bridge.origin}/next/global`, reuseExistingServer: false, timeout: 180_000 },
     { command: `./node_modules/.bin/vite --host 127.0.0.1 --port ${vite.port} --strictPort`, env: { VITE_MAST_NEXT_BRIDGE: bridge.origin }, url: vite.origin, reuseExistingServer: false, timeout: 180_000 },
   ],
 });

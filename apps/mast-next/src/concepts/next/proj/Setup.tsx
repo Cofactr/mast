@@ -107,11 +107,11 @@ const doc = (name: string): WfFile | undefined => useWf().docs[name]?.good;
 function sourceLine(f: WfFile): string {
   const t = f.trigger;
   return t.kind === "linear" || t.kind === "ticket" || t.kind === "queue"
-    ? `It starts from the Linear project “${t.source}”.`
+    ? t.source ? `It starts from the Linear project “${t.source}”.` : "Linear source."
     : t.kind === "github"
-      ? `It starts from GitHub issues in ${t.source} labelled “${t.label ?? "agent-ready"}”.`
+      ? `GitHub${t.source ? ` · ${t.source}` : ""}${t.label ? ` · ${t.label}` : ""}.`
       : t.kind === "none"
-        ? "There is no ticket source: the coordinator splits my request into work items."
+        ? "No ticket source."
         : t.kind === "schedule"
           ? "It starts on a schedule."
           : "I start it by hand.";

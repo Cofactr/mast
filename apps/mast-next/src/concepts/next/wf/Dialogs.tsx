@@ -137,6 +137,8 @@ export interface Cmd {
   hidden?: boolean;
   /** Waiting, Recent or Everything else; rows of the same group sit together under one heading. */
   group?: string;
+  /** Maximum rendered matches in this group; narrow the search to find the rest. */
+  groupLimit?: number;
   dot?: "waiting" | "working" | "idle";
   /** Grey text after the label, such as the project. */
   meta?: string;
@@ -163,12 +165,20 @@ export function Palette({
   const [i, setI] = useState(0);
   useEscapeLayer(onClose);
   const list = useMemo(
-    () =>
-      cmds
+    () => {
+      const groupCounts = new Map<string, number>();
+      return cmds
         .filter((c) => (q || !c.hidden) && (c.label + " " + (c.hint ?? "") + " " + (c.meta ?? "")).toLowerCase().includes(q.toLowerCase()))
         .map((c, n) => ({ c, n }))
         .sort((a, b) => rank(a.c) - rank(b.c) || a.n - b.n)
-        .map((x) => x.c),
+        .map((x) => x.c)
+        .filter((command) => {
+          if (!command.group || !command.groupLimit) return true;
+          const count = groupCounts.get(command.group) ?? 0;
+          groupCounts.set(command.group, count + 1);
+          return count < command.groupLimit;
+        });
+    },
     [cmds, q],
   );
   const go = (c?: Cmd) => {
