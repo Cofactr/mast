@@ -24,7 +24,9 @@ async function checkCopy(page: Page) {
 
 test("first-use project and ticket actions on a store copy", async ({ page, request }) => {
   const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
-  const project = global.map.projects[0]?.project;
+  const suffix = process.env.MAST_NEXT_TEST_PROJECT_SUFFIX;
+  const project = global.map.projects.map((entry: { project: { executionRoot?: string } }) => entry.project)
+    .find((entry: { executionRoot?: string }) => !suffix || entry.executionRoot?.endsWith(suffix));
   expect(project).toBeTruthy();
   await open(page);
   await checkCopy(page);
