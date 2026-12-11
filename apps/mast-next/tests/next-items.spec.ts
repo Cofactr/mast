@@ -223,6 +223,12 @@ test("archives and restores a workflow and version", async ({ page, request }) =
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   await page.getByTestId(`lib-version-${versionId}`).getByRole("button", { name: "Unarchive version" }).click();
   await page.getByRole("button", { name: "Show active workflows" }).click();
+  await row.getByRole("button", { name: "Archive workflow" }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await row.getByRole("button", { name: "Unarchive workflow" }).click();
+  await page.getByRole("button", { name: "Show active workflows" }).click();
+  await expect(row).toBeVisible();
   await row.getByRole("button", { name: "Delete workflow", exact: true }).click();
   await row.getByRole("button", { name: "Press again to delete workflow" }).click();
   await page.getByTestId("workflow-deleted-toast").getByRole("button", { name: "Undo" }).click();
