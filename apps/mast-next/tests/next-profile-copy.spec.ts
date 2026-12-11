@@ -25,7 +25,11 @@ test("first-use project and ticket actions on a store copy", async ({ page, requ
   expect(project).toBeTruthy();
   await open(page);
   await checkCopy(page);
+  await page.getByTestId("vital-cpu").click();
+  await checkCopy(page);
+  await page.getByTestId("vital-cpu").click();
   await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("Reset tabs");
   await checkCopy(page);
   await page.getByTestId("palette-input").fill(project.name);
   await page.getByTestId(`cmd-project:${project.id}`).click();
