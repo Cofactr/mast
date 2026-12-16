@@ -3463,18 +3463,10 @@ impl Runner {
             self.commit(snapshot, transition).await?;
             return Ok(Advance::Continue(vec![]));
         }
-        if snapshot.child_runs.iter().any(|run| {
-            current.child_run_ids.contains(&run.id)
-                && matches!(run.state, RunState::Failed | RunState::Stopped)
-        }) {
-            let mut transition = empty_transition(snapshot);
-            transition.run.state = RunState::Failed;
-            self.commit(snapshot, transition).await?;
-            return Ok(Advance::Continue(vec![]));
-        }
         let completed: HashSet<&str> = snapshot
             .child_runs
             .iter()
+            .filter(|run| current.child_run_ids.contains(&run.id))
             .filter(|run| matches!(run.state, RunState::Completed | RunState::Done))
             .filter_map(|run| run.ticket_id.as_deref())
             .collect();
@@ -3489,13 +3481,12 @@ impl Runner {
                     )
             })
             .count();
-        if current.child_run_ids.iter().all(|id| {
-            snapshot.child_runs.iter().any(|run| {
-                &run.id == id && matches!(run.state, RunState::Completed | RunState::Done)
-            })
-        }) {
+        let states = current.child_run_ids.iter().map(|id| {
+            snapshot.child_runs.iter().find(|run| &run.id == id).map(|run| run.state)
+        });
+        if let Some(partial) = fanout_finished(states) {
             let outcome = outcomes(node)
-                .first()
+                .get(if partial { 1 } else { 0 })
                 .ok_or_else(|| RunnerError::Workflow("fan-out missing outcome".into()))?;
             self.commit(snapshot, complete(snapshot, current, outcome)?)
                 .await?;
@@ -3513,7 +3504,14 @@ impl Runner {
             {
                 continue;
             }
-            if snapshot.dependencies.iter().any(|dependency| {
+            let failed_prerequisite = snapshot.dependencies.iter()
+                .filter(|dependency| dependency.ticket_id == ticket.id)
+                .find_map(|dependency| {
+                    let prerequisite = snapshot.tickets.iter().find(|item| item.id == dependency.depends_on_ticket_id)?;
+                    let child = snapshot.child_runs.iter().find(|run| current.child_run_ids.contains(&run.id) && run.ticket_id.as_deref() == Some(prerequisite.id.as_str()))?;
+                    matches!(child.state, RunState::Failed | RunState::Stopped).then_some(prerequisite)
+                });
+            if failed_prerequisite.is_none() && snapshot.dependencies.iter().any(|dependency| {
                 dependency.ticket_id == ticket.id
                     && !completed.contains(dependency.depends_on_ticket_id.as_str())
             }) {
@@ -3526,7 +3524,15 @@ impl Runner {
             child.parent_run_id = Some(snapshot.run.id.clone());
             child.parent_execution_id = Some(current.id.clone());
             child.current_node = Some(entry.clone());
-            child.state = RunState::Running;
+            child.state = if failed_prerequisite.is_some() { RunState::Stopped } else { RunState::Running };
+            if let Some(prerequisite) = failed_prerequisite {
+                let mut skipped = ticket.clone();
+                skipped.status = TicketStatus::Skipped;
+                skipped.skip_reason = Some(format!("{} failed", prerequisite.title));
+                skipped.node_id = Some(entry.clone());
+                skipped.updated_at = chrono::Utc::now().to_rfc3339();
+                transition.tickets.push(skipped);
+            }
             child.generation = 0;
             child.loop_counts = BTreeMap::new();
             child.checkout = None;
@@ -3552,6 +3558,19 @@ impl Runner {
     }
 }
 
+// None means at least one child has yet to finish. Otherwise the boolean selects partial.
+fn fanout_finished(states: impl Iterator<Item = Option<RunState>>) -> Option<bool> {
+    let mut partial = false;
+    for state in states {
+        match state {
+            Some(RunState::Completed | RunState::Done) => {},
+            Some(RunState::Failed | RunState::Stopped) => partial = true,
+            _ => return None,
+        }
+    }
+    Some(partial)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Advance {
     Continue(Vec<String>),
@@ -3568,6 +3587,20 @@ mod tests {
     use mast_proto::{Chat, ChatConfig, Session};
     use std::collections::{HashMap, HashSet};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn fanout_joins_after_all_children_complete() {
+        assert_eq!(fanout_finished([Some(RunState::Completed), Some(RunState::Done)].into_iter()), Some(false));
+        assert_eq!(fanout_finished([Some(RunState::Completed), None].into_iter()), None);
+    }
+
+    #[test]
+    fn fanout_waits_for_other_children_before_partial() {
+        for failed in [RunState::Failed, RunState::Stopped] {
+            assert_eq!(fanout_finished([Some(failed), Some(RunState::Running)].into_iter()), None);
+            assert_eq!(fanout_finished([Some(failed), Some(RunState::Completed)].into_iter()), Some(true));
+        }
+    }
 
     struct MeteredStore {
         inner: Arc<CoreStore>,
@@ -7555,6 +7588,53 @@ mod tests {
             1,
             "failure does not interrupt the chat"
         );
+    }
+
+    #[tokio::test]
+    async fn failed_prerequisite_skips_dependent_and_joins_partial_after_independent() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path()).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(include_str!("../../workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        json["nodes"]["tickets"]["outcomes"] = serde_json::json!(["joined", "partial"]);
+        let edges = json["edges"].as_array_mut().unwrap();
+        edges.iter_mut().find(|edge| edge["from"] == "tickets").unwrap()["on"] = serde_json::json!("joined");
+        edges.push(serde_json::json!({"from":"tickets", "on":"partial", "to":"done"}));
+        let definition = mast_workflow::parse_definition(&json.to_string()).unwrap();
+        let project: Project = serde_json::from_value(serde_json::json!({"id":"project","name":"Project","workflowId":"workflow"})).unwrap();
+        store.create_project("project", project, Workflow { id: "workflow".into(), name: "Workflow".into() }, WorkflowVersion { id: "version".into(), workflow_id: "workflow".into(), definition, layout: None }).unwrap();
+        for (id, title) in [("a", "Foundation"), ("b", "Dependent"), ("c", "Independent")] {
+            let ticket = serde_json::from_value(serde_json::json!({"id":id,"projectId":"project","title":title,"group":"Queued","status":"queued","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"})).unwrap();
+            store.add_ticket(id, ticket, vec![]).unwrap();
+        }
+        store.add_dependency("dependency", mast_next_core::TicketDependency { ticket_id: "b".into(), depends_on_ticket_id: "a".into() }).unwrap();
+        let run: Run = serde_json::from_value(serde_json::json!({"id":"run","projectId":"project","workflowVersionId":"version","title":"Run","state":"running","currentNode":"tickets"})).unwrap();
+        store.start_run("start", run).unwrap();
+        let store = Arc::new(CoreStore::new(store));
+        let runner = Runner::new(store.clone(), Arc::new(FakeRuntime::default()));
+        for _ in 0..6 {
+            runner.advance("run").await.unwrap();
+            if store.snapshot("run").await.unwrap().child_runs.len() == 2 { break; }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        assert_eq!(snapshot.child_runs.len(), 2);
+        assert!(!snapshot.child_runs.iter().any(|child| child.ticket_id.as_deref() == Some("b")));
+        for (ticket, state) in [("a", RunState::Failed), ("c", RunState::Completed)] {
+            let child = snapshot.child_runs.iter().find(|run| run.ticket_id.as_deref() == Some(ticket)).unwrap();
+            let child_snapshot = store.snapshot(&child.id).await.unwrap();
+            let mut transition = empty_transition(&child_snapshot);
+            transition.run.state = state;
+            runner.commit(&child_snapshot, transition).await.unwrap();
+        }
+        for _ in 0..6 {
+            runner.advance("run").await.unwrap();
+            let snapshot = store.snapshot("run").await.unwrap();
+            if snapshot.executions.iter().any(|execution| execution.node_id == "tickets" && execution.outcome.as_deref() == Some("partial")) { break; }
+        }
+        let snapshot = store.snapshot("run").await.unwrap();
+        let skipped = snapshot.tickets.iter().find(|ticket| ticket.id == "b").unwrap();
+        assert_eq!(skipped.status, TicketStatus::Skipped);
+        assert_eq!(skipped.skip_reason.as_deref(), Some("Foundation failed"));
+        assert!(snapshot.executions.iter().any(|execution| execution.node_id == "tickets" && execution.outcome.as_deref() == Some("partial")));
     }
 
     #[tokio::test]

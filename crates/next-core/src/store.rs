@@ -2112,6 +2112,7 @@ impl Store {
                     node_id: None,
                     group: "Queued".into(),
                     status: TicketStatus::Queued,
+                    skip_reason: None,
                     created_at: now.clone(),
                     updated_at: now.clone(),
                     chat_config: None,
@@ -3454,7 +3455,12 @@ impl State {
                 .get(&ticket.id)
                 .ok_or_else(|| Error::Invalid("transition ticket not found".into()))?;
             if !ticket_ids.insert(&ticket.id)
-                || updated.ticket_id.as_deref() != Some(&ticket.id)
+                || (updated.ticket_id.as_deref() != Some(&ticket.id)
+                    && !(ticket.status == TicketStatus::Skipped
+                        && ticket.skip_reason.is_some()
+                        && transition.child_runs.iter().any(|child| child.ticket_id.as_deref() == Some(&ticket.id)
+                            && child.parent_run_id.as_deref() == Some(&updated.id)
+                            && child.state == RunState::Stopped)))
                 || ticket.project_id != project_id
                 || ticket.project_id != old.project_id
                 || ticket.created_at != old.created_at

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KINDS, outcomesOf, type EdgeF, type NodeF, type Problem, type WfFile } from "./schema";
+import { KINDS, STEP_HELP, outcomeHelp, outcomesOf, type EdgeF, type NodeF, type Problem, type WfFile } from "./schema";
 import { wf, type Doc } from "./store";
 
 const HARNESS = ["claude", "codex"];
@@ -142,6 +142,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           {sel ? "Trigger" : "Workflow"}
           <small>{sel ? "entry node" : `${name}.json`}</small>
         </h4>
+        <p className="mut">{STEP_HELP.trigger.description}</p>
         <Row label="Starts from">
           <select
             data-testid="trig-kind"
@@ -238,9 +239,11 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
       <h4>
         {n.title}
         <small>
-          {n.kind} · {id}
+          {n.kind === "fanout" ? "For each ticket" : n.kind} · {id}
         </small>
       </h4>
+      <p className="mut" data-testid="step-help">{STEP_HELP[n.kind].description}</p>
+      {outcomesOf(n).map((outcome) => <p className="mut" key={outcome}><b>{outcome}:</b> {outcomeHelp(n.kind, outcome)}</p>)}
       {mine.length > 0 && (
         <ul className="in-probs" data-testid="insp-problems">
           {mine.map((p) => (
@@ -341,8 +344,13 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           </div>
         </>
       )}
+      {n.kind === "fanout" && <>
+        <Row label="First repeated step"><select aria-label="First repeated step" value={n.body?.entry ?? ""} onChange={(e) => set(id, { body: e.target.value ? { ...n.body, entry: e.target.value } : undefined })}><option value="">Select a step</option>{Object.entries(f.nodes).filter(([key]) => key !== id).map(([key, item]) => <option key={key} value={key}>{item.title}</option>)}</select></Row>
+        <Row label="Concurrency"><input aria-label="Concurrency" type="number" min={1} max={10} value={n.concurrency ?? 1} onChange={(e) => set(id, { concurrency: Math.max(1, Math.min(10, Number(e.target.value) || 1)) })} /></Row>
+      </>}
       {n.kind === "gate" && (
         <>
+          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => set(id, { tp: e.target.value, ask: { ...(n.ask ?? { text: "" }), kind: e.target.value } })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
           <Row label="Ask">
             <input
               value={n.ask?.text ?? ""}

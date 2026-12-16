@@ -108,6 +108,9 @@ pub struct Ticket {
     pub node_id: Option<String>,
     pub group: String,
     pub status: TicketStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub skip_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -285,6 +288,7 @@ pub enum TicketStatus {
     Done,
     Failed,
     Stopped,
+    Skipped,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]

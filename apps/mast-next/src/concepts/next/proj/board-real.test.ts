@@ -22,7 +22,7 @@ test("real board shows stored execution states and caches large snapshots", () =
   const first = ticketsOf(domain, "p");
   for (let i = 0; i < 100; i++) assert.equal(ticketsOf(domain, "p"), first);
   assert.ok(performance.now() - start < 500, "board build and cached reads exceed 500 ms");
-  assert.deepEqual(first.tickets[0].cells.build, { state: "future", text: "stopped" });
+  assert.deepEqual(first.tickets[0].cells.build, { state: "waiting", text: "Stopped" });
   assert.deepEqual(first.tickets[1].cells.build, { state: "future", text: "—" });
   assert.notEqual(first.tickets[0].group, "merged");
   assert.equal(first.tickets[0].chatId, "stored-chat");
@@ -47,4 +47,12 @@ test("the planning stage reflects stored executions and is cached", () => {
   for (let i = 0; i < 100; i++) assert.equal(project(next, "p").stages, stages);
   assert.ok(performance.now() - started < 500, "stage lookups exceed 500 ms");
   assert.deepEqual(stages[0], { id: "plan", name: "Planning", state: "active", count: "Waiting" });
+});
+
+test("the board shows a skipped ticket and its prerequisite reason", () => {
+  const domain = fixture();
+  const snapshot = domain.core.projects.p;
+  const updated = { ...snapshot, tickets: [{ ...snapshot.tickets[0], status: "skipped", skipReason: "Foundation failed" }] } as typeof snapshot;
+  const next = { ...domain, core: { ...domain.core, projects: { ...domain.core.projects, p: updated } } };
+  assert.equal(ticketsOf(next, "p").tickets[0].cells.build.text, "Skipped · Foundation failed");
 });

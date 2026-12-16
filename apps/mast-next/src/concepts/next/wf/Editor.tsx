@@ -7,7 +7,7 @@ import { layers } from "../state";
 import { Inspector } from "./Inspector";
 import { LaneGraph } from "./LaneGraph";
 import { hasLane } from "../proj/model";
-import { autoLayout, KINDS, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
+import { autoLayout, KINDS, STEP_HELP, repeatedSteps, incomingCounts, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
 import { TextPane } from "./TextPane";
 import { useWf, wf, type Doc } from "./store";
 
@@ -45,6 +45,10 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     const t = setTimeout(() => wf.clearToast(), 3200);
     return () => clearTimeout(t);
   }, [S.toast]);
+  useEffect(() => {
+    const inspector = root.current?.querySelector(".we-insp");
+    if (inspector) inspector.scrollTop = 0;
+  }, [S.sel?.t, S.sel?.id]);
   const focusId = S.sel?.t === "node" ? S.sel.id : S.run?.name === name ? S.run.cur : null;
   useEffect(() => {
     if (!focusId) return;
@@ -61,12 +65,22 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   const run = w.source !== "next" && S.run && S.run.name === name ? S.run : null;
   const dry = S.dry;
   const startPos = pos(f.start);
-  const trigY = startPos.y + 10;
+  const trigX = doc.layout.__trigger?.x ?? TRIG_X;
+  const trigY = doc.layout.__trigger?.y ?? startPos.y + 10;
   const portY = (id: string, o: string) => pos(id).y + 30 + outcomesOf(f.nodes[id]).indexOf(o) * 17 + 8.5;
   const bounds = Object.keys(f.nodes).reduce(
     (b, id) => ({ x: Math.max(b.x, pos(id).x + NW + 120), y: Math.max(b.y, pos(id).y + nodeH(f.nodes[id]) + 120) }),
     { x: 700, y: 400 },
   );
+  const incoming = incomingCounts(f);
+  const groups = repeatedSteps(f).map(({ id, members }) => {
+    if (!members.length) return null;
+    const left = Math.min(...members.map((member) => pos(member).x)) - 20;
+    const top = Math.min(...members.map((member) => pos(member).y)) - 38;
+    const right = Math.max(...members.map((member) => pos(member).x + NW)) + 20;
+    const bottom = Math.max(...members.map((member) => pos(member).y + nodeH(f.nodes[member]))) + 20;
+    return { id, title: f.nodes[id].title, left, top, width: right - left, height: bottom - top };
+  }).filter((group) => group !== null);
   const badNode = (id: string) => problems.some((p) => p.node === id && p.sev === "error");
   const badEdge = (i: number) => problems.some((p) => p.edge === i && p.sev === "error");
   const traversed = new Set(dry ? dry.path.slice(0, -1).map((p) => `${p.node}|${p.outcome}`) : []);
@@ -80,7 +94,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       y,
       id: Object.keys(f.nodes).find((id) => {
         const p = pos(id);
-        return x >= p.x && x <= p.x + NW && y >= p.y && y <= p.y + nodeH(f.nodes[id]);
+        return x >= p.x - 12 && x <= p.x + NW && y >= p.y && y <= p.y + nodeH(f.nodes[id]);
       }),
     };
   };
@@ -109,7 +123,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     if ((e.target as HTMLElement).closest(".port,button,select,input")) return;
     const sx = e.clientX,
       sy = e.clientY,
-      o = pos(id);
+      o = id === "__trigger" ? { x: trigX, y: trigY } : pos(id);
     let moved = false;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
@@ -126,7 +140,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     const up = () => {
       el.removeEventListener("pointermove", mv);
       el.removeEventListener("pointerup", up);
-      if (!moved) wf.select({ t: "node", id });
+      if (!moved) wf.select(id === "__trigger" ? { t: "trigger", id: "trigger" } : { t: "node", id });
     };
     el.addEventListener("pointermove", mv);
     el.addEventListener("pointerup", up);
@@ -221,10 +235,11 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                 className={`kd-${k}`}
                 disabled={ro}
                 data-testid={`add-${k}`}
+                title={[STEP_HELP[k].description, ...Object.entries(STEP_HELP[k].outcomes).map(([outcome, text]) => `${outcome}: ${text}`)].join(" ")}
                 onClick={() => wf.addNode(name, k)}
               >
                 <Icon n={ICON[k]} />
-                {({ gate: "approval", code: "you edit", fanout: "per item" } as Record<string, string>)[k] ?? k}
+                {({ gate: "approval", code: "you edit", fanout: "For each ticket" } as Record<string, string>)[k] ?? k}
               </button>
             ))}
           </div>
@@ -283,10 +298,11 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
               if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "svg") wf.select(null);
             }}
           >
-            {hasLane(f) ? (
+            {hasLane(f) && (viewOnly || !!f.canvas || !!f.template) ? (
               <LaneGraph name={name} f={f} problems={problems} onOpenAsk={onOpenAsk} edit={!viewOnly} />
             ) : (
               <div className="we-in" style={{ width: bounds.x, height: bounds.y }}>
+                {groups.map((group) => <div key={group.id} className="we-group" data-testid={`wf-group-${group.id}`} style={{ left: group.left, top: group.top, width: group.width, height: group.height }}><b>For each ticket · {group.title}</b></div>)}
                 <svg className="we-edges" width={bounds.x} height={bounds.y} aria-hidden="false">
                   <defs>
                     <marker id="wea" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
@@ -295,7 +311,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                   </defs>
                   <g className="we-e start">
                     <path
-                      d={`M${TRIG_X + TRIG_W},${trigY + 18} C${(TRIG_X + TRIG_W + startPos.x) / 2},${trigY + 18} ${(TRIG_X + TRIG_W + startPos.x) / 2},${startPos.y + 18} ${startPos.x},${startPos.y + 18}`}
+                      d={`M${trigX + TRIG_W},${trigY + 18} C${(trigX + TRIG_W + startPos.x) / 2},${trigY + 18} ${(trigX + TRIG_W + startPos.x) / 2},${startPos.y + 18} ${startPos.x},${startPos.y + 18}`}
                       markerEnd="url(#wea)"
                     />
                   </g>
@@ -348,15 +364,16 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                   {drag && (
                     <path
                       className="we-rb"
-                      d={`M${drag.from === "__trigger" ? TRIG_X + TRIG_W : pos(drag.from).x + NW},${drag.from === "__trigger" ? trigY + 18 : portY(drag.from, drag.on)} L${drag.x},${drag.y}`}
+                      d={`M${drag.from === "__trigger" ? trigX + TRIG_W : pos(drag.from).x + NW},${drag.from === "__trigger" ? trigY + 18 : portY(drag.from, drag.on)} L${drag.x},${drag.y}`}
                     />
                   )}
                 </svg>
                 <div
                   className={`we-trig${S.sel?.t === "trigger" ? " sel" : ""}`}
-                  style={{ left: TRIG_X, top: trigY, width: TRIG_W }}
+                  style={{ left: trigX, top: trigY, width: TRIG_W }}
                   data-testid="wf-trigger"
-                  onClick={() => wf.select({ t: "trigger", id: "trigger" })}
+                  title={STEP_HELP.trigger.description}
+                  onPointerDown={(e) => dragNode(e, "__trigger")}
                 >
                   <span className="k">trigger</span>
                   <b>{f.trigger.kind}</b>
@@ -387,6 +404,8 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                       data-kind={nd.kind}
                       onPointerDown={(e) => dragNode(e, id)}
                     >
+                      <i className={`port input${drag ? " target" : ""}`} data-testid={`input-${id}`} title="Input" />
+                      {(incoming.get(id) ?? 0) > 1 && <span className="input-count">{incoming.get(id)}</span>}
                       <header>
                         <Icon n={ICON[nd.kind]} />
                         <b>{nd.title}</b>
