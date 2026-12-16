@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowInspection } from "../../../api/generated/bridge/workflows";
 import type { WfFile, Kind, Problem } from "./schema";
-import { KINDS, outcomesOf } from "./schema";
+import { KINDS, STEP_HELP, outcomeHelp, outcomesOf } from "./schema";
 import { LaneGraph } from "./LaneGraph";
 import { getWf, useWf, wf, workflowRepository } from "./store";
 import { tabs } from "../tabs";
@@ -88,7 +88,7 @@ export function GraphEditor({ file, workflowId, projectId, displayName, tabId, o
   }}>
     <h3 className="graph-editor-title">Editing workflow · {displayName}</h3>
     <div className="graph-editor-bar" inert={busy || !!saved}>
-      <details className="graph-add-menu"><summary className="we-b" data-testid="graph-add">Add step</summary><div className="mn-tabmenu" role="menu" aria-label="Step kind">{KINDS.map((item) => <button role="menuitem" key={item} onClick={(event) => { setKind(item); wf.addNode(name, item); (event.currentTarget.closest("details") as HTMLDetailsElement).open = false; }}>{item}</button>)}</div></details>
+      <details className="graph-add-menu"><summary className="we-b" data-testid="graph-add">Add step</summary><div className="mn-tabmenu" role="menu" aria-label="Step kind">{KINDS.map((item) => <button role="menuitem" title={[STEP_HELP[item].description, ...Object.entries(STEP_HELP[item].outcomes).map(([outcome, text]) => `${outcome}: ${text}`)].join(" ")} key={item} onClick={(event) => { setKind(item); wf.addNode(name, item); (event.currentTarget.closest("details") as HTMLDetailsElement).open = false; }}>{item === "fanout" ? "For each ticket" : item}</button>)}</div></details>
       <button className="we-b" disabled={!doc.history.length} onClick={() => wf.undo(name)}>Undo</button>
       <button className="we-b" disabled={!doc.future?.length} onClick={() => wf.redo(name)}>Redo</button>
       <button className="we-b p" disabled={!valid || busy || !dirty} data-testid="graph-save" onClick={() => void save()}>Save</button>
@@ -103,9 +103,11 @@ export function GraphEditor({ file, workflowId, projectId, displayName, tabId, o
         <label>First step <select aria-label="First step" value={fileDraft.start} onChange={(event) => wf.setStart(name, event.target.value)}>{Object.entries(fileDraft.nodes).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}</select></label>
         <label>Step <select aria-label="Selected step" value={selected ?? ""} onChange={(event) => { wf.select(event.target.value ? { t: "node", id: event.target.value } : null); setConfirmation(null); }}><option value="">Select a step</option>{Object.entries(fileDraft.nodes).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}</select></label>
         {node && selected && <>
+          <p className="mut" data-testid="step-help">{STEP_HELP[node.kind].description}</p>{outcomesOf(node).map((outcome) => <p className="mut" key={outcome}><b>{outcome}:</b> {outcomeHelp(node.kind, outcome)}</p>)}
           <label>Title <input aria-label="Step title" value={node.title} onChange={(event) => wf.patchNode(name, selected, { title: event.target.value })} /></label>
           {node.kind === "agent" && <label>Instructions <textarea aria-label="Instructions" value={node.prompt ?? ""} onChange={(event) => wf.patchNode(name, selected, { prompt: event.target.value })} /></label>}
           {node.kind === "gate" && <><label>Gate type <select aria-label="Gate type" value={node.tp ?? ""} onChange={(event) => wf.patchNode(name, selected, { tp: event.target.value })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Question <textarea aria-label="Question" value={node.ask?.text ?? ""} onChange={(event) => wf.patchNode(name, selected, { ask: { ...(node.ask ?? { kind: "approve" }), text: event.target.value } })} /></label></>}
+          {node.kind === "fanout" && <label>Concurrency <input type="number" min={1} max={10} aria-label="Concurrency" value={node.concurrency ?? 1} onChange={(event) => wf.patchNode(name, selected, { concurrency: Math.max(1, Math.min(10, Number(event.target.value) || 1)) })} /></label>}
           {node.kind === "fanout" && <label>First repeated step <select aria-label="First repeated step" value={node.body?.entry ?? ""} onChange={(event) => wf.patchNode(name, selected, { body: event.target.value ? { ...node.body, entry: event.target.value } : undefined })}><option value="">Select a step</option>{Object.entries(fileDraft.nodes).filter(([id]) => id !== selected).map(([id, item]) => <option key={id} value={id}>{item.title}</option>)}</select></label>}
           {outcomesOf(node).map((outcome) => <div key={outcome}><label>{outcome} <select aria-label={`Target of ${outcome}`} value={fileDraft.edges.find((edge) => edge.from === selected && edge.on === outcome)?.to ?? ""} onChange={(event) => {
             const edge = fileDraft.edges.find((item) => item.from === selected && item.on === outcome);

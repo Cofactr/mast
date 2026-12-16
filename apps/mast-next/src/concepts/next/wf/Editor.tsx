@@ -7,7 +7,7 @@ import { layers } from "../state";
 import { Inspector } from "./Inspector";
 import { LaneGraph } from "./LaneGraph";
 import { hasLane } from "../proj/model";
-import { autoLayout, KINDS, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
+import { autoLayout, KINDS, STEP_HELP, repeatedSteps, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
 import { TextPane } from "./TextPane";
 import { useWf, wf, type Doc } from "./store";
 
@@ -68,6 +68,14 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     (b, id) => ({ x: Math.max(b.x, pos(id).x + NW + 120), y: Math.max(b.y, pos(id).y + nodeH(f.nodes[id]) + 120) }),
     { x: 700, y: 400 },
   );
+  const groups = repeatedSteps(f).map(({ id, members }) => {
+    if (!members.length) return null;
+    const left = Math.min(...members.map((member) => pos(member).x)) - 20;
+    const top = Math.min(...members.map((member) => pos(member).y)) - 38;
+    const right = Math.max(...members.map((member) => pos(member).x + NW)) + 20;
+    const bottom = Math.max(...members.map((member) => pos(member).y + nodeH(f.nodes[member]))) + 20;
+    return { id, title: f.nodes[id].title, left, top, width: right - left, height: bottom - top };
+  }).filter((group) => group !== null);
   const badNode = (id: string) => problems.some((p) => p.node === id && p.sev === "error");
   const badEdge = (i: number) => problems.some((p) => p.edge === i && p.sev === "error");
   const traversed = new Set(dry ? dry.path.slice(0, -1).map((p) => `${p.node}|${p.outcome}`) : []);
@@ -222,6 +230,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                 className={`kd-${k}`}
                 disabled={ro}
                 data-testid={`add-${k}`}
+                title={[STEP_HELP[k].description, ...Object.entries(STEP_HELP[k].outcomes).map(([outcome, text]) => `${outcome}: ${text}`)].join(" ")}
                 onClick={() => wf.addNode(name, k)}
               >
                 <Icon n={ICON[k]} />
@@ -284,10 +293,11 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
               if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "svg") wf.select(null);
             }}
           >
-            {hasLane(f) ? (
+            {hasLane(f) && (viewOnly || !!f.canvas) ? (
               <LaneGraph name={name} f={f} problems={problems} onOpenAsk={onOpenAsk} edit={!viewOnly} />
             ) : (
               <div className="we-in" style={{ width: bounds.x, height: bounds.y }}>
+                {groups.map((group) => <div key={group.id} className="we-group" data-testid={`wf-group-${group.id}`} style={{ left: group.left, top: group.top, width: group.width, height: group.height }}><b>For each ticket · {group.title}</b></div>)}
                 <svg className="we-edges" width={bounds.x} height={bounds.y} aria-hidden="false">
                   <defs>
                     <marker id="wea" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
@@ -357,6 +367,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                   className={`we-trig${S.sel?.t === "trigger" ? " sel" : ""}`}
                   style={{ left: trigX, top: trigY, width: TRIG_W }}
                   data-testid="wf-trigger"
+                  title={STEP_HELP.trigger.description}
                   onPointerDown={(e) => dragNode(e, "__trigger")}
                 >
                   <span className="k">trigger</span>

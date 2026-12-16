@@ -1,6 +1,18 @@
 /** D1 workflow file (version 1): types, presets, validation and layout. Pure functions, no React. */
 export type Kind = "agent" | "gate" | "review" | "code" | "fanout" | "wait" | "end";
 export const KINDS: Kind[] = ["agent", "gate", "review", "code", "fanout", "wait", "end"];
+/** Plain-language help shared by both workflow editors. */
+export const STEP_HELP: Record<Kind | "trigger", { description: string; outcomes: Record<string, string> }> = {
+  trigger: { description: "Starts the workflow when its source fires.", outcomes: { start: "Starts the first step." } },
+  agent: { description: "An agent follows the instructions and reports an outcome.", outcomes: { done: "The agent finished its work." } },
+  gate: { description: "You answer a question or make a decision before the run continues.", outcomes: { approved: "You approved.", rejected: "You rejected." } },
+  review: { description: "An agent reviews the work and reports its decision.", outcomes: { approved: "The reviewer approved.", changes_requested: "The reviewer requested changes." } },
+  code: { description: "You edit the work and tell the run when you are finished.", outcomes: { done: "You finished editing.", abandoned: "You stopped editing." } },
+  fanout: { description: "Runs the steps you choose once for each ticket in the project, up to the concurrency limit at a time.", outcomes: { joined: "All tickets finished.", partial: "At least one ticket failed or stopped." } },
+  wait: { description: "The run waits for a signal or a timeout.", outcomes: { fired: "The signal arrived.", timeout: "The wait timed out." } },
+  end: { description: "Ends this run with the chosen result.", outcomes: {} },
+};
+export const outcomeHelp = (kind: Kind, outcome: string) => STEP_HELP[kind].outcomes[outcome] ?? `Continues when ${outcome.replaceAll("_", " ")} is reported.`;
 export interface NodeF {
   kind: Kind;
   title: string;
@@ -103,6 +115,33 @@ export interface WfFile {
   start: string;
   nodes: Record<string, NodeF>;
   edges: EdgeF[];
+}
+
+// Cache traversal by immutable definition; moving a node only changes its geometry.
+const repeatedGroups = new WeakMap<WfFile, { id: string; members: string[] }[]>();
+export function repeatedSteps(f: WfFile): { id: string; members: string[] }[] {
+  const cached = repeatedGroups.get(f);
+  if (cached) return cached;
+  const outgoing = new Map<string, string[]>();
+  for (const edge of f.edges) {
+    const targets = outgoing.get(edge.from) ?? [];
+    targets.push(edge.to);
+    outgoing.set(edge.from, targets);
+  }
+  const groups = Object.entries(f.nodes).filter(([, node]) => node.kind === "fanout" && node.body?.entry).map(([id, node]) => {
+    const outside = new Set(outgoing.get(id));
+    const seen = new Set<string>();
+    const pending = [node.body!.entry];
+    while (pending.length) {
+      const next = pending.pop()!;
+      if (!f.nodes[next] || seen.has(next) || outside.has(next) || next === id) continue;
+      seen.add(next);
+      pending.push(...(outgoing.get(next) ?? []));
+    }
+    return { id, members: [...seen] };
+  });
+  repeatedGroups.set(f, groups);
+  return groups;
 }
 
 export const DEFAULT_OUTCOMES: Record<Kind, string[]> = {

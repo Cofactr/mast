@@ -48,3 +48,11 @@ test("the planning stage reflects stored executions and is cached", () => {
   assert.ok(performance.now() - started < 500, "stage lookups exceed 500 ms");
   assert.deepEqual(stages[0], { id: "plan", name: "Planning", state: "active", count: "Waiting" });
 });
+
+test("the board shows a skipped ticket and its prerequisite reason", () => {
+  const domain = fixture();
+  const snapshot = domain.core.projects.p;
+  const updated = { ...snapshot, tickets: [{ ...snapshot.tickets[0], status: "skipped", skipReason: "Foundation failed" }] } as typeof snapshot;
+  const next = { ...domain, core: { ...domain.core, projects: { ...domain.core.projects, p: updated } } };
+  assert.equal(ticketsOf(next, "p").tickets[0].cells.build.text, "Skipped · Foundation failed");
+});

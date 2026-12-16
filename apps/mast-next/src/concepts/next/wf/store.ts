@@ -218,7 +218,7 @@ export const wf = {
     fn(f);
     const lay = { ...d.layout };
     for (const [id, pos] of Object.entries(autoLayout(f))) lay[id] ??= pos;
-    for (const id of Object.keys(lay)) if (!(id in f.nodes)) delete lay[id];
+    for (const id of Object.keys(lay)) if (id !== "__trigger" && !(id in f.nodes)) delete lay[id];
     upd(name, { text: serialize(f), good: f, layout: lay, history: [...d.history, d.text].slice(-50), future: [] });
   },
   undo(name: string) {

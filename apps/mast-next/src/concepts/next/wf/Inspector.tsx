@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KINDS, outcomesOf, type EdgeF, type NodeF, type Problem, type WfFile } from "./schema";
+import { KINDS, STEP_HELP, outcomeHelp, outcomesOf, type EdgeF, type NodeF, type Problem, type WfFile } from "./schema";
 import { wf, type Doc } from "./store";
 
 const HARNESS = ["claude", "codex"];
@@ -142,6 +142,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           {sel ? "Trigger" : "Workflow"}
           <small>{sel ? "entry node" : `${name}.json`}</small>
         </h4>
+        <p className="mut">{STEP_HELP.trigger.description}</p>
         <Row label="Starts from">
           <select
             data-testid="trig-kind"
@@ -241,6 +242,8 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           {n.kind === "fanout" ? "For each ticket" : n.kind} · {id}
         </small>
       </h4>
+      <p className="mut" data-testid="step-help">{STEP_HELP[n.kind].description}</p>
+      {outcomesOf(n).map((outcome) => <p className="mut" key={outcome}><b>{outcome}:</b> {outcomeHelp(n.kind, outcome)}</p>)}
       {mine.length > 0 && (
         <ul className="in-probs" data-testid="insp-problems">
           {mine.map((p) => (

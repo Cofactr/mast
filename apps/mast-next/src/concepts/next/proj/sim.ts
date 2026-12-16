@@ -299,7 +299,8 @@ export function ticketsOf(w: Domain, pid: string): { cols: Col[]; tickets: Ticke
       for (const col of cols) {
         const execution = byNode?.get(col.id);
         const ask = asks.get(`${ticket.id}\0${col.id}`);
-        if (ask) cells[col.id] = { state: "needs", text: ask.title, ask: ask.id };
+        if (ticket.status === "skipped" && col.id === cols[0]?.id) cells[col.id] = { state: "future", text: `Skipped · ${ticket.skipReason ?? "Prerequisite failed"}` };
+        else if (ask) cells[col.id] = { state: "needs", text: ask.title, ask: ask.id };
         else if (execution) {
           const state = execution.state === "done" || execution.state === "completed" || execution.state === "auto" ? "done"
             : execution.state === "running" ? "working" : execution.state === "waiting" || execution.state === "stopped" ? "waiting" : "future";

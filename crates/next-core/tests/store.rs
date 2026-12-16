@@ -43,6 +43,7 @@ fn ticket() -> Ticket {
         node_id: Some("implement".into()),
         group: "Building".into(),
         status: TicketStatus::Running,
+        skip_reason: None,
         created_at: "2026-12-04T10:00:00Z".into(),
         updated_at: "2026-12-04T11:00:00Z".into(),
         chat_config: None,
