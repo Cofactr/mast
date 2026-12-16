@@ -362,7 +362,7 @@ impl NextBridge {
         let version=snapshot.workflow_versions.iter().find(|version|version.id==run.workflow_version_id).ok_or("The selected workflow version is unavailable.")?;
         let cwd=snapshot.project.execution_root.filter(|root|!root.trim().is_empty()).ok_or("The project has no execution directory.")?;
         run.current_node=Some(if run.ticket_id.is_some() {
-            version.definition.nodes.values().find(|node|node.kind=="fanout" && node.body.as_ref().is_some_and(|body|body.scope.as_deref()==Some("ticket")))
+            version.definition.nodes.values().find(|node|node.kind=="fanout" && node.body.is_some() && (node.over.as_deref()==Some("tickets") || node.body.as_ref().and_then(|body|body.scope.as_deref())==Some("ticket")))
                 .and_then(|node|node.body.as_ref()).map(|body|body.entry.clone())
                 .ok_or("This workflow has no ticket entry.")?
         } else { version.definition.start.clone() });
