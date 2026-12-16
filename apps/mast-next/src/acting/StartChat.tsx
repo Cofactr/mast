@@ -150,9 +150,9 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
   };
   return (
     <div className="mn-dialog-back" onMouseDown={(e) => e.target === e.currentTarget && startChat.close()}>
-      <div className="mn-dialog" role="dialog" aria-modal="true" aria-label={preset ? "New chat on this plan" : "Start a chat"} data-testid="start-chat">
+      <div className="mn-dialog" role="dialog" aria-modal="true" aria-label={preset ? "New chat on this plan" : target?.kind === "project" ? "Start planning" : "Start a chat"} data-testid="start-chat">
         <form onSubmit={submit}>
-          <h3>{preset ? "New chat on this plan" : "Start a chat"}{name ? ` on ${name}` : ""}</h3>
+          <h3>{preset ? "New chat on this plan" : target?.kind === "project" ? "Start planning" : "Start a chat"}{name ? ` on ${name}` : ""}</h3>
           {preset && (
             <p className="mut" data-testid="side-chat-note">
               Separate plan chat
@@ -175,7 +175,7 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
             </label>
           )}
           <label>
-            What should it do?
+            {target?.kind === "project" && !preset ? "What should the plan cover?" : "What should it do?"}
             <textarea ref={area} rows={4} data-testid="start-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
           </label>
           <div className="mn-dialog-row">

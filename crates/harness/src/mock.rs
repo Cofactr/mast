@@ -24,7 +24,11 @@ fn fixture_response(prompt: &str, script: &str) -> Option<String> {
             .is_some_and(|fragment| !fragment.is_empty() && prompt.contains(fragment))
     })?;
     let response = entry.get("response")?;
-    response.is_object().then(|| response.to_string())
+    if let Some(text) = response.as_str() {
+        Some(text.replace("{{prompt}}", prompt))
+    } else {
+        response.is_object().then(|| response.to_string())
+    }
 }
 
 /// The scripted single-question approval for `MAST_MOCK_APPROVAL=1`: one

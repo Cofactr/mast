@@ -64,7 +64,7 @@ export function DecisionActions({
         {d.options.map((o, i) => (
           <button
             key={o.id}
-            className={`btn sm${i === 0 && focused ? " primary" : ""}`}
+            className={`btn sm${i === 0 && focused && own?.title !== "Which outcome?" ? " primary" : ""}`}
             data-testid={`option-${askId}-${o.id}`}
             title={o.detail ?? undefined}
             disabled={o.id === "answered" && !note.trim()}

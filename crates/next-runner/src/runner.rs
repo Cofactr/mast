@@ -2249,6 +2249,14 @@ impl Runner {
             .await
             .map_err(|error| RunnerError::Runtime(error.to_string()))?;
         let choices = outcomes(node).join(", ");
+        // Projects do not currently have a configured Human Doc. Apply this only
+        // to the built-in Cofactr planner prompt, leaving custom prompts intact.
+        let node_prompt = node.prompt.as_deref().unwrap_or("");
+        let adjusted_prompt = if node.chat_key.as_deref() == Some("planner") && node_prompt.starts_with("Read the Human Doc. Own the plan and decision sheet") {
+            Some(node_prompt.replacen("Read the Human Doc.", "No Human Doc is configured for this project. Plan from Michael's task below.", 1)
+                .replace(", and run the Storybook design loop during planning", ""))
+        } else { None };
+        let node_prompt = adjusted_prompt.as_deref().unwrap_or(node_prompt);
         let mut prompt = if node.kind == "review" {
             format!(
                 "Review the ticket checkout. {}\n{}\nReturn JSON with outcome (choose one of: {}) and findings, each with file, line, severity and text.",
@@ -2263,7 +2271,7 @@ impl Runner {
         } else {
             format!(
                 "{}\n\nFinish with a JSON object containing an outcome field. Choose exactly one of: {}.",
-                node.prompt.as_deref().unwrap_or(""),
+                node_prompt,
                 choices
             )
         };
@@ -2610,9 +2618,10 @@ impl Runner {
                     chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
                     transition.chats.push(chat);
                     transition.executions.push(waiting);
-                    transition
-                        .asks
-                        .push(make_ask(snapshot, current, node, true));
+                    let mut ask = make_ask(snapshot, current, node, true);
+                    let excerpt: String = result.chars().take(600).collect();
+                    if !excerpt.trim().is_empty() { ask.detail.push_str(&format!("\n\nAgent reply:\n{excerpt}")); }
+                    transition.asks.push(ask);
                     transition.run.state = RunState::Waiting;
                     return self.commit(snapshot, transition).await;
                 }
@@ -2695,9 +2704,12 @@ impl Runner {
                 chat.waiting_on_ask_id = Some(make_ask(snapshot, current, node, true).id);
                 transition.chats.push(chat);
                 transition.executions.push(waiting);
-                transition
-                    .asks
-                    .push(make_ask(snapshot, current, node, true));
+                let mut ask = make_ask(snapshot, current, node, true);
+                if let Some(text) = result.as_deref().filter(|text| !text.trim().is_empty()) {
+                    let excerpt: String = text.chars().take(600).collect();
+                    ask.detail.push_str(&format!("\n\nAgent reply:\n{excerpt}"));
+                }
+                transition.asks.push(ask);
                 transition.run.state = RunState::Waiting;
                 return self.commit(snapshot, transition).await;
             }

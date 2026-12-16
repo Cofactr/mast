@@ -44,7 +44,14 @@ export function Markdown({ text }: { text: string }) {
     );
     list = null;
   };
-  for (const raw of split(text).split("\n")) {
+  let code: string[] | null = null;
+  for (const raw of (text.includes("```") ? text : split(text)).split("\n")) {
+    if (/^\s*```/.test(raw)) {
+      if (code) { blocks.push(<pre key={blocks.length}><code>{code.join("\n")}</code></pre>); code = null; }
+      else { flush(); code = []; }
+      continue;
+    }
+    if (code) { code.push(raw); continue; }
     const line = raw.trim();
     const num = line.match(/^\d+\.\s+(.*)$/);
     const bul = line.match(/^[-*]\s+(.*)$/);
@@ -61,6 +68,7 @@ export function Markdown({ text }: { text: string }) {
     }
   }
   flush();
+  if (code) blocks.push(<pre key={blocks.length}><code>{code.join("\n")}</code></pre>);
   return (
     <div className="mn-md" data-testid="markdown">
       {blocks}

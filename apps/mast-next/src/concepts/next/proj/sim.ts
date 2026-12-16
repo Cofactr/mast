@@ -483,7 +483,7 @@ export function project(w: Domain, pid: string): Project {
   ];
   const groups = [
     ...[...cols].reverse().map((c) => ({ id: c.id, label: c.group })),
-    { id: "queued", label: "Waiting" },
+    { id: "queued", label: w.source === "next" ? "Not started" : "Waiting" },
     { id: "merged", label: w.source === "next" ? "Done" : "Merged" },
   ];
   return {

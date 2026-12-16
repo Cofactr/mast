@@ -7,6 +7,7 @@ import { nextApi } from "../../api/engine";
 import { imageLoader } from "../../acting/image-loader";
 import { useEscapeLayer } from "../../escape";
 import { Inline } from "../../acting/RichText";
+import { Markdown } from "../../acting/Markdown";
 import { DisplayCard } from "../../acting/DisplayCard";
 import { ToolLog } from "../../acting/ToolLog";
 import { Card } from "../chat/cards";
@@ -62,9 +63,7 @@ export function Transcript({ msgs: all, empty, tail, chatId }: { msgs: Msg[]; em
         ) : (
           <div key={m.id} className="cx-ag" data-testid="msg-agent">
             {m.text && (
-              <p>
-                <Inline text={m.text} />
-              </p>
+              <Markdown text={m.text} />
             )}
             {chatId && m.images?.map((image, index) => <TranscriptImage key={index} chatId={chatId} {...image} />)}
             {m.cards?.map((c, i) => (
