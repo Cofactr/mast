@@ -1222,6 +1222,22 @@ keeping the registry row.
   backup binaries were pruned to the last three installs.
 
 
+## 2026-12-16 (coordinator ca184956)
+
+- First real Mast Next turn (Michael, throwaway repo, Claude Code with Opus 5.5): the harness and logins work. It found two bugs
+  the mock had hidden. The Start dialog's text only became the run title, so the agent never saw the task. The runner
+  parsed the whole reply as JSON, so every real reply raised "Which outcome?" (ticket proposals had the same problem).
+- Installed Mast Next eeec0a837 at 16:38. It merges:
+  - `next-smoke-fixes` (Codex a3dd1620): the task reaches planner and ticket turns; one shared extractor reads outcome,
+    tickets, plan changes and review findings from the last fenced or balanced JSON; neutral outcome card; the outcome
+    instruction appears once; transcript markdown; Start planning on the stage; one-press ticket Start that enters the ticket
+    flow; ticket titles first; Archived as a toggle; Not started with a hint; Cofactr planner prompt without a Human Doc.
+  - `next-builder-fixes` (Codex 4386beed): node chrome no longer selects text; For each ticket (first repeated step,
+    concurrency, repeated-step group, validation); partial outcome, with dependents of a failed ticket skipped and the
+    reason shown on the Board; the file-tab inspector matches the Graph editor; input dots with drop targets; shared step help.
+  - Gate on the merge: 157 passed, 5 skipped, 0 retries; next-core and next-runner green. Data backup:
+    `mast-next-data-pre-eeec0a837/`.
+
 ## 2026-12-11 (coordinator ca184956)
 
 - Installed Mast Next adf1551f4 at 16:10: the blockers before Michael's first supervised real run (Michael: "get all those

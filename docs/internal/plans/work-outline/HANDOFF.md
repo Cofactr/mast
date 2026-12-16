@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` adf1551f4 and installed 2026-12-11 16:10. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` eeec0a837 and installed 2026-12-16 16:38. The
   previous build is `Mast Next.app.old`; every installed build is also archived in `~/zeron-dev-app-backups/mast-next-<sha>.app.tar.gz`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -109,10 +109,10 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at adf1551f4, installed, and not merged into `work-outline-implementation`.
-  Official gate 150 passed, 6 skipped, `--retries=0`, with the fixture rebuilt from adf1551f4. The skips are two Map 2×
-  layout exemptions, a duplicate approve-plan fixme, the copied-profile spec (it needs `MAST_NEXT_TEST_PROFILE`) and two
-  opt-in startup sampling specs. next-core and next-runner are green with `MAST_NO_LOGIN_SHELL=1`, which the runner
+- **Branch and install:** `mast-next-v1` is at eeec0a837, installed, and not merged into `work-outline-implementation`.
+  Official gate 157 passed, 5 skipped, `--retries=0`, with the fixture rebuilt from eeec0a837. The skips are two Map 2×
+  layout exemptions, a duplicate approve-plan fixme, the copied-profile spec (it needs `MAST_NEXT_TEST_PROFILE`) and the
+  opt-in startup sampling. next-core and next-runner are green with `MAST_NO_LOGIN_SHELL=1`, which the runner
   suite requires.
 - **Node:** the coordinator's shell defaults to Node 18, which Playwright refuses. Put
   `<home>/.nvm/versions/node/v22.17.0/bin` first on PATH for gates and builds.
@@ -149,12 +149,17 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
   - planner context: no compaction; a "New chat on this plan" action instead (T16)
   - review posting: Michael's own GitHub credential, after one explicit press (T8; credential source still to confirm)
 - **In flight (Mast Next):**
-  - **Next: a supervised smoke test with Michael** on a throwaway repo: one ticket, one real Claude turn and one Codex turn,
-    with the coordinator reading the engine log and crash reports. Then one small real Cofactr ticket end to end. Keep
-    Mast.app as the daily tool until that ticket works without workarounds. The blockers before it were fixed and installed
-    in adf1551f4 (see the archive, 2026-12-11).
-  - Idle Mast Next workers that know the code: f5d941e6 (run state), 4821998b (basic actions), 15af5310 (graph edit),
-    ff48720d (audit). The other 12-10 workers were archived.
+  - **Smoke test, in progress** (`~/tmp/mast-next-smoke`, project "Smoke test"): the first real Claude turn ran on 12-16. It
+    showed that the typed task was dropped and that outcomes were only read from replies that were pure JSON. Both are
+    fixed in eeec0a837. Next: rerun planning with Claude, then with Codex, then one small real Cofactr ticket. Keep Mast.app
+    as the daily tool until that ticket works without workarounds. **The mock agent hid both bugs.** Mocks now reply with
+    prose plus fenced JSON and echo the task they received; keep it that way.
+  - **Michael is building workflows from scratch** to find what's missing. Collect his feedback as a numbered list and
+    send it to one Terra worker. Already fixed: items 1–8 (node drag, For each ticket with body entry and concurrency,
+    partial and blocked dependents, repeated-step group, matching inspectors, input dots, step help). Open: help text has
+    large gaps; a "choose" gate still offers approved/rejected instead of named choices.
+  - Idle Mast Next workers that know the code: a3dd1620 (smoke fixes: runner prompts, outcome parsing, start and ticket UX),
+    4386beed (workflow editor), f5d941e6 (run state), 4821998b (basic actions), ff48720d (audit).
   - **Graph editing follow-ups** (not started): error text inside nodes makes them tall (move it to a badge plus the
     panel); a step that becomes unreachable while editing can move to another lane.
   - **Real-use audit** (Codex ff48720d, Required Action fddcddc3 open for Michael): matrix, punch list and copy inventory in
@@ -165,6 +170,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
     gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
 - **Installed builds:**
+  - eeec0a837 (12-16): smoke-test fixes and the workflow-builder fixes.
   - adf1551f4 (12-11): the blockers for the first supervised run.
   - 009dcbd97 (graph editing) and 8b6aad0cc (batch 2), both 12-10.
   All tested with the mock harness only; no live agent has run. Details are in `HANDOFF-archive.md`.
