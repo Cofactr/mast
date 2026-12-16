@@ -3400,6 +3400,7 @@ impl Runner {
         let completed: HashSet<&str> = snapshot
             .child_runs
             .iter()
+            .filter(|run| current.child_run_ids.contains(&run.id))
             .filter(|run| matches!(run.state, RunState::Completed | RunState::Done))
             .filter_map(|run| run.ticket_id.as_deref())
             .collect();

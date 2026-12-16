@@ -71,7 +71,7 @@ test("dragging the trigger and connecting to an input", async ({ page }, info) =
   await page.screenshot({ path: info.outputPath("connections-after.png") });
 });
 
-test("each kind has inspector help and editable agent and gate fields", async ({ page }) => {
+test("each kind has inspector help and editable agent and gate fields", async ({ page }, info) => {
   await open(page);
   await page.keyboard.press("Control+k");
   await page.getByTestId("palette-input").fill("New workflow");
@@ -90,6 +90,8 @@ test("each kind has inspector help and editable agent and gate fields", async ({
   await editor.getByTestId("wn-gate-1").click();
   await editor.getByLabel("Gate type").selectOption("choose");
   await editor.getByLabel("Ask", { exact: true }).fill("Choose a direction");
+  await editor.getByTestId("inspector").evaluate((element) => { element.scrollTop = 0; });
+  await page.screenshot({ path: info.outputPath("help-after.png") });
   const definition = await page.evaluate(async () => {
     const { getWf } = await import("/src/concepts/next/wf/store.ts");
     const state = getWf();
