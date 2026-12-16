@@ -144,6 +144,16 @@ export function repeatedSteps(f: WfFile): { id: string; members: string[] }[] {
   return groups;
 }
 
+const incomingCache = new WeakMap<WfFile, Map<string, number>>();
+export function incomingCounts(f: WfFile): Map<string, number> {
+  const cached = incomingCache.get(f);
+  if (cached) return cached;
+  const counts = new Map<string, number>([[f.start, 1]]);
+  for (const edge of f.edges) counts.set(edge.to, (counts.get(edge.to) ?? 0) + 1);
+  incomingCache.set(f, counts);
+  return counts;
+}
+
 export const DEFAULT_OUTCOMES: Record<Kind, string[]> = {
   agent: ["done"],
   gate: ["approved", "rejected"],

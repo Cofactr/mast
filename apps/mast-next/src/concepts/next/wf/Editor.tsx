@@ -7,7 +7,7 @@ import { layers } from "../state";
 import { Inspector } from "./Inspector";
 import { LaneGraph } from "./LaneGraph";
 import { hasLane } from "../proj/model";
-import { autoLayout, KINDS, STEP_HELP, repeatedSteps, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
+import { autoLayout, KINDS, STEP_HELP, repeatedSteps, incomingCounts, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
 import { TextPane } from "./TextPane";
 import { useWf, wf, type Doc } from "./store";
 
@@ -68,6 +68,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     (b, id) => ({ x: Math.max(b.x, pos(id).x + NW + 120), y: Math.max(b.y, pos(id).y + nodeH(f.nodes[id]) + 120) }),
     { x: 700, y: 400 },
   );
+  const incoming = incomingCounts(f);
   const groups = repeatedSteps(f).map(({ id, members }) => {
     if (!members.length) return null;
     const left = Math.min(...members.map((member) => pos(member).x)) - 20;
@@ -400,7 +401,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                       onPointerDown={(e) => dragNode(e, id)}
                     >
                       <i className={`port input${drag ? " target" : ""}`} data-testid={`input-${id}`} title="Input" />
-                      {(f.edges.filter((edge) => edge.to === id).length + (f.start === id ? 1 : 0)) > 1 && <span className="input-count">{f.edges.filter((edge) => edge.to === id).length + (f.start === id ? 1 : 0)}</span>}
+                      {(incoming.get(id) ?? 0) > 1 && <span className="input-count">{incoming.get(id)}</span>}
                       <header>
                         <Icon n={ICON[nd.kind]} />
                         <b>{nd.title}</b>
