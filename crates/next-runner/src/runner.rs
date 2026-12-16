@@ -3397,15 +3397,6 @@ impl Runner {
             self.commit(snapshot, transition).await?;
             return Ok(Advance::Continue(vec![]));
         }
-        if snapshot.child_runs.iter().any(|run| {
-            current.child_run_ids.contains(&run.id)
-                && matches!(run.state, RunState::Failed | RunState::Stopped)
-        }) {
-            let mut transition = empty_transition(snapshot);
-            transition.run.state = RunState::Failed;
-            self.commit(snapshot, transition).await?;
-            return Ok(Advance::Continue(vec![]));
-        }
         let completed: HashSet<&str> = snapshot
             .child_runs
             .iter()
@@ -3425,11 +3416,12 @@ impl Runner {
             .count();
         if current.child_run_ids.iter().all(|id| {
             snapshot.child_runs.iter().any(|run| {
-                &run.id == id && matches!(run.state, RunState::Completed | RunState::Done)
+                &run.id == id && matches!(run.state, RunState::Completed | RunState::Done | RunState::Failed | RunState::Stopped)
             })
         }) {
+            let partial = snapshot.child_runs.iter().any(|run| current.child_run_ids.contains(&run.id) && matches!(run.state, RunState::Failed | RunState::Stopped));
             let outcome = outcomes(node)
-                .first()
+                .get(if partial { 1 } else { 0 })
                 .ok_or_else(|| RunnerError::Workflow("fan-out missing outcome".into()))?;
             self.commit(snapshot, complete(snapshot, current, outcome)?)
                 .await?;

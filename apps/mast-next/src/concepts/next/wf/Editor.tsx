@@ -61,7 +61,8 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   const run = w.source !== "next" && S.run && S.run.name === name ? S.run : null;
   const dry = S.dry;
   const startPos = pos(f.start);
-  const trigY = startPos.y + 10;
+  const trigX = doc.layout.__trigger?.x ?? TRIG_X;
+  const trigY = doc.layout.__trigger?.y ?? startPos.y + 10;
   const portY = (id: string, o: string) => pos(id).y + 30 + outcomesOf(f.nodes[id]).indexOf(o) * 17 + 8.5;
   const bounds = Object.keys(f.nodes).reduce(
     (b, id) => ({ x: Math.max(b.x, pos(id).x + NW + 120), y: Math.max(b.y, pos(id).y + nodeH(f.nodes[id]) + 120) }),
@@ -80,7 +81,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       y,
       id: Object.keys(f.nodes).find((id) => {
         const p = pos(id);
-        return x >= p.x && x <= p.x + NW && y >= p.y && y <= p.y + nodeH(f.nodes[id]);
+        return x >= p.x - 12 && x <= p.x + NW && y >= p.y && y <= p.y + nodeH(f.nodes[id]);
       }),
     };
   };
@@ -109,7 +110,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     if ((e.target as HTMLElement).closest(".port,button,select,input")) return;
     const sx = e.clientX,
       sy = e.clientY,
-      o = pos(id);
+      o = id === "__trigger" ? { x: trigX, y: trigY } : pos(id);
     let moved = false;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
@@ -126,7 +127,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     const up = () => {
       el.removeEventListener("pointermove", mv);
       el.removeEventListener("pointerup", up);
-      if (!moved) wf.select({ t: "node", id });
+      if (!moved) wf.select(id === "__trigger" ? { t: "trigger", id: "trigger" } : { t: "node", id });
     };
     el.addEventListener("pointermove", mv);
     el.addEventListener("pointerup", up);
@@ -224,7 +225,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                 onClick={() => wf.addNode(name, k)}
               >
                 <Icon n={ICON[k]} />
-                {({ gate: "approval", code: "you edit", fanout: "per item" } as Record<string, string>)[k] ?? k}
+                {({ gate: "approval", code: "you edit", fanout: "For each ticket" } as Record<string, string>)[k] ?? k}
               </button>
             ))}
           </div>
@@ -295,7 +296,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                   </defs>
                   <g className="we-e start">
                     <path
-                      d={`M${TRIG_X + TRIG_W},${trigY + 18} C${(TRIG_X + TRIG_W + startPos.x) / 2},${trigY + 18} ${(TRIG_X + TRIG_W + startPos.x) / 2},${startPos.y + 18} ${startPos.x},${startPos.y + 18}`}
+                      d={`M${trigX + TRIG_W},${trigY + 18} C${(trigX + TRIG_W + startPos.x) / 2},${trigY + 18} ${(trigX + TRIG_W + startPos.x) / 2},${startPos.y + 18} ${startPos.x},${startPos.y + 18}`}
                       markerEnd="url(#wea)"
                     />
                   </g>
@@ -348,15 +349,15 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                   {drag && (
                     <path
                       className="we-rb"
-                      d={`M${drag.from === "__trigger" ? TRIG_X + TRIG_W : pos(drag.from).x + NW},${drag.from === "__trigger" ? trigY + 18 : portY(drag.from, drag.on)} L${drag.x},${drag.y}`}
+                      d={`M${drag.from === "__trigger" ? trigX + TRIG_W : pos(drag.from).x + NW},${drag.from === "__trigger" ? trigY + 18 : portY(drag.from, drag.on)} L${drag.x},${drag.y}`}
                     />
                   )}
                 </svg>
                 <div
                   className={`we-trig${S.sel?.t === "trigger" ? " sel" : ""}`}
-                  style={{ left: TRIG_X, top: trigY, width: TRIG_W }}
+                  style={{ left: trigX, top: trigY, width: TRIG_W }}
                   data-testid="wf-trigger"
-                  onClick={() => wf.select({ t: "trigger", id: "trigger" })}
+                  onPointerDown={(e) => dragNode(e, "__trigger")}
                 >
                   <span className="k">trigger</span>
                   <b>{f.trigger.kind}</b>
@@ -387,6 +388,8 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
                       data-kind={nd.kind}
                       onPointerDown={(e) => dragNode(e, id)}
                     >
+                      <i className={`port input${drag ? " target" : ""}`} data-testid={`input-${id}`} title="Input" />
+                      {(f.edges.filter((edge) => edge.to === id).length + (f.start === id ? 1 : 0)) > 1 && <span className="input-count">{f.edges.filter((edge) => edge.to === id).length + (f.start === id ? 1 : 0)}</span>}
                       <header>
                         <Icon n={ICON[nd.kind]} />
                         <b>{nd.title}</b>

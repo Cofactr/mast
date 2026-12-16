@@ -1379,7 +1379,7 @@ export const newNode = (kind: Kind, n: number): NodeF =>
       outcomes: ["approved", "changes_requested"],
     },
     code: { kind, title: `You edit ${n}`, open: ["editor", "terminal"], done: "onPush", outcomes: ["done", "abandoned"] },
-    fanout: { kind, title: `Repeat for each item ${n}`, over: "items", as: "item", concurrency: 3, outcomes: ["joined", "partial"] },
+    fanout: { kind, title: `For each ticket ${n}`, concurrency: 1, outcomes: ["joined", "partial"] },
     wait: { kind, title: `Wait ${n}`, until: { duration: "5m" }, outcomes: ["fired", "timeout"] },
     end: { kind, title: `End ${n}`, result: "success" },
   })[kind];

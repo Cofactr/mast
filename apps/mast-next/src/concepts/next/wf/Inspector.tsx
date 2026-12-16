@@ -238,7 +238,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
       <h4>
         {n.title}
         <small>
-          {n.kind} · {id}
+          {n.kind === "fanout" ? "For each ticket" : n.kind} · {id}
         </small>
       </h4>
       {mine.length > 0 && (
@@ -341,8 +341,13 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           </div>
         </>
       )}
+      {n.kind === "fanout" && <>
+        <Row label="First repeated step"><select aria-label="First repeated step" value={n.body?.entry ?? ""} onChange={(e) => set(id, { body: e.target.value ? { ...n.body, entry: e.target.value } : undefined })}><option value="">Select a step</option>{Object.entries(f.nodes).filter(([key]) => key !== id).map(([key, item]) => <option key={key} value={key}>{item.title}</option>)}</select></Row>
+        <Row label="Concurrency"><input aria-label="Concurrency" type="number" min={1} max={10} value={n.concurrency ?? 1} onChange={(e) => set(id, { concurrency: Math.max(1, Math.min(10, Number(e.target.value) || 1)) })} /></Row>
+      </>}
       {n.kind === "gate" && (
         <>
+          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => set(id, { tp: e.target.value })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
           <Row label="Ask">
             <input
               value={n.ask?.text ?? ""}
