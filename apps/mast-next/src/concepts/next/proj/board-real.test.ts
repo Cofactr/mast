@@ -22,7 +22,7 @@ test("real board shows stored execution states and caches large snapshots", () =
   const first = ticketsOf(domain, "p");
   for (let i = 0; i < 100; i++) assert.equal(ticketsOf(domain, "p"), first);
   assert.ok(performance.now() - start < 500, "board build and cached reads exceed 500 ms");
-  assert.deepEqual(first.tickets[0].cells.build, { state: "future", text: "stopped" });
+  assert.deepEqual(first.tickets[0].cells.build, { state: "waiting", text: "Stopped" });
   assert.deepEqual(first.tickets[1].cells.build, { state: "future", text: "—" });
   assert.notEqual(first.tickets[0].group, "merged");
   assert.equal(first.tickets[0].chatId, "stored-chat");
