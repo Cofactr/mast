@@ -90,7 +90,7 @@ test("each kind has inspector help and editable agent and gate fields", async ({
   await editor.getByTestId("wn-gate-1").click();
   await editor.getByLabel("Gate type").selectOption("choose");
   await editor.getByLabel("Ask", { exact: true }).fill("Choose a direction");
-  await editor.getByTestId("inspector").evaluate((element) => { element.scrollTop = 0; });
+  await editor.getByTestId("inspector").evaluate((element) => { element.parentElement!.scrollTop = 0; });
   await page.screenshot({ path: info.outputPath("help-after.png") });
   const definition = await page.evaluate(async () => {
     const { getWf } = await import("/src/concepts/next/wf/store.ts");
@@ -98,5 +98,5 @@ test("each kind has inspector help and editable agent and gate fields", async ({
     return state.docs[state.active!].good;
   });
   expect(definition.nodes["agent-1"]).toMatchObject({ title: "Writer", prompt: "Write the document." });
-  expect(definition.nodes["gate-1"]).toMatchObject({ tp: "choose", ask: { text: "Choose a direction" } });
+  expect(definition.nodes["gate-1"]).toMatchObject({ tp: "choose", ask: { kind: "choose", text: "Choose a direction" } });
 });

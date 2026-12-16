@@ -45,6 +45,10 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
     const t = setTimeout(() => wf.clearToast(), 3200);
     return () => clearTimeout(t);
   }, [S.toast]);
+  useEffect(() => {
+    const inspector = root.current?.querySelector(".we-insp");
+    if (inspector) inspector.scrollTop = 0;
+  }, [S.sel?.t, S.sel?.id]);
   const focusId = S.sel?.t === "node" ? S.sel.id : S.run?.name === name ? S.run.cur : null;
   useEffect(() => {
     if (!focusId) return;

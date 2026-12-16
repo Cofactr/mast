@@ -350,7 +350,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
       </>}
       {n.kind === "gate" && (
         <>
-          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => set(id, { tp: e.target.value })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
+          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => set(id, { tp: e.target.value, ask: { ...(n.ask ?? { text: "" }), kind: e.target.value } })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
           <Row label="Ask">
             <input
               value={n.ask?.text ?? ""}
