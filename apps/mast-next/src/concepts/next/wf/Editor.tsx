@@ -298,7 +298,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
               if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "svg") wf.select(null);
             }}
           >
-            {hasLane(f) && (viewOnly || !!f.canvas) ? (
+            {hasLane(f) && (viewOnly || !!f.canvas || !!f.template) ? (
               <LaneGraph name={name} f={f} problems={problems} onOpenAsk={onOpenAsk} edit={!viewOnly} />
             ) : (
               <div className="we-in" style={{ width: bounds.x, height: bounds.y }}>
