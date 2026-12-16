@@ -62,6 +62,7 @@ test("missing outcome offers neutral choices and explains the reply", async ({ p
     const card = page.getByTestId("inbox-item").filter({ has: page.getByTestId(`option-${ask.id}-${ask.options[0].key}`) });
     await expect(card).toContainText("The agent did not select a declared outcome");
     await expect(card).toContainText("I need more information.");
+    await card.click();
     for (const option of ask.options) await expect(card.getByTestId(`option-${ask.id}-${option.key}`)).not.toHaveClass(/primary/);
     await card.scrollIntoViewIfNeeded(); await card.screenshot({ path: "/tmp/next-smoke-screens/after-outcome.png", animations: "disabled" });
   } finally { writeFileSync(scriptPath, base); }
