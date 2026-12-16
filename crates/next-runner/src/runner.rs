@@ -134,6 +134,9 @@ pub(crate) fn response_object(text: &str) -> Option<serde_json::Value> {
     if fenced.is_some() {
         return fenced;
     }
+    if let Ok(value @ serde_json::Value::Object(_)) = serde_json::from_str(text.trim()) {
+        return Some(value);
+    }
     let mut stack = Vec::new();
     let mut in_string = false;
     let mut escaped = false;
