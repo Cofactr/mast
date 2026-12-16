@@ -76,6 +76,7 @@ export function nextActions(
             ticketId: req.target.kind === "item" ? req.target.id : null,
             workflowVersionId: selected?.effectiveVersionId ?? version!.id,
             title,
+            task: req.prompt,
             state: "queued",
             currentNode: null,
             cwd: null,

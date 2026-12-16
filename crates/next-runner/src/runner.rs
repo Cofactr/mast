@@ -2267,9 +2267,10 @@ impl Runner {
         if let Some(ticket) = snapshot.run.ticket_id.as_ref().and_then(|id| {
             snapshot.tickets.iter().find(|ticket| &ticket.id == id)
         }) {
-            if let Some(description) = &ticket.description {
-                prompt.push_str(&format!("\n\nTicket: {}\n{}", ticket.title, description));
-            }
+            prompt.push_str(&format!("\n\nYour task from Michael:\n{}\n{}", ticket.title, ticket.description.as_deref().unwrap_or("")));
+        }
+        if let Some(task) = snapshot.run.task.as_deref().filter(|task| !task.trim().is_empty()) {
+            prompt.push_str(&format!("\n\nYour task from Michael:\n{task}"));
         }
         if snapshot.run.ticket_id.is_some()
             && snapshot
