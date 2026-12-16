@@ -26,7 +26,7 @@ test("planning starts with task, parses prose JSON and renders markdown", async 
   const ticketId = `ticket-${crypto.randomUUID()}`;
   await send("/next/items/action", { type: "addTicket", operationId: op(), dependencies: [], ticket: { id: ticketId, projectId, title: "Readable ticket title", description: "Ticket details", nodeId: null, group: "queued", status: "queued", flags: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } });
   const scriptPath = process.env.MAST_NEXT_MOCK_SCRIPT!; const base = readFileSync(scriptPath, "utf8");
-  writeFileSync(scriptPath, JSON.stringify([{ promptContains: "Smoke planner", response: "Received: {{prompt}}\n\n- First item\n- Second item\n\n```json\n{\"outcome\":\"has_questions\"}\n```" }, ...JSON.parse(base)]));
+  writeFileSync(scriptPath, JSON.stringify([{ promptContains: "Smoke planner", response: "Received: {{prompt}}\n\n**Bold** and `inline`\n\n- First item\n- Second item\n\n```json\n{\"outcome\":\"has_questions\"}\n```" }, ...JSON.parse(base)]));
   try {
     await open(page); await openProject(page, projectId);
     const row = page.getByTestId(`row-${ticketId}`); await expect(row).toContainText("Readable ticket title");
@@ -41,6 +41,8 @@ test("planning starts with task, parses prose JSON and renders markdown", async 
     await page.getByTestId("start-submit").click();
     await expect.poll(async () => (await snapshot(request, projectId)).asks.some((a: any) => a.title === "Answer the Human Doc questions"), { timeout: 45_000 }).toBeTruthy();
     await expect(page.getByTestId("msg-agent").last()).toContainText("Build a useful smoke plan");
+    await expect(page.getByTestId("msg-agent").last().locator("b")).toHaveText("Bold");
+    await expect(page.getByTestId("msg-agent").last().locator("p code")).toHaveText("inline");
     await expect(page.getByTestId("msg-agent").last().locator("li")).toHaveCount(2);
     await expect(page.getByTestId("msg-agent").last().locator("pre code")).toContainText("has_questions");
     await page.screenshot({ path: "/tmp/next-smoke-screens/after-chat.png" });
