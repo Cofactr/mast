@@ -324,6 +324,9 @@ pub struct Run {
     pub ticket_id: Option<String>,
     pub workflow_version_id: String,
     pub title: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub task: Option<String>,
     pub state: RunState,
     pub current_node: Option<String>,
     #[serde(default)]

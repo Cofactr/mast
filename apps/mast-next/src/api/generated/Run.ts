@@ -4,4 +4,4 @@ import type { RunCheckout } from "./RunCheckout";
 import type { RunPanel } from "./RunPanel";
 import type { RunState } from "./RunState";
 
-export type Run = { id: string, projectId: string, ticketId: string | null, workflowVersionId: string, title: string, state: RunState, currentNode: string | null, defaultChatConfig?: ChatConfig | null, checkout?: RunCheckout | null, cwd: string | null, parentRunId: string | null, parentExecutionId: string | null, generation: number, loopCounts: { [key in string]?: number }, startedAt: string | null, elapsedMs?: number | null, panels?: Array<RunPanel>, };
+export type Run = { id: string, projectId: string, ticketId: string | null, workflowVersionId: string, title: string, task?: string | null, state: RunState, currentNode: string | null, defaultChatConfig?: ChatConfig | null, checkout?: RunCheckout | null, cwd: string | null, parentRunId: string | null, parentExecutionId: string | null, generation: number, loopCounts: { [key in string]?: number }, startedAt: string | null, elapsedMs?: number | null, panels?: Array<RunPanel>, };

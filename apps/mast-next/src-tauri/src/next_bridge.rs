@@ -361,7 +361,11 @@ impl NextBridge {
         if snapshot.project_workflow.is_none() { return Err("Attach a workflow to this project before starting a run.".into()); }
         let version=snapshot.workflow_versions.iter().find(|version|version.id==run.workflow_version_id).ok_or("The selected workflow version is unavailable.")?;
         let cwd=snapshot.project.execution_root.filter(|root|!root.trim().is_empty()).ok_or("The project has no execution directory.")?;
-        run.current_node=Some(version.definition.start.clone());
+        run.current_node=Some(if run.ticket_id.is_some() {
+            version.definition.nodes.values().find(|node|node.kind=="fanout" && node.body.is_some() && (node.over.as_deref()==Some("tickets") || node.body.as_ref().and_then(|body|body.scope.as_deref())==Some("ticket")))
+                .and_then(|node|node.body.as_ref()).map(|body|body.entry.clone())
+                .ok_or("This workflow has no ticket entry.")?
+        } else { version.definition.start.clone() });
         run.cwd=Some(cwd);
         run.state=mast_next_core::RunState::Running;
         Ok(run)
@@ -546,6 +550,18 @@ mod tests {
         let run:Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":null,"workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":"wrong","cwd":"/wrong"})).unwrap();
         let prepared=bridge.prepare_run(run.clone()).unwrap();assert_eq!(prepared.current_node.as_deref(),Some("finish"));assert_eq!(prepared.cwd.as_deref(),Some("/example"));assert_eq!(prepared.state,mast_next_core::RunState::Running);
         let mut missing=run;missing.workflow_version_id="missing".into();assert!(bridge.prepare_run(missing).unwrap_err().contains("workflow version"));
+    }
+    #[test]
+    fn ticket_run_starts_at_the_ticket_body() {
+        let dir=tempfile::tempdir().unwrap();let mut store=Store::open(dir.path()).unwrap();
+        let project:mast_next_core::Project=serde_json::from_value(json!({"id":"project-a","name":"Example","workflowId":"workflow-a","executionRoot":"/example"})).unwrap();
+        let workflow=mast_next_core::Workflow{id:"workflow-a".into(),name:"Example".into()};
+        let definition=serde_json::from_str(include_str!("../../../../crates/workflow/tests/fixtures/cofactr-project.json")).unwrap();
+        let version=mast_next_core::WorkflowVersion{id:"version-a".into(),workflow_id:"workflow-a".into(),definition,layout:None};
+        store.create_project("create",project,workflow,version).unwrap();drop(store);
+        let bridge=NextBridge::open(dir.path(),Arc::new(UnavailableRuntime)).unwrap();
+        let run:Run=serde_json::from_value(json!({"id":"run-a","projectId":"project-a","ticketId":"ticket-a","workflowVersionId":"version-a","title":"Example","state":"queued","currentNode":null})).unwrap();
+        assert_eq!(bridge.prepare_run(run).unwrap().current_node.as_deref(),Some("design"));
     }
     #[test]
     fn unattached_project_reports_why_a_run_cannot_start() {

@@ -168,13 +168,21 @@ export function ItemActions({
                   role="menuitem"
                   data-testid="act-start-chat"
                   onClick={() => {
-                    close();
-                    startChat.open(target);
+                    if (storedItem && api) {
+                      void run.go(async () => {
+                        const config = storedItem.chatConfig;
+                        const result = await api.startChat({ target, prompt: "", config: { harness: config?.harness ?? "", model: config?.model ?? null, reasoning: config?.reasoning ?? null, modelOptions: {} }, worktree: "new" });
+                        tabs.open(`chat:${result.chatId}`);
+                        close();
+                        return result;
+                      }, "Started.");
+                    } else { close(); startChat.open(target); }
                   }}
                 >
-                  Start a chat
+                  {storedItem ? "Start" : "Start a chat"}
                 </button>
               )}
+              {storedItem && target && <button role="menuitem" onClick={() => { close(); startChat.open(target); }}>Start with instructions…</button>}
               {item && (
                 <button
                   role="menuitem"

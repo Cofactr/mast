@@ -789,3 +789,8 @@
 .pj-graph.view .we {
   background: transparent;
 }
+
+.pj-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pj-ticket-title { font-weight: 600; overflow-wrap: anywhere; }
+.pj-ticket-actions { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.pj-ticket-actions button { font-size: 11px; }

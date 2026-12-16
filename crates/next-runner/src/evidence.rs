@@ -72,8 +72,7 @@ pub(crate) fn diff(path: &Path, base: &str) -> Result<(String, EvidenceDetails),
 }
 
 pub(crate) fn findings(result: &str, id_prefix: &str) -> EvidenceDetails {
-    let structured = serde_json::from_str::<serde_json::Value>(result)
-        .ok()
+    let structured = crate::runner::response_object(result)
         .and_then(|value| value.get("findings").and_then(|v| v.as_array()).cloned());
     let findings = match structured {
         Some(values)
@@ -125,6 +124,13 @@ pub(crate) fn findings(result: &str, id_prefix: &str) -> EvidenceDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fenced_review_preserves_structured_findings() {
+        let EvidenceDetails::Findings { findings } = findings("Review complete.\n```json\n{\"outcome\":\"approved\",\"findings\":[{\"text\":\"Check this\",\"file\":\"src/a.rs\",\"line\":4}]}\n```", "review") else { panic!("findings expected") };
+        assert_eq!(findings[0].text, "Check this");
+        assert_eq!(findings[0].line, Some(4));
+    }
 
     #[test]
     fn unstructured_review_is_preserved_as_a_finding() {

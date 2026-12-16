@@ -8,6 +8,8 @@ import { bridge } from "../../../api/bridge";
 import { useDomain } from "../../../api/domain";
 import { runStatusesOf } from "../../../api/domain-next";
 import { tabs } from "../tabs";
+import { startChat } from "../../../acting/StartChat";
+import { runIndex } from "./run-index";
 import { useProject, type Cell, type Stage } from "./mock";
 import { plannerState } from "./planner";
 
@@ -15,7 +17,7 @@ import { plannerState } from "./planner";
 type Open = (askId: string) => void;
 const mark = (s: Cell["state"]) => (s === "done" ? "✓" : s === "needs" ? "" : s === "held" ? "" : s === "waiting" ? "…" : "");
 
-export function StageStrip({ stages }: { stages: Stage[] }) {
+export function StageStrip({ stages, onStart }: { stages: Stage[]; onStart?: () => void }) {
   return (
     <ol className="pj-strip" data-testid="stage-strip">
       {stages.map((s, i) => (
@@ -24,6 +26,7 @@ export function StageStrip({ stages }: { stages: Stage[] }) {
           <span className="dt">{s.state === "done" ? <Icon n="check" /> : null}</span>
           <b>{s.name}</b>
           <small>{s.count}</small>
+          {s.id === "plan" && onStart && <button type="button" className="btn sm" data-testid="start-planning" onClick={onStart}>Start planning</button>}
         </li>
       ))}
     </ol>
@@ -46,7 +49,9 @@ const chatOf = (ticket: string) =>
 export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const { p } = useProject(pid);
   const domain = useDomain();
-  const runStatuses = runStatusesOf(domain.core.projects[pid]);
+  const snapshot = domain.core.projects[pid];
+  const runStatuses = runStatusesOf(snapshot);
+  const runs = runIndex(snapshot);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
   const [showArchived, setShowArchived] = useState(false);
   const archived = new Set(domain.core.projects[pid]?.archivedTickets ?? []);
@@ -55,11 +60,9 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const isOpen = (g: string) => open[g] ?? true;
   return (
     <div className="pj-board" data-testid="view-board" data-count={p.tickets.length} data-source={p.source.kind}>
-      <p className="pj-src" data-testid="board-source">
-        {p.source.text}
-      </p>
-      <button type="button" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button>
-      <StageStrip stages={p.stages} />
+      <div className="pj-toolbar"><p className="pj-src" data-testid="board-source">{p.source.text}</p>
+      <button type="button" className="btn sm" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button></div>
+      <StageStrip stages={p.stages} onStart={domain.source === "next" && !runs.hasPlanningRun ? () => startChat.open({ kind: "project", id: pid }) : undefined} />
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {runStatuses.length > 0 && (
         <section aria-label="Run status" data-testid="run-statuses">
@@ -116,21 +119,13 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                   rows.map((t) => (
                     <tr key={t.id} data-testid={`row-${t.id}`}>
                       <th scope="row">
-                        {/* the store has no tracker address for a ticket, so its id is not a link */}
-                        <b className="pj-idl">
-                          {t.id}
-                        </b>{" "}
-                        <ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.id}`} />{" "}
-                        <TicketChoice projectId={pid} ticketId={t.id} />{" "}
+                        <div className="pj-ticket-title">{(domain.source === "next" ? t.chatId : chatOf(t.id)) ? (
+                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${domain.source === "next" ? t.chatId : chatOf(t.id)}`)}>{t.title}</button>
+                        ) : t.title}</div>
+                        <div className="pj-ticket-actions"><ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.title}`} /> <TicketChoice projectId={pid} ticketId={t.id} /></div>
                         {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
-                        <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />{" "}
-                        {(domain.source === "next" ? t.chatId : chatOf(t.id)) ? (
-                          <button className="pj-open" data-testid={`open-chat-${t.id}`} onClick={() => tabs.open(`chat:${domain.source === "next" ? t.chatId : chatOf(t.id)}`)}>
-                            {t.title}
-                          </button>
-                        ) : (
-                          t.title
-                        )}
+                        <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />
+                        {t.group === "queued" && domain.source === "next" && !runs.startedTickets.has(t.id) && <small>Starts when you press Start or approve the plan.</small>}
                         {t.dep && <small>after {t.dep}</small>}
                       </th>
                       {p.cols.map((c) => {

@@ -66,7 +66,7 @@ export function nextActions(
       const pending = pendingRuns.get(key) ?? { id: `run-${newId()}`, started: false };
       pendingRuns.set(key, pending);
       const id = pending.id;
-      const title = req.prompt.split("\n")[0].slice(0, 80);
+      const title = (req.prompt.trim() || snap.tickets.find((ticket) => ticket.id === req.target.id)?.title || "Planning").split("\n")[0].slice(0, 80);
       if (!pending.started) await once(key, (operationId) => ({
         type: "startRun",
         input: {
@@ -76,6 +76,7 @@ export function nextActions(
             ticketId: req.target.kind === "item" ? req.target.id : null,
             workflowVersionId: selected?.effectiveVersionId ?? version!.id,
             title,
+            task: req.prompt,
             state: "queued",
             currentNode: null,
             cwd: null,
