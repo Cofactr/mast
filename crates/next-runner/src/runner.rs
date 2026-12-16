@@ -3518,6 +3518,7 @@ impl Runner {
             let mut child = snapshot.run.clone();
             child.id = child_id;
             child.ticket_id = Some(ticket.id.clone());
+            child.task = None;
             child.parent_run_id = Some(snapshot.run.id.clone());
             child.parent_execution_id = Some(current.id.clone());
             child.current_node = Some(entry.clone());
@@ -5149,6 +5150,7 @@ mod tests {
         };
         let mut run = store.snapshot("run").await.unwrap().run;
         run.id = "with-default".into();
+        run.task = Some("Plan the requested change".into());
         run.default_chat_config = Some(default.clone());
         runner.start_run("start-with-default", run).await.unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -5200,6 +5202,11 @@ mod tests {
         let config = configs.get(&chat_id).unwrap();
         assert_eq!(config.harness, HarnessId::Mock);
         assert_eq!(config.model.as_deref(), Some("dialog-model"));
+        let requests = runtime.requests.lock().unwrap();
+        let prompt = requests.values().filter_map(|request| request["prompt"].as_str())
+            .find(|prompt| prompt.contains("Your task from Michael:\nPlan the requested change"))
+            .expect("the run's task reaches its agent");
+        assert_eq!(prompt.matches("Choose exactly one of:").count(), 1);
     }
 
     #[tokio::test]

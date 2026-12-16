@@ -9,6 +9,7 @@ import { useDomain } from "../../../api/domain";
 import { runStatusesOf } from "../../../api/domain-next";
 import { tabs } from "../tabs";
 import { startChat } from "../../../acting/StartChat";
+import { runIndex } from "./run-index";
 import { useProject, type Cell, type Stage } from "./mock";
 import { plannerState } from "./planner";
 
@@ -48,7 +49,9 @@ const chatOf = (ticket: string) =>
 export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
   const { p } = useProject(pid);
   const domain = useDomain();
-  const runStatuses = runStatusesOf(domain.core.projects[pid]);
+  const snapshot = domain.core.projects[pid];
+  const runStatuses = runStatusesOf(snapshot);
+  const runs = runIndex(snapshot);
   const [open, setOpen] = useState<Record<string, boolean>>({ merged: false });
   const [showArchived, setShowArchived] = useState(false);
   const archived = new Set(domain.core.projects[pid]?.archivedTickets ?? []);
@@ -59,7 +62,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
     <div className="pj-board" data-testid="view-board" data-count={p.tickets.length} data-source={p.source.kind}>
       <div className="pj-toolbar"><p className="pj-src" data-testid="board-source">{p.source.text}</p>
       <button type="button" className="btn sm" data-testid="board-archived-filter" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Show active tickets" : "Archived"}</button></div>
-      <StageStrip stages={p.stages} onStart={domain.source === "next" && !domain.core.projects[pid]?.runs.some((run) => !run.ticketId) ? () => startChat.open({ kind: "project", id: pid }) : undefined} />
+      <StageStrip stages={p.stages} onStart={domain.source === "next" && !runs.hasPlanningRun ? () => startChat.open({ kind: "project", id: pid }) : undefined} />
       <PlanChangeCount pid={pid} testid="board-plan-changes" />
       {runStatuses.length > 0 && (
         <section aria-label="Run status" data-testid="run-statuses">
@@ -122,7 +125,7 @@ export function BoardView({ onOpen, pid }: { onOpen: Open; pid: string }) {
                         <div className="pj-ticket-actions"><ItemActions itemId={t.id} projectId={pid} label={`Actions for ${t.title}`} /> <TicketChoice projectId={pid} ticketId={t.id} /></div>
                         {t.hold && <HeldBadge ticket={t.id} reason={t.hold} />}
                         <PlanChangeCount pid={pid} ticket={t.id} testid={`plan-changes-${t.id}`} />
-                        {t.group === "queued" && domain.source === "next" && <small>Starts when you press Start or approve the plan.</small>}
+                        {t.group === "queued" && domain.source === "next" && !runs.startedTickets.has(t.id) && <small>Starts when you press Start or approve the plan.</small>}
                         {t.dep && <small>after {t.dep}</small>}
                       </th>
                       {p.cols.map((c) => {
