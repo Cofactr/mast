@@ -10,7 +10,7 @@ pub(crate) fn parse_requests(
     ticket_id: &str,
     run_id: &str,
 ) -> Result<Vec<PlanChangePayload>, String> {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Some(value) = crate::runner::response_object(text).or_else(|| serde_json::from_str::<serde_json::Value>(text).ok()) else {
         return Ok(Vec::new());
     };
     let Some(requests) = value.get("planChanges") else {

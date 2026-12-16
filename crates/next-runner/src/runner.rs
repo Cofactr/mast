@@ -119,12 +119,62 @@ fn outcomes(node: &Node) -> &[String] {
     node.outcomes.as_deref().unwrap_or(&[])
 }
 
+/// Extract the final structured response from an agent's prose.
+pub(crate) fn response_object(text: &str) -> Option<serde_json::Value> {
+    let mut fenced = None;
+    let mut rest = text;
+    while let Some(start) = rest.find("```json") {
+        rest = &rest[start + 7..];
+        let Some(end) = rest.find("```") else { break };
+        if let Ok(value @ serde_json::Value::Object(_)) = serde_json::from_str(rest[..end].trim()) {
+            fenced = Some(value);
+        }
+        rest = &rest[end + 3..];
+    }
+    if fenced.is_some() {
+        return fenced;
+    }
+    let mut stack = Vec::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut result = None;
+    for (i, ch) in text.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' if !stack.is_empty() => in_string = true,
+            '{' => stack.push(i),
+            '}' => {
+                if let Some(start) = stack.pop() {
+                    if let Ok(value @ serde_json::Value::Object(_)) =
+                        serde_json::from_str::<serde_json::Value>(&text[start..=i])
+                    {
+                        if value.get("outcome").is_some() {
+                            result = Some(value);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
 fn selected_outcome(node: &Node, result: Option<&str>) -> Option<String> {
     let choices = outcomes(node);
     if choices.len() == 1 {
         return Some(choices[0].clone());
     }
-    let parsed: serde_json::Value = serde_json::from_str(result?).ok()?;
+    let parsed = response_object(result?)?;
     let selected = parsed.get("outcome")?.as_str()?;
     choices
         .iter()
@@ -571,8 +621,8 @@ fn complete_agent_result(
     match result
         .ok_or_else(|| "The planner response is missing tickets.".to_owned())
         .and_then(|text| {
-            let value: serde_json::Value = serde_json::from_str(text)
-                .map_err(|_| "The planner response must be a JSON object.".to_owned())?;
+            let value = response_object(text)
+                .ok_or_else(|| "The planner response must be a JSON object.".to_owned())?;
             if value.get("outcome").and_then(|outcome| outcome.as_str()) != Some(outcome) {
                 return Err("The planner did not declare the selected outcome.".into());
             }
@@ -594,7 +644,7 @@ fn complete_agent_result(
                         .into(),
                 );
             }
-            mast_next_core::ticket_proposal::parse_ticket_proposal(text).map(Some)
+            mast_next_core::ticket_proposal::parse_ticket_proposal(&value.to_string()).map(Some)
         }) {
         Ok(Some(tickets)) => {
             transition.executions[0].proposed_tickets = Some(tickets);
@@ -2275,9 +2325,6 @@ impl Runner {
         for notice in &notices {
             prompt.push_str(&format!("\n\nPlan update: {}", notice.text));
         }
-        if node.kind == "agent" {
-            prompt.push_str(&format!("\n\nChoose exactly one of: {}.", choices));
-        }
         if node.chat_key.is_some() {
             let review = snapshot
                 .executions
@@ -3275,7 +3322,7 @@ impl Runner {
                             _ => None,
                         })
                         .collect::<String>();
-                    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+                    let value = response_object(&text)?;
                     (value.get("outcome").and_then(|outcome| outcome.as_str())
                         == Some("plan_ready"))
                     .then(|| (entry.id.clone(), text))
@@ -3287,14 +3334,13 @@ impl Runner {
         if session.last_completed_turn.as_deref() != Some(turn.as_str()) {
             return Ok(());
         }
-        let parsed = serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
+        let parsed = response_object(&text)
             .and_then(|value| {
                 (value.get("outcome").and_then(|outcome| outcome.as_str()) == Some("plan_ready"))
-                    .then_some(())
+                    .then_some(value)
             })
             .ok_or_else(|| "The planner response must declare outcome plan_ready.".to_owned())
-            .and_then(|_| mast_next_core::ticket_proposal::parse_ticket_proposal(&text));
+            .and_then(|value| mast_next_core::ticket_proposal::parse_ticket_proposal(&value.to_string()));
         let (tickets, error) = match parsed {
             Ok(tickets) => (Some(tickets), None),
             Err(error) => (None, Some(error)),
@@ -7979,5 +8025,23 @@ mod tests {
             execute_started.elapsed(),
             runtime.commands.lock().unwrap().len()
         );
+    }
+}
+
+#[cfg(test)]
+mod response_object_tests {
+    use super::response_object;
+
+    #[test]
+    fn extracts_agent_responses() {
+        for text in [
+            "Here is the plan.\n```json\n{\"outcome\":\"plan_ready\"}\n```",
+            "Here is the plan. {\"outcome\":\"plan_ready\"}",
+            "```json\n{\"outcome\":\"old\"}\n```\n```json\n{\"outcome\":\"plan_ready\"}\n```",
+            "Broken fence ```json\n{\"outcome\":\"plan_ready\"}",
+        ] {
+            assert_eq!(response_object(text).unwrap()["outcome"], "plan_ready");
+        }
+        assert!(response_object("No structured response.").is_none());
     }
 }
