@@ -2252,9 +2252,13 @@ impl Runner {
         // Projects do not currently have a configured Human Doc. Apply this only
         // to the built-in Cofactr planner prompt, leaving custom prompts intact.
         let node_prompt = node.prompt.as_deref().unwrap_or("");
-        let adjusted_prompt = if node.chat_key.as_deref() == Some("planner") && node_prompt.starts_with("Read the Human Doc. Own the plan and decision sheet") {
+        let adjusted_prompt = if node_prompt.starts_with("Read the Human Doc. Own the plan and decision sheet") {
             Some(node_prompt.replacen("Read the Human Doc.", "No Human Doc is configured for this project. Plan from Michael's task below.", 1)
                 .replace(", and run the Storybook design loop during planning", ""))
+        } else if node_prompt.starts_with("Read the Human Doc. Keep a plan artifact and a decision sheet.") {
+            Some(node_prompt.replacen("Read the Human Doc.", "No Human Doc is configured for this project. Plan from Michael's task below.", 1)
+                .replace("Put product questions in the Human Doc’s “Open questions (planning agent)” block; Michael answers there in Linear.", "Ask Michael product questions.")
+                .replace("At the start of each chat, fold new answers into the plan, publish a revision and sync the Planning Specification.", "At the start of each chat, fold new answers into the plan and publish a revision."))
         } else { None };
         let node_prompt = adjusted_prompt.as_deref().unwrap_or(node_prompt);
         let mut prompt = if node.kind == "review" {
