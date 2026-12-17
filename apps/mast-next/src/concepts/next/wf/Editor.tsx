@@ -172,7 +172,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   };
   const save = async () => {
     const current = getWf().docs[name];
-    if (!current || saving) return;
+    if (!current || saving || (current.workflowId && !isDirty(current))) return;
     setSaving(true); setSaveError("");
     try {
       const versionId = crypto.randomUUID();

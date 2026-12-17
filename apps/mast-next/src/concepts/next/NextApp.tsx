@@ -37,7 +37,7 @@ import { SearchSections } from "../../acting/SearchSections";
 import { StartChatDialog, startChat } from "../../acting/StartChat";
 import { ImportProject, importProjectApi } from "../../acting/ImportProject";
 import { CreateProject } from "../../acting/CreateProject";
-import { useWf, wf } from "./wf/store";
+import { isDirty, useWf, wf } from "./wf/store";
 import "../common/common.css";
 import "./next.css";
 
@@ -587,7 +587,7 @@ export default function NextApp() {
   const closeTab = (id: string) => {
     if (id.startsWith("wf:") && T.list.some((t) => t.id === id)) {
       const doc = W.docs[id.slice(3)];
-      if (doc && (doc.text !== doc.savedText || JSON.stringify(doc.layout) !== doc.savedLayout) && !window.confirm("Discard unsaved changes?")) return;
+      if (doc && isDirty(doc) && !window.confirm("Discard unsaved changes?")) return;
       wf.close(id.slice(3));
     }
     tabs.close(id);

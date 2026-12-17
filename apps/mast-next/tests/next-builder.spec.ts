@@ -143,6 +143,9 @@ test("saves a file version and attaches it", async ({ page, request }, info) => 
   await page.getByTestId(`lib-version-${latest.id}`).getByRole("button", { name: "Open file" }).click();
   await expect(page.getByTestId("wf-editor").getByTestId("wn-agent-1")).toBeVisible();
   await expect(page.getByTestId("wf-editor").getByText("Unsaved changes")).toHaveCount(0);
+  await page.getByTestId("wf-editor").focus();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("dialog", { name: "Workflow saved" })).toHaveCount(0);
 });
 
 test("choose gate exposes named outcomes", async ({ page }, info) => {
