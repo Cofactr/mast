@@ -292,34 +292,8 @@ fn selected_agent_config(
             ),
             None => model_choice.map(str::to_owned),
         };
-        if !node
-            .harness
-            .as_deref()
-            .is_some_and(|value| value.starts_with("${"))
-        {
-            if let Some(value) = harness_choice {
-                resolved.harness = Some(value.to_owned());
-            }
-        }
-        if !node
-            .model
-            .as_deref()
-            .is_some_and(|value| value.starts_with("${"))
-        {
-            if let Some(value) = model_choice {
-                resolved.model = Some(value.to_owned());
-            }
-        }
-    } else if node.kind == "review" {
-        if let Some(reviewer) = resolved.reviewer.as_mut() {
-            if let Some(value) = harness_choice {
-                reviewer.harness = Some(value.to_owned());
-            }
-            if let Some(value) = model_choice {
-                reviewer.model = Some(value.to_owned());
-            }
-        }
     }
+
     agent_config(&resolved, ticket.or(project))
 }
 
@@ -4576,6 +4550,12 @@ mod tests {
         }
         let snapshot = store.snapshot("ticket-run").await.unwrap();
         let first = snapshot.definition.definition.nodes.get("first").unwrap();
+        let mut explicit = first.clone();
+        explicit.harness = Some("mock".into());
+        explicit.model = Some("step-model".into());
+        let chosen = selected_agent_config(&snapshot, &explicit).unwrap();
+        assert_eq!(chosen.harness, HarnessId::Mock);
+        assert_eq!(chosen.model.as_deref(), Some("step-model"));
         assert_eq!(selected_agent_config(&snapshot, first).unwrap().harness, HarnessId::Codex);
         assert_eq!(
             selected_agent_config(&snapshot, first)
