@@ -2843,6 +2843,14 @@ impl Store {
             Ok(project_id.into())
         })
     }
+    pub fn record_review_post(&mut self, op: &str, review_id: &str, post: ReviewPost, sent_drafts: &[String]) -> Result<()> {
+        self.change(op, &("record_review_post", review_id, &post, sent_drafts), |state| {
+            let review = state.reviews.get_mut(review_id).ok_or_else(|| Error::Invalid("Review not found".into()))?;
+            review.post = Some(post.clone());
+            review.drafts.retain(|draft| !sent_drafts.contains(&draft.id));
+            Ok(review.project_id.clone())
+        })
+    }
     pub fn put_review(&mut self, op: &str, review: Review) -> Result<()> {
         let payload = ("put_review", &review);
         self.change(op, &payload, |s| {

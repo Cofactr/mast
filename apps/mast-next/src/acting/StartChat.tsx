@@ -88,7 +88,16 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
     const config = projectId ? domain.core.projects[projectId]?.project.lastStartConfig : null;
     saved.current = config ?? null;
     setWorktree(config?.worktree === "shared" ? "shared" : "new");
-    if (config?.harness) setHarness(config.harness);
+    const nextHarness = config?.harness && harnesses.some((option) => option.id === config.harness) ? config.harness : defaultHarness(harnesses);
+    if (nextHarness) {
+      if (nextHarness === harness && models) {
+        const selected = models.find((option) => option.id === config?.model) ?? defaultModel(models);
+        setModel(selected?.id ?? "");
+        setReasoning(config?.reasoning && selected?.reasoningLevels.includes(config.reasoning) ? config.reasoning : defaultReasoning(selected?.reasoningLevels ?? []));
+        setModelOptions(config?.modelOptions ?? defaultOptions(selected));
+      }
+      setHarness(nextHarness);
+    }
   }, [projectId]);
   const run = useRun(1000);
   const area = useRef<HTMLTextAreaElement>(null);

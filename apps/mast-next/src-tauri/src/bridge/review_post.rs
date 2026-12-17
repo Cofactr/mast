@@ -37,18 +37,17 @@ pub async fn execute(bridge:&NextBridge,command:PostReview,github:&dyn GhRunner)
         let path=target(&url,pr.number).map_err(GuardError::Definite)?;
         let timestamp=chrono::Utc::now().to_rfc3339();
         review.post=Some(ReviewPost {operation_id:command.operation_id.clone(),pull_request_url:url,event:command.event.github_event().into(),body:command.body.clone(),attempted_at:timestamp,github_review_id:None,github_review_url:None,error:None});
-        context.store.lock().map_err(|_|GuardError::Definite("Review store is unavailable.".into()))?.put_review(&mast_proto::derive_id(&command.operation_id,"review-post-attempt"),review.clone()).map_err(|_|GuardError::Definite("Could not record the review attempt.".into()))?;
+        context.store.lock().map_err(|_|GuardError::Definite("Review store is unavailable.".into()))?.record_review_post(&mast_proto::derive_id(&command.operation_id,"review-post-attempt"),&review.id,review.post.clone().unwrap(),&[]).map_err(|_|GuardError::Definite("Could not record the review attempt.".into()))?;
         let comments:Vec<_>=review.drafts.iter().map(|draft|json!({"path":draft.path,"line":draft.line,"side":"RIGHT","body":draft.text})).collect();
         let mut body=json!({"body":command.body,"event":command.event.github_event()});
         if !comments.is_empty() { body["comments"]=json!(comments); }
         let response=github.rest("POST",&path,Some(&body)).await;
-        if response.as_ref().ok().and_then(|value|value.get("id")).and_then(Value::as_u64).is_some() { review.drafts.clear(); }
         let post=review.post.as_mut().expect("post was set above");
         let failure=match response {
             Ok(value) if value.get("id").and_then(Value::as_u64).is_some()=>{post.github_review_id=value.get("id").map(Value::to_string);post.github_review_url=value.get("html_url").and_then(Value::as_str).filter(|url|url.starts_with("https://github.com/")).map(str::to_owned);None},
             _=>{let message="GitHub did not confirm the review. Check GitHub before trying again.";post.error=Some(message.into());Some(message)}
         };
-        context.store.lock().map_err(|_|GuardError::OutcomeUnknown("Could not record the GitHub result. Check GitHub before trying again.".into()))?.put_review(&mast_proto::derive_id(&command.operation_id,"review-post-result"),review.clone()).map_err(|_|GuardError::OutcomeUnknown("Could not record the GitHub result. Check GitHub before trying again.".into()))?;
+        context.store.lock().map_err(|_|GuardError::OutcomeUnknown("Could not record the GitHub result. Check GitHub before trying again.".into()))?.record_review_post(&mast_proto::derive_id(&command.operation_id,"review-post-result"),&review.id,review.post.clone().unwrap(),&if failure.is_none() { review.drafts.iter().map(|draft|draft.id.clone()).collect::<Vec<_>>() } else { vec![] }).map_err(|_|GuardError::OutcomeUnknown("Could not record the GitHub result. Check GitHub before trying again.".into()))?;
         if let Some(message)=failure {return Err(GuardError::OutcomeUnknown(message.into()))}
         Ok(json!({"status":"done","post":review.post}))
     })}).await
@@ -99,6 +98,21 @@ mod tests {
         assert_eq!(post.github_review_id.as_deref(),Some("918273"));assert_eq!(post.body,"Example review comment");assert!(post.error.is_none());
         drop(bridge);let reopened=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
         assert_eq!(execute(&reopened,command(),&github).await.unwrap()["status"],"done");assert_eq!(github.calls.lock().unwrap().len(),1);
+    }
+    #[tokio::test]
+    async fn saved_draft_is_sent_and_removed_only_on_confirmed_post() {
+        let directory=tempfile::tempdir().unwrap();seed(directory.path());let github=FixtureGithub::default();
+        {
+            let mut store=Store::open(directory.path()).unwrap();
+            let draft=mast_next_core::ReviewDraft{id:"d".into(),path:"src/main.rs".into(),line:7,text:"Check this".into()};
+            store.set_review_draft("draft","r",draft,false).unwrap();
+        }
+        let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
+        execute(&bridge,command(),&github).await.unwrap();
+        assert_eq!(github.calls.lock().unwrap()[0].2["comments"],json!([{"path":"src/main.rs","line":7,"side":"RIGHT","body":"Check this"}]));
+        drop(bridge);
+        let reopened=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
+        assert!(reopened.project("p").unwrap().reviews[0].drafts.is_empty());
     }
     #[tokio::test]
     async fn selected_review_outcome_is_sent_and_recorded() {

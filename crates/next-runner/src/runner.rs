@@ -6218,10 +6218,14 @@ mod tests {
         );
         let store = setup_workflow(&root.join("store"), definition());
         let runner = Runner::new(store.clone(), runtime.clone());
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "explicit-run".into();
+        run.default_chat_config = Some(mast_next_core::ChatConfig { harness: Some("mock".into()), model: Some("dialog-model".into()), ..Default::default() });
+        runner.start_run("explicit-start", run).await.unwrap();
         for _ in 0..80 {
-            runner.advance("run").await.unwrap();
+            runner.advance("explicit-run").await.unwrap();
             if store
-                .snapshot("run")
+                .snapshot("explicit-run")
                 .await
                 .unwrap()
                 .run
@@ -6233,7 +6237,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let snapshot = store.snapshot("run").await.unwrap();
+        let snapshot = store.snapshot("explicit-run").await.unwrap();
         assert_eq!(snapshot.run.current_node.as_deref(), Some("gate"));
         let execution = snapshot
             .executions
@@ -6241,6 +6245,9 @@ mod tests {
             .find(|entry| entry.node_id == "agent")
             .unwrap();
         assert_eq!(execution.outcome.as_deref(), Some("ready"));
+        let chat_id = &execution.chat.as_ref().unwrap().chat_id;
+        let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        assert_eq!(project.chats.iter().find(|chat| &chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
         println!("mock harness through embedded runtime: completed, outcome=ready");
         runtime.shutdown().await;
     }
