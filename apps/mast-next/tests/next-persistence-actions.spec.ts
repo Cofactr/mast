@@ -82,3 +82,15 @@ test("saved review comment remains window-local and does not reach SQLite", asyn
     await expect(other.getByTestId("evidence-pane")).not.toContainText(marker);
   } finally { await context.close(); }
 });
+
+test("Inbox answer and deleted chat survive bridge restart", async ({ request }) => {
+  const answered = openAsks.find((item) => item.projectId !== busiest.id && !item.destructive && item.options.length > 0 && !item.options.some((option) => option.danger) && sql(`SELECT coalesce(json_extract(json,'$.resolution.key'),'') FROM records WHERE collection='asks' AND id='${item.id}'`));
+  expect(answered).toBeTruthy();
+  const ask = JSON.parse(sql(`SELECT json FROM records WHERE collection='asks' AND id='${answered!.id}'`));
+  const snapshot = await (await request.get(`${testBridge}/next/projects/${ask.projectId}`, { headers })).json();
+  expect(snapshot.asks.find((entry: { id: string }) => entry.id === ask.id)?.resolution.key).toBe(ask.resolution.key);
+  const deletedId = sql("SELECT id FROM records WHERE collection='deleted_chats' AND json_extract(json,'$.name') LIKE 'Audit chat %' LIMIT 1");
+  expect(deletedId).toBeTruthy();
+  const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
+  expect(global.chats.some((entry: { id: string }) => entry.id === deletedId)).toBe(false);
+});
