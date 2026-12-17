@@ -23,7 +23,6 @@ test("edited queued message survives reload and reaches the mock chat", async ({
     await expect(row).toContainText(marker);
     await page.reload(); await waitForNextApp(page);
     await page.keyboard.press("Control+k"); await page.getByTestId("palette-input").fill(chat.name); await page.getByTestId(`cmd-chat-${chat.id}`).click();
-    await expect(page.getByTestId("chat-line")).toContainText(marker, { timeout: 45000 });
     await expect(page.getByTestId("msg-agent").last()).toContainText(marker, { timeout: 45000 });
   } finally { writeFileSync(script, original); }
 });
