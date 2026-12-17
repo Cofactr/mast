@@ -67,6 +67,7 @@ pub fn build_import_plan(
         ticket_prefix: None,
         state: None,
         space_id: None,
+                last_start_config: None,
     };
     let workflow = Workflow {
         id: workflow_id.clone(),

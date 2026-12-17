@@ -29,6 +29,18 @@ pub struct Project {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub space_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub last_start_config: Option<LastStartConfig>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LastStartConfig {
+    pub harness: String,
+    pub model: Option<String>,
+    pub reasoning: Option<String>,
+    pub model_options: BTreeMap<String, String>,
+    pub worktree: String,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -642,6 +654,9 @@ pub struct Review {
     pub comments: Vec<ReviewComment>,
     #[serde(default)]
     #[ts(as = "Option<_>", optional)]
+    pub drafts: Vec<ReviewDraft>,
+    #[serde(default)]
+    #[ts(as = "Option<_>", optional)]
     pub round: u32,
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -649,6 +664,14 @@ pub struct Review {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub post: Option<ReviewPost>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewDraft {
+    pub id: String,
+    pub path: String,
+    pub line: u32,
+    pub text: String,
 }
 /// A human-requested GitHub review attempt, including uncertain outcomes.
 #[derive(Clone, Debug, Serialize, Deserialize, TS, PartialEq)]

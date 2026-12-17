@@ -80,8 +80,16 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
   const [reasoning, setReasoning] = useState<string | null>(null);
   const [modelOptions, setModelOptions] = useState<Record<string, string>>({});
   // what this item, its project or the last chat anywhere used; Mast's own defaults when there is none
-  const saved = useRef(loadConfig(target, snapshot.items));
-  const [worktree, setWorktree] = useState<"new" | "shared">(saved.current?.worktree ?? "new");
+  const storedConfig = projectId ? domain.core.projects[projectId]?.project.lastStartConfig : null;
+  const saved = useRef(domain.source === "next" ? storedConfig ?? null : loadConfig(target, snapshot.items));
+  const [worktree, setWorktree] = useState<"new" | "shared">(saved.current?.worktree === "shared" ? "shared" : "new");
+  useEffect(() => {
+    if (domain.source !== "next") return;
+    const config = projectId ? domain.core.projects[projectId]?.project.lastStartConfig : null;
+    saved.current = config ?? null;
+    setWorktree(config?.worktree === "shared" ? "shared" : "new");
+    if (config?.harness) setHarness(config.harness);
+  }, [projectId]);
   const run = useRun(1000);
   const area = useRef<HTMLTextAreaElement>(null);
   useEscapeLayer(() => startChat.close());
@@ -136,14 +144,18 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
     e.preventDefault();
     if (!api || !target || !prompt.trim() || !harness) return;
     const r = await run.go(
-      () =>
-        preset && target.kind === "project"
+      async () => {
+        if (domain.source === "next" && projectId) {
+          await nextApi.itemAction({ type: "setLastStartConfig", projectId, config: { harness, model: model || null, reasoning, modelOptions, worktree }, operationId: crypto.randomUUID() });
+        }
+        return preset && target.kind === "project"
           ? api.startSideChat({ projectId: target.id, plannerChatId: preset.plannerChatId, prompt: prompt.trim(), harness, model: model || null })
-          : api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree }),
+          : api.startChat({ target, prompt: prompt.trim(), config: { harness, model: model || null, reasoning, modelOptions }, worktree });
+      },
       "Started.",
     );
     if (r.ok) {
-      saveConfig(target, snapshot.items, { harness, model: model || null, reasoning, modelOptions, worktree });
+      if (domain.source !== "next") saveConfig(target, snapshot.items, { harness, model: model || null, reasoning, modelOptions, worktree });
       startChat.close();
       tabs.open(`chat:${r.value.chatId}`);
     }

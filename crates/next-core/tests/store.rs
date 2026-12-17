@@ -19,6 +19,7 @@ fn setup(dir: &std::path::Path) -> Store {
                 ticket_prefix: None,
                 state: None,
                 space_id: None,
+                last_start_config: None,
             },
             Workflow {
                 id: "w".into(),
@@ -317,6 +318,7 @@ fn measures_snapshots_and_updates_at_prototype_scale() {
                 ticket_prefix: None,
                 state: None,
                 space_id: None,
+                last_start_config: None,
             },
             Workflow {
                 id: wid.clone(),
@@ -1046,6 +1048,7 @@ fn runner_transition_upserts_review_and_evidence_atomically() {
         state: "open".into(),
         title: "Review".into(),
         comments: vec![],
+            drafts: vec![],
         round: 2,
         post: None,
         reviewer: Some(ReviewerRef {
@@ -2191,4 +2194,25 @@ fn permanent_deletion_removes_ticket_and_workflow_snapshots() {
     store.delete_workflow("delete-w2", "w2", false).unwrap();
     store.delete_snapshot("permanent-w2", "workflow", "w2").unwrap();
     assert!(store.restore_workflow("restore-w2", "w2", false).is_err());
+}
+
+#[test]
+fn start_choices_and_review_drafts_survive_store_reopen_and_deletion() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = setup(directory.path());
+    let config = LastStartConfig { harness: "mock".into(), model: Some("model-x".into()), reasoning: Some("high".into()), model_options: Default::default(), worktree: "shared".into() };
+    let review: Review = serde_json::from_value(serde_json::json!({"id":"review-draft","projectId":"p","state":"open","title":"Review","comments":[]})).unwrap();
+    store.put_review("review-draft", review).unwrap();
+    let draft = ReviewDraft { id:"draft".into(), path:"src/main.rs".into(), line:12, text:"Check this".into() };
+    store.set_last_start_config("start-config", "p", config.clone()).unwrap();
+    store.set_review_draft("save-draft", "review-draft", draft.clone(), false).unwrap();
+    drop(store);
+    let mut reopened = Store::open(directory.path()).unwrap();
+    let snapshot = reopened.project_snapshot("p").unwrap();
+    assert_eq!(snapshot.project.last_start_config, Some(config));
+    assert_eq!(snapshot.reviews[0].drafts, vec![draft.clone()]);
+    reopened.set_review_draft("delete-draft", "review-draft", draft, true).unwrap();
+    drop(reopened);
+    let reopened = Store::open(directory.path()).unwrap();
+    assert!(reopened.project_snapshot("p").unwrap().reviews[0].drafts.is_empty());
 }

@@ -1,7 +1,7 @@
 //! Guarded mutations for Mast Next's own tickets and chats.
 use std::{future::Future, pin::Pin, sync::Arc};
 use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Json, Router};
-use mast_next_core::{ChatConfig, Ticket, TicketDependency, TicketStatus};
+use mast_next_core::{ChatConfig, LastStartConfig, ReviewDraft, Ticket, TicketDependency, TicketStatus};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
@@ -10,6 +10,10 @@ use crate::next_bridge::{CommandError, GuardError, NextBridge};
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ItemCommand {
+    #[serde(rename_all = "camelCase")]
+    SetLastStartConfig { project_id: String, config: LastStartConfig, operation_id: String },
+    #[serde(rename_all = "camelCase")]
+    SetReviewDraft { review_id: String, draft: ReviewDraft, delete: bool, operation_id: String },
     #[serde(rename_all = "camelCase")]
     SetTicketStatus { ticket_id: String, status: TicketStatus, operation_id: String },
     #[serde(rename_all = "camelCase")]
@@ -59,7 +63,7 @@ pub enum ItemCommand {
 }
 impl ItemCommand {
     fn operation_id(&self) -> &str {
-        match self { Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameChat { operation_id, .. } | Self::RestoreArchivedChat { operation_id, .. } | Self::DeleteChat { operation_id, .. } | Self::RestoreDeletedChat { operation_id, .. } | Self::SetTicketArchived { operation_id, .. } | Self::DeleteTicket { operation_id, .. } | Self::RestoreTicket { operation_id, .. } | Self::SetWorkflowArchived { operation_id, .. } | Self::DeleteWorkflow { operation_id, .. } | Self::RestoreWorkflow { operation_id, .. } | Self::DuplicateProject { operation_id, .. } | Self::SetProjectArchived { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } | Self::DeleteProjectSnapshot { operation_id, .. } | Self::DeleteSnapshot { operation_id, .. } | Self::EmptyDeletedProjects { operation_id } => operation_id }
+        match self { Self::SetLastStartConfig { operation_id, .. } | Self::SetReviewDraft { operation_id, .. } | Self::SetTicketStatus { operation_id, .. } | Self::RenameTicket { operation_id, .. } | Self::SetTicketChatConfig { operation_id, .. } | Self::AddTicket { operation_id, .. } | Self::ArchiveChat { operation_id, .. } | Self::RenameChat { operation_id, .. } | Self::RestoreArchivedChat { operation_id, .. } | Self::DeleteChat { operation_id, .. } | Self::RestoreDeletedChat { operation_id, .. } | Self::SetTicketArchived { operation_id, .. } | Self::DeleteTicket { operation_id, .. } | Self::RestoreTicket { operation_id, .. } | Self::SetWorkflowArchived { operation_id, .. } | Self::DeleteWorkflow { operation_id, .. } | Self::RestoreWorkflow { operation_id, .. } | Self::DuplicateProject { operation_id, .. } | Self::SetProjectArchived { operation_id, .. } | Self::RenameProject { operation_id, .. } | Self::DeleteProject { operation_id, .. } | Self::RestoreProject { operation_id, .. } | Self::DeleteProjectSnapshot { operation_id, .. } | Self::DeleteSnapshot { operation_id, .. } | Self::EmptyDeletedProjects { operation_id } => operation_id }
     }
 }
 
@@ -95,6 +99,8 @@ pub async fn execute(bridge: &NextBridge, command: ItemCommand) -> Result<serde_
         Box::pin(async move {
             let mut store = context.store.lock().map_err(|error| GuardError::Definite(error.to_string()))?;
             match command {
+                ItemCommand::SetLastStartConfig { project_id, config, operation_id } => store.set_last_start_config(&operation_id, &project_id, config),
+                ItemCommand::SetReviewDraft { review_id, draft, delete, operation_id } => store.set_review_draft(&operation_id, &review_id, draft, delete),
                 ItemCommand::SetTicketStatus { ticket_id, status, operation_id } => store.set_ticket_status(&operation_id, &ticket_id, status),
                 ItemCommand::RenameTicket { ticket_id, title, operation_id } => store.rename_ticket(&operation_id, &ticket_id, &title),
                 ItemCommand::SetTicketChatConfig { ticket_id, config, operation_id } => store.set_ticket_chat_config(&operation_id, &ticket_id, config),

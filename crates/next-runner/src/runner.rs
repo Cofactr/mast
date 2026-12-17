@@ -3103,6 +3103,7 @@ impl Runner {
             },
             title: node.title.clone(),
             comments: vec![],
+            drafts: vec![],
             round: current.visit + 1,
             post: None,
             reviewer: Some(ReviewerRef {

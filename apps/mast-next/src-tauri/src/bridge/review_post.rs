@@ -38,7 +38,11 @@ pub async fn execute(bridge:&NextBridge,command:PostReview,github:&dyn GhRunner)
         let timestamp=chrono::Utc::now().to_rfc3339();
         review.post=Some(ReviewPost {operation_id:command.operation_id.clone(),pull_request_url:url,event:command.event.github_event().into(),body:command.body.clone(),attempted_at:timestamp,github_review_id:None,github_review_url:None,error:None});
         context.store.lock().map_err(|_|GuardError::Definite("Review store is unavailable.".into()))?.put_review(&mast_proto::derive_id(&command.operation_id,"review-post-attempt"),review.clone()).map_err(|_|GuardError::Definite("Could not record the review attempt.".into()))?;
-        let response=github.rest("POST",&path,Some(&json!({"body":command.body,"event":command.event.github_event()}))).await;
+        let comments:Vec<_>=review.drafts.iter().map(|draft|json!({"path":draft.path,"line":draft.line,"side":"RIGHT","body":draft.text})).collect();
+        let mut body=json!({"body":command.body,"event":command.event.github_event()});
+        if !comments.is_empty() { body["comments"]=json!(comments); }
+        let response=github.rest("POST",&path,Some(&body)).await;
+        if response.as_ref().ok().and_then(|value|value.get("id")).and_then(Value::as_u64).is_some() { review.drafts.clear(); }
         let post=review.post.as_mut().expect("post was set above");
         let failure=match response {
             Ok(value) if value.get("id").and_then(Value::as_u64).is_some()=>{post.github_review_id=value.get("id").map(Value::to_string);post.github_review_url=value.get("html_url").and_then(Value::as_str).filter(|url|url.starts_with("https://github.com/")).map(str::to_owned);None},
