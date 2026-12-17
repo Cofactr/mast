@@ -82,6 +82,10 @@ Coordinator tips:
 - **Test what Michael will do, not only the fixture.** Walk the real first-use path on a copy of his store before calling
   a UI feature done. On 12-09 he hit demo tabs, unlabelled workflow versions and no delete within 10 minutes, and 60+
   fixture tests had caught none of it.
+- **Done means saved and used** (12-17: the workflow file tab let Michael build a graph that was never saved, because it
+  was the prototype editor in local storage). Every edit or action needs a test that does it, reloads and restarts the
+  bridge, finds it in the store, and, where it matters, sees a run use it. Put this in every worker prompt. Reviewing
+  screenshots doesn't check this.
 - **A report says which screens work on real data.** Mock-only UI never counts as done. Say "tested
   on stand-in data only" next to the feature, not in a footnote.
 
