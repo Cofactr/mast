@@ -1,0 +1,82 @@
+import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { open, testBridge, testOrigin, waitForNextApp } from "./next-helpers";
+
+const profile = process.env.MAST_NEXT_TEST_PROFILE;
+test.skip(!profile, "Requires a dedicated SQLite backup profile");
+const headers = { Origin: testOrigin };
+
+test("workflow file editor changes are absent from the stored version after reload", async ({ page, request }) => {
+  const name = `Persistence audit ${crypto.randomUUID()}`;
+  const marker = `Audit instruction ${crypto.randomUUID()}`;
+  await open(page);
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("palette-input").fill("New workflow");
+  await page.getByText("New workflow", { exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New workflow" });
+  await dialog.getByTestId("new-name").fill(name);
+  await dialog.getByTestId("preset-blank").click();
+  const editor = page.getByTestId("wf-editor");
+  await editor.getByTestId("add-agent").click();
+  await editor.getByTestId("insp-prompt").fill(marker);
+  await expect(editor.getByTestId("insp-prompt")).toHaveValue(marker);
+  const library = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
+  const workflow = library.workflows.find((item: { name: string }) => item.name === name);
+  expect(workflow).toBeTruthy();
+  expect(JSON.stringify(library.versions.filter((item: { workflowId: string }) => item.workflowId === workflow.id))).not.toContain(marker);
+  const count = execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), "SELECT count(*) FROM records WHERE instr(json, 'Audit instruction') > 0"], { encoding: "utf8" }).trim();
+  expect(count).toBe("0");
+  await page.reload();
+  await waitForNextApp(page);
+  const after = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
+  expect(JSON.stringify(after.versions.filter((item: { workflowId: string }) => item.workflowId === workflow.id))).not.toContain(marker);
+});
+
+test("project graph save persists the edited step and project rename", async ({ page, request }) => {
+  const marker = `Audit planning ${crypto.randomUUID()}`;
+  const projectName = `Audit project ${crypto.randomUUID()}`;
+  const renamed = `${projectName} renamed`;
+  const library = await (await request.get(`${testBridge}/next/workflows`, { headers })).json();
+  const version = library.versions.find((item: { id: string }) => item.id === "cofactr-project-initial");
+  expect(version).toBeTruthy();
+  const projectId = crypto.randomUUID();
+  const created = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name: projectName, executionRoot: "/private/tmp", workflowVersionId: version.id, operationId: crypto.randomUUID() } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await open(page);
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-rename").click();
+  await page.getByTestId("act-input").fill(renamed);
+  await page.getByTestId("act-submit").click();
+  await expect(page.getByTestId("project-title")).toHaveText(renamed);
+  await page.getByTestId("wf-graph").click();
+  await page.getByTestId("graph-edit").click();
+  const editor = page.getByTestId("graph-editor");
+  await editor.getByTestId("wn-planning").click();
+  await editor.getByTestId("rename-planning").fill(marker);
+  await editor.getByTestId("rename-planning").press("Enter");
+  await editor.getByTestId("graph-save").click();
+  await page.getByRole("dialog", { name: "Use workflow version" }).getByRole("button", { name: "Use this version" }).click();
+  await page.getByRole("button", { name: "Confirm upgrade" }).click();
+  await expect.poll(async () => (await (await request.get(`${testBridge}/next/projects/${projectId}/workflow`, { headers })).json()).effectiveDefinition.nodes.planning.title).toBe(marker);
+  const rows = execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), "SELECT json FROM records WHERE instr(json, 'Audit planning') > 0 OR instr(json, 'Audit project') > 0"], { encoding: "utf8" });
+  expect(rows).toContain(marker);
+  expect(rows).toContain(renamed);
+  await page.reload();
+  await waitForNextApp(page);
+  const snapshot = await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
+  expect(snapshot.project.name).toBe(renamed);
+  const restored = await (await request.get(`${testBridge}/next/projects/${projectId}/workflow`, { headers })).json();
+  expect(restored.effectiveDefinition.nodes.planning.title).toBe(marker);
+});
+
+test("saved project and graph survive a bridge restart", async ({ request }) => {
+  const read = (collection: string) => JSON.parse(execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), `SELECT json FROM records WHERE collection = '${collection}' AND instr(json, 'Audit ${collection === "projects" ? "project" : "planning"}') > 0 LIMIT 1`], { encoding: "utf8" }));
+  const storedProject = read("projects");
+  const storedVersion = read("versions");
+  const snapshot = await (await request.get(`${testBridge}/next/projects/${storedProject.id}`, { headers })).json();
+  const workflow = await (await request.get(`${testBridge}/next/projects/${storedProject.id}/workflow`, { headers })).json();
+  expect(snapshot.project.name).toBe(storedProject.name);
+  expect(workflow.effectiveDefinition.nodes.planning.title).toBe(storedVersion.definition.nodes.planning.title);
+});
