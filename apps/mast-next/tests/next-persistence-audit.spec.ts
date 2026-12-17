@@ -80,3 +80,52 @@ test("saved project and graph survive a bridge restart", async ({ request }) => 
   expect(snapshot.project.name).toBe(storedProject.name);
   expect(workflow.effectiveDefinition.nodes.planning.title).toBe(storedVersion.definition.nodes.planning.title);
 });
+
+test("setup instruction reaches the run but the start model overrides the step model", async ({ page, request }) => {
+  test.setTimeout(90000);
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const id = crypto.randomUUID();
+  const projectId = `audit-${id}`, workflowId = `audit-wf-${id}`, versionId = `audit-v-${id}`;
+  const definition = JSON.parse(readFileSync("../../crates/workflow/tests/fixtures/cofactr-project.json", "utf8"));
+  definition.nodes.planning.harness = "mock";
+  definition.nodes.planning.model = "mock-1";
+  const send = async (path: string, data: unknown) => {
+    const response = await request.post(`${testBridge}${path}`, { headers, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  await send("/next/workflows/action", { type: "create", workflow: { id: workflowId, name: `Audit setup ${id}` }, version: { id: versionId, workflowId, definition, layout: null }, operationId: crypto.randomUUID() });
+  await send("/next/projects/create", { projectId, name: `Audit setup ${id}`, executionRoot: "/private/tmp", workflowVersionId: versionId, operationId: crypto.randomUUID() });
+  const marker = `Audit planner instruction ${id}`;
+  const scriptPath = process.env.MAST_NEXT_MOCK_SCRIPT!;
+  const original = readFileSync(scriptPath, "utf8");
+  writeFileSync(scriptPath, JSON.stringify([{ promptContains: marker, response: "Received: {{prompt}}\n```json\n{\"outcome\":\"has_questions\"}\n```" }, ...JSON.parse(original)]));
+  try {
+    await open(page);
+    await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+    await page.getByTestId("setupsw-tree").click();
+    await page.getByTestId("ins-planning").fill(marker);
+    await page.getByTestId("setupsw-form").click();
+    await page.getByTestId("who-planning").selectOption({ label: "Terra" });
+    await page.getByTestId("setupsw-prose").click();
+    await expect(page.getByLabel("Planning instructions")).toHaveValue(marker);
+    await page.getByRole("button", { name: "Keep in this project" }).click();
+    await page.getByRole("button", { name: "Confirm project change" }).click();
+    await expect.poll(async () => (await (await request.get(`${testBridge}/next/projects/${projectId}/workflow`, { headers })).json()).effectiveDefinition.nodes.planning.prompt).toBe(marker);
+    const stored = execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), `SELECT json FROM records WHERE instr(json, '${id}') > 0`], { encoding: "utf8" });
+    expect(stored).toContain(marker);
+    expect(stored).toContain("terra");
+    await page.reload();
+    await waitForNextApp(page);
+    await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+    await page.getByTestId("setupsw-tree").click();
+    await expect(page.getByTestId("ins-planning")).toHaveValue(marker);
+    await page.getByTestId("wf-board").click();
+    await page.getByTestId("start-planning").click();
+    await page.getByLabel("What should the plan cover?").fill("Audit the plan");
+    await page.getByTestId("start-harness").selectOption("mock");
+    await page.getByTestId("start-submit").click();
+    await expect(page.getByTestId("msg-agent").last()).toContainText(marker, { timeout: 45000 });
+    const snapshot = await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
+    expect(snapshot.chats.some((chat: { harness: string; model: string }) => chat.harness === "mock" && chat.model === "mock-1")).toBeTruthy();
+  } finally { writeFileSync(scriptPath, original); }
+});
