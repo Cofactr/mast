@@ -129,3 +129,45 @@ test("setup instruction reaches the run but the start model overrides the step m
     expect(snapshot.chats.some((chat: { harness: string; model: string }) => chat.harness === "mock" && chat.model === "mock-1")).toBeTruthy();
   } finally { writeFileSync(scriptPath, original); }
 });
+
+test("ticket create, rename, archive and delete reach SQLite", async ({ page, request }) => {
+  const projectId = crypto.randomUUID();
+  const title = `Audit ticket ${crypto.randomUUID()}`;
+  const renamed = `${title} renamed`;
+  const created = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name: `Tickets ${projectId}`, executionRoot: "/private/tmp", workflowVersionId: "cofactr-project-initial", operationId: crypto.randomUUID() } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const snapshot = async () => (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json();
+  const sql = (query: string) => execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), query], { encoding: "utf8" }).trim();
+  await open(page);
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId(`actions-btn-${projectId}`).click();
+  await page.getByTestId("act-child").click();
+  await page.getByTestId("act-input").fill(title);
+  await page.getByTestId("act-submit").click();
+  let ticketId = "";
+  await expect.poll(async () => { ticketId = (await snapshot()).tickets.find((ticket: { title: string }) => ticket.title === title)?.id ?? ""; return ticketId; }).not.toBe("");
+  expect(sql(`SELECT json_extract(json, '$.title') FROM records WHERE collection='tickets' AND id='${ticketId}'`)).toBe(title);
+  await page.getByTestId(`actions-btn-${ticketId}`).click();
+  await page.getByTestId("act-rename").click();
+  await page.getByTestId("act-input").fill(renamed);
+  await page.getByTestId("act-submit").click();
+  await expect.poll(() => sql(`SELECT json_extract(json, '$.title') FROM records WHERE collection='tickets' AND id='${ticketId}'`)).toBe(renamed);
+  await page.reload(); await waitForNextApp(page);
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await expect(page.getByTestId(`row-${ticketId}`)).toContainText(renamed);
+  await page.getByTestId(`actions-btn-${ticketId}`).click();
+  await page.getByTestId("act-archive-ticket").click();
+  await expect.poll(async () => (await snapshot()).archivedTickets.includes(ticketId)).toBe(true);
+  expect(sql(`SELECT count(*) FROM records WHERE instr(json, '${ticketId}') > 0 AND collection='state' AND id='archived_tickets'`)).not.toBe("0");
+  await page.reload(); await waitForNextApp(page);
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId("board-archived-filter").click();
+  await expect(page.getByTestId(`row-${ticketId}`)).toBeVisible();
+  await page.getByTestId(`actions-btn-${ticketId}`).click();
+  await page.getByTestId("act-delete-ticket").click();
+  await page.getByTestId("act-delete-ticket").click();
+  await expect.poll(() => sql(`SELECT count(*) FROM records WHERE collection='tickets' AND id='${ticketId}'`)).toBe("0");
+  expect(sql(`SELECT count(*) FROM records WHERE collection='deleted_tickets' AND id='${ticketId}'`)).toBe("1");
+  await page.reload(); await waitForNextApp(page);
+  expect((await snapshot()).tickets.some((ticket: { id: string }) => ticket.id === ticketId)).toBe(false);
+});
