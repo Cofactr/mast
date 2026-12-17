@@ -115,6 +115,17 @@ mod tests {
         assert!(reopened.project("p").unwrap().reviews[0].drafts.is_empty());
     }
     #[tokio::test]
+    async fn unconfirmed_post_keeps_drafts() {
+        let directory=tempfile::tempdir().unwrap();seed(directory.path());let github=FixtureGithub{fail:true,..Default::default()};
+        let draft=mast_next_core::ReviewDraft{id:"d".into(),path:"src/main.rs".into(),line:7,text:"Check this".into()};
+        { let mut store=Store::open(directory.path()).unwrap();store.set_review_draft("draft","r",draft.clone(),false).unwrap(); }
+        let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
+        assert!(execute(&bridge,command(),&github).await.is_err());
+        drop(bridge);
+        let reopened=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
+        assert_eq!(reopened.project("p").unwrap().reviews[0].drafts,vec![draft]);
+    }
+    #[tokio::test]
     async fn selected_review_outcome_is_sent_and_recorded() {
         let directory=tempfile::tempdir().unwrap();seed(directory.path());let github=FixtureGithub::default();
         let bridge=NextBridge::open(directory.path(),Arc::new(UnavailableRuntime)).unwrap();
