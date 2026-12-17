@@ -192,6 +192,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
         <Row label="Into state">
           <input value={t.into ?? ""} onChange={(e) => wf.setTrigger(name, { into: e.target.value })} />
         </Row>
+        <p className="mut">The text you type when you start the run is stored as <code>input</code>. Use {"{{input}}"} in a step's instructions to pass it in.</p>
         <Row label="Start at">
           <select value={f.start} data-testid="start-sel" disabled={ro} onChange={(e) => wf.setStart(name, e.target.value)}>
             {Object.keys(f.nodes).map((n) => (
@@ -201,7 +202,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
             ))}
           </select>
         </Row>
-        <p className="mut">Connect first step</p>
+        <p className="mut">Choose the first step the trigger starts.</p>
       </div>
     );
   }
@@ -242,8 +243,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           {n.kind === "fanout" ? "For each ticket" : n.kind} · {id}
         </small>
       </h4>
-      <p className="mut" data-testid="step-help">{STEP_HELP[n.kind].description}</p>
-      {outcomesOf(n).map((outcome) => <p className="mut" key={outcome}><b>{outcome}:</b> {outcomeHelp(n.kind, outcome)}</p>)}
+      <div className="step-help mut" data-testid="step-help"><div>{STEP_HELP[n.kind].description}</div>{outcomesOf(n).map((outcome) => <div key={outcome}><b>{outcome}:</b> {outcomeHelp(n.kind, outcome)}</div>)}</div>
       {mine.length > 0 && (
         <ul className="in-probs" data-testid="insp-problems">
           {mine.map((p) => (
@@ -263,7 +263,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
         />
       </Row>
       {n.kind !== "end" && (
-        <Row label="Outcomes">
+        <Row label={n.kind === "gate" && n.tp === "choose" ? "Choices" : "Outcomes"}>
           <CommaInput
             value={outcomesOf(n)}
             testid="insp-outcomes"
@@ -350,7 +350,7 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
       </>}
       {n.kind === "gate" && (
         <>
-          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => set(id, { tp: e.target.value, ask: { ...(n.ask ?? { text: "" }), kind: e.target.value } })}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
+          <Row label="Gate type"><select aria-label="Gate type" value={n.tp ?? "approve"} onChange={(e) => { const type = e.target.value; set(id, { tp: type, ask: { ...(n.ask ?? { text: "" }), kind: type } }); if (type === "approve") wf.setOutcomes(name, id, ["approved", "rejected"]); else if (type === "choose") wf.setOutcomes(name, id, ["choice_1", "choice_2"]); }}>{["approve", "choose", "ask", "review", "handoff", "answer"].map((v) => <option key={v}>{v}</option>)}</select></Row>
           <Row label="Ask">
             <input
               value={n.ask?.text ?? ""}

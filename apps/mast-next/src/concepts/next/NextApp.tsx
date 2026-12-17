@@ -585,7 +585,11 @@ export default function NextApp() {
     }),
   ];
   const closeTab = (id: string) => {
-    if (id.startsWith("wf:") && T.list.find((t) => t.id === id && !t.pinned)) wf.close(id.slice(3));
+    if (id.startsWith("wf:") && T.list.find((t) => t.id === id && !t.pinned)) {
+      const doc = W.docs[id.slice(3)];
+      if (doc && doc.text !== (doc.savedText ?? "") && !window.confirm("Discard unsaved changes?")) return;
+      wf.close(id.slice(3));
+    }
     tabs.close(id);
   };
   const openThread = (it: Item) => {

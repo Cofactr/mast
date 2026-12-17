@@ -38,7 +38,7 @@ export function NewWorkflowDialog() {
       const { workflowId, versionId: createdVersionId, operationId } = creation.current;
       const result = await nextApi.workflowAction({ type: "create", workflow: { id: workflowId, name: name.trim() }, version: { id: createdVersionId, workflowId, definition: inspected.definition, layout: source?.layout ?? null }, operationId });
       if (result.status !== "done") throw new Error("Workflow creation was not completed.");
-      wf.openStored(name.trim(), toWfFile(inspected.definition as unknown as EditorDefinition));
+      wf.openStored(name.trim(), toWfFile(inspected.definition as unknown as EditorDefinition), workflowId);
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
   const [name, setName] = useState("");

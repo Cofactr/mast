@@ -13,12 +13,12 @@ import { toWfFile } from "../../../workflow/adapter";
 import type { Definition } from "../../../workflow";
 
 /** Workflows and immutable versions in Mast Next's store. */
-export function StoreLibraryPage() {
+export function StoreLibraryPage({ initialVersionId = "" }: { initialVersionId?: string } = {}) {
   const domain = useDomain();
   const projects = Object.values(domain.core.projects);
   const [library, setLibrary] = useState<WorkflowLibrary | null>(null);
   const [projectId, setProjectId] = useState("");
-  const [versionId, setVersionId] = useState("");
+  const [versionId, setVersionId] = useState(initialVersionId);
   const [current, setCurrent] = useState<ProjectWorkflow | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [preview, setPreview] = useState<WorkflowUpgradePreview | null>(null);

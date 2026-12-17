@@ -23,6 +23,8 @@ import { validate } from "./validation";
 /** Workflow files under `.mast/workflows/<name>.json` (simulated in local storage) with a layout sidecar, an editor state, a dry run and a fake runner. */
 export interface Doc {
   name: string;
+  workflowId?: string;
+  savedText?: string;
   text: string;
   layout: Record<string, { x: number; y: number }>;
   good: WfFile;
@@ -149,10 +151,13 @@ export const wf = {
     });
       return nm;
   },
-  openStored(name: string, file: WfFile) {
+  openStored(name: string, file: WfFile, workflowId: string) {
     name = uniq(name);
     const text = serialize(file);
-    set({ docs: { ...s.docs, [name]: { name, text, layout: autoLayout(file), good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+    set({ docs: { ...s.docs, [name]: { name, workflowId, savedText: text, text, layout: autoLayout(file), good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+  },
+  markSaved(name: string, workflowId: string, text: string) {
+    upd(name, { workflowId, savedText: text });
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */

@@ -1326,3 +1326,6 @@
 .input-count { position: absolute; left: -18px; top: 0; font-size: 10px; }
 
 .we-group { position: absolute; border: 1px solid var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--surface) 85%, transparent); pointer-events: none; padding: 8px; color: var(--ink-3); font-size: 11px; }
+
+.step-help { line-height: 1.4; }
+.step-help > div + div { margin-top: 2px; }

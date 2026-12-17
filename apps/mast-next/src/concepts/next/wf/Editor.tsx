@@ -9,7 +9,9 @@ import { LaneGraph } from "./LaneGraph";
 import { hasLane } from "../proj/model";
 import { autoLayout, KINDS, STEP_HELP, repeatedSteps, incomingCounts, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
 import { TextPane } from "./TextPane";
-import { useWf, wf, type Doc } from "./store";
+import { getWf, useWf, wf, workflowRepository, type Doc } from "./store";
+import { nextApi } from "../../../api/engine";
+import { StoreLibraryPage } from "../lib/StoreLibrary";
 
 const ICON: Record<Kind, string> = {
   agent: "spark",
@@ -31,6 +33,10 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   const surf = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string; on: string; x: number; y: number } | null>(null);
   const [probOpen, setProbOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [savedVersion, setSavedVersion] = useState("");
+  const [attach, setAttach] = useState(false);
   const problems = useMemo(() => (doc ? wf.problems(name) : []), [doc?.good, name]); // eslint-disable-line
   const L = layers.use();
   const nErr = doc ? problems.filter((p) => p.sev === "error").length : 0;
@@ -164,7 +170,30 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
       ly: bot - 5,
     };
   };
+  const save = async () => {
+    const current = getWf().docs[name];
+    if (!current || saving) return;
+    setSaving(true); setSaveError("");
+    try {
+      const versionId = crypto.randomUUID();
+      let workflowId = current.workflowId;
+      if (workflowId) {
+        const result = await workflowRepository.saveVersion(workflowId, versionId, current, crypto.randomUUID());
+        if (!result.definition || result.problems.length) throw new Error(result.problems.map((p) => p.message).join("; ") || "Invalid workflow.");
+      } else {
+        const result = await workflowRepository.inspect(current.text);
+        if (!result.definition || result.problems.length) throw new Error(result.problems.map((p) => p.message).join("; ") || "Invalid workflow.");
+        workflowId = crypto.randomUUID();
+        const created = await nextApi.workflowAction({ type: "create", workflow: { id: workflowId, name }, version: { id: versionId, workflowId, definition: result.definition, layout: { positions: current.layout } }, operationId: crypto.randomUUID() });
+        if (created.status !== "done") throw new Error("The workflow was not saved.");
+      }
+      wf.markSaved(name, workflowId, current.text);
+      window.dispatchEvent(new Event("mast-workflow-library-changed"));
+      setSavedVersion(versionId);
+    } catch (reason) { setSaveError(String(reason)); } finally { setSaving(false); }
+  };
   const onKey = (e: React.KeyboardEvent) => {
+    if (!viewOnly && w.source === "next" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); return; }
     const t = e.target as HTMLElement;
     if (t.matches("input,textarea,select") || e.altKey) return;
     const k = e.key;
@@ -250,6 +279,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
             Auto-layout
           </button>
           <span className="grow" />
+          {w.source === "next" && <>{doc.text !== doc.savedText && <span>Unsaved changes</span>}<button className="we-b p" disabled={saving || !!doc.err || (!!doc.workflowId && doc.text === doc.savedText)} onClick={() => void save()}>{doc.workflowId ? "Save" : "Save to library"}</button></>}
           <button
             className={`we-v ${errors.length ? "bad" : "ok"}`}
             data-testid="wf-validity"
@@ -276,6 +306,8 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
           </button>
         </div>
       )}
+      {saveError && <p role="alert">{saveError}</p>}
+      {savedVersion && <div role="dialog" aria-label="Workflow saved"><p>Workflow saved.</p><button onClick={() => setAttach(true)}>Use this version on a project…</button><button onClick={() => { setSavedVersion(""); setAttach(false); }}>Done</button>{attach && <StoreLibraryPage initialVersionId={savedVersion} />}</div>}
       {S.toast && (
         <div className="we-toast" role="status" data-testid="wf-toast">
           {S.toast}
