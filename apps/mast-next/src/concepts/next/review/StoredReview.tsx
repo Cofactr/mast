@@ -31,11 +31,17 @@ export function StoredReview({ ask, close, kind }: { ask: Ask; close: () => void
   const [diff, setDiff] = useState<TicketDiff | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(0);
-  const draftKey = `mn-review-drafts-${ask.project ?? "project"}-${ask.ticket ?? ask.id}`;
-  const [drafts, setDrafts] = useState<{ path: string; line: number; text: string }[]>(() => {
-    try { const value: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
-  });
-  useEffect(() => { sessionStorage.setItem(draftKey, JSON.stringify(drafts)); }, [draftKey, drafts]);
+  const [standInDrafts, setStandInDrafts] = useState<{ id: string; path: string; line: number; text: string }[]>([]);
+  const drafts = world.source === "next" ? review?.drafts ?? [] : standInDrafts;
+  const saveDraft = async (draft: { id: string; path: string; line: number; text: string }, remove: boolean) => {
+    if (world.source !== "next") {
+      setStandInDrafts((current) => remove ? current.filter((entry) => entry.id !== draft.id) : [...current, draft]);
+      return true;
+    }
+    if (!review) { setError("A review is required to save a draft."); return false; }
+    try { await nextApi.itemAction({ type: "setReviewDraft", reviewId: review.id, draft, delete: remove, operationId: crypto.randomUUID() }); return true; }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not save draft"); return false; }
+  };
   const [commentLine, setCommentLine] = useState<number | null>(null);
   const [commentText, setCommentText] = useState("");
   const [postBody, setPostBody] = useState("");
@@ -101,7 +107,7 @@ export function StoredReview({ ask, close, kind }: { ask: Ask; close: () => void
       <aside className="mn-cr-files" aria-label="Files"><h3>Files</h3>{diff && files.length === 0 && <p>No diff yet</p>}{files.map((entry, index) => <div key={entry.path} className={index === selected ? "mn-cr-file mn-cr-selected" : "mn-cr-file"}><button onClick={() => setSelected(index)}>{entry.path}</button><span>+{entry.additions} −{entry.deletions}</span></div>)}</aside>
       <div className="mn-cr-diff" role="region" aria-label="Diff" data-testid="ev-diff">
         {error && <p role="alert">{error}</p>}{diff?.truncated && <p>Diff too large: <a href={mastLink(ask.id) ?? undefined}>open in Mast</a></p>}
-        {file && <><div className="mn-cr-filehead" data-testid="review-file-header"><strong>{file.path}</strong></div>{lines.map((line, index) => <div key={index}><div className="mn-cr-line" data-testid={line.number == null ? undefined : `review-line-${line.number}`} tabIndex={line.number == null ? undefined : 0} onClick={() => { if (line.number != null) { setCommentLine(line.number); setCommentText(""); } }}><span>{line.number}</span><code>{line.text}</code></div>{(line.number == null ? [] : findingsByLine.get(line.number) ?? []).map((finding) => <div className="mn-cr-note" key={finding.id}><strong>Finding</strong> {finding.text}</div>)}{line.number != null && (draftsByLine.get(line.number) ?? []).map((draft, draftIndex) => <div className="mn-cr-note" key={draftIndex}><strong>Draft</strong> {draft.text}<button onClick={() => setDrafts((current) => current.filter((entry) => entry !== draft))}>Delete</button></div>)}{line.number != null && commentLine === line.number && <div className="mn-cr-editor"><label>Comment on line {line.number}<textarea aria-label="Comment" value={commentText} onChange={(event) => setCommentText(event.target.value)} /></label><button data-testid="review-save" onClick={() => { if (commentText.trim()) setDrafts((current) => [...current, { path: file.path, line: line.number!, text: commentText.trim() }]); setCommentLine(null); }}>Save comment</button><button onClick={() => setCommentLine(null)}>Cancel</button></div>}</div>)}{fileFindings.map((finding) => <div className="mn-cr-note" key={finding.id}>{finding.line != null && `${finding.line}: `}{finding.text}</div>)}</>}
+        {file && <><div className="mn-cr-filehead" data-testid="review-file-header"><strong>{file.path}</strong></div>{lines.map((line, index) => <div key={index}><div className="mn-cr-line" data-testid={line.number == null ? undefined : `review-line-${line.number}`} tabIndex={line.number == null ? undefined : 0} onClick={() => { if (line.number != null) { setCommentLine(line.number); setCommentText(""); } }}><span>{line.number}</span><code>{line.text}</code></div>{(line.number == null ? [] : findingsByLine.get(line.number) ?? []).map((finding) => <div className="mn-cr-note" key={finding.id}><strong>Finding</strong> {finding.text}</div>)}{line.number != null && (draftsByLine.get(line.number) ?? []).map((draft, draftIndex) => <div className="mn-cr-note" key={draftIndex}><strong>Draft</strong> {draft.text}<button onClick={() => void saveDraft(draft, true)}>Delete</button></div>)}{line.number != null && commentLine === line.number && <div className="mn-cr-editor"><label>Comment on line {line.number}<textarea aria-label="Comment" value={commentText} onChange={(event) => setCommentText(event.target.value)} /></label><button data-testid="review-save" onClick={() => { if (commentText.trim()) void saveDraft({ id: crypto.randomUUID(), path: file.path, line: line.number!, text: commentText.trim() }, false).then((saved) => { if (saved) setCommentLine(null); }); }}>Save comment</button><button onClick={() => setCommentLine(null)}>Cancel</button></div>}</div>)}{fileFindings.map((finding) => <div className="mn-cr-note" key={finding.id}>{finding.line != null && `${finding.line}: `}{finding.text}</div>)}</>}
         {findings.length === 0 && <p>No findings</p>}{general.length > 0 && <section><h3>General</h3>{general.map((finding) => <p key={finding.id}>{finding.file && `${finding.file}${finding.line != null ? `:${finding.line}` : ""}: `}{finding.text}</p>)}</section>}
         {reviewerOutcome && <p>Reviewer outcome: {reviewerOutcome}</p>}
         {matchingReviews.map((entry) => <section key={entry.id}><h3>{entry.title}</h3><p>{entry.state}</p>{entry.comments.map((comment) => <p key={comment.id}>{comment.text}</p>)}{entry.post && <><p>{entry.post.event}: {entry.post.body}</p>{entry.post.githubReviewUrl ? <a href={entry.post.githubReviewUrl}>Posted review</a> : <p>{entry.post.githubReviewId ? "Posted to GitHub" : entry.post.error ?? "Posting outcome unknown"}</p>}</>}</section>)}
@@ -109,6 +115,6 @@ export function StoredReview({ ask, close, kind }: { ask: Ask; close: () => void
         {review && pullRequest?.url && !review.post && <section aria-label="Post review to GitHub"><label>Review outcome <select value={postEvent} disabled={posting || operation.current !== null} onChange={(event) => setPostEvent(event.target.value as typeof postEvent)}><option value="COMMENT">Comment</option><option value="APPROVE">Approve</option><option value="REQUEST_CHANGES">Request changes</option></select></label><label>Review comment<textarea value={postBody} disabled={posting || operation.current !== null} onChange={(event) => setPostBody(event.target.value)} /></label><button disabled={!postBody.trim() || posting || operation.current !== null} onClick={() => void postReview()}>Post to GitHub</button>{postError && <p role="alert">{postError}</p>}</section>}
       </div>
     </div>
-    {drafts.length > 0 && <footer className="mn-cr-submit">{drafts.length} draft comments <span className="mut">Drafts stay in this window. Send them from Mast.</span></footer>}
+    {drafts.length > 0 && <footer className="mn-cr-submit">{drafts.length} draft comments</footer>}
   </div>;
 }

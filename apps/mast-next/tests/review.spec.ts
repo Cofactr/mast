@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { open, watch } from "./helpers";
 
 test.describe("code review, read-only", () => {
-  test("a review shows the diff and agent findings; drafts stay here and sending is a link into Mast", async ({ page }) => {
+  test("a review shows the diff and agent findings and a draft", async ({ page }) => {
     const w = watch(page);
     await open(page);
     await page.getByTestId("evidence-q-depot-review-109").first().click();
@@ -11,7 +11,7 @@ test.describe("code review, read-only", () => {
     await page.getByLabel("Comment", { exact: true }).fill("Check the value.");
     await page.getByTestId("review-save").click();
     await expect(page.getByText("Check the value.")).toBeVisible();
-    await expect(page.getByText("Drafts stay in this window")).toBeVisible();
+    await expect(page.getByText("1 draft comments")).toBeVisible();
     await expect(page.getByTestId("ev-decide")).toHaveAttribute("href", /^mast:\/\/open\//);
     w.clean();
   });

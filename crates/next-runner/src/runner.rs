@@ -292,35 +292,17 @@ fn selected_agent_config(
             ),
             None => model_choice.map(str::to_owned),
         };
-        if !node
-            .harness
-            .as_deref()
-            .is_some_and(|value| value.starts_with("${"))
-        {
-            if let Some(value) = harness_choice {
-                resolved.harness = Some(value.to_owned());
-            }
-        }
-        if !node
-            .model
-            .as_deref()
-            .is_some_and(|value| value.starts_with("${"))
-        {
-            if let Some(value) = model_choice {
-                resolved.model = Some(value.to_owned());
-            }
-        }
-    } else if node.kind == "review" {
-        if let Some(reviewer) = resolved.reviewer.as_mut() {
-            if let Some(value) = harness_choice {
-                reviewer.harness = Some(value.to_owned());
-            }
-            if let Some(value) = model_choice {
-                reviewer.model = Some(value.to_owned());
-            }
-        }
     }
-    agent_config(&resolved, ticket.or(project))
+
+    let defaults = mast_next_core::ChatConfig {
+        harness: harness_choice.map(str::to_owned),
+        model: model_choice.map(str::to_owned),
+        reasoning: ticket.and_then(|value| value.reasoning.clone())
+            .or_else(|| project.and_then(|value| value.reasoning.clone())),
+        model_options: ticket.filter(|value| !value.model_options.is_empty())
+            .or(project).map(|value| value.model_options.clone()).unwrap_or_default(),
+    };
+    agent_config(&resolved, Some(&defaults))
 }
 
 fn persisted_agent_config(
@@ -3121,6 +3103,7 @@ impl Runner {
             },
             title: node.title.clone(),
             comments: vec![],
+            drafts: vec![],
             round: current.visit + 1,
             post: None,
             reviewer: Some(ReviewerRef {
@@ -4576,6 +4559,12 @@ mod tests {
         }
         let snapshot = store.snapshot("ticket-run").await.unwrap();
         let first = snapshot.definition.definition.nodes.get("first").unwrap();
+        let mut explicit = first.clone();
+        explicit.harness = Some("mock".into());
+        explicit.model = Some("step-model".into());
+        let chosen = selected_agent_config(&snapshot, &explicit).unwrap();
+        assert_eq!(chosen.harness, HarnessId::Mock);
+        assert_eq!(chosen.model.as_deref(), Some("step-model"));
         assert_eq!(selected_agent_config(&snapshot, first).unwrap().harness, HarnessId::Codex);
         assert_eq!(
             selected_agent_config(&snapshot, first)
@@ -6229,10 +6218,14 @@ mod tests {
         );
         let store = setup_workflow(&root.join("store"), definition());
         let runner = Runner::new(store.clone(), runtime.clone());
+        let mut run = store.snapshot("run").await.unwrap().run;
+        run.id = "explicit-run".into();
+        run.default_chat_config = Some(mast_next_core::ChatConfig { harness: Some("mock".into()), model: Some("dialog-model".into()), ..Default::default() });
+        runner.start_run("explicit-start", run).await.unwrap();
         for _ in 0..80 {
-            runner.advance("run").await.unwrap();
+            runner.advance("explicit-run").await.unwrap();
             if store
-                .snapshot("run")
+                .snapshot("explicit-run")
                 .await
                 .unwrap()
                 .run
@@ -6244,7 +6237,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let snapshot = store.snapshot("run").await.unwrap();
+        let snapshot = store.snapshot("explicit-run").await.unwrap();
         assert_eq!(snapshot.run.current_node.as_deref(), Some("gate"));
         let execution = snapshot
             .executions
@@ -6252,8 +6245,15 @@ mod tests {
             .find(|entry| entry.node_id == "agent")
             .unwrap();
         assert_eq!(execution.outcome.as_deref(), Some("ready"));
+        let chat_id = execution.chat.as_ref().unwrap().chat_id.clone();
+        let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
+        assert_eq!(project.chats.iter().find(|chat| chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
         println!("mock harness through embedded runtime: completed, outcome=ready");
         runtime.shutdown().await;
+        drop(runner); drop(store);
+        let reopened = Store::open(&root.join("store")).unwrap();
+        let project = reopened.project_snapshot("project").unwrap();
+        assert_eq!(project.chats.iter().find(|chat| chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
     }
 
     #[tokio::test]

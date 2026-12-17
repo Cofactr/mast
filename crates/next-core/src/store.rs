@@ -977,6 +977,7 @@ impl Store {
                 ticket_prefix: None,
                 state: None,
                 space_id: None,
+                last_start_config: None,
             };
             state.projects.insert(id.into(), project);
             if let Some(version_id) = version_id {
@@ -1089,6 +1090,29 @@ impl Store {
             Ok(ticket.project_id.clone())
         })
     }
+    pub fn set_last_start_config(&mut self, op: &str, project_id: &str, config: LastStartConfig) -> Result<()> {
+        self.change(op, &("set_last_start_config", project_id, &config), |state| {
+            if !matches!(config.worktree.as_str(), "new" | "shared") || config.harness.trim().is_empty() {
+                return Err(Error::Invalid("Invalid start configuration".into()));
+            }
+            let project = state.projects.get_mut(project_id).ok_or_else(|| Error::Invalid("Project not found".into()))?;
+            project.last_start_config = Some(config.clone());
+            Ok(project_id.into())
+        })
+    }
+
+    pub fn set_review_draft(&mut self, op: &str, review_id: &str, draft: ReviewDraft, delete: bool) -> Result<()> {
+        self.change(op, &("set_review_draft", review_id, &draft, delete), |state| {
+            let review = state.reviews.get_mut(review_id).ok_or_else(|| Error::Invalid("Review not found".into()))?;
+            if !delete && (draft.id.is_empty() || draft.path.is_empty() || draft.line == 0 || draft.text.trim().is_empty()) {
+                return Err(Error::Invalid("Invalid review draft".into()));
+            }
+            review.drafts.retain(|entry| entry.id != draft.id);
+            if !delete { review.drafts.push(draft.clone()); }
+            Ok(review.project_id.clone())
+        })
+    }
+
     pub fn rename_project(&mut self, op: &str, project_id: &str, name: &str) -> Result<()> {
         let payload = ("rename_project", project_id, name);
         self.change(op, &payload, |state| {
@@ -2819,6 +2843,14 @@ impl Store {
             Ok(project_id.into())
         })
     }
+    pub fn record_review_post(&mut self, op: &str, review_id: &str, post: ReviewPost, sent_drafts: &[String]) -> Result<()> {
+        self.change(op, &("record_review_post", review_id, &post, sent_drafts), |state| {
+            let review = state.reviews.get_mut(review_id).ok_or_else(|| Error::Invalid("Review not found".into()))?;
+            review.post = Some(post.clone());
+            review.drafts.retain(|draft| !sent_drafts.contains(&draft.id));
+            Ok(review.project_id.clone())
+        })
+    }
     pub fn put_review(&mut self, op: &str, review: Review) -> Result<()> {
         let payload = ("put_review", &review);
         self.change(op, &payload, |s| {
@@ -3569,8 +3601,9 @@ impl State {
         }
         for review in &transition.reviews {
             let mut updated = review.clone();
-            if let Some(post) = self.reviews.get(&review.id).and_then(|old| old.post.clone()) {
-                updated.post = Some(post);
+            if let Some(old) = self.reviews.get(&review.id) {
+                updated.drafts = old.drafts.clone();
+                if let Some(post) = old.post.clone() { updated.post = Some(post); }
             }
             self.reviews.insert(review.id.clone(), updated);
         }
