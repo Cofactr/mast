@@ -294,7 +294,15 @@ fn selected_agent_config(
         };
     }
 
-    agent_config(&resolved, ticket.or(project))
+    let defaults = mast_next_core::ChatConfig {
+        harness: harness_choice.map(str::to_owned),
+        model: model_choice.map(str::to_owned),
+        reasoning: ticket.and_then(|value| value.reasoning.clone())
+            .or_else(|| project.and_then(|value| value.reasoning.clone())),
+        model_options: ticket.filter(|value| !value.model_options.is_empty())
+            .or(project).map(|value| value.model_options.clone()).unwrap_or_default(),
+    };
+    agent_config(&resolved, Some(&defaults))
 }
 
 fn persisted_agent_config(
