@@ -94,7 +94,7 @@ function Dialog({ initial, preset }: { initial: WorkTarget | null; preset?: Star
         const selected = models.find((option) => option.id === config?.model) ?? defaultModel(models);
         setModel(selected?.id ?? "");
         setReasoning(config?.reasoning && selected?.reasoningLevels.includes(config.reasoning) ? config.reasoning : defaultReasoning(selected?.reasoningLevels ?? []));
-        setModelOptions(config?.modelOptions ?? defaultOptions(selected));
+        setModelOptions(config?.modelOptions ? Object.fromEntries(Object.entries(config.modelOptions).filter((entry): entry is [string, string] => entry[1] !== undefined)) : defaultOptions(selected));
       }
       setHarness(nextHarness);
     }
