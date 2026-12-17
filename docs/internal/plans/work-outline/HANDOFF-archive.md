@@ -1234,6 +1234,11 @@ keeping the registry row.
   library for local docs), an Unsaved changes marker and discard prompt, named choose-gate choices that the runner uses,
   compact help, trigger help. The worker's gate on the same tree: 159 passed, 6 skipped, 0 retries; core 69, runner 64.
 - Proposed approval rule v2 for headless Playwright (request 36917416). The old 9a9515ed never matched.
+- Installed Mast Next 00f27c77f at 14:21: `next-persistence-fixes` (Codex 35a09300). An explicit step or reviewer agent and
+  model win over ticket and project defaults; review drafts are stored per review, file and line; the last Start choices
+  are stored per project; queue edit survives a restart. Worker gate 162 passed, 7 skipped, 0 retries; core and runner
+  134. The release build then failed on a type error (stale tsbuildinfo in the worker's tree); fixed in 00f27c77f with
+  `tsc -b --force` clean.
 
 ## 2026-12-16 (coordinator ca184956)
 
