@@ -9,7 +9,7 @@ import { LaneGraph } from "./LaneGraph";
 import { hasLane } from "../proj/model";
 import { autoLayout, KINDS, STEP_HELP, repeatedSteps, incomingCounts, NW, nodeH, outcomesOf, type Kind, type NodeF, type Problem, type WfFile } from "./schema";
 import { TextPane } from "./TextPane";
-import { getWf, useWf, wf, workflowRepository, type Doc } from "./store";
+import { getWf, isDirty, useWf, wf, workflowRepository, type Doc } from "./store";
 import { nextApi } from "../../../api/engine";
 import { StoreLibraryPage } from "../lib/StoreLibrary";
 
@@ -187,13 +187,12 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
         const created = await nextApi.workflowAction({ type: "create", workflow: { id: workflowId, name }, version: { id: versionId, workflowId, definition: result.definition, layout: { positions: current.layout } }, operationId: crypto.randomUUID() });
         if (created.status !== "done") throw new Error("The workflow was not saved.");
       }
-      wf.markSaved(name, workflowId, current.text);
+      wf.markSaved(name, workflowId, current.text, current.layout);
       window.dispatchEvent(new Event("mast-workflow-library-changed"));
       setSavedVersion(versionId);
     } catch (reason) { setSaveError(String(reason)); } finally { setSaving(false); }
   };
   const onKey = (e: React.KeyboardEvent) => {
-    if (!viewOnly && w.source === "next" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); return; }
     const t = e.target as HTMLElement;
     if (t.matches("input,textarea,select") || e.altKey) return;
     const k = e.key;
@@ -250,7 +249,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
   });
 
   return (
-    <div className="we" ref={root} tabIndex={0} onKeyDown={onKey} data-testid="wf-editor" data-name={name} data-ro={ro}>
+    <div className="we" ref={root} tabIndex={0} onKeyDown={onKey} onKeyDownCapture={(e) => { if (!viewOnly && w.source === "next" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); void save(); } }} data-testid="wf-editor" data-name={name} data-ro={ro}>
       {!viewOnly && (
         <div className="we-bar">
           <div className="we-file">
@@ -279,7 +278,7 @@ export function WfEditor({ name, onOpenAsk, viewOnly = false }: { name: string; 
             Auto-layout
           </button>
           <span className="grow" />
-          {w.source === "next" && <>{doc.text !== doc.savedText && <span>Unsaved changes</span>}<button className="we-b p" disabled={saving || !!doc.err || (!!doc.workflowId && doc.text === doc.savedText)} onClick={() => void save()}>{doc.workflowId ? "Save" : "Save to library"}</button></>}
+          {w.source === "next" && <>{isDirty(doc) && <span>Unsaved changes</span>}<button className="we-b p" disabled={saving || !!doc.err || (!!doc.workflowId && !isDirty(doc))} onClick={() => void save()}>{doc.workflowId ? "Save" : "Save to library"}</button></>}
           <button
             className={`we-v ${errors.length ? "bad" : "ok"}`}
             data-testid="wf-validity"

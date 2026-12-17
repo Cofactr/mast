@@ -262,7 +262,8 @@ export function Inspector({ doc, problems }: { doc: Doc; problems: Problem[] }) 
           onKeyDown={(e) => e.stopPropagation()}
         />
       </Row>
-      {n.kind !== "end" && (
+      {n.kind === "gate" && n.tp === "choose" && <Row label="Choices"><CommaInput value={outcomesOf(n)} testid="insp-choices" label="Choices (comma separated)" onCommit={(v) => wf.setOutcomes(name, id, v)} /></Row>}
+      {n.kind !== "end" && !(n.kind === "gate" && n.tp === "choose") && (
         <Row label={n.kind === "gate" && n.tp === "choose" ? "Choices" : "Outcomes"}>
           <CommaInput
             value={outcomesOf(n)}

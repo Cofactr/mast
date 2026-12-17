@@ -84,7 +84,7 @@ export function StoreLibraryPage({ initialVersionId = "" }: { initialVersionId?:
             <button onClick={() => void change(workflow.id, false, !archivedWorkflows.has(workflow.id), workflow.name)}>{archivedWorkflows.has(workflow.id) ? "Unarchive workflow" : "Archive workflow"}</button>
             <button onClick={() => void change(workflow.id, false, null, workflow.name)}>{confirmation === `false:${workflow.id}:null` ? "Press again to delete workflow" : "Delete workflow"}</button>
             <ul>{(versionsById.get(workflow.id) ?? []).filter((version) => archivedVersions.has(version.id) === showArchived || archivedWorkflows.has(workflow.id)).map((version) => <li key={version.id} data-testid={`lib-version-${version.id}`}>
-              {version.id} <button onClick={() => void change(version.id, true, !archivedVersions.has(version.id), `${workflow.name} (${version.id})`)}>{archivedVersions.has(version.id) ? "Unarchive version" : "Archive version"}</button>
+              {version.id} <button onClick={() => wf.openStored(workflow.name, toWfFile(version.definition as unknown as Definition), workflow.id, version.layout?.positions as Record<string, { x: number; y: number }> | undefined)}>Open file</button> <button onClick={() => void change(version.id, true, !archivedVersions.has(version.id), `${workflow.name} (${version.id})`)}>{archivedVersions.has(version.id) ? "Unarchive version" : "Archive version"}</button>
               <button onClick={() => setEditing(version)}>Edit version</button>
               <button onClick={() => void change(version.id, true, null, `${workflow.name} (${version.id})`)}>{confirmation === `true:${version.id}:null` ? "Press again to delete version" : "Delete version"}</button>
             </li>)}</ul>

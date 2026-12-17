@@ -25,6 +25,7 @@ export interface Doc {
   name: string;
   workflowId?: string;
   savedText?: string;
+  savedLayout?: string;
   text: string;
   layout: Record<string, { x: number; y: number }>;
   good: WfFile;
@@ -90,6 +91,7 @@ export const subscribeWf = (f: () => void) => {
   };
 };
 export const getWf = () => s;
+export const isDirty = (doc: Doc) => doc.text !== doc.savedText || JSON.stringify(doc.layout) !== doc.savedLayout;
 export const useWf = () =>
   useSyncExternalStore(
     (f) => {
@@ -151,13 +153,14 @@ export const wf = {
     });
       return nm;
   },
-  openStored(name: string, file: WfFile, workflowId: string) {
+  openStored(name: string, file: WfFile, workflowId: string, positions?: Record<string, { x: number; y: number }>) {
     name = uniq(name);
     const text = serialize(file);
-    set({ docs: { ...s.docs, [name]: { name, workflowId, savedText: text, text, layout: autoLayout(file), good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+    const layout = positions ?? autoLayout(file);
+    set({ docs: { ...s.docs, [name]: { name, workflowId, savedText: text, savedLayout: JSON.stringify(layout), text, layout, good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
   },
-  markSaved(name: string, workflowId: string, text: string) {
-    upd(name, { workflowId, savedText: text });
+  markSaved(name: string, workflowId: string, text: string, layout: Doc["layout"]) {
+    upd(name, { workflowId, savedText: text, savedLayout: JSON.stringify(layout) });
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */
