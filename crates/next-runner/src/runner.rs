@@ -413,18 +413,8 @@ fn stored_chat(
     })
 }
 
-fn make_ask(
-    snapshot: &RunnerSnapshot,
-    execution: &NodeExecution,
-    node: &Node,
-    outcome_question: bool,
-) -> Ask {
-    let destructive = !outcome_question
-        && node
-            .approve
-            .as_ref()
-            .is_some_and(|approval| approval.destructive == Some(true));
-    let choices: Vec<(String, String)> = if outcome_question {
+fn ask_choices(node: &Node, outcome_question: bool) -> Vec<(String, String)> {
+    if outcome_question {
         outcomes(node)
             .iter()
             .map(|value| (value.clone(), value.clone()))
@@ -439,7 +429,21 @@ fn make_ask(
             .iter()
             .map(|value| (value.clone(), value.clone()))
             .collect()
-    };
+    }
+}
+
+fn make_ask(
+    snapshot: &RunnerSnapshot,
+    execution: &NodeExecution,
+    node: &Node,
+    outcome_question: bool,
+) -> Ask {
+    let destructive = !outcome_question
+        && node
+            .approve
+            .as_ref()
+            .is_some_and(|approval| approval.destructive == Some(true));
+    let choices = ask_choices(node, outcome_question);
     Ask {
         id: stable_id(&[
             "ask",
@@ -3587,6 +3591,13 @@ mod tests {
     use mast_proto::{Chat, ChatConfig, Session};
     use std::collections::{HashMap, HashSet};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn choose_gate_uses_named_options_for_the_ask() {
+        let definition = mast_workflow::parse_definition(r#"{"version":1,"name":"choices","title":"Choices","trigger":{"kind":"manual"},"start":"gate","nodes":{"gate":{"kind":"gate","title":"Pick","tp":"choose","ask":{"kind":"choose","text":"Pick one","options":[{"id":"red","label":"Red"},{"id":"blue","label":"Blue"}]},"outcomes":["red","blue"]},"done":{"kind":"end","title":"Done","result":"success"}},"edges":[{"from":"gate","on":"red","to":"done"},{"from":"gate","on":"blue","to":"done"}]}"#).unwrap();
+        let node = &definition.nodes["gate"];
+        assert_eq!(ask_choices(node, false), vec![("red".into(), "Red".into()), ("blue".into(), "Blue".into())]);
+    }
 
     #[test]
     fn fanout_joins_after_all_children_complete() {

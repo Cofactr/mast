@@ -23,6 +23,9 @@ import { validate } from "./validation";
 /** Workflow files under `.mast/workflows/<name>.json` (simulated in local storage) with a layout sidecar, an editor state, a dry run and a fake runner. */
 export interface Doc {
   name: string;
+  workflowId?: string;
+  savedText?: string;
+  savedLayout?: Record<string, { x: number; y: number }>;
   text: string;
   layout: Record<string, { x: number; y: number }>;
   good: WfFile;
@@ -88,6 +91,7 @@ export const subscribeWf = (f: () => void) => {
   };
 };
 export const getWf = () => s;
+export const isDirty = (doc: Doc) => doc.text !== doc.savedText || doc.layout !== doc.savedLayout;
 export const useWf = () =>
   useSyncExternalStore(
     (f) => {
@@ -149,10 +153,14 @@ export const wf = {
     });
       return nm;
   },
-  openStored(name: string, file: WfFile) {
+  openStored(name: string, file: WfFile, workflowId: string, positions?: Record<string, { x: number; y: number }>) {
     name = uniq(name);
     const text = serialize(file);
-    set({ docs: { ...s.docs, [name]: { name, text, layout: autoLayout(file), good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+    const layout = positions ?? autoLayout(file);
+    set({ docs: { ...s.docs, [name]: { name, workflowId, savedText: text, savedLayout: layout, text, layout, good: file, history: [] } }, order: s.order.includes(name) ? s.order : [...s.order, name], active: name, sel: null, dry: null, dialog: { open: false } });
+  },
+  markSaved(name: string, workflowId: string, text: string, layout: Doc["layout"]) {
+    upd(name, { workflowId, savedText: text, savedLayout: layout });
   },
   /** Add a copy without switching to it (used by the project view's old editor). */
   /** Register or refresh a workflow file served by the bridge, without touching the others. */
