@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { inboxOpen, open, openEvidence, scenario, busiest, openProject, testBridge, testOrigin, waitForNextApp } from "./next-helpers";
 
 const headers = { Origin: testOrigin };
@@ -32,20 +32,28 @@ test("review draft survives reload and another window and can be discarded", asy
 
 test("start choices persist per project", async ({ page, request }) => {
   test.setTimeout(90000);
-  const id = crypto.randomUUID(), projectId = `persistence-${id}`;
-  const create = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name: `Persistence ${id}`, executionRoot: "/private/tmp", workflowVersionId: "cofactr-project-initial", operationId: crypto.randomUUID() } });
+  const id = crypto.randomUUID(), projectId = `persistence-${id}`, workflowId = `wf-${id}`, versionId = `version-${id}`;
+  const definition = JSON.parse(readFileSync("../../crates/workflow/tests/fixtures/cofactr-project.json", "utf8"));
+  definition.nodes.planning.harness = "mock"; definition.nodes.planning.model = "mock-1";
+  const workflow = await request.post(`${testBridge}/next/workflows/action`, { headers, data: { type: "create", workflow: { id: workflowId, name: `Workflow ${id}` }, version: { id: versionId, workflowId, definition, layout: null }, operationId: crypto.randomUUID() } });
+  expect(workflow.ok(), await workflow.text()).toBeTruthy();
+  await page.route("**/next/harnesses/mock/models", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: [{ id: "dialog-model", label: "Dialog model", description: null, reasoningLevels: ["high"], options: [] }] }));
+  const create = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name: `Persistence ${id}`, executionRoot: "/private/tmp", workflowVersionId: versionId, operationId: crypto.randomUUID() } });
   expect(create.ok(), await create.text()).toBeTruthy();
   await open(page); await openProject(page, projectId); await page.getByTestId("start-planning").click();
   await page.screenshot({ path: `${screens}/start-before.png` });
   await page.getByTestId("start-prompt").fill("Test stored choices");
   await page.getByTestId("start-harness").selectOption("mock");
+  await page.getByTestId("start-model").selectOption("dialog-model");
   await page.getByTestId("start-worktree").selectOption("shared");
   await page.screenshot({ path: `${screens}/start-after.png` });
   await page.getByTestId("start-submit").click();
   await expect.poll(async () => (await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json()).project.lastStartConfig?.worktree).toBe("shared");
+  await expect.poll(async () => (await (await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).json()).chats.some((chat: any) => chat.harness === "mock" && chat.model === "mock-1"), { timeout: 45000 }).toBe(true);
   await page.reload(); await waitForNextApp(page);
   await page.keyboard.press("Control+k"); await page.getByTestId("palette-input").fill("New chat…"); await page.getByTestId("cmd-new-chat").click();
   await page.getByTestId("start-project").selectOption(projectId);
   await expect(page.getByTestId("start-harness")).toHaveValue("mock");
   await expect(page.getByTestId("start-worktree")).toHaveValue("shared");
+  await expect(page.getByTestId("start-model")).toHaveValue("dialog-model");
 });

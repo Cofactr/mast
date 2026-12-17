@@ -400,8 +400,20 @@ async fn restart_restores_the_queue_frozen_until_an_explicit_send() {
     )
     .await;
 
+    before.doc_host.update_queued_message(CHAT, &queued_id, "edited after restart").unwrap();
+    wait_for(|| queue_texts(&before) == vec!["edited after restart"], "the edited row to persist").await;
     before.shutdown().await;
     drop(before);
+
+    let org = std::env::var("MAST_ORG_ID").unwrap_or_else(|_| mast_engine::DEFAULT_ORG_ID.into());
+    let user = std::env::var("MAST_USER_ID").unwrap_or_else(|_| mast_engine::DEFAULT_USER_ID.into());
+    let profile = mast_engine::EngineProfile::development(&data_dir, &org, &user);
+    let db = rusqlite::Connection::open_with_flags(profile.store_root().join("docs.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let bytes: Vec<u8> = db.query_row("SELECT bytes FROM snapshots WHERE doc_id = ?1", [CHAT], |row| row.get(0)).unwrap();
+    let doc = loro::LoroDoc::new();
+    doc.import(&bytes).unwrap();
+    assert_eq!(mast_doc::SessionDoc::from_doc(doc).read_queue().unwrap()[0].text, "edited after restart");
+    drop(db);
 
     let (after_harness, after_prompts) = HeldHarness::new(SteeringMode::TurnBoundary);
     let after = assemble_at(&data_dir, after_harness);
@@ -414,10 +426,10 @@ async fn restart_restores_the_queue_frozen_until_an_explicit_send() {
         .expect("paused drain decision timed out")
         .expect("paused drain observer closed");
     assert!(
-        !after_prompts.lock().unwrap().iter().any(|prompt| prompt == "after restart"),
+        !after_prompts.lock().unwrap().iter().any(|prompt| prompt == "edited after restart"),
         "startup must not dispatch the recovered queue row"
     );
-    assert_eq!(queue_texts(&after), vec!["after restart"]);
+    assert_eq!(queue_texts(&after), vec!["edited after restart"]);
 
     assert!(
         after
@@ -432,7 +444,7 @@ async fn restart_restores_the_queue_frozen_until_an_explicit_send() {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|p| p == "after restart")
+                .any(|p| p == "edited after restart")
         },
         "the explicit send to thaw the recovered queue",
     )

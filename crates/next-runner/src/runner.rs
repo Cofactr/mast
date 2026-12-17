@@ -6245,11 +6245,15 @@ mod tests {
             .find(|entry| entry.node_id == "agent")
             .unwrap();
         assert_eq!(execution.outcome.as_deref(), Some("ready"));
-        let chat_id = &execution.chat.as_ref().unwrap().chat_id;
+        let chat_id = execution.chat.as_ref().unwrap().chat_id.clone();
         let project = store.0.lock().unwrap().project_snapshot("project").unwrap();
-        assert_eq!(project.chats.iter().find(|chat| &chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
+        assert_eq!(project.chats.iter().find(|chat| chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
         println!("mock harness through embedded runtime: completed, outcome=ready");
         runtime.shutdown().await;
+        drop(runner); drop(store);
+        let reopened = Store::open(&root.join("store")).unwrap();
+        let project = reopened.project_snapshot("project").unwrap();
+        assert_eq!(project.chats.iter().find(|chat| chat.id == chat_id).unwrap().model.as_deref(), Some("mock-1"));
     }
 
     #[tokio::test]
