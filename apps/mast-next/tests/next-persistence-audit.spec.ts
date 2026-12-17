@@ -171,3 +171,39 @@ test("ticket create, rename, archive and delete reach SQLite", async ({ page, re
   await page.reload(); await waitForNextApp(page);
   expect((await snapshot()).tickets.some((ticket: { id: string }) => ticket.id === ticketId)).toBe(false);
 });
+
+test("project folder, duplicate, archive and delete reach SQLite", async ({ page, request }) => {
+  const { mkdtempSync } = await import("node:fs");
+  const changedFolder = mkdtempSync("/private/tmp/mast-next-folder-audit-");
+  const projectId = crypto.randomUUID(), name = `Audit project actions ${projectId}`;
+  const sql = (query: string) => execFileSync("sqlite3", [join(profile!, "mast-next.sqlite3"), query], { encoding: "utf8" }).trim();
+  const created = await request.post(`${testBridge}/next/projects/create`, { headers, data: { projectId, name, executionRoot: "/private/tmp", workflowVersionId: "cofactr-project-initial", operationId: crypto.randomUUID() } });
+  expect(created.ok()).toBeTruthy();
+  await open(page); await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId("setupsw-tree").click();
+  const folder = page.getByTestId("project-folder");
+  await folder.getByRole("combobox", { name: "Project folder" }).fill(changedFolder);
+  await folder.getByRole("button", { name: "Save folder" }).click();
+  await expect.poll(() => sql(`SELECT json_extract(json,'$.executionRoot') FROM records WHERE collection='projects' AND id='${projectId}'`)).toBe(changedFolder);
+  await page.reload(); await waitForNextApp(page);
+  await page.getByTestId(`region-title-${projectId}`).dispatchEvent("click");
+  await page.getByTestId("setupsw-tree").click();
+  await expect(folder.getByRole("combobox", { name: "Project folder" })).toHaveValue(changedFolder);
+  await page.getByTestId(`actions-btn-${projectId}`).click(); await page.getByTestId("act-duplicate-project").click();
+  let duplicateId = "";
+  await expect.poll(async () => {
+    const global = await (await request.get(`${testBridge}/next/global`, { headers })).json();
+    duplicateId = global.map.projects.find((row: { project: { name: string } }) => row.project.name === `Copy of ${name}`)?.project.id ?? "";
+    return duplicateId;
+  }).not.toBe("");
+  expect(sql(`SELECT json_extract(json,'$.executionRoot') FROM records WHERE collection='projects' AND id='${duplicateId}'`)).toBe(changedFolder);
+  await page.getByTestId(`actions-btn-${projectId}`).click(); await page.getByTestId("act-archive-project").click();
+  await page.reload(); await waitForNextApp(page);
+  await page.keyboard.press("Control+k"); await page.getByTestId("palette-input").fill(name);
+  await page.getByTestId(`cmd-unarchive-project:${projectId}`).click();
+  await expect(page.getByTestId("project-title")).toHaveText(name);
+  await page.getByTestId(`actions-btn-${projectId}`).click(); await page.getByTestId("act-delete-project").click(); await page.getByTestId("act-delete-project").click();
+  await expect.poll(() => sql(`SELECT count(*) FROM records WHERE collection='deleted_projects' AND id='${projectId}'`)).toBe("1");
+  await page.reload(); await waitForNextApp(page);
+  expect((await request.get(`${testBridge}/next/projects/${projectId}`, { headers })).status()).toBe(409);
+});
