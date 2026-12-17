@@ -42,7 +42,7 @@ work (Mast, and Mast Next, its successor app).
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
-- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` eeec0a837 and installed 2026-12-16 16:38. The
+- **Mast Next:** `~/Applications/Mast Next.app`, built from `mast-next-v1` 319f9f4b6 and installed 2026-12-17 13:16. The
   previous build is `Mast Next.app.old`; every installed build is also archived in `~/zeron-dev-app-backups/mast-next-<sha>.app.tar.gz`.
   Michael's store before each install is in `~/zeron-dev-app-backups/mast-next-data-pre-<sha>/`. Builds come from
   the detached worktree `.worktrees/zeron/mast-next-build`; the branch's own worktree is `.worktrees/zeron/mast-next-v1`.
@@ -113,7 +113,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast Next
 
-- **Branch and install:** `mast-next-v1` is at eeec0a837, installed, and not merged into `work-outline-implementation`.
+- **Branch and install:** `mast-next-v1` is at 319f9f4b6, installed, and not merged into `work-outline-implementation`.
   Official gate 157 passed, 5 skipped, `--retries=0`, with the fixture rebuilt from eeec0a837. The skips are two Map 2×
   layout exemptions, a duplicate approve-plan fixme, the copied-profile spec (it needs `MAST_NEXT_TEST_PROFILE`) and the
   opt-in startup sampling. next-core and next-runner are green with `MAST_NO_LOGIN_SHELL=1`, which the runner
@@ -159,9 +159,12 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     as the daily tool until that ticket works without workarounds. **The mock agent hid both bugs.** Mocks now reply with
     prose plus fenced JSON and echo the task they received; keep it that way.
   - **Michael is building workflows from scratch** to find what's missing. Collect his feedback as a numbered list and
-    send it to one Terra worker. Already fixed: items 1–8 (node drag, For each ticket with body entry and concurrency,
-    partial and blocked dependents, repeated-step group, matching inspectors, input dots, step help). Open: help text has
-    large gaps; a "choose" gate still offers approved/rejected instead of named choices.
+    send it to one Terra worker. Fixed and installed: node drag, For each ticket, partial and blocked dependents, input
+    dots, step help, file-tab Save/⌘S (319f9f4b6; before that, file-tab edits were never saved), named choose-gate
+    choices, trigger help.
+  - **Persistence audit** (mast-artifact:fa5228d2, Review 34cb9891 open for Michael). In flight, Codex 35a09300 on branch
+    `next-persistence-fixes`: a step's own agent and model must win over the Start dialog; review drafts and the last
+    Start choices get saved in the store; queue edit gets verified.
   - Idle Mast Next workers that know the code: a3dd1620 (smoke fixes: runner prompts, outcome parsing, start and ticket UX),
     4386beed (workflow editor), f5d941e6 (run state), 4821998b (basic actions), ff48720d (audit).
   - **Graph editing follow-ups** (not started): error text inside nodes makes them tall (move it to a badge plus the
@@ -174,6 +177,7 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
     level. Run `npm ci` in a worktree after dependency changes (elkjs). Workers run tests under `caffeinate -ims`, one full
     gate at a time. Headless Playwright `page.screenshot()` is allowed (proposal 8e80bee7 adds that to the instructions).
 - **Installed builds:**
+  - 319f9f4b6 (12-17): file-tab Save, named choose-gate choices, compact help.
   - eeec0a837 (12-16): smoke-test fixes and the workflow-builder fixes.
   - adf1551f4 (12-11): the blockers for the first supervised run.
   - 009dcbd97 (graph editing) and 8b6aad0cc (batch 2), both 12-10.

@@ -1222,6 +1222,19 @@ keeping the registry row.
   backup binaries were pruned to the last three installs.
 
 
+## 2026-12-17 (coordinator ca184956)
+
+- Michael found that the workflow file tab (the prototype editor, "simulated in local storage") let him build a graph that
+  was never saved. Tests checked create and Graph-editor save separately, and the real-use audit called editing "works"
+  without reloading. New HANDOFF rule: "Done means saved and used".
+- Persistence audit (Codex 618b8e9e, specs on branch `next-persistence-audit`): file-tab edits lost; the Start dialog
+  model overrides the step model; review drafts and last Start choices are only in the browser. Everything else it tested
+  survived a reload and a restart.
+- Installed Mast Next 319f9f4b6 at 13:16: `next-builder-2` (Codex 90adaddc). File-tab Save/⌘S makes a version (Save to
+  library for local docs), an Unsaved changes marker and discard prompt, named choose-gate choices that the runner uses,
+  compact help, trigger help. The worker's gate on the same tree: 159 passed, 6 skipped, 0 retries; core 69, runner 64.
+- Proposed approval rule v2 for headless Playwright (request 36917416). The old 9a9515ed never matched.
+
 ## 2026-12-16 (coordinator ca184956)
 
 - First real Mast Next turn (Michael, throwaway repo, Claude Code with Opus 5.5): the harness and logins work. It found two bugs
