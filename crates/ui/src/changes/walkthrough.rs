@@ -1260,7 +1260,7 @@ pub(crate) fn snapshot_fixture(cx: &mut App) -> Entity<impl Render + use<>> {
 pub(crate) fn snapshot_fixture_with_changes(populated: bool, cx: &mut App) -> Entity<impl Render + use<>> {
     let document: ReviewDocument = serde_json::from_str(r#"{
         "pr":{"repo":"o/r","number":1,"headSha":"a","baseSha":"b"},
-        "steps":[{"id":"s1","title":"Review the data flow","file":"src/hooks/decorated/main.rs",
+        "steps":[{"id":"s1","title":"Accept the cancellation signal","file":"src/hooks/decorated/main.rs",
         "hunks":[{"newStart":3,"newEnd":5}],"what":"Update the request handler",
         "why":"Keep the view synchronized","risk":"low","riskNote":"Check error handling","tags":[]}],
         "highlights":[],"questions":[]
