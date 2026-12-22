@@ -170,12 +170,8 @@ pub(crate) fn file_editor_tooltip(label: gpui::SharedString, theme: &Theme) -> i
     crate::frost::frosted(radius, crate::frost::MENU_BLUR, card)
 }
 
-pub(crate) fn walkthrough_heading(label: &str, theme: &Theme) -> gpui::SharedString {
-    if super::is_industrial(theme) {
-        crate::popover::tracked_upper(label).into()
-    } else {
-        label.to_owned().into()
-    }
+pub(crate) fn walkthrough_heading(label: &str, _theme: &Theme) -> gpui::SharedString {
+    label.to_owned().into()
 }
 
 pub(crate) fn walkthrough_section_label(label: &'static str, theme: &Theme) -> gpui::SharedString {
@@ -532,7 +528,7 @@ pub(crate) fn explanation_trigger<T: Styled + FluentBuilder>(element: T, theme: 
 
 pub(crate) fn walkthrough_title<T: Styled>(element: T, theme: &Theme) -> T {
     element.text_size(crate::typography::ui_rems(
-        theme.ui_style.tokens.title_size.unwrap_or(13.0),
+        theme.ui_style.tokens.title_size.unwrap_or(12.0).min(12.0),
     ))
 }
 
@@ -755,6 +751,14 @@ pub(crate) fn walkthrough_segment<T: Styled + FluentBuilder>(element: T, theme: 
         .rounded(px(theme.ui_style.tokens.control_radius.unwrap_or(6.0)))
         .bg(if selected { theme.surface_raised } else { theme.bg })
         .text_color(if selected { theme.text } else { theme.text_muted })
+}
+
+pub(crate) fn walkthrough_step_text<T: Styled>(element: T) -> T {
+    element.text_size(crate::typography::ui_rems(11.0))
+}
+
+pub(crate) fn walkthrough_path_text<T: Styled>(element: T) -> T {
+    element.text_size(crate::typography::ui_rems(10.0))
 }
 
 pub(crate) fn walkthrough_step_row<T: Styled + FluentBuilder>(

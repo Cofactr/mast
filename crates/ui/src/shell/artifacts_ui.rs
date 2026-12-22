@@ -600,6 +600,15 @@ mod tests {
         });
         let (shell, _, _, vcx) = artifact_shell(cx, dir.path(), vec![review], reply);
         shell.update(vcx, |shell, cx| {
+            shell.state.update(cx, |state, _| {
+                state.chat_diff_rpc_override = Some(Arc::new(|method, params| {
+                    if method == mast_rpc::methods::SET_CHAT_DIFF_TARGET {
+                        assert_eq!(params["action"], "bindReview");
+                        assert_eq!(params["reviewPr"]["repo"], "o/r");
+                    }
+                    Ok(serde_json::json!({}))
+                }));
+            });
             assert!(
                 shell
                     .right_surface_rows(cx)

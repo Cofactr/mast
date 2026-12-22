@@ -1000,20 +1000,52 @@ async fn published_pr_review_uses_submodule_worktree_and_recorded_merge_base() {
     git(&f.flagship, &["worktree", "add", "-q", "-b", "review-feature", &text(&worktree), &format!("refs/remotes/origin/{FEATURE}")]);
     let head = git(&worktree, &["rev-parse", "HEAD"]);
     let base = git(&f.flagship, &["rev-parse", "refs/remotes/origin/main"]);
+    // Extra worktrees exercise the one-shot resolution's spawn budget.
+    for index in 0..8 {
+        let extra = f.ws.join(format!(".worktrees/extra-{index}"));
+        git(&f.flagship, &["worktree", "add", "-q", "--detach", &text(&extra), &base]);
+    }
     let client = mast_rpc::memory_client(f.core.rpc_service());
+    let before = mast_harness::git_spawn_count();
     client.call(methods::SET_CHAT_DIFF_TARGET, json!({
         "chatId": CHAT, "action": "bindReview", "reviewPr": {
             "repo": "cofactr/flagship", "number": 6487, "headSha": head, "baseSha": base
         }
     })).await.unwrap();
+    let spawns = mast_harness::git_spawn_count() - before;
+    assert!(spawns <= 40, "review target resolution spawned {spawns} git processes (budget 40)");
+    let before_cached = mast_harness::git_spawn_count();
+    client.call(methods::SET_CHAT_DIFF_TARGET, json!({
+        "chatId": CHAT, "action": "bindReview", "reviewPr": {
+            "repo": "cofactr/flagship", "number": 6487, "headSha": head, "baseSha": base
+        }
+    })).await.unwrap();
+    let cached_spawns = mast_harness::git_spawn_count() - before_cached;
+    assert!(cached_spawns <= 3, "cached review resolution spawned {cached_spawns} git processes (budget 3)");
     let stored = f.core.workspace.chat_diff_targets(CHAT).unwrap().unwrap();
     let target = stored.ref_targets.iter().find(|target| target.id == stored.selected_ref.as_deref().unwrap()).unwrap();
     assert_eq!(target.path, text(&std::fs::canonicalize(&worktree).unwrap()));
     assert_eq!(target.base_ref, base);
     assert_eq!(target.head_ref, head);
+    f.core.diff_sync.reconcile_now().await;
+    let mut stream = client.subscribe(methods::WATCH_CHAT_DIFF_TARGETS, Value::Null).await.unwrap();
+    let frame = next_frame(&mut stream, |frame| frame.as_array().is_some_and(|views| {
+        views.iter().any(|view| view["chatId"] == CHAT && view["refTargets"].as_array().is_some_and(|targets| targets.iter().any(|target| target["selected"] == true)))
+    })).await;
+    let selected = frame.as_array().unwrap().iter().find(|view| view["chatId"] == CHAT).unwrap()["refTargets"].as_array().unwrap().iter().find(|target| target["selected"] == true).unwrap();
+    assert_eq!(selected["path"], text(&std::fs::canonicalize(&worktree).unwrap()));
+    assert_eq!(selected["baseRef"], base);
+    assert_eq!(selected["headRef"], head);
     let diff = client.call(methods::GET_CHECKOUT_DIFF, json!({
         "cwd": target.path, "mode": "range", "baseRef": target.base_ref, "headRef": target.head_ref
     })).await.unwrap();
     assert_eq!(file_paths(&diff), vec!["feature.txt", "flagship.txt", "gone.txt"]);
     assert_ne!(f.fork_point, base);
+    let missing = client.call(methods::SET_CHAT_DIFF_TARGET, json!({
+        "chatId": CHAT, "action": "bindReview", "reviewPr": {
+            "repo": "cofactr/missing", "number": 1, "headSha": head, "baseSha": base
+        }
+    })).await;
+    assert!(missing.is_err());
+    assert_eq!(f.core.workspace.chat_diff_targets(CHAT).unwrap().unwrap().selected_ref, stored.selected_ref);
 }

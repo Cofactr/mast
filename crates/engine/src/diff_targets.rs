@@ -641,7 +641,13 @@ impl Family {
             repositories.push((path.clone(), sub_facts.common_dir.clone(), base_name(path)));
         }
         for (repo_dir, common_dir, repo_name) in repositories {
+            if checkouts.len() >= MAX_CANDIDATES {
+                break;
+            }
             for entry in list_worktrees(&repo_dir) {
+                if checkouts.len() >= MAX_CANDIDATES {
+                    break;
+                }
                 if entry.prunable {
                     continue;
                 }

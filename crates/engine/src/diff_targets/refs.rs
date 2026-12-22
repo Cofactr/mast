@@ -305,6 +305,20 @@ impl DiffTargets {
             return Err(DiffTargetError::Invalid("Review requires a PR number and full commit SHAs.".into()));
         }
         let chat = self.local_chat(chat_id)?;
+        let id = format!("review-{}", mast_proto::derive_id(&format!("{}#{}", pr.repo.to_lowercase(), pr.number), "review-pr"));
+        if let Some(target) = self.workspace.chat_diff_targets(chat_id).map_err(internal)?.and_then(|row| {
+            row.ref_targets.into_iter().find(|target| target.id == id
+                && target.base_ref == pr.base_sha && target.head_ref == pr.head_sha)
+        }) {
+            let path = Path::new(&target.path);
+            if let Some(facts) = checkout_facts(path)
+                && facts.top == path
+                && repository_id(&self.device_id, &facts.common_dir) == target.repo_id
+            {
+                let reply = self.select_ref(chat_id, &id)?;
+                return Ok(RefBindOutcome { reply, target });
+            }
+        }
         let family = Family::resolve(&chat, true)?;
         let mut candidates: Vec<_> = family.checkouts.iter().filter(|checkout| {
             checkout.repo_slug.as_deref().is_some_and(|slug| slug.eq_ignore_ascii_case(&pr.repo))
@@ -320,7 +334,6 @@ impl DiffTargets {
         let facts = checkout_facts(&checkout.path)
             .ok_or_else(|| DiffTargetError::NoCheckout("Review checkout is unavailable.".into()))?;
         let repo_id = repository_id(&self.device_id, &facts.common_dir);
-        let id = format!("review-{}", mast_proto::derive_id(&format!("{}#{}", pr.repo.to_lowercase(), pr.number), "review-pr"));
         let target = StoredRefDiffTarget {
             id: id.clone(), kind: RefDiffKind::Pr, path: path_string(&checkout.path), repo_id,
             head_branch: checkout.branch.clone().unwrap_or_else(|| pr.head_sha.clone()),

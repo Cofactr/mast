@@ -457,8 +457,8 @@ impl TourReview {
 
 fn note_body() -> gpui::Div {
     div()
-        .when(true, crate::components::changes_body_text)
-        .line_height(crate::typography::ui_rems(16.0))
+        .when(true, crate::components::walkthrough_step_text)
+        .line_height(crate::typography::ui_rems(15.0))
 }
 
 fn review_question_text(question: &serde_json::Value) -> Option<String> {
@@ -833,7 +833,7 @@ impl Render for Walkthrough {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(crate::typography::ui_rems(11.0))
+                            .when(true, crate::components::walkthrough_step_text)
                             .child(crate::components::code_block::inline_code(&format!(
                                 "{}. {}{}",
                                 index + 1,
@@ -873,7 +873,7 @@ impl Render for Walkthrough {
                         "uncovered-hunk-{file}-{index}"
                     )))
                     .cursor_pointer()
-                    .text_size(crate::typography::ui_rems(10.0))
+                    .when(true, crate::components::walkthrough_path_text)
                     .truncate()
                     .tooltip(move |_, cx| cx.new(|_| super::DiffHeaderTooltip(tooltip.clone().into())).into())
                     .when(true, |el| crate::components::review_text_action(el, &theme))
@@ -897,7 +897,7 @@ impl Render for Walkthrough {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .text_size(crate::typography::ui_rems(11.0))
+                .when(true, crate::components::walkthrough_step_text)
                 .when(true, |el| crate::components::walkthrough_guidance(el, &theme, |el| {
                     el.child(format!(
                         "Step {} of {}",
@@ -1231,7 +1231,7 @@ impl Render for Walkthrough {
                             .min_w_0()
                             .flex()
                             .gap_3()
-                            .when_some(self.changes.clone(), |row, changes| {
+                            .when_some(self.changes.clone().filter(|_| self.target_selected), |row, changes| {
                                 row.child(div().flex_1().min_w_0().child(changes))
                             })
                             .when(self.tour, |row| {
@@ -1405,7 +1405,7 @@ mod tests {
     #[test]
     fn note_body_uses_secondary_text_size() {
         let mut body = note_body();
-        let mut secondary = div().when(true, crate::components::changes_body_text);
+        let mut secondary = div().when(true, crate::components::walkthrough_step_text);
         assert_eq!(
             body.style().text.font_size,
             secondary.style().text.font_size
