@@ -818,8 +818,7 @@ impl Render for Walkthrough {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
+                            .text_size(crate::typography::ui_rems(11.0))
                             .child(crate::components::code_block::inline_code(&format!(
                                 "{}. {}{}",
                                 index + 1,
@@ -851,22 +850,24 @@ impl Render for Walkthrough {
             .child(div().text_color(theme.text_muted).child("Not in the tour"));
         for hunk in &coverage.uncovered {
             let (file, index) = (hunk.file, hunk.hunk);
+            let path = self.files[file].path.clone();
+            let tooltip = path.clone();
             uncovered = uncovered.child(
                 div()
                     .id(gpui::SharedString::from(format!(
                         "uncovered-hunk-{file}-{index}"
                     )))
                     .cursor_pointer()
+                    .text_size(crate::typography::ui_rems(10.0))
+                    .truncate()
+                    .tooltip(move |_, cx| cx.new(|_| super::DiffHeaderTooltip(tooltip.clone().into())).into())
                     .when(true, |el| crate::components::review_text_action(el, &theme))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(changes) = &this.changes {
                             changes.update(cx, |changes, cx| changes.jump_to_hunk(file, index, cx));
                         }
                     }))
-                    .child(format!(
-                        "{}  {}",
-                        self.files[file].path, self.files[file].hunks[index].header
-                    )),
+                    .child(path),
             );
         }
         let note = self.review.steps.get(self.selected).map(|step| {
@@ -881,7 +882,7 @@ impl Render for Walkthrough {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .when(true, crate::components::changes_body_text)
+                .text_size(crate::typography::ui_rems(11.0))
                 .when(true, |el| crate::components::walkthrough_guidance(el, &theme, |el| {
                     el.child(format!(
                         "Step {} of {}",
