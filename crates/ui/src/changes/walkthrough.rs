@@ -1231,7 +1231,7 @@ impl Render for Walkthrough {
                             .min_w_0()
                             .flex()
                             .gap_3()
-                            .when_some(self.changes.clone().filter(|_| self.target_selected), |row, changes| {
+                            .when_some(self.changes.clone(), |row, changes| {
                                 row.child(div().flex_1().min_w_0().child(changes))
                             })
                             .when(self.tour, |row| {
