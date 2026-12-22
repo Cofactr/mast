@@ -32,3 +32,6 @@ Pre-existing failures and load-sensitive flakes, not regressions. Moved from `HA
     - `local_first::online_runtime_shutdown_stops_edge_workers_and_retires_the_graph`
     - `m5c_accounts_uploads_titles::titling_e2e_names_chat_and_renames_worktree_branch`
     - `message_queue::restart_restores_the_queue_frozen_until_an_explicit_send`
+  - Preview, environmental (fails 3/3 alone on this Mac, also on release 125's dd5a1ad2b; 2026-12-22):
+    `peer::tests::unreachable_stun_does_not_block_usable_peer_candidates` times out after 10 s. Quarantined with
+    `actual_webrtc_pair_streams_in_both_directions`.
