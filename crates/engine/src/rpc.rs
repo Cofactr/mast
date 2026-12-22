@@ -3794,6 +3794,7 @@ impl RpcService for EngineRpc {
                 let base_branch = p.base_branch.clone();
                 let repo_path = p.repo_path.clone();
                 let ref_id = p.ref_id.clone();
+                let review_pr = p.review_pr.clone();
                 let reply = tokio::task::spawn_blocking(move || {
                     let need_path = |path: Option<String>| {
                         path.filter(|path| !path.trim().is_empty()).ok_or_else(|| {
@@ -3810,6 +3811,9 @@ impl RpcService for EngineRpc {
                         })
                     };
                     match action {
+                        mast_proto::SetChatDiffTargetAction::BindReview => targets
+                            .bind_pr_review(&chat_id, &review_pr.ok_or_else(|| crate::diff_targets::DiffTargetError::Invalid("reviewPr is required.".into()))?)
+                            .map(|outcome| (outcome.reply, None)),
                         mast_proto::SetChatDiffTargetAction::BindRef => targets
                             .bind_ref(
                                 &chat_id,

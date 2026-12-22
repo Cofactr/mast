@@ -117,17 +117,32 @@ impl ReviewHost {
                 companion: None,
                 target_device_id,
             });
+        let review_state = state.clone();
+        let review_chat_id = chat_id.clone();
         let load = cx.spawn(async move |this, cx| {
-            let reply = call.await;
+            let review = call.await.map_err(|error| error.text()).and_then(|reply| {
+                if reply.encoding != ArtifactContentEncoding::Utf8 {
+                    return Err("Review content is not UTF-8".to_string());
+                }
+                serde_json::from_str::<ReviewDocument>(&reply.content)
+                    .map_err(|error| format!("Invalid review: {error}"))
+                    .and_then(ReviewDocument::into_review)
+            });
+            let review = match review {
+                Ok((target, review)) => {
+                    let binding = match &target {
+                        ReviewTarget::PullRequest { repo, number, head_sha, base_sha } => {
+                            let pr = mast_proto::ReviewPullRequest { repo: repo.clone(), number: *number, head_sha: head_sha.clone(), base_sha: base_sha.clone() };
+                            review_state.update(cx, |state, cx| state.bind_review_pr_target(&review_chat_id, pr, cx)).await
+                        }
+                        ReviewTarget::Branch { .. } => Ok(()),
+                    };
+                    binding.map(|()| (target, review))
+                }
+                Err(error) => Err(error),
+            };
             let _ = this.update(cx, |this, cx| {
-                let review = reply.map_err(|error| error.text()).and_then(|reply| {
-                    if reply.encoding != ArtifactContentEncoding::Utf8 {
-                        return Err("Review content is not UTF-8".to_string());
-                    }
-                    serde_json::from_str::<ReviewDocument>(&reply.content)
-                        .map_err(|error| format!("Invalid review: {error}"))
-                });
-                match review.and_then(ReviewDocument::into_review) {
+                match review {
                     Ok((target, review)) => {
                         this.target = Some(target.clone());
                         changes.update(cx, |changes, cx| {
@@ -442,8 +457,8 @@ impl TourReview {
 
 fn note_body() -> gpui::Div {
     div()
-        .when(true, crate::components::changes_body_text)
-        .line_height(crate::typography::ui_rems(16.0))
+        .when(true, crate::components::walkthrough_step_text)
+        .line_height(crate::typography::ui_rems(15.0))
 }
 
 fn review_question_text(question: &serde_json::Value) -> Option<String> {
@@ -818,8 +833,7 @@ impl Render for Walkthrough {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
+                            .when(true, crate::components::walkthrough_step_text)
                             .child(crate::components::code_block::inline_code(&format!(
                                 "{}. {}{}",
                                 index + 1,
@@ -851,22 +865,24 @@ impl Render for Walkthrough {
             .child(div().text_color(theme.text_muted).child("Not in the tour"));
         for hunk in &coverage.uncovered {
             let (file, index) = (hunk.file, hunk.hunk);
+            let path = self.files[file].path.clone();
+            let tooltip = path.clone();
             uncovered = uncovered.child(
                 div()
                     .id(gpui::SharedString::from(format!(
                         "uncovered-hunk-{file}-{index}"
                     )))
                     .cursor_pointer()
+                    .when(true, crate::components::walkthrough_path_text)
+                    .truncate()
+                    .tooltip(move |_, cx| cx.new(|_| super::DiffHeaderTooltip(tooltip.clone().into())).into())
                     .when(true, |el| crate::components::review_text_action(el, &theme))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(changes) = &this.changes {
                             changes.update(cx, |changes, cx| changes.jump_to_hunk(file, index, cx));
                         }
                     }))
-                    .child(format!(
-                        "{}  {}",
-                        self.files[file].path, self.files[file].hunks[index].header
-                    )),
+                    .child(path),
             );
         }
         let note = self.review.steps.get(self.selected).map(|step| {
@@ -881,7 +897,7 @@ impl Render for Walkthrough {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .when(true, crate::components::changes_body_text)
+                .when(true, crate::components::walkthrough_step_text)
                 .when(true, |el| crate::components::walkthrough_guidance(el, &theme, |el| {
                     el.child(format!(
                         "Step {} of {}",
@@ -1244,7 +1260,7 @@ pub(crate) fn snapshot_fixture(cx: &mut App) -> Entity<impl Render + use<>> {
 pub(crate) fn snapshot_fixture_with_changes(populated: bool, cx: &mut App) -> Entity<impl Render + use<>> {
     let document: ReviewDocument = serde_json::from_str(r#"{
         "pr":{"repo":"o/r","number":1,"headSha":"a","baseSha":"b"},
-        "steps":[{"id":"s1","title":"Review the data flow","file":"src/hooks/decorated/main.rs",
+        "steps":[{"id":"s1","title":"Accept the cancellation signal","file":"src/hooks/decorated/main.rs",
         "hunks":[{"newStart":3,"newEnd":5}],"what":"Update the request handler",
         "why":"Keep the view synchronized","risk":"low","riskNote":"Check error handling","tags":[]}],
         "highlights":[],"questions":[]
@@ -1389,7 +1405,7 @@ mod tests {
     #[test]
     fn note_body_uses_secondary_text_size() {
         let mut body = note_body();
-        let mut secondary = div().when(true, crate::components::changes_body_text);
+        let mut secondary = div().when(true, crate::components::walkthrough_step_text);
         assert_eq!(
             body.style().text.font_size,
             secondary.style().text.font_size

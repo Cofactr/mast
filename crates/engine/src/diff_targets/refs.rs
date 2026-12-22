@@ -295,6 +295,70 @@ impl DiffTargets {
         if changed { self.bump(); }
         Ok(RefBindOutcome { reply: self.stored(chat_id), target })
     }
+    /// Resolve a published PR review to its repository and fixed commit range.
+    pub(crate) fn bind_pr_review(
+        &self, chat_id: &str, pr: &mast_proto::ReviewPullRequest,
+    ) -> Result<RefBindOutcome, DiffTargetError> {
+        if pr.number == 0 || [pr.base_sha.as_str(), pr.head_sha.as_str()].iter().any(|sha| {
+            !(sha.len() == 40 || sha.len() == 64) || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+        }) {
+            return Err(DiffTargetError::Invalid("Review requires a PR number and full commit SHAs.".into()));
+        }
+        let chat = self.local_chat(chat_id)?;
+        let id = format!("review-{}", mast_proto::derive_id(&format!("{}#{}", pr.repo.to_lowercase(), pr.number), "review-pr"));
+        if let Some(target) = self.workspace.chat_diff_targets(chat_id).map_err(internal)?.and_then(|row| {
+            row.ref_targets.into_iter().find(|target| target.id == id
+                && target.base_ref == pr.base_sha && target.head_ref == pr.head_sha)
+        }) {
+            let path = Path::new(&target.path);
+            if let Some(facts) = checkout_facts(path)
+                && facts.top == path
+                && repository_id(&self.device_id, &facts.common_dir) == target.repo_id
+            {
+                let reply = self.select_ref(chat_id, &id)?;
+                return Ok(RefBindOutcome { reply, target });
+            }
+        }
+        let family = Family::resolve(&chat, true)?;
+        let mut candidates: Vec<_> = family.checkouts.iter().filter(|checkout| {
+            checkout.repo_slug.as_deref().is_some_and(|slug| slug.eq_ignore_ascii_case(&pr.repo))
+        }).collect();
+        candidates.sort_by_key(|checkout| !checkout.head_sha.as_deref().is_some_and(|sha| sha.eq_ignore_ascii_case(&pr.head_sha)));
+        let checkout = candidates.into_iter().next()
+            .ok_or_else(|| DiffTargetError::NoCheckout("No checkout of the review repository was found.".into()))?;
+        for sha in [&pr.base_sha, &pr.head_sha] {
+            if git_text(&checkout.path, &["rev-parse", "--verify", &format!("{sha}^{{commit}}")]).is_none() {
+                return Err(DiffTargetError::NoCheckout("The review checkout does not contain both recorded commits.".into()));
+            }
+        }
+        let facts = checkout_facts(&checkout.path)
+            .ok_or_else(|| DiffTargetError::NoCheckout("Review checkout is unavailable.".into()))?;
+        let repo_id = repository_id(&self.device_id, &facts.common_dir);
+        let target = StoredRefDiffTarget {
+            id: id.clone(), kind: RefDiffKind::Pr, path: path_string(&checkout.path), repo_id,
+            head_branch: checkout.branch.clone().unwrap_or_else(|| pr.head_sha.clone()),
+            head_ref: pr.head_sha.clone(), base_branch: pr.base_sha.clone(), base_ref: pr.base_sha.clone(),
+            pr_number: Some(pr.number), pr_url: Some(format!("https://github.com/{}/pull/{}", pr.repo, pr.number)),
+            bound_at: crate::now_ms(),
+        };
+        let changed = self.workspace.update_chat_diff_targets(chat_id, |row| {
+            if let Some(existing) = row.ref_targets.iter_mut().find(|item| item.id == id) {
+                *existing = target.clone();
+            } else {
+                if row.ref_targets.len() >= MAX_CHAT_REF_TARGETS {
+                    let keep = row.selected_ref.clone();
+                    if let Some(index) = row.ref_targets.iter().position(|item| keep.as_deref() != Some(item.id.as_str())) {
+                        row.ref_targets.remove(index);
+                    }
+                }
+                row.ref_targets.push(target.clone());
+            }
+            row.selected_ref = Some(id.clone());
+            row.selected = None;
+        }).map_err(internal)?;
+        if changed { self.bump(); }
+        Ok(RefBindOutcome { reply: self.stored(chat_id), target })
+    }
     /// The repository checkouts of a chat's family: its own checkout and its
     /// submodules, one per repository.
     fn repo_checkouts(&self, family: &Family) -> Vec<RepoCheckout> {
