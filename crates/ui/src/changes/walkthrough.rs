@@ -117,17 +117,32 @@ impl ReviewHost {
                 companion: None,
                 target_device_id,
             });
+        let review_state = state.clone();
+        let review_chat_id = chat_id.clone();
         let load = cx.spawn(async move |this, cx| {
-            let reply = call.await;
+            let review = call.await.map_err(|error| error.text()).and_then(|reply| {
+                if reply.encoding != ArtifactContentEncoding::Utf8 {
+                    return Err("Review content is not UTF-8".to_string());
+                }
+                serde_json::from_str::<ReviewDocument>(&reply.content)
+                    .map_err(|error| format!("Invalid review: {error}"))
+                    .and_then(ReviewDocument::into_review)
+            });
+            let review = match review {
+                Ok((target, review)) => {
+                    let binding = match &target {
+                        ReviewTarget::PullRequest { repo, number, head_sha, base_sha } => {
+                            let pr = mast_proto::ReviewPullRequest { repo: repo.clone(), number: *number, head_sha: head_sha.clone(), base_sha: base_sha.clone() };
+                            review_state.update(cx, |state, cx| state.bind_review_pr_target(&review_chat_id, pr, cx)).await
+                        }
+                        ReviewTarget::Branch { .. } => Ok(()),
+                    };
+                    binding.map(|()| (target, review))
+                }
+                Err(error) => Err(error),
+            };
             let _ = this.update(cx, |this, cx| {
-                let review = reply.map_err(|error| error.text()).and_then(|reply| {
-                    if reply.encoding != ArtifactContentEncoding::Utf8 {
-                        return Err("Review content is not UTF-8".to_string());
-                    }
-                    serde_json::from_str::<ReviewDocument>(&reply.content)
-                        .map_err(|error| format!("Invalid review: {error}"))
-                });
-                match review.and_then(ReviewDocument::into_review) {
+                match review {
                     Ok((target, review)) => {
                         this.target = Some(target.clone());
                         changes.update(cx, |changes, cx| {

@@ -990,3 +990,30 @@ async fn ref_targets_are_refused_for_chats_on_other_devices() {
 
 #[path = "../../../test_support/isolation.rs"]
 mod test_isolation;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn published_pr_review_uses_submodule_worktree_and_recorded_merge_base() {
+    let f = fixture();
+    git(&f.flagship, &["fetch", "-q", "origin", &format!("+refs/heads/{FEATURE}:refs/remotes/origin/{FEATURE}")]);
+    let worktree = f.ws.join(".worktrees/flagship-review");
+    std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+    git(&f.flagship, &["worktree", "add", "-q", "-b", "review-feature", &text(&worktree), &format!("refs/remotes/origin/{FEATURE}")]);
+    let head = git(&worktree, &["rev-parse", "HEAD"]);
+    let base = git(&f.flagship, &["rev-parse", "refs/remotes/origin/main"]);
+    let client = mast_rpc::memory_client(f.core.rpc_service());
+    client.call(methods::SET_CHAT_DIFF_TARGET, json!({
+        "chatId": CHAT, "action": "bindReview", "reviewPr": {
+            "repo": "cofactr/flagship", "number": 6487, "headSha": head, "baseSha": base
+        }
+    })).await.unwrap();
+    let stored = f.core.workspace.chat_diff_targets(CHAT).unwrap().unwrap();
+    let target = stored.ref_targets.iter().find(|target| target.id == stored.selected_ref.as_deref().unwrap()).unwrap();
+    assert_eq!(target.path, text(&std::fs::canonicalize(&worktree).unwrap()));
+    assert_eq!(target.base_ref, base);
+    assert_eq!(target.head_ref, head);
+    let diff = client.call(methods::GET_CHECKOUT_DIFF, json!({
+        "cwd": target.path, "mode": "range", "baseRef": target.base_ref, "headRef": target.head_ref
+    })).await.unwrap();
+    assert_eq!(file_paths(&diff), vec!["feature.txt", "flagship.txt", "gone.txt"]);
+    assert_ne!(f.fork_point, base);
+}

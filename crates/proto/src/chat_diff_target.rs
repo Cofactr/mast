@@ -179,6 +179,8 @@ pub enum SetChatDiffTargetAction {
     /// Resolve `input` (a PR number, a PR URL, or a branch name) to a branch /
     /// PR range target, fetch its refs read-only, store it and select it.
     BindRef,
+    /// Select the fixed commit range recorded in a published PR review.
+    BindReview,
     /// Select the stored ref target `refId` (clears the checkout selection).
     SelectRef,
     /// Forget the ref target `refId`.
@@ -211,6 +213,9 @@ pub struct SetChatDiffTargetParams {
     /// Required for `selectRef` and `unbindRef`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ref_id: Option<String>,
+    /// Published review whose commits identify the requested range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_pr: Option<crate::ReviewPullRequest>,
 }
 
 /// Reply of `SetChatDiffTarget` (and the engine-side result of the agent

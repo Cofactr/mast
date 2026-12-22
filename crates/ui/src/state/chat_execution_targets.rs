@@ -436,6 +436,16 @@ impl AppState {
         )
     }
 
+    pub(crate) fn bind_review_pr_target(
+        &mut self, chat_id: &str, review_pr: mast_proto::ReviewPullRequest, cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        self.clear_chat_diff_member_pick(chat_id);
+        self.write_chat_diff_target(mast_proto::SetChatDiffTargetParams {
+            chat_id: chat_id.to_owned(), action: mast_proto::SetChatDiffTargetAction::BindReview,
+            review_pr: Some(review_pr), ..Default::default()
+        }, cx)
+    }
+
     /// `ListChatRefDiffCandidates {chatId}`: linked PRs first, then branches
     /// matching the chat's ticket, in engine order.
     pub(crate) fn list_chat_ref_candidates(
