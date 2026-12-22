@@ -38,7 +38,7 @@ work (Mast, and Mast Next, its successor app).
 - **Original spec:** `work-outline-implementation-specification.md` (copy of Mikey's spec, plus an
   "Implementation contract amendments" section). The binding contract is `m0-contract.md` in this
   folder; it wins where it differs from the spec.
-- **Mast.app:** `/Applications/Mast.app`, release 125. Bundle id `computer.mikey.mast.dev`, executable
+- **Mast.app:** `/Applications/Mast.app`, release 126. Bundle id `computer.mikey.mast.dev`, executable
   `Contents/MacOS/mast` (`zeron` is a symlink). Rollback binaries are in `~/zeron-dev-app-backups/`, one per install, named
   `mast-release<N>-<sha>`; keep only the last few (backups older than 120 were deleted on 2026-12-02 with Michael's OK).
   The earlier `Creel.app` and `Zeron Dev.app` (in `~/zeron-dev-app-backups/`) are rollbacks only; never run two apps at once.
@@ -96,8 +96,9 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 
 ### Mast.app
 
-- At release 125 (dd5a1ad2b, 2026-12-11): Work Item details panel tabs (Needs you / Overview / Instructions / Setup) with
-  compact Required action rows, plus `audit-fixes-2-4`. UI changes are reviewed through offscreen previews
+- At release 126 (3e435bfb4, 2026-12-22): reviews open the PR's own repo and recorded commit range (submodule worktrees
+  included) and error instead of falling back to the Space root; compact review tour column. Release 125 added the Work
+  Item panel tabs and compact Required action rows. UI changes are reviewed through offscreen previews
   (`scripts/ui-preview.sh --screens <screen>`, no window); review the worker's PNGs yourself before merging.
 - `mast-next-v1` changes engine and proto crates that Mast.app shares: `EngineOptions` (external import, worktrees_root,
   auto_branch_rename) and `WorktreeSpec.branch`. All defaults are unchanged, but merging needs a full Mast release
@@ -260,15 +261,14 @@ The peon tray (`peon_tray.py`) was retired on 2026-10-20. Zeron's own banners an
 ## Release log
 
 Mast.app releases, newest first. Code (crates/mcp/src/tools/display_results.rs) parses the hex sha after the marker, so
-keep that exact form. Releases 118 and older are in `HANDOFF-archive.md` ("Release log, older lines").
+keep that exact form. Releases 120 and older are in `HANDOFF-archive.md` ("Release log, older lines").
 
+- **Installed: release 126** (3e435bfb4, 2026-12-22): review opens the PR's repo and recorded range (not the Space root), compact tour column; STUN peer test quarantined (environmental); nextest 2954/2954, UI 2963/0; soak CPU 21.9 vs 25.1 %, growth −25 MB.
 - **Installed: release 125** (dd5a1ad2b, 2026-12-11): work item panel tabs and compact Required actions, plus `audit-fixes-2-4`; nextest 2135/2135, UI 2963/0; soak CPU 17.4 vs 16.1 %, growth −231 MB.
 - **Installed: release 124** (76308a489, 2026-12-04): merge of `engine-mast-next-hooks` (Mast Next provenance, `expectedRevision`, `mast://open/item` links, EngineInfo capabilities); needed `--skip-perf-gate` (stamps on different commits); soak CPU 0.6% vs 6.7%.
 - **Installed: release 123** (48fd25e6b, 2026-12-03): release tests nextest 2860/2860, UI 2959/0; soak vs 122 CPU 12.1 vs 12.2 %, growth −73 MB.
 - **Installed: release 122** (897ef1ee8, 2026-12-02): nextest 2859/2859, UI 2954/0; soak vs 121 CPU 11.6 vs 11.7 %, average footprint higher (708 vs 579 MB).
 - **Installed: release 121** (c30de77e7, 2026-12-01): nextest 2908/2908, UI 2951/0; soak vs 120 CPU 11.8 vs 11.9 %, footprint 710 vs 608 MB.
-- **Installed: release 120** (19067d80e, 2026-12-01): nextest 2891/2893 (2 engine tests that also fail on the base, bug item 9a68276e), UI 2940/0.
-- **Installed: release 119** (646da66b5, 2026-11-24): UI driver medium and scale worlds; nextest 2884/2884, UI 2940/0; soak CPU 11.8 vs 13.4 %.
 
 ## Known test failures
 

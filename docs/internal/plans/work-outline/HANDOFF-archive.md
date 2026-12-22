@@ -1159,6 +1159,8 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 
 Lines 95, 92, 90, 85, 77 and 74 have no sha right after the paren, as in the original.
 
+- **Installed: release 120** (19067d80e, 2026-12-01): nextest 2891/2893 (2 engine tests that also fail on the base, bug item 9a68276e), UI 2940/0.
+- **Installed: release 119** (646da66b5, 2026-11-24): UI driver medium and scale worlds; nextest 2884/2884, UI 2940/0; soak CPU 11.8 vs 13.4 %.
 - **Installed: release 118** (56e798600, 2026-11-23): context window fix (no 200K/1M option for 1M-native Claude models); nextest 2075/2075, UI 2940/0.
 - **Installed: release 117** (3b66d9ad3, 2026-11-23): tracker stage fix (tickets showed Building while in PR); nextest 2867/2867, UI 2938/0.
 - **Installed: release 116** (c256f2f12, 2026-11-19): startup CPU fix (provenance ref tips cached per git common dir); nextest 2839/2839, UI 2917/0.
@@ -1221,6 +1223,19 @@ keeping the registry row.
 - `/Applications/Zeron.app` (upstream 0.2.59, bundle id `sh.zeron.app`) went to the Trash. Old
   backup binaries were pruned to the last three installs.
 
+
+## 2026-12-22 (coordinator ca184956)
+
+- Installed release 126 (3e435bfb4) at about 17:15. It merges `review-artifact-target-layout` (Terra worker, bug
+  c7901fce): opening a review now resolves the PR's repository within the chat's checkout family (submodule worktrees
+  such as `.worktrees/ui-pr-5969`) and the review's recorded base/head range, and errors instead of falling back to the
+  Space root "main → main". The tour column wraps titles, truncates paths with hover text and drops raw hunk headers.
+  Michael reported it on Cofactr/ui#5969 (573 workspace-root files shown).
+- The first release run failed only `mast-preview peer::tests::unreachable_stun_does_not_block_usable_peer_candidates`;
+  it fails 3/3 alone and also on dd5a1ad2b, so it was quarantined (3e435bfb4) and listed in known-test-failures.md.
+- Release tests from 3e435bfb4 (all crates): nextest 2954/2954 (94 skipped), UI 2963/0 (18 ignored), budget tests pass,
+  driver scenarios 5/5. Soak (real data, abba, after load dropped): CPU 21.9 vs 25.1 %, steady CPU 1.1 vs 5.9 %, git 353.6
+  vs 353.6/min, footprint 897 vs 1200 MB, growth −25 MB. Backup: `~/zeron-dev-app-backups/mast-release125-dd5a1ad2b`.
 
 ## 2026-12-17 (coordinator ca184956)
 
