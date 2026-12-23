@@ -1422,6 +1422,9 @@ pub struct Changes {
     /// Comparison ref for [`DiffScope::Branch`] — preset to the repo's
     /// default branch once the branch list lands.
     base_ref: Option<String>,
+    selected_base_branch: Option<String>,
+    comparison_bases: std::collections::HashMap<String, String>,
+    comparison_base_task: Option<Task<()>>,
     branches: Vec<String>,
     /// `device:cwd` the branch list was fetched for.
     branches_for: Option<String>,
@@ -1733,6 +1736,9 @@ impl Changes {
             list,
             scope: DiffScope::default(),
             base_ref: None,
+            selected_base_branch: None,
+            comparison_bases: std::collections::HashMap::new(),
+            comparison_base_task: None,
             branches: Vec::new(),
             branches_for: None,
             branches_task: None,

@@ -461,6 +461,26 @@ impl Repos {
 
     // ── branches ────────────────────────────────────────────────────────────
 
+    /// Resolve one selected comparison branch using only refs already on disk.
+    pub async fn comparison_base(&self, repo_path: &Path, branch: &str) -> Result<String, EngineError> {
+        if branch.is_empty() || branch.starts_with('-') || branch.len() > 255 {
+            return Err(EngineError::Other("invalid comparison branch".into()));
+        }
+        let local = format!("refs/heads/{branch}");
+        self.git(&["check-ref-format", &local], Some(repo_path)).await?;
+        let head = self.current_branch(repo_path).await.unwrap_or_default();
+        let remote = self.git(&["config", "--get", &format!("branch.{head}.remote")], Some(repo_path))
+            .await.unwrap_or_else(|_| "origin".into());
+        let remote_ref = format!("refs/remotes/{remote}/{branch}");
+        let remote_exists = self.git(&["rev-parse", "--verify", "--quiet", &format!("{remote_ref}^{{commit}}")], Some(repo_path)).await.is_ok();
+        let local_exists = self.git(&["rev-parse", "--verify", "--quiet", &format!("{local}^{{commit}}")], Some(repo_path)).await.is_ok();
+        if remote_exists && (!local_exists || self.git(&["merge-base", "--is-ancestor", &local, &remote_ref], Some(repo_path)).await.is_ok()) {
+            return Ok(format!("{remote}/{branch}"));
+        }
+        if local_exists { return Ok(branch.to_owned()); }
+        Err(EngineError::Other(format!("Comparison branch {branch} was not found")))
+    }
+
     /// All branches (`git branch -a`), local first, deduped against their remote
     /// counterparts, with the repo's default branch first.
     pub async fn branches(&self, repo_path: &Path) -> Result<Vec<String>, EngineError> {

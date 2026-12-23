@@ -545,7 +545,7 @@ impl Changes {
             )
         };
         let rows = self.ref_menu_rows(cx);
-        let current = self.base_ref.clone();
+        let current = self.selected_base_branch.clone();
         let branches = self.branches.clone();
 
         let list: AnyElement = if rows.is_empty() {

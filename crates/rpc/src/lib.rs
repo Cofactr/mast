@@ -533,6 +533,7 @@ pub mod methods {
     pub const CLONE_REPO: &str = "CloneRepo";
     pub const CREATE_REPO: &str = "CreateRepo";
     pub const LIST_BRANCHES: &str = "ListBranches";
+    pub const RESOLVE_COMPARISON_BASE: &str = "ResolveComparisonBase";
     pub const LIST_REFS: &str = "ListRefs";
     pub const LIST_GIT_HISTORY: &str = "ListGitHistory";
     /// Fuzzy commit-subject / SHA search over the complete public history.

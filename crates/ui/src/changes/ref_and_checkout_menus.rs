@@ -61,7 +61,7 @@ impl Changes {
         // The highlight starts ON the current base (query is empty, so the
         // filtered rows are just the branch list).
         let active = self
-            .base_ref
+            .selected_base_branch
             .as_ref()
             .and_then(|base| self.branches.iter().position(|b| b == base))
             .unwrap_or(0);
