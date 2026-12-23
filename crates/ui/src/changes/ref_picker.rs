@@ -2,7 +2,7 @@
 //! "Diff a branch or PR without a checkout"): a filter input over the chat's
 //! linked PRs and ticket branches that also accepts free text (a PR number or
 //! URL, or a branch name). Choosing a row writes `SetChatDiffTarget
-//! {bindRef}`; the engine reads the existing refs and the next
+//! {bindRef}`; the engine refreshes the refs and the next
 //! `WatchChatDiffTargets` frame selects the new pill, which puts the pane in
 //! [`DiffScope::Range`].
 
@@ -136,7 +136,7 @@ impl Changes {
         }
     }
 
-    /// Bind the chosen row: the engine resolves existing refs and selects it.
+    /// Bind the chosen row: the engine refreshes refs and selects the target.
     /// The picker stays open with an "Opening…" note until the
     /// write returns; a failure surfaces as the pane's error notice
     /// (`AppState::chat_diff_target_error`).

@@ -1,7 +1,7 @@
 //! "Diff branch / PR…" (contract § "Diff a branch or PR without a checkout")
 //! over real temp repositories and a local bare "origin" per repository: a
 //! superproject `ws` with a `flagship` submodule and remote-tracking refs.
-//! No GitHub call is made: PR metadata is supplied from a stand-in cache, and the remotes'
+//! No GitHub call is made: PR metadata comes from a stand-in cache or fake `gh`, and the remotes'
 //! `https://github.com/cofactr/...` URLs are redirected to the bare repos with
 //! `url.<bare>.insteadOf`.
 
@@ -11,6 +11,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mast_engine::pr_review_launch::PrReviewTools;
 use mast_engine::{EngineCore, HarnessRegistry};
 use mast_proto::{ChatDiffTargetSource, ChatLinkSource, RefDiffKind};
 use mast_rpc::methods;
@@ -92,7 +93,20 @@ struct Fixture {
     bare_flagship: PathBuf,
     /// `main` of the flagship remote when the feature branch forked.
     fork_point: String,
+    tools: PrReviewTools,
     core: EngineCore,
+}
+
+fn fake_gh(dir: &Path) -> PrReviewTools {
+    let script = dir.join("gh");
+    std::fs::write(&script, format!(
+        "#!/bin/sh\ncase \"$3\" in\n6487) echo '{{\"headRefName\":\"{FEATURE}\",\"baseRefName\":\"main\",\"isCrossRepository\":false}}';;\n6488) echo '{{\"headRefName\":\"{PART_TWO}\",\"baseRefName\":\"release\",\"isCrossRepository\":false}}';;\n*) exit 1;;\nesac\n"
+    )).unwrap();
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    PrReviewTools { gh: Some(script), ..Default::default() }
 }
 
 fn assemble(data: &Path) -> EngineCore {
@@ -221,6 +235,7 @@ fn fixture() -> Fixture {
     core.workspace
         .create_chat(CHAT, None, Some("dev-a"), None, Some(text(&ws)))
         .unwrap();
+    let tools = fake_gh(&root);
     Fixture {
         flagship: std::fs::canonicalize(&flagship).unwrap(),
         ws: std::fs::canonicalize(&ws).unwrap(),
@@ -228,6 +243,7 @@ fn fixture() -> Fixture {
         data,
         bare_flagship,
         fork_point,
+        tools,
         core,
     }
 }
@@ -237,6 +253,7 @@ impl Fixture {
         self.core
             .diff_targets
             .clone()
+            .with_pr_tools(self.tools.clone())
             .with_pr_facts(Arc::new(|_, number| match number {
                 6487 => Some((FEATURE.into(), "main".into(), false)),
                 6488 => Some((PART_TWO.into(), "release".into(), false)),
@@ -246,6 +263,7 @@ impl Fixture {
 
     fn no_gh(&self) -> mast_engine::diff_targets::DiffTargets {
         self.core.diff_targets.clone().with_pr_facts(Arc::new(|_, _| None))
+            .with_pr_tools(PrReviewTools { gh: Some(self._tmp.path().join("missing-gh")), ..Default::default() })
     }
 }
 
@@ -537,6 +555,24 @@ async fn missing_pr_metadata_uses_the_remote_default_ref() {
     f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
     let branch = f.no_gh().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
     assert_eq!(branch.base_ref, "refs/remotes/origin/release");
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_pr_bind_fetches_missing_head_base_and_pull_ref() {
+    let f = fixture();
+    for reference in [format!("refs/remotes/origin/{PART_TWO}"), "refs/remotes/origin/release".into(), "refs/zeron/pr/9/head".into()] {
+        git(&f.flagship, &["update-ref", "-d", &reference]);
+        assert!(!git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &reference]));
+    }
+    let target = f.targets().bind_ref(CHAT, PR2_URL, None, None).unwrap().target;
+    assert_eq!(target.head_ref, format!("refs/remotes/origin/{PART_TWO}"));
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &target.head_ref]));
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &target.base_ref]));
+    let fork = f.no_gh().bind_ref(CHAT, "https://github.com/cofactr/flagship/pull/9", None, None).unwrap().target;
+    assert_eq!(fork.head_ref, "refs/zeron/pr/9/head");
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &fork.head_ref]));
     f.core.shutdown().await;
 }
 

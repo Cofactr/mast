@@ -145,6 +145,7 @@ pub struct DiffTargets {
     device_id: String,
     changes: Arc<watch::Sender<u64>>,
     pr_facts: Arc<dyn Fn(&str, u64) -> Option<(String, String, bool)> + Send + Sync>,
+    tools: crate::pr_review_launch::PrReviewTools,
 }
 
 impl DiffTargets {
@@ -155,12 +156,19 @@ impl DiffTargets {
             device_id: device_id.into(),
             changes: Arc::new(watch::channel(0).0),
             pr_facts: Arc::new(|_, _| None),
+            tools: crate::pr_review_launch::PrReviewTools::default(),
         }
     }
 
     /// Supply already-cached PR metadata; this callback must not perform I/O.
     pub fn with_pr_facts(mut self, facts: Arc<dyn Fn(&str, u64) -> Option<(String, String, bool)> + Send + Sync>) -> Self {
         self.pr_facts = facts;
+        self
+    }
+
+    /// Override the PR lookup executable, primarily for isolated tests.
+    pub fn with_pr_tools(mut self, tools: crate::pr_review_launch::PrReviewTools) -> Self {
+        self.tools = tools;
         self
     }
 

@@ -177,7 +177,7 @@ pub enum SetChatDiffTargetAction {
     /// targets stay listed in the member picker.
     ClearSelection,
     /// Resolve `input` (a PR number, a PR URL, or a branch name) to a branch /
-    /// PR range target from existing refs, store it and select it.
+    /// PR range target, refresh its refs, store it and select it.
     BindRef,
     /// Select the fixed commit range recorded in a published PR review.
     BindReview,

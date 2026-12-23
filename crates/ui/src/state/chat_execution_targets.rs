@@ -414,7 +414,7 @@ impl AppState {
     }
 
     /// `SetChatDiffTarget {chatId, action: bindRef, input, baseBranch?,
-    /// repoPath?}`: resolve a PR number / URL or branch from existing refs
+    /// repoPath?}`: resolve a PR number / URL or branch, refresh its refs,
     /// and select the new range target. A failure is kept in
     /// [`Self::chat_diff_target_error`] like every diff target write.
     pub(crate) fn bind_chat_ref_target(
