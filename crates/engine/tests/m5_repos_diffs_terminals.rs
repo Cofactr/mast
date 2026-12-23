@@ -916,6 +916,41 @@ async fn git_status_stream_is_scoped_deduplicated_and_resets_after_commit() {
 }
 
 #[tokio::test]
+async fn branch_diff_uses_tracking_base_when_local_base_is_behind() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    init_repo(&root).await;
+    git(&root, &["checkout", "-b", "upstream-main"]).await;
+    std::fs::write(root.join("upstream.txt"), "upstream work\n").unwrap();
+    git(&root, &["add", "."]).await;
+    git(&root, &["commit", "-m", "upstream work"]).await;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"]).await;
+    git(&root, &["checkout", "-b", "feature"]).await;
+    std::fs::write(root.join("feature.txt"), "feature work\n").unwrap();
+    git(&root, &["add", "."]).await;
+    git(&root, &["commit", "-m", "feature work"]).await;
+    let repos = test_repos(&tmp.path().join("data"));
+    let stale_base = merge_base(&root, "main").await.unwrap();
+    let stale_diff = capture_diff_against(&repos, &root, Some(&stale_base)).await.unwrap();
+    assert!(stale_diff.files.iter().any(|file| file.path == "upstream.txt"));
+    let selected = repos.comparison_base(&root, "main").await.unwrap();
+    assert_eq!(selected, "refs/remotes/origin/main");
+    let base = merge_base(&root, &selected).await.unwrap();
+    let diff = capture_diff_against(&repos, &root, Some(&base)).await.unwrap();
+    assert_eq!(diff.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), vec!["feature.txt"]);
+    assert!(diff.patch.contains("+feature work"));
+    assert!(!diff.patch.contains("+upstream work"));
+    git(&root, &["update-ref", "refs/remotes/upstream/main", "refs/remotes/origin/main"]).await;
+    git(&root, &["config", "branch.feature.remote", "upstream"]).await;
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/remotes/upstream/main");
+    // A local base with commits not on the remote must not be replaced.
+    git(&root, &["update-ref", "refs/heads/main", "HEAD"]).await;
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/heads/main");
+    git(&root, &["branch", "-D", "main"]).await;
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/remotes/upstream/main");
+}
+
+#[tokio::test]
 async fn diff_capture_against_merge_base_shows_branch_changes() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let repo_dir = tmp.path().join("repo");

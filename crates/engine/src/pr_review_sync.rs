@@ -67,7 +67,7 @@ const SEARCH_LIMIT: &str = "100";
 const ROUND_SKEW_MS: i64 = 10 * 60 * 1000;
 
 const PR_VIEW_FIELDS: &str = "number,title,url,state,isDraft,author,reviewDecision,reviews,\
-reviewRequests,statusCheckRollup,headRefName,baseRefName,updatedAt";
+reviewRequests,statusCheckRollup,headRefName,baseRefName,isCrossRepository,updatedAt";
 const SEARCH_FIELDS: &str = "number,title,url,repository,isDraft,updatedAt,author";
 const REVIEW_REQUESTED: &str = "--review-requested=@me";
 const AUTHORED: &str = "--author=@me";
@@ -109,6 +109,7 @@ impl PrReviewSyncConfig {
 #[derive(Debug, Clone)]
 struct PrDetail {
     summary: PullRequestStatusSummary,
+    is_cross_repository: Option<bool>,
     /// The user has submitted at least one (non-pending) review.
     reviewed_by_me: bool,
     /// Epoch ms of the user's latest review.
@@ -290,6 +291,7 @@ fn parse_detail(data: &Value, fallback: &PullRequestRef, viewer: &str) -> PrDeta
         }
     };
     PrDetail {
+        is_cross_repository: data.get("isCrossRepository").and_then(Value::as_bool),
         summary: PullRequestStatusSummary {
             pr_ref,
             title: data
@@ -682,6 +684,17 @@ impl PrReviewSyncService {
     /// Read a fresh PR summary without starting a network request.
     pub fn cached_status(&self, pr: &PullRequestRef) -> Option<PullRequestStatusSummary> {
         self.cached_detail(pr).map(|detail| detail.summary)
+    }
+
+    /// PR range facts already cached by the normal status sync, without I/O.
+    /// A stale entry is preferable to guessing the PR's base.
+    pub fn cached_diff_facts(&self, pr: &PullRequestRef) -> Option<(String, String, bool)> {
+        let statuses = lock(&self.inner.statuses);
+        let (_, detail) = statuses.get(&pr.key())?;
+        if detail.summary.head_ref_name.is_none() && detail.summary.base_ref_name.is_none() {
+            return None;
+        }
+        Some((detail.summary.head_ref_name.clone().unwrap_or_default(), detail.summary.base_ref_name.clone().unwrap_or_default(), detail.is_cross_repository.unwrap_or(true)))
     }
 
     // ── RPCs ───────────────────────────────────────────────────────────────
@@ -1634,6 +1647,27 @@ mod tests {
         PullRequestRef::new("acme", "ui", 9)
     }
 
+    #[tokio::test]
+    async fn diff_facts_keep_expired_cached_pr_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = crate::EngineCore::assemble(
+            directory.path(), Arc::new(crate::HarnessRegistry::new()),
+            mast_proto::HarnessId::Mock, None,
+        ).unwrap();
+        let detail = parse_detail(&json!({
+            "headRefName": "feature", "baseRefName": "release", "isCrossRepository": false
+        }), &pr(), "");
+        lock(&core.pr_review_sync.inner.statuses).insert(
+            pr().key(), (Instant::now() - Duration::from_secs(180), detail),
+        );
+        assert!(core.pr_review_sync.cached_status(&pr()).is_none());
+        assert_eq!(core.pr_review_sync.cached_diff_facts(&pr()), Some(("feature".into(), "release".into(), false)));
+        let partial = parse_detail(&json!({"baseRefName": "release"}), &pr(), "");
+        lock(&core.pr_review_sync.inner.statuses).insert(pr().key(), (Instant::now(), partial));
+        assert_eq!(core.pr_review_sync.cached_diff_facts(&pr()), Some(("".into(), "release".into(), true)));
+        core.shutdown().await;
+    }
+
     #[test]
     fn detail_parses_state_ci_and_my_review() {
         let data = json!({
@@ -1647,9 +1681,10 @@ mod tests {
             ],
             "reviewRequests": [{"__typename": "User", "login": "me"}, {"__typename": "Team", "slug": "eng"}],
             "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}],
-            "headRefName": "ada/fix", "baseRefName": "main", "updatedAt": "2026-10-03T00:00:00Z"
+            "headRefName": "ada/fix", "baseRefName": "main", "isCrossRepository": false, "updatedAt": "2026-10-03T00:00:00Z"
         });
         let detail = parse_detail(&data, &pr(), "me");
+        assert_eq!(detail.is_cross_repository, Some(false));
         assert!(detail.requested_me);
         assert!(detail.reviewed_by_me);
         let s = &detail.summary;

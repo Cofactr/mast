@@ -1,8 +1,7 @@
 //! "Diff branch / PR…" (contract § "Diff a branch or PR without a checkout")
 //! over real temp repositories and a local bare "origin" per repository: a
-//! superproject `ws` with a `flagship` submodule whose PR branches exist only
-//! as refs of the bare remote (never checked out, never fetched until the
-//! bind). No GitHub call is made: `gh` is a fake script, and the remotes'
+//! superproject `ws` with a `flagship` submodule and remote-tracking refs.
+//! No GitHub call is made: PR metadata comes from a stand-in cache or fake `gh`, and the remotes'
 //! `https://github.com/cofactr/...` URLs are redirected to the bare repos with
 //! `url.<bare>.insteadOf`.
 
@@ -100,30 +99,14 @@ struct Fixture {
 
 fn fake_gh(dir: &Path) -> PrReviewTools {
     let script = dir.join("gh");
-    std::fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\n\
-             # gh pr view <n> --repo <slug> --json <fields>\n\
-             [ \"$1 $2\" = \"pr view\" ] || exit 2\n\
-             [ \"$4\" = \"--repo\" ] || exit 2\n\
-             case \"$3\" in\n\
-               6487) echo '{{\"headRefName\":\"{FEATURE}\",\"baseRefName\":\"main\",\"isCrossRepository\":false}}';;\n\
-               6488) echo '{{\"headRefName\":\"{PART_TWO}\",\"baseRefName\":\"release\",\"isCrossRepository\":false}}';;\n\
-               *) echo 'no such pull request' >&2; exit 1;;\n\
-             esac\n"
-        ),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
+    std::fs::write(&script, format!(
+        "#!/bin/sh\ncase \"$3\" in\n6487) echo '{{\"headRefName\":\"{FEATURE}\",\"baseRefName\":\"main\",\"isCrossRepository\":false}}';;\n6488) echo '{{\"headRefName\":\"{PART_TWO}\",\"baseRefName\":\"release\",\"isCrossRepository\":false}}';;\n*) exit 1;;\nesac\n"
+    )).unwrap();
+    #[cfg(unix)] {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    PrReviewTools {
-        gh: Some(script),
-        ..Default::default()
-    }
+    PrReviewTools { gh: Some(script), ..Default::default() }
 }
 
 fn assemble(data: &Path) -> EngineCore {
@@ -232,15 +215,10 @@ fn fixture() -> Fixture {
             "+refs/heads/main:refs/remotes/origin/main",
         ],
     );
-    assert!(!git_ok(
-        &flagship,
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("refs/remotes/origin/{FEATURE}")
-        ]
-    ));
+    for branch in [FEATURE, PART_TWO, "release"] {
+        git(&flagship, &["fetch", "-q", "origin", &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")]);
+    }
+    git(&flagship, &["fetch", "-q", "origin", "+refs/pull/9/head:refs/zeron/pr/9/head"]);
     redirect_origin(&ws, "cofactr/workspace", &bare_ws);
     git(&ws, &["push", "-q", "origin", "main"]);
     // A branch that exists only in the workspace remote.
@@ -276,13 +254,16 @@ impl Fixture {
             .diff_targets
             .clone()
             .with_pr_tools(self.tools.clone())
+            .with_pr_facts(Arc::new(|_, number| match number {
+                6487 => Some((FEATURE.into(), "main".into(), false)),
+                6488 => Some((PART_TWO.into(), "release".into(), false)),
+                _ => None,
+            }))
     }
 
     fn no_gh(&self) -> mast_engine::diff_targets::DiffTargets {
-        self.core.diff_targets.clone().with_pr_tools(PrReviewTools {
-            gh: Some(self._tmp.path().join("no-such-gh")),
-            ..Default::default()
-        })
+        self.core.diff_targets.clone().with_pr_facts(Arc::new(|_, _| None))
+            .with_pr_tools(PrReviewTools { gh: Some(self._tmp.path().join("missing-gh")), ..Default::default() })
     }
 }
 
@@ -356,8 +337,7 @@ async fn a_pr_url_diffs_merge_base_to_head_from_a_remote_only_branch() {
     // Base defaults to the PR's base branch.
     assert_eq!(target.base_branch, "main");
     assert_eq!(target.base_ref, "refs/remotes/origin/main");
-    // The branch was fetched into remote-tracking refs, and nothing moved on
-    // the remote.
+    // The existing tracking ref is used, and nothing moved on the remote.
     assert!(git_ok(
         &f.flagship,
         &["rev-parse", "--verify", "--quiet", &target.head_ref]
@@ -476,7 +456,7 @@ async fn a_pr_url_diffs_merge_base_to_head_from_a_remote_only_branch() {
 async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridden() {
     let f = fixture();
 
-    // gh says PR 6488 targets `release`.
+    // Cached metadata says PR 6488 targets `release`.
     let second = f
         .targets()
         .bind_ref(CHAT, PR2_URL, None, None)
@@ -486,8 +466,7 @@ async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridde
     assert_eq!(second.base_ref, "refs/remotes/origin/release");
     assert_eq!(second.head_branch, PART_TWO);
 
-    // gh does not know PR 9: the head comes from refs/pull/9/head and the
-    // base falls back to origin/main.
+    // Without metadata, an existing PR head uses the remote default base.
     let ninth = f
         .targets()
         .bind_ref(
@@ -502,7 +481,7 @@ async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridde
     assert_eq!(ninth.base_ref, "refs/remotes/origin/main");
     assert_eq!(ninth.head_branch, "pr-9");
 
-    // No gh at all: same fallback.
+    // No cached metadata: the same default applies.
     let without_gh = f
         .no_gh()
         .bind_ref(
@@ -516,7 +495,7 @@ async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridde
     assert_eq!(without_gh.id, ninth.id);
     assert_eq!(without_gh.base_branch, "main");
 
-    // An explicit base wins over the PR's base.
+    // An explicit base wins over cached PR metadata.
     let overridden = f
         .targets()
         .bind_ref(CHAT, PR2_URL, Some("origin/main"), None)
@@ -524,6 +503,7 @@ async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridde
         .target;
     assert_eq!(overridden.id, second.id, "same PR, same target");
     assert_eq!(overridden.base_branch, "main");
+    assert_eq!(overridden.base_ref, "refs/remotes/origin/main");
 
     // A branch input defaults to origin/main.
     let branch = f
@@ -551,6 +531,48 @@ async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridde
         labels,
         vec!["PR #6488", "PR #9", format!("branch {FEATURE}").as_str()]
     );
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linked_pr_base_is_used_when_its_branch_is_selected() {
+    let f = fixture();
+    f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
+    git(&f.flagship, &["update-ref", "-d", "refs/heads/main"]);
+    git(&f.flagship, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    let target = f.targets().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
+    assert_eq!(target.kind, RefDiffKind::Pr);
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_pr_metadata_uses_the_remote_default_ref() {
+    let f = fixture();
+    git(&f.flagship, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release"]);
+    let target = f.no_gh().bind_ref(CHAT, "https://github.com/cofactr/flagship/pull/9", None, None).unwrap().target;
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
+    let branch = f.no_gh().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
+    assert_eq!(branch.base_ref, "refs/remotes/origin/release");
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn explicit_pr_bind_fetches_missing_head_base_and_pull_ref() {
+    let f = fixture();
+    for reference in [format!("refs/remotes/origin/{PART_TWO}"), "refs/remotes/origin/release".into(), "refs/zeron/pr/9/head".into()] {
+        git(&f.flagship, &["update-ref", "-d", &reference]);
+        assert!(!git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &reference]));
+    }
+    let target = f.targets().bind_ref(CHAT, PR2_URL, None, None).unwrap().target;
+    assert_eq!(target.head_ref, format!("refs/remotes/origin/{PART_TWO}"));
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &target.head_ref]));
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &target.base_ref]));
+    let fork = f.no_gh().bind_ref(CHAT, "https://github.com/cofactr/flagship/pull/9", None, None).unwrap().target;
+    assert_eq!(fork.head_ref, "refs/zeron/pr/9/head");
+    assert!(git_ok(&f.flagship, &["rev-parse", "--verify", "--quiet", &fork.head_ref]));
     f.core.shutdown().await;
 }
 
@@ -626,7 +648,7 @@ async fn free_text_branch_number_and_url_pick_the_right_repository() {
         .bind_ref(CHAT, FEATURE, None, Some(&text(&f.flagship)))
         .unwrap()
         .target;
-    assert_eq!(hinted.id, sub.id);
+    assert_eq!(hinted.id, by_number.id);
     let outside = targets
         .bind_ref(CHAT, FEATURE, None, Some("/tmp"))
         .expect_err("hint outside the family");
@@ -691,6 +713,7 @@ async fn suggestions_put_linked_prs_first_then_ticket_branches() {
         branches.contains(&format!("branch {PART_TWO}").as_str()),
         "{branches:?}"
     );
+    assert!(branches.contains(&format!("branch {FEATURE}").as_str()));
     assert!(branches.contains(&"branch eng-3012-wip"), "{branches:?}");
     assert!(
         branches.contains(&"branch ws-eng-3012-notes"),
@@ -707,7 +730,7 @@ async fn suggestions_put_linked_prs_first_then_ticket_branches() {
             .any(|b| b.contains("unrelated") || b.ends_with(" main")),
         "{branches:?}"
     );
-    assert_eq!(reply.candidates.len(), 6);
+    assert_eq!(reply.candidates.len(), 7);
     let pr = &reply.candidates[0];
     assert_eq!(pr.input, PR_URL);
     assert_eq!(pr.path, text(&f.flagship));

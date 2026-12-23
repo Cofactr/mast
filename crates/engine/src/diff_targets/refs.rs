@@ -9,15 +9,11 @@
 //! 2. picks the repository among the chat's checkout and its submodules (by
 //!    the PR URL's `owner/repo` against `remote.origin.url`, else by where the
 //!    branch exists);
-//! 3. fetches the head and base refs read-only
-//!    (`git fetch origin +refs/heads/<b>:refs/remotes/origin/<b>`, as the PR
-//!    launcher does; a PR whose branch is not fetchable falls back to
-//!    `refs/pull/<n>/head`). Nothing is pushed and no remote state changes;
-//!    only remote-tracking refs of the local repository move;
+//! 3. refreshes the head and base refs for this explicit bind, best effort;
 //! 4. stores fully qualified refs, so the diff itself needs no lookups.
 //!
-//! The PR's base and head branch come from `gh pr view` (the same fakeable
-//! tool the PR launcher uses); without it the base defaults to `origin/main`.
+//! The PR's base and head branch come from cached status or a PR lookup; absent
+//! metadata, the local remote-default ref is used.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -222,10 +218,7 @@ pub(crate) fn fetch_commit(repo: &Path, sha: &str) -> Result<(), String> {
 }
 
 fn fetch_branch(repo: &Path, branch: &str) -> Result<(), String> {
-    fetch(
-        repo,
-        &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"),
-    )
+    fetch(repo, &format!("+refs/heads/{branch}:refs/remotes/origin/{branch}"))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -386,32 +379,22 @@ impl DiffTargets {
         out
     }
 
-    /// `gh pr view` for a PR; `None` when `gh` is missing, signed out, offline
-    /// or the PR is unknown (the caller then uses the `refs/pull` fallback).
+    fn cached_pr_facts(&self, slug: &str, number: u64) -> Option<PrFacts> {
+        let (head_ref_name, base_ref_name, is_cross_repository) = (self.pr_facts)(slug, number)?;
+        Some(PrFacts { head_ref_name, base_ref_name, is_cross_repository })
+    }
+
     fn gh_pr_facts(&self, slug: &str, number: u64) -> Option<PrFacts> {
-        let output = self
-            .tools
-            .gh()
-            .ok()?
-            .args([
-                "pr",
-                "view",
-                &number.to_string(),
-                "--repo",
-                slug,
-                "--json",
-                "headRefName,baseRefName,isCrossRepository",
-            ])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
+        let output = self.tools.gh().ok()?.args([
+            "pr", "view", &number.to_string(), "--repo", slug, "--json",
+            "headRefName,baseRefName,isCrossRepository",
+        ]).output().ok()?;
+        if !output.status.success() { return None; }
         serde_json::from_slice(&output.stdout).ok()
     }
 
     /// Resolve and store a branch / PR range target for the chat and select
-    /// it. `base_branch` overrides the PR's base (else `main`); `repo_hint` is
+    /// it. `base_branch` overrides the PR's base; `repo_hint` is
     /// a repository checkout path (the picker knows which repository a branch
     /// candidate belongs to).
     pub fn bind_ref(
@@ -452,11 +435,7 @@ impl DiffTargets {
                 self.resolve_pr(&repo, number, base_override.as_deref())?
             }
             RefInput::Branch(name) => self.resolve_branch(
-                &family.own,
-                &repos,
-                &name,
-                repo_hint,
-                base_override.as_deref(),
+                chat_id, &family.own, &repos, &name, repo_hint, base_override.as_deref(),
             )?,
         };
         let id = ref_target_id(&resolved);
@@ -655,7 +634,10 @@ impl DiffTargets {
         base_override: Option<&str>,
     ) -> Result<Resolved, DiffTargetError> {
         let slug = repo.slug.clone().unwrap_or_default();
-        let facts = self.gh_pr_facts(&slug, number);
+        let facts = self.cached_pr_facts(&slug, number).or_else(|| self.gh_pr_facts(&slug, number));
+        let base = base_override.map(str::to_owned).or_else(|| facts.as_ref()
+            .map(|f| f.base_ref_name.clone())
+            .filter(|b| valid_branch(&repo.path, b)));
         let known_head = facts
             .as_ref()
             .filter(|f| !f.is_cross_repository && valid_branch(&repo.path, &f.head_ref_name))
@@ -678,13 +660,8 @@ impl DiffTargets {
                 head_fetch_failed(&repo.name, &format!("PR #{number}"), "", &pull_error)
             })?,
         };
-        let base = base_override.map(str::to_owned).or_else(|| {
-            facts
-                .as_ref()
-                .map(|f| f.base_ref_name.clone())
-                .filter(|b| valid_branch(&repo.path, b))
-        });
-        let (base_branch, base_ref) = resolve_base(repo, base.as_deref())?;
+        refresh_base(repo, base.as_deref(), "origin");
+        let (base_branch, base_ref) = resolve_base(repo, base.as_deref(), "origin", true)?;
         Ok(Resolved {
             repo: repo.clone(),
             kind: RefDiffKind::Pr,
@@ -699,6 +676,7 @@ impl DiffTargets {
 
     fn resolve_branch(
         &self,
+        chat_id: &str,
         any_repo: &Path,
         repos: &[RepoCheckout],
         name: &str,
@@ -730,37 +708,35 @@ impl DiffTargets {
         let present = candidates.iter().find(|repo| {
             ref_exists(&repo.path, &remote_ref(name)) || ref_exists(&repo.path, &local_ref(name))
         });
-        let mut fetch_errors: Vec<String> = Vec::new();
         let repo: &RepoCheckout = match present {
-            Some(repo) => {
-                // Refresh quietly; the stored ref is whatever exists after.
-                let _ = fetch_branch(&repo.path, name);
-                repo
-            }
+            Some(repo) => { let _ = fetch_branch(&repo.path, name); repo },
             None => {
-                let mut fetched = None;
+                let mut found = None;
                 for repo in &candidates {
-                    match fetch_branch(&repo.path, name) {
-                        Ok(()) => {
-                            fetched = Some(*repo);
-                            break;
-                        }
-                        Err(error) => fetch_errors.push(format!("{}: {error}", repo.name)),
-                    }
+                    if fetch_branch(&repo.path, name).is_ok() { found = Some(*repo); break; }
                 }
-                fetched.ok_or_else(|| {
-                    DiffTargetError::Invalid(format!(
-                        "Branch {name} was not found in {} (git fetch said: {}).",
-                        candidates
-                            .iter()
-                            .map(|repo| repo.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                        fetch_errors.join("; ")
-                    ))
-                })?
-            }
+                found.ok_or_else(|| DiffTargetError::Invalid(format!("Branch {name} was not found in the available repositories.")))?
+            },
         };
+        // Resolve linked PRs from cached metadata without Git or network I/O.
+        let links = self.workspace.chat_pr_links(chat_id).map_err(internal)?;
+        if links.len() > 64 {
+            return Err(DiffTargetError::Invalid("Too many linked PRs to resolve the branch; select a PR explicitly.".into()));
+        }
+        let linked: Vec<(String, u64)> = links.iter()
+            .filter_map(|link| pr_url_parts(&canonicalize_pr_url(&link.url)))
+            .filter(|(slug, _)| repo.slug.as_deref() == Some(slug.as_str()))
+            .collect();
+        let matches: Vec<u64> = linked.into_iter()
+            .filter_map(|(slug, number)| self.cached_pr_facts(&slug, number)
+                .filter(|facts| facts.head_ref_name == name)
+                .map(|_| number))
+            .collect();
+        match matches.as_slice() {
+            [] => {},
+            [number] => return self.resolve_pr(repo, *number, base_override),
+            _ => return Err(DiffTargetError::Invalid("More than one linked PR uses this branch; select a PR explicitly.".into())),
+        }
         let head_ref = if ref_exists(&repo.path, &remote_ref(name)) {
             remote_ref(name)
         } else if ref_exists(&repo.path, &local_ref(name)) {
@@ -771,7 +747,11 @@ impl DiffTargets {
                 repo.name
             )));
         };
-        let (base_branch, base_ref) = resolve_base(repo, base_override)?;
+        let remote = git_text(&repo.path, &["config", "--get", &format!("branch.{name}.remote")])
+            .filter(|remote| !remote.is_empty())
+            .unwrap_or_else(|| "origin".into());
+        refresh_base(repo, base_override, &remote);
+        let (base_branch, base_ref) = resolve_base(repo, base_override, &remote, false)?;
         Ok(Resolved {
             repo: repo.clone(),
             kind: RefDiffKind::Branch,
@@ -916,10 +896,10 @@ fn head_fetch_failed(
     if !branch_error.is_empty() {
         detail = format!("{branch_error}; {pull_error}");
     }
-    DiffTargetError::Invalid(format!("Could not fetch {what} in {repo}: {detail}"))
+    DiffTargetError::Invalid(format!("Could not find {what} in {repo}: {detail}"))
 }
 
-/// Fetch `branch` and return the ref to read it from (remote-tracking,
+/// Return the ref to read a branch from (remote-tracking,
 /// else an existing local branch).
 fn head_of_branch(repo: &Path, branch: &str) -> Result<String, String> {
     let fetched = fetch_branch(repo, branch);
@@ -929,9 +909,7 @@ fn head_of_branch(repo: &Path, branch: &str) -> Result<String, String> {
     if ref_exists(repo, &local_ref(branch)) {
         return Ok(local_ref(branch));
     }
-    Err(fetched
-        .err()
-        .unwrap_or_else(|| format!("branch {branch} does not exist")))
+    Err(fetched.err().unwrap_or_else(|| format!("branch {branch} is not present in local refs")))
 }
 
 /// The PR's head through GitHub's `refs/pull/<n>/head` (forks, deleted
@@ -944,9 +922,7 @@ fn pull_head(
     let head_ref = pr_head_ref(number);
     let fetched = fetch(repo, &format!("+refs/pull/{number}/head:{head_ref}"));
     if !ref_exists(repo, &head_ref) {
-        return Err(fetched
-            .err()
-            .unwrap_or_else(|| format!("{head_ref} does not exist")));
+        return Err(fetched.err().unwrap_or_else(|| format!("{head_ref} is not present in local refs")));
     }
     let branch = facts
         .map(|f| f.head_ref_name.clone())
@@ -955,28 +931,53 @@ fn pull_head(
     Ok((branch, head_ref))
 }
 
-/// The base: `wanted`, else `main`, else `master`. Fetches it read-only
-/// (best effort) and reads it from `origin`, else from a local branch.
+/// Refresh refs only for an explicit bind; resolution itself remains local.
+fn refresh_base(repo: &RepoCheckout, wanted: Option<&str>, remote: &str) {
+    if remote != "origin" { return; }
+    let symbolic = git_text(&repo.path, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+    let default = symbolic.as_deref().and_then(|value| value.strip_prefix("refs/remotes/origin/"));
+    let mut names = Vec::new();
+    if let Some(name) = wanted { names.push(name); }
+    else {
+        if let Some(name) = default { names.push(name); }
+        for name in ["main", "master"] { if !names.contains(&name) { names.push(name); } }
+    }
+    for name in names {
+        let _ = fetch_branch(&repo.path, name);
+        if ref_exists(&repo.path, &remote_ref(name)) || ref_exists(&repo.path, &local_ref(name)) { break; }
+    }
+}
+
+/// The base: `wanted`, else the remote default, then `main` or `master`.
 fn resolve_base(
     repo: &RepoCheckout,
     wanted: Option<&str>,
+    remote: &str,
+    pr_base: bool,
 ) -> Result<(String, String), DiffTargetError> {
-    let defaults = ["main", "master"];
+    let symbolic = git_text(&repo.path, &["symbolic-ref", "--quiet", &format!("refs/remotes/{remote}/HEAD")]);
+    let default = symbolic.as_deref().and_then(|name| name.strip_prefix(&format!("refs/remotes/{remote}/")));
+    let mut defaults = Vec::new();
+    if let Some(name) = default { defaults.push(name); }
+    for name in ["main", "master"] { if !defaults.contains(&name) { defaults.push(name); } }
     let names: Vec<&str> = match wanted {
         Some(name) => vec![name],
         None => defaults.to_vec(),
     };
     for name in &names {
-        let _ = fetch_branch(&repo.path, name);
-        if ref_exists(&repo.path, &remote_ref(name)) {
-            return Ok(((*name).to_owned(), remote_ref(name)));
+        let tracking = format!("refs/remotes/{remote}/{name}");
+        let local = local_ref(name);
+        let has_tracking = ref_exists(&repo.path, &tracking);
+        let has_local = ref_exists(&repo.path, &local);
+        if has_tracking && (pr_base || !has_local || git_text(&repo.path, &["merge-base", "--is-ancestor", &local, &tracking]).is_some()) {
+            return Ok(((*name).to_owned(), tracking));
         }
-        if ref_exists(&repo.path, &local_ref(name)) {
-            return Ok(((*name).to_owned(), local_ref(name)));
+        if has_local {
+            return Ok(((*name).to_owned(), local));
         }
     }
     Err(DiffTargetError::Invalid(format!(
-        "Base branch {} was not found in {} (origin/{} is missing). Name another base branch.",
+        "Base branch {} was not found in {} ({remote}/{} is missing). Name another base branch.",
         names.join(" or "),
         repo.name,
         names.first().copied().unwrap_or("main"),

@@ -415,7 +415,7 @@ impl Changes {
                     .text_color(theme.text_dim)
                     .child(SharedString::from(format!(
                         "{} \u{2192} {}",
-                        range.head_branch, range.base_branch
+                        range.head_branch, comparison_ref_label(&range.base_ref)
                     )))
                     .into_any_element(),
             );
@@ -424,7 +424,7 @@ impl Changes {
             return None;
         }
         let branch = self.owner_branch().unwrap_or_else(|| "HEAD".to_string());
-        let base = self.base_ref.clone().unwrap_or_else(|| "…".to_string());
+        let base = self.base_ref.as_deref().map(comparison_ref_label).unwrap_or("…").to_string();
         // Even truncation: taffy shrinks flex items ∝ factor × basis, and the
         // default factor of 1 splits the deficit proportionally to content —
         // a long branch stayed near-whole while a short base ("main") read as
@@ -435,8 +435,10 @@ impl Changes {
         // a char), while equal lengths still split evenly.
         let branch_weight = (branch.chars().count().max(1) as f32).powi(2);
         let base_weight = (base.chars().count().max(1) as f32).powi(2);
+        let base_selector = format!("changes-ref-base-{base}");
         let trigger = div()
             .id("changes-ref-trigger")
+            .debug_selector(move || base_selector.clone())
             .h(px(crate::surface_chrome::CONTROL_SIZE))
             .px(px(6.0))
             // Shrinkable, like the branch label beside it — a flex_none
@@ -545,7 +547,7 @@ impl Changes {
             )
         };
         let rows = self.ref_menu_rows(cx);
-        let current = self.base_ref.clone();
+        let current = self.selected_base_branch.clone();
         let branches = self.branches.clone();
 
         let list: AnyElement = if rows.is_empty() {
@@ -1058,7 +1060,7 @@ impl Changes {
                     let tip: SharedString = match &member.range {
                         Some(range) => format!(
                             "{} \u{2192} {}\nread from {}",
-                            range.head_branch, range.base_branch, member.checkout_path
+                            range.head_branch, comparison_ref_label(&range.base_ref), member.checkout_path
                         )
                         .into(),
                         None => member.checkout_path.clone().into(),

@@ -4308,6 +4308,20 @@ impl RpcService for EngineRpc {
                     .map_err(|e| RpcError::Failed(e.to_string()))?;
                 RpcReply::value(&repo)
             }
+            methods::RESOLVE_COMPARISON_BASE => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct P { repo_path: String, branch: String, checkout_id: Option<String> }
+                let p: P = parse_params(params)?;
+                let identity = self.repos.checkout_identity(std::path::Path::new(&p.repo_path)).await
+                    .map_err(|e| RpcError::Failed(e.to_string()))?;
+                if p.checkout_id.as_deref().is_some_and(|id| id != identity.id) {
+                    return Err(RpcError::Failed("checkoutId does not match canonical cwd".into()));
+                }
+                let base = self.repos.comparison_base(&identity.root, &p.branch).await
+                    .map_err(|e| RpcError::Failed(e.to_string()))?;
+                RpcReply::value(&base)
+            }
             methods::LIST_BRANCHES => {
                 let p: RepoPathParams = parse_params(params)?;
                 let branches = self

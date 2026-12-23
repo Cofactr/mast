@@ -53,6 +53,7 @@ pub(super) fn forwardable(method: &str) -> bool {
             | methods::CLONE_REPO
             | methods::CREATE_REPO
             | methods::LIST_BRANCHES
+            | methods::RESOLVE_COMPARISON_BASE
             | methods::LIST_REFS
             | methods::LIST_GIT_HISTORY
             | methods::SEARCH_GIT_HISTORY

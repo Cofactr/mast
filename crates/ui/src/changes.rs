@@ -600,13 +600,20 @@ impl DiffScope {
     }
 }
 
+/// Display the exact comparison ref without its Git namespace prefix.
+fn comparison_ref_label(reference: &str) -> &str {
+    reference.strip_prefix("refs/remotes/")
+        .or_else(|| reference.strip_prefix("refs/heads/"))
+        .unwrap_or(reference)
+}
+
 /// Header-strip label per scope.
 pub fn scope_label(scope: DiffScope, count: usize, base: Option<&str>) -> String {
     let files = if count == 1 { "file" } else { "files" };
     match scope {
         DiffScope::WorkingTree => uncommitted_label(count),
         DiffScope::Branch | DiffScope::Range => match base {
-            Some(base) => format!("{count} Changed {files} vs {base}"),
+            Some(base) => format!("{count} Changed {files} vs {}", comparison_ref_label(base)),
             None => format!("{count} Changed {files}"),
         },
         DiffScope::LatestTurn => format!("{count} Changed {files} this turn"),
@@ -641,7 +648,7 @@ pub fn clean_message(scope: DiffScope, base: Option<&str>) -> String {
     match scope {
         DiffScope::WorkingTree => "No uncommitted changes".to_string(),
         DiffScope::Branch | DiffScope::Range => match base {
-            Some(base) => format!("No changes vs {base}"),
+            Some(base) => format!("No changes vs {}", comparison_ref_label(base)),
             None => "No branch changes".to_string(),
         },
         DiffScope::LatestTurn => "No changes this turn".to_string(),
@@ -1422,6 +1429,9 @@ pub struct Changes {
     /// Comparison ref for [`DiffScope::Branch`] — preset to the repo's
     /// default branch once the branch list lands.
     base_ref: Option<String>,
+    selected_base_branch: Option<String>,
+    comparison_bases: std::collections::HashMap<String, String>,
+    comparison_base_task: Option<Task<()>>,
     branches: Vec<String>,
     /// `device:cwd` the branch list was fetched for.
     branches_for: Option<String>,
@@ -1733,6 +1743,9 @@ impl Changes {
             list,
             scope: DiffScope::default(),
             base_ref: None,
+            selected_base_branch: None,
+            comparison_bases: std::collections::HashMap::new(),
+            comparison_base_task: None,
             branches: Vec::new(),
             branches_for: None,
             branches_task: None,

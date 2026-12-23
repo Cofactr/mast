@@ -26,6 +26,10 @@ impl Changes {
         self.list.reset(0);
         self.branches_for = None;
         self.branches.clear();
+        self.base_ref = None;
+        self.selected_base_branch = None;
+        self.comparison_bases.clear();
+        self.comparison_base_task = None;
         self.scoped = None;
         self.scoped_for = None;
         self.scoped_inflight = None;
@@ -304,13 +308,14 @@ impl Changes {
                         changes.branches =
                             serde_json::from_value::<Vec<String>>(value).unwrap_or_default();
                         let keep = changes
-                            .base_ref
+                            .selected_base_branch
                             .as_ref()
                             .is_some_and(|base| changes.branches.contains(base));
                         if !keep {
                             let current = changes.owner_branch();
-                            changes.base_ref =
-                                default_base_ref(&changes.branches, current.as_deref());
+                            if let Some(base) = default_base_ref(&changes.branches, current.as_deref()) {
+                                changes.set_base_ref(base, cx);
+                            }
                         }
                         changes.sync(cx);
                     }
@@ -547,6 +552,10 @@ impl Changes {
                         // based on a ref. Force fresh reads after the engine has
                         // also kicked its checkout-status watcher.
                         this.branches_for = None;
+                        this.base_ref = None;
+                        this.selected_base_branch = None;
+                        this.comparison_bases.clear();
+                        this.comparison_base_task = None;
                         this.scoped_for = None;
                         this.scoped_inflight = None;
                         this.scoped_task = None;
@@ -606,10 +615,46 @@ impl Changes {
     }
 
     pub(super) fn set_base_ref(&mut self, base: String, cx: &mut Context<Self>) {
-        if self.base_ref.as_deref() != Some(base.as_str()) {
-            self.base_ref = Some(base);
+        if self.selected_base_branch.as_deref() == Some(base.as_str()) { return; }
+        self.selected_base_branch = Some(base.clone());
+        self.comparison_base_task = None;
+        if let Some(resolved) = self.comparison_bases.get(&base).cloned() {
+            self.base_ref = Some(resolved);
             self.sync(cx);
+            cx.notify();
+            return;
         }
+        self.base_ref = None;
+        self.scoped = None;
+        self.scoped_for = None;
+        self.scoped_inflight = None;
+        self.scoped_task = None;
+        self.scoped_error = None;
+        self.sync(cx);
+        let Some(cwd) = self.scoped_cwd(cx) else { return; };
+        let Some(engine) = self.state.read(cx).engine().cloned() else { return; };
+        let target = self.desired_target(cx);
+        let checkout_id = self.owner.as_ref().and_then(|owner| owner.checkout_id.clone());
+        let key = self.branches_for.clone();
+        self.comparison_base_task = Some(cx.spawn(async move |this, cx| {
+            let mut params = serde_json::json!({ "repoPath": cwd, "branch": base });
+            if let Some(id) = checkout_id { params["checkoutId"] = id.into(); }
+            if let Some(device) = target { params["targetDeviceId"] = device.into(); }
+            let result = engine.client().call(methods::RESOLVE_COMPARISON_BASE, params).await;
+            this.update(cx, |changes, cx| {
+                if changes.branches_for != key || changes.selected_base_branch.as_deref() != Some(base.as_str()) { return; }
+                match result {
+                    Ok(value) => if let Ok(resolved) = serde_json::from_value::<String>(value) {
+                        if changes.comparison_bases.len() >= 32 { changes.comparison_bases.clear(); }
+                        changes.comparison_bases.insert(base.clone(), resolved.clone());
+                        changes.base_ref = Some(resolved);
+                        changes.sync(cx);
+                    },
+                    Err(error) => { changes.selected_base_branch = None; changes.scoped_error = Some(format!("Could not resolve comparison base: {error}").into()); }
+                }
+                cx.notify();
+            }).ok();
+        }));
         cx.notify();
     }
 
