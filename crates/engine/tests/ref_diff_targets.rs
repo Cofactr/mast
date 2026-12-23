@@ -435,10 +435,10 @@ async fn a_pr_url_diffs_merge_base_to_head_from_a_remote_only_branch() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
+async fn the_base_defaults_to_the_prs_base_then_origin_main_and_can_be_overridden() {
     let f = fixture();
 
-    // gh says PR 6488 targets `release`.
+    // Cached metadata says PR 6488 targets `release`.
     let second = f
         .targets()
         .bind_ref(CHAT, PR2_URL, None, None)
@@ -448,14 +448,13 @@ async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
     assert_eq!(second.base_ref, "refs/remotes/origin/release");
     assert_eq!(second.head_branch, PART_TWO);
 
-    // When PR metadata is unavailable, an explicit base allows use of an
-    // already-present PR head without guessing the base.
+    // Without metadata, an existing PR head uses the remote default base.
     let ninth = f
         .targets()
         .bind_ref(
             CHAT,
             "https://github.com/cofactr/flagship/pull/9",
-            Some("main"),
+            None,
             None,
         )
         .unwrap()
@@ -464,13 +463,13 @@ async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
     assert_eq!(ninth.base_ref, "refs/remotes/origin/main");
     assert_eq!(ninth.head_branch, "pr-9");
 
-    // No gh at all: the explicit base is required.
+    // No cached metadata: the same default applies.
     let without_gh = f
         .no_gh()
         .bind_ref(
             CHAT,
             "https://github.com/cofactr/flagship/pull/9",
-            Some("main"),
+            None,
             None,
         )
         .unwrap()
@@ -478,15 +477,15 @@ async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
     assert_eq!(without_gh.id, ninth.id);
     assert_eq!(without_gh.base_branch, "main");
 
-    assert!(f.no_gh().bind_ref(CHAT, PR_URL, None, None).is_err());
-    // Known PR metadata wins over an explicit base.
+    // An explicit base wins over cached PR metadata.
     let overridden = f
         .targets()
         .bind_ref(CHAT, PR2_URL, Some("origin/main"), None)
         .unwrap()
         .target;
     assert_eq!(overridden.id, second.id, "same PR, same target");
-    assert_eq!(overridden.base_branch, "release");
+    assert_eq!(overridden.base_branch, "main");
+    assert_eq!(overridden.base_ref, "refs/remotes/origin/main");
 
     // A branch input defaults to origin/main.
     let branch = f
@@ -526,6 +525,18 @@ async fn linked_pr_base_is_used_when_its_branch_is_selected() {
     let target = f.targets().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
     assert_eq!(target.kind, RefDiffKind::Pr);
     assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_pr_metadata_uses_the_remote_default_ref() {
+    let f = fixture();
+    git(&f.flagship, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release"]);
+    let target = f.no_gh().bind_ref(CHAT, "https://github.com/cofactr/flagship/pull/9", None, None).unwrap().target;
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
+    let branch = f.no_gh().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
+    assert_eq!(branch.base_ref, "refs/remotes/origin/release");
     f.core.shutdown().await;
 }
 

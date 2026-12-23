@@ -12,8 +12,8 @@
 //! 3. reads the head and base refs already present in the repository;
 //! 4. stores fully qualified refs, so the diff itself needs no lookups.
 //!
-//! The PR's base and head branch come from cached PR status. A missing PR
-//! base is reported rather than guessed.
+//! The PR's base and head branch come from cached PR status; absent a cached
+//! base, the local remote-default ref is used.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -376,7 +376,7 @@ impl DiffTargets {
     }
 
     /// Resolve and store a branch / PR range target for the chat and select
-    /// it. `base_branch` supplies a base when PR metadata is unavailable; `repo_hint` is
+    /// it. `base_branch` overrides the PR's base; `repo_hint` is
     /// a repository checkout path (the picker knows which repository a branch
     /// candidate belongs to).
     pub fn bind_ref(
@@ -617,10 +617,9 @@ impl DiffTargets {
     ) -> Result<Resolved, DiffTargetError> {
         let slug = repo.slug.clone().unwrap_or_default();
         let facts = self.cached_pr_facts(&slug, number);
-        let base = facts.as_ref().map(|f| f.base_ref_name.clone())
-            .filter(|b| valid_branch(&repo.path, b))
-            .or_else(|| base_override.map(str::to_owned))
-            .ok_or_else(|| DiffTargetError::Invalid(format!("Could not determine the base branch for PR #{number}.")))?;
+        let base = base_override.map(str::to_owned).or_else(|| facts.as_ref()
+            .map(|f| f.base_ref_name.clone())
+            .filter(|b| valid_branch(&repo.path, b)));
         let known_head = facts
             .as_ref()
             .filter(|f| !f.is_cross_repository && valid_branch(&repo.path, &f.head_ref_name))
@@ -643,7 +642,7 @@ impl DiffTargets {
                 head_fetch_failed(&repo.name, &format!("PR #{number}"), "", &pull_error)
             })?,
         };
-        let (base_branch, base_ref) = resolve_base(repo, Some(&base), "origin", true)?;
+        let (base_branch, base_ref) = resolve_base(repo, base.as_deref(), "origin", true)?;
         Ok(Resolved {
             repo: repo.clone(),
             kind: RefDiffKind::Pr,
@@ -703,9 +702,6 @@ impl DiffTargets {
             .filter_map(|link| pr_url_parts(&canonicalize_pr_url(&link.url)))
             .filter(|(slug, _)| repo.slug.as_deref() == Some(slug.as_str()))
             .collect();
-        if linked.iter().any(|(slug, number)| self.cached_pr_facts(slug, *number).is_none()) {
-            return Err(DiffTargetError::Invalid("Cached PR metadata is unavailable; select the PR after its status has loaded.".into()));
-        }
         let matches: Vec<u64> = linked.into_iter()
             .filter_map(|(slug, number)| self.cached_pr_facts(&slug, number)
                 .filter(|facts| facts.head_ref_name == name)
@@ -713,7 +709,7 @@ impl DiffTargets {
             .collect();
         match matches.as_slice() {
             [] => {},
-            [number] => return self.resolve_pr(repo, *number, None),
+            [number] => return self.resolve_pr(repo, *number, base_override),
             _ => return Err(DiffTargetError::Invalid("More than one linked PR uses this branch; select a PR explicitly.".into())),
         }
         let head_ref = if ref_exists(&repo.path, &remote_ref(name)) {
@@ -907,14 +903,18 @@ fn pull_head(
     Ok((branch, head_ref))
 }
 
-/// The base: `wanted`, else `main`, else `master`, from existing refs.
+/// The base: `wanted`, else the remote default, then `main` or `master`.
 fn resolve_base(
     repo: &RepoCheckout,
     wanted: Option<&str>,
     remote: &str,
     pr_base: bool,
 ) -> Result<(String, String), DiffTargetError> {
-    let defaults = ["main", "master"];
+    let symbolic = git_text(&repo.path, &["symbolic-ref", "--quiet", &format!("refs/remotes/{remote}/HEAD")]);
+    let default = symbolic.as_deref().and_then(|name| name.strip_prefix(&format!("refs/remotes/{remote}/")));
+    let mut defaults = Vec::new();
+    if let Some(name) = default { defaults.push(name); }
+    for name in ["main", "master"] { if !defaults.contains(&name) { defaults.push(name); } }
     let names: Vec<&str> = match wanted {
         Some(name) => vec![name],
         None => defaults.to_vec(),

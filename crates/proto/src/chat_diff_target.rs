@@ -201,7 +201,7 @@ pub struct SetChatDiffTargetParams {
     /// branch name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
-    /// `bindRef`: base for a branch, or a PR when cached metadata is unavailable.
+    /// `bindRef`: override the PR or branch base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_branch: Option<String>,
     /// `bindRef`: the repository checkout (`RefDiffCandidate::path`) a branch

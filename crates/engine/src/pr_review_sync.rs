@@ -687,9 +687,11 @@ impl PrReviewSyncService {
     }
 
     /// PR range facts already cached by the normal status sync, without I/O.
+    /// A stale entry is preferable to guessing the PR's base.
     pub fn cached_diff_facts(&self, pr: &PullRequestRef) -> Option<(String, String, bool)> {
-        let detail = self.cached_detail(pr)?;
-        Some((detail.summary.head_ref_name?, detail.summary.base_ref_name?, detail.is_cross_repository?))
+        let statuses = lock(&self.inner.statuses);
+        let (_, detail) = statuses.get(&pr.key())?;
+        Some((detail.summary.head_ref_name.clone()?, detail.summary.base_ref_name.clone()?, detail.is_cross_repository.unwrap_or(true)))
     }
 
     // ── RPCs ───────────────────────────────────────────────────────────────
@@ -1640,6 +1642,24 @@ mod tests {
 
     fn pr() -> PullRequestRef {
         PullRequestRef::new("acme", "ui", 9)
+    }
+
+    #[tokio::test]
+    async fn diff_facts_keep_expired_cached_pr_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = crate::EngineCore::assemble(
+            directory.path(), Arc::new(crate::HarnessRegistry::new()),
+            mast_proto::HarnessId::Mock, None,
+        ).unwrap();
+        let detail = parse_detail(&json!({
+            "headRefName": "feature", "baseRefName": "release", "isCrossRepository": false
+        }), &pr(), "");
+        lock(&core.pr_review_sync.inner.statuses).insert(
+            pr().key(), (Instant::now() - Duration::from_secs(180), detail),
+        );
+        assert!(core.pr_review_sync.cached_status(&pr()).is_none());
+        assert_eq!(core.pr_review_sync.cached_diff_facts(&pr()), Some(("feature".into(), "release".into(), false)));
+        core.shutdown().await;
     }
 
     #[test]
