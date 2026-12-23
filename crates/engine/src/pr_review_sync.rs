@@ -67,7 +67,7 @@ const SEARCH_LIMIT: &str = "100";
 const ROUND_SKEW_MS: i64 = 10 * 60 * 1000;
 
 const PR_VIEW_FIELDS: &str = "number,title,url,state,isDraft,author,reviewDecision,reviews,\
-reviewRequests,statusCheckRollup,headRefName,baseRefName,updatedAt";
+reviewRequests,statusCheckRollup,headRefName,baseRefName,isCrossRepository,updatedAt";
 const SEARCH_FIELDS: &str = "number,title,url,repository,isDraft,updatedAt,author";
 const REVIEW_REQUESTED: &str = "--review-requested=@me";
 const AUTHORED: &str = "--author=@me";
@@ -109,6 +109,7 @@ impl PrReviewSyncConfig {
 #[derive(Debug, Clone)]
 struct PrDetail {
     summary: PullRequestStatusSummary,
+    is_cross_repository: Option<bool>,
     /// The user has submitted at least one (non-pending) review.
     reviewed_by_me: bool,
     /// Epoch ms of the user's latest review.
@@ -290,6 +291,7 @@ fn parse_detail(data: &Value, fallback: &PullRequestRef, viewer: &str) -> PrDeta
         }
     };
     PrDetail {
+        is_cross_repository: data.get("isCrossRepository").and_then(Value::as_bool),
         summary: PullRequestStatusSummary {
             pr_ref,
             title: data
@@ -682,6 +684,12 @@ impl PrReviewSyncService {
     /// Read a fresh PR summary without starting a network request.
     pub fn cached_status(&self, pr: &PullRequestRef) -> Option<PullRequestStatusSummary> {
         self.cached_detail(pr).map(|detail| detail.summary)
+    }
+
+    /// PR range facts already cached by the normal status sync, without I/O.
+    pub fn cached_diff_facts(&self, pr: &PullRequestRef) -> Option<(String, String, bool)> {
+        let detail = self.cached_detail(pr)?;
+        Some((detail.summary.head_ref_name?, detail.summary.base_ref_name?, detail.is_cross_repository?))
     }
 
     // ── RPCs ───────────────────────────────────────────────────────────────

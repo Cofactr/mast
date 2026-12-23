@@ -475,9 +475,9 @@ impl Repos {
         let remote_exists = self.git(&["rev-parse", "--verify", "--quiet", &format!("{remote_ref}^{{commit}}")], Some(repo_path)).await.is_ok();
         let local_exists = self.git(&["rev-parse", "--verify", "--quiet", &format!("{local}^{{commit}}")], Some(repo_path)).await.is_ok();
         if remote_exists && (!local_exists || self.git(&["merge-base", "--is-ancestor", &local, &remote_ref], Some(repo_path)).await.is_ok()) {
-            return Ok(format!("{remote}/{branch}"));
+            return Ok(remote_ref);
         }
-        if local_exists { return Ok(branch.to_owned()); }
+        if local_exists { return Ok(local); }
         Err(EngineError::Other(format!("Comparison branch {branch} was not found")))
     }
 

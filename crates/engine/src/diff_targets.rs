@@ -144,9 +144,7 @@ pub struct DiffTargets {
     workspace: WorkspaceHost,
     device_id: String,
     changes: Arc<watch::Sender<u64>>,
-    /// `gh` for the PR lookups of "Diff branch / PR…" (tests point it at a
-    /// fake).
-    tools: crate::pr_review_launch::PrReviewTools,
+    pr_facts: Arc<dyn Fn(&str, u64) -> Option<(String, String, bool)> + Send + Sync>,
 }
 
 impl DiffTargets {
@@ -156,13 +154,13 @@ impl DiffTargets {
             workspace,
             device_id: device_id.into(),
             changes: Arc::new(watch::channel(0).0),
-            tools: crate::pr_review_launch::PrReviewTools::default(),
+            pr_facts: Arc::new(|_, _| None),
         }
     }
 
-    /// Use `tools` (the `gh` executable) for PR lookups.
-    pub fn with_pr_tools(mut self, tools: crate::pr_review_launch::PrReviewTools) -> Self {
-        self.tools = tools;
+    /// Supply already-cached PR metadata; this callback must not perform I/O.
+    pub fn with_pr_facts(mut self, facts: Arc<dyn Fn(&str, u64) -> Option<(String, String, bool)> + Send + Sync>) -> Self {
+        self.pr_facts = facts;
         self
     }
 

@@ -930,8 +930,11 @@ async fn branch_diff_uses_tracking_base_when_local_base_is_behind() {
     git(&root, &["add", "."]).await;
     git(&root, &["commit", "-m", "feature work"]).await;
     let repos = test_repos(&tmp.path().join("data"));
+    let stale_base = merge_base(&root, "main").await.unwrap();
+    let stale_diff = capture_diff_against(&repos, &root, Some(&stale_base)).await.unwrap();
+    assert!(stale_diff.files.iter().any(|file| file.path == "upstream.txt"));
     let selected = repos.comparison_base(&root, "main").await.unwrap();
-    assert_eq!(selected, "origin/main");
+    assert_eq!(selected, "refs/remotes/origin/main");
     let base = merge_base(&root, &selected).await.unwrap();
     let diff = capture_diff_against(&repos, &root, Some(&base)).await.unwrap();
     assert_eq!(diff.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), vec!["feature.txt"]);
@@ -939,7 +942,7 @@ async fn branch_diff_uses_tracking_base_when_local_base_is_behind() {
     assert!(!diff.patch.contains("+upstream work"));
     // A local base with commits not on the remote must not be replaced.
     git(&root, &["update-ref", "refs/heads/main", "HEAD"]).await;
-    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "main");
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/heads/main");
 }
 
 #[tokio::test]

@@ -136,8 +136,8 @@ impl Changes {
         }
     }
 
-    /// Bind the chosen row: the engine resolves, fetches (read-only) and
-    /// selects it. The picker stays open with a "Fetching…" note until the
+    /// Bind the chosen row: the engine resolves existing refs and selects it.
+    /// The picker stays open with an "Opening…" note until the
     /// write returns; a failure surfaces as the pane's error notice
     /// (`AppState::chat_diff_target_error`).
     pub(super) fn choose_ref_row(&mut self, row: RefRow, cx: &mut Context<Self>) {
@@ -165,7 +165,7 @@ impl Changes {
             RefRow::FreeText(FreeText { input, label, .. }) => (label.clone(), input.clone(), None),
         };
         if let Some(menu) = self.ref_target_menu.open_mut() {
-            menu.busy = Some(format!("Fetching {label}\u{2026}").into());
+            menu.busy = Some(format!("Opening {label}\u{2026}").into());
         }
         let write = self.state.update(cx, |state, cx| {
             state.clear_chat_diff_member_pick(&chat_id);

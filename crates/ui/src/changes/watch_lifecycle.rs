@@ -552,6 +552,10 @@ impl Changes {
                         // based on a ref. Force fresh reads after the engine has
                         // also kicked its checkout-status watcher.
                         this.branches_for = None;
+                        this.base_ref = None;
+                        this.selected_base_branch = None;
+                        this.comparison_bases.clear();
+                        this.comparison_base_task = None;
                         this.scoped_for = None;
                         this.scoped_inflight = None;
                         this.scoped_task = None;
@@ -621,6 +625,12 @@ impl Changes {
             return;
         }
         self.base_ref = None;
+        self.scoped = None;
+        self.scoped_for = None;
+        self.scoped_inflight = None;
+        self.scoped_task = None;
+        self.scoped_error = None;
+        self.sync(cx);
         let Some(cwd) = self.scoped_cwd(cx) else { return; };
         let Some(engine) = self.state.read(cx).engine().cloned() else { return; };
         let target = self.desired_target(cx);
@@ -635,11 +645,12 @@ impl Changes {
                 if changes.branches_for != key || changes.selected_base_branch.as_deref() != Some(base.as_str()) { return; }
                 match result {
                     Ok(value) => if let Ok(resolved) = serde_json::from_value::<String>(value) {
+                        if changes.comparison_bases.len() >= 32 { changes.comparison_bases.clear(); }
                         changes.comparison_bases.insert(base.clone(), resolved.clone());
                         changes.base_ref = Some(resolved);
                         changes.sync(cx);
                     },
-                    Err(error) => { changes.scoped_error = Some(format!("Could not resolve comparison base: {error}").into()); }
+                    Err(error) => { changes.selected_base_branch = None; changes.scoped_error = Some(format!("Could not resolve comparison base: {error}").into()); }
                 }
                 cx.notify();
             }).ok();

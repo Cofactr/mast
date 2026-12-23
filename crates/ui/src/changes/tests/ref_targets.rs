@@ -273,6 +273,24 @@ use crate::diff_targets::RefRow;
 // ── the picker ──────────────────────────────────────────────────────────────
 
 #[gpui::test]
+fn branch_picker_displays_the_resolved_tracking_ref(cx: &mut gpui::TestAppContext) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _guard = runtime.enter();
+    let Opened { changes, vcx, .. } = open(cx, None, None);
+    changes.update(vcx, |changes, cx| {
+        changes.scope = DiffScope::Branch;
+        changes.selected_base_branch = Some("main".into());
+        changes.base_ref = Some("refs/remotes/origin/main".into());
+        cx.notify();
+    });
+    draw(vcx);
+    assert!(vcx.debug_bounds("changes-ref-base-origin/main").is_some());
+    changes.read_with(vcx, |changes, _| {
+        assert_eq!(scope_label(DiffScope::Branch, 1, changes.base_ref.as_deref()), "1 Changed file vs origin/main");
+    });
+}
+
+#[gpui::test]
 fn the_picker_sits_next_to_diff_checkout_and_lists_linked_prs_before_ticket_branches(
     cx: &mut gpui::TestAppContext,
 ) {

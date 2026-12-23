@@ -674,8 +674,12 @@ impl EngineCore {
         // One chat diff targets service: diff-sync reads its rows and follows
         // its changes; `EngineRpc` (via the shared `diff_sync`) serves the
         // picker RPCs through the same instance.
-        let diff_targets =
-            diff_targets::DiffTargets::new(repos.clone(), workspace.clone(), device_id.clone());
+        let pr_cache = pr_review_sync.clone();
+        let diff_targets = diff_targets::DiffTargets::new(repos.clone(), workspace.clone(), device_id.clone())
+            .with_pr_facts(Arc::new(move |slug, number| {
+                let (owner, repo) = slug.split_once('/')?;
+                pr_cache.cached_diff_facts(&mast_proto::PullRequestRef::new(owner, repo, number))
+            }));
         diff_sync.set_diff_targets(diff_targets.clone());
         // The agent-tools service is built inside `EngineRpc::new`, which wires
         // it to this same instance from `diff_sync.diff_targets()`.
