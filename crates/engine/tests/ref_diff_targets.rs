@@ -518,6 +518,16 @@ async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linked_pr_base_is_used_when_its_branch_is_selected() {
+    let f = fixture();
+    f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
+    let target = f.targets().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
+    assert_eq!(target.kind, RefDiffKind::Pr);
+    assert_eq!(target.base_ref, "refs/remotes/origin/release");
+    f.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn free_text_branch_number_and_url_pick_the_right_repository() {
     let f = fixture();
     let targets = f.targets();
@@ -589,7 +599,7 @@ async fn free_text_branch_number_and_url_pick_the_right_repository() {
         .bind_ref(CHAT, FEATURE, None, Some(&text(&f.flagship)))
         .unwrap()
         .target;
-    assert_eq!(hinted.id, sub.id);
+    assert_eq!(hinted.id, by_number.id);
     let outside = targets
         .bind_ref(CHAT, FEATURE, None, Some("/tmp"))
         .expect_err("hint outside the family");

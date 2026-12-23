@@ -177,7 +177,7 @@ pub enum SetChatDiffTargetAction {
     /// targets stay listed in the member picker.
     ClearSelection,
     /// Resolve `input` (a PR number, a PR URL, or a branch name) to a branch /
-    /// PR range target, fetch its refs read-only, store it and select it.
+    /// PR range target from existing refs, store it and select it.
     BindRef,
     /// Select the fixed commit range recorded in a published PR review.
     BindReview,
@@ -201,8 +201,7 @@ pub struct SetChatDiffTargetParams {
     /// branch name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
-    /// `bindRef`: compare against this branch instead of the PR's base (or
-    /// `main`).
+    /// `bindRef`: base for a branch, or a PR when cached metadata is unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_branch: Option<String>,
     /// `bindRef`: the repository checkout (`RefDiffCandidate::path`) a branch

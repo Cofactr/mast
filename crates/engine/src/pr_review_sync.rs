@@ -1655,9 +1655,10 @@ mod tests {
             ],
             "reviewRequests": [{"__typename": "User", "login": "me"}, {"__typename": "Team", "slug": "eng"}],
             "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}],
-            "headRefName": "ada/fix", "baseRefName": "main", "updatedAt": "2026-10-03T00:00:00Z"
+            "headRefName": "ada/fix", "baseRefName": "main", "isCrossRepository": false, "updatedAt": "2026-10-03T00:00:00Z"
         });
         let detail = parse_detail(&data, &pr(), "me");
+        assert_eq!(detail.is_cross_repository, Some(false));
         assert!(detail.requested_me);
         assert!(detail.reviewed_by_me);
         let s = &detail.summary;

@@ -2,7 +2,7 @@
 //! "Diff a branch or PR without a checkout"): a filter input over the chat's
 //! linked PRs and ticket branches that also accepts free text (a PR number or
 //! URL, or a branch name). Choosing a row writes `SetChatDiffTarget
-//! {bindRef}`; the engine fetches the refs read-only and the next
+//! {bindRef}`; the engine reads the existing refs and the next
 //! `WatchChatDiffTargets` frame selects the new pill, which puts the pane in
 //! [`DiffScope::Range`].
 
@@ -18,7 +18,7 @@ pub(super) struct RefTargetMenu {
     focus: FocusHandle,
     list_scroll: gpui::ScrollHandle,
     candidates: popover::Loadable<Vec<RefDiffCandidate>>,
-    /// While a bind is fetching: what it is fetching. The list is replaced by
+    /// While a bind is in progress, the list is replaced by
     /// this note and keys other than Escape are ignored.
     busy: Option<SharedString>,
     _search_events: Subscription,

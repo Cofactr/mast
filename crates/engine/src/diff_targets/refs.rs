@@ -416,13 +416,32 @@ impl DiffTargets {
                 let repo = self.repo_for_pr_number(&chat, &repos, number)?;
                 self.resolve_pr(&repo, number, base_override.as_deref())?
             }
-            RefInput::Branch(name) => self.resolve_branch(
-                &family.own,
-                &repos,
-                &name,
-                repo_hint,
-                base_override.as_deref(),
-            )?,
+            RefInput::Branch(name) => {
+                let branch = self.resolve_branch(&family.own, &repos, &name, repo_hint, base_override.as_deref())?;
+                // Linked PR metadata is already in memory. Do not probe Git or
+                // the network while scanning these links.
+                let links = self.workspace.chat_pr_links(chat_id).map_err(internal)?;
+                if links.len() > 64 {
+                    return Err(DiffTargetError::Invalid("Too many linked PRs to resolve the branch; select a PR explicitly.".into()));
+                }
+                let linked: Vec<(String, u64)> = links.iter()
+                    .filter_map(|link| pr_url_parts(&canonicalize_pr_url(&link.url)))
+                    .filter(|(slug, _)| branch.repo.slug.as_deref() == Some(slug.as_str()))
+                    .collect();
+                if linked.iter().any(|(slug, number)| self.cached_pr_facts(slug, *number).is_none()) {
+                    return Err(DiffTargetError::Invalid("Cached PR metadata is unavailable; select the PR after its status has loaded.".into()));
+                }
+                let matches: Vec<u64> = linked.into_iter()
+                    .filter_map(|(slug, number)| self.cached_pr_facts(&slug, number)
+                        .filter(|facts| !facts.is_cross_repository && facts.head_ref_name == name)
+                        .map(|_| number))
+                    .collect();
+                match matches.as_slice() {
+                    [] => branch,
+                    [number] => self.resolve_pr(&branch.repo, *number, None)?,
+                    _ => return Err(DiffTargetError::Invalid("More than one linked PR uses this branch; select a PR explicitly.".into())),
+                }
+            }
         };
         let id = ref_target_id(&resolved);
         let target = StoredRefDiffTarget {
@@ -647,7 +666,7 @@ impl DiffTargets {
                 head_fetch_failed(&repo.name, &format!("PR #{number}"), "", &pull_error)
             })?,
         };
-        let (base_branch, base_ref) = resolve_base(repo, Some(&base))?;
+        let (base_branch, base_ref) = resolve_base(repo, Some(&base), "origin", true)?;
         Ok(Resolved {
             repo: repo.clone(),
             kind: RefDiffKind::Pr,
@@ -707,7 +726,10 @@ impl DiffTargets {
                 repo.name
             )));
         };
-        let (base_branch, base_ref) = resolve_base(repo, base_override)?;
+        let remote = git_text(&repo.path, &["config", "--get", &format!("branch.{name}.remote")])
+            .filter(|remote| !remote.is_empty())
+            .unwrap_or_else(|| "origin".into());
+        let (base_branch, base_ref) = resolve_base(repo, base_override, &remote, false)?;
         Ok(Resolved {
             repo: repo.clone(),
             kind: RefDiffKind::Branch,
@@ -889,6 +911,8 @@ fn pull_head(
 fn resolve_base(
     repo: &RepoCheckout,
     wanted: Option<&str>,
+    remote: &str,
+    pr_base: bool,
 ) -> Result<(String, String), DiffTargetError> {
     let defaults = ["main", "master"];
     let names: Vec<&str> = match wanted {
@@ -896,15 +920,19 @@ fn resolve_base(
         None => defaults.to_vec(),
     };
     for name in &names {
-        if ref_exists(&repo.path, &remote_ref(name)) {
-            return Ok(((*name).to_owned(), remote_ref(name)));
+        let tracking = format!("refs/remotes/{remote}/{name}");
+        let local = local_ref(name);
+        let has_tracking = ref_exists(&repo.path, &tracking);
+        let has_local = ref_exists(&repo.path, &local);
+        if has_tracking && (pr_base || !has_local || git_text(&repo.path, &["merge-base", "--is-ancestor", &local, &tracking]).is_some()) {
+            return Ok(((*name).to_owned(), tracking));
         }
-        if ref_exists(&repo.path, &local_ref(name)) {
-            return Ok(((*name).to_owned(), local_ref(name)));
+        if has_local {
+            return Ok(((*name).to_owned(), local));
         }
     }
     Err(DiffTargetError::Invalid(format!(
-        "Base branch {} was not found in {} (origin/{} is missing). Name another base branch.",
+        "Base branch {} was not found in {} ({remote}/{} is missing). Name another base branch.",
         names.join(" or "),
         repo.name,
         names.first().copied().unwrap_or("main"),
