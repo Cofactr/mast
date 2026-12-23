@@ -521,6 +521,8 @@ async fn the_pr_base_takes_precedence_and_missing_metadata_requires_a_base() {
 async fn linked_pr_base_is_used_when_its_branch_is_selected() {
     let f = fixture();
     f.core.workspace.add_chat_pr_link(CHAT, PR2_URL, ChatLinkSource::Mentioned).unwrap();
+    git(&f.flagship, &["update-ref", "-d", "refs/heads/main"]);
+    git(&f.flagship, &["update-ref", "-d", "refs/remotes/origin/main"]);
     let target = f.targets().bind_ref(CHAT, PART_TWO, None, None).unwrap().target;
     assert_eq!(target.kind, RefDiffKind::Pr);
     assert_eq!(target.base_ref, "refs/remotes/origin/release");

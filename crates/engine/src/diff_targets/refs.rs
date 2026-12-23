@@ -416,32 +416,9 @@ impl DiffTargets {
                 let repo = self.repo_for_pr_number(&chat, &repos, number)?;
                 self.resolve_pr(&repo, number, base_override.as_deref())?
             }
-            RefInput::Branch(name) => {
-                let branch = self.resolve_branch(&family.own, &repos, &name, repo_hint, base_override.as_deref())?;
-                // Linked PR metadata is already in memory. Do not probe Git or
-                // the network while scanning these links.
-                let links = self.workspace.chat_pr_links(chat_id).map_err(internal)?;
-                if links.len() > 64 {
-                    return Err(DiffTargetError::Invalid("Too many linked PRs to resolve the branch; select a PR explicitly.".into()));
-                }
-                let linked: Vec<(String, u64)> = links.iter()
-                    .filter_map(|link| pr_url_parts(&canonicalize_pr_url(&link.url)))
-                    .filter(|(slug, _)| branch.repo.slug.as_deref() == Some(slug.as_str()))
-                    .collect();
-                if linked.iter().any(|(slug, number)| self.cached_pr_facts(slug, *number).is_none()) {
-                    return Err(DiffTargetError::Invalid("Cached PR metadata is unavailable; select the PR after its status has loaded.".into()));
-                }
-                let matches: Vec<u64> = linked.into_iter()
-                    .filter_map(|(slug, number)| self.cached_pr_facts(&slug, number)
-                        .filter(|facts| !facts.is_cross_repository && facts.head_ref_name == name)
-                        .map(|_| number))
-                    .collect();
-                match matches.as_slice() {
-                    [] => branch,
-                    [number] => self.resolve_pr(&branch.repo, *number, None)?,
-                    _ => return Err(DiffTargetError::Invalid("More than one linked PR uses this branch; select a PR explicitly.".into())),
-                }
-            }
+            RefInput::Branch(name) => self.resolve_branch(
+                chat_id, &family.own, &repos, &name, repo_hint, base_override.as_deref(),
+            )?,
         };
         let id = ref_target_id(&resolved);
         let target = StoredRefDiffTarget {
@@ -681,6 +658,7 @@ impl DiffTargets {
 
     fn resolve_branch(
         &self,
+        chat_id: &str,
         any_repo: &Path,
         repos: &[RepoCheckout],
         name: &str,
@@ -716,6 +694,28 @@ impl DiffTargets {
             Some(repo) => repo,
             None => return Err(DiffTargetError::Invalid(format!("Branch {name} is not present in the local repository refs."))),
         };
+        // Resolve linked PRs from cached metadata without Git or network I/O.
+        let links = self.workspace.chat_pr_links(chat_id).map_err(internal)?;
+        if links.len() > 64 {
+            return Err(DiffTargetError::Invalid("Too many linked PRs to resolve the branch; select a PR explicitly.".into()));
+        }
+        let linked: Vec<(String, u64)> = links.iter()
+            .filter_map(|link| pr_url_parts(&canonicalize_pr_url(&link.url)))
+            .filter(|(slug, _)| repo.slug.as_deref() == Some(slug.as_str()))
+            .collect();
+        if linked.iter().any(|(slug, number)| self.cached_pr_facts(slug, *number).is_none()) {
+            return Err(DiffTargetError::Invalid("Cached PR metadata is unavailable; select the PR after its status has loaded.".into()));
+        }
+        let matches: Vec<u64> = linked.into_iter()
+            .filter_map(|(slug, number)| self.cached_pr_facts(&slug, number)
+                .filter(|facts| facts.head_ref_name == name)
+                .map(|_| number))
+            .collect();
+        match matches.as_slice() {
+            [] => {},
+            [number] => return self.resolve_pr(repo, *number, None),
+            _ => return Err(DiffTargetError::Invalid("More than one linked PR uses this branch; select a PR explicitly.".into())),
+        }
         let head_ref = if ref_exists(&repo.path, &remote_ref(name)) {
             remote_ref(name)
         } else if ref_exists(&repo.path, &local_ref(name)) {

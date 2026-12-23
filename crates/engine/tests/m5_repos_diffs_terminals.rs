@@ -940,9 +940,14 @@ async fn branch_diff_uses_tracking_base_when_local_base_is_behind() {
     assert_eq!(diff.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), vec!["feature.txt"]);
     assert!(diff.patch.contains("+feature work"));
     assert!(!diff.patch.contains("+upstream work"));
+    git(&root, &["update-ref", "refs/remotes/upstream/main", "refs/remotes/origin/main"]).await;
+    git(&root, &["config", "branch.feature.remote", "upstream"]).await;
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/remotes/upstream/main");
     // A local base with commits not on the remote must not be replaced.
     git(&root, &["update-ref", "refs/heads/main", "HEAD"]).await;
     assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/heads/main");
+    git(&root, &["branch", "-D", "main"]).await;
+    assert_eq!(repos.comparison_base(&root, "main").await.unwrap(), "refs/remotes/upstream/main");
 }
 
 #[tokio::test]
