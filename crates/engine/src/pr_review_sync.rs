@@ -691,7 +691,10 @@ impl PrReviewSyncService {
     pub fn cached_diff_facts(&self, pr: &PullRequestRef) -> Option<(String, String, bool)> {
         let statuses = lock(&self.inner.statuses);
         let (_, detail) = statuses.get(&pr.key())?;
-        Some((detail.summary.head_ref_name.clone()?, detail.summary.base_ref_name.clone()?, detail.is_cross_repository.unwrap_or(true)))
+        if detail.summary.head_ref_name.is_none() && detail.summary.base_ref_name.is_none() {
+            return None;
+        }
+        Some((detail.summary.head_ref_name.clone().unwrap_or_default(), detail.summary.base_ref_name.clone().unwrap_or_default(), detail.is_cross_repository.unwrap_or(true)))
     }
 
     // ── RPCs ───────────────────────────────────────────────────────────────
@@ -1659,6 +1662,9 @@ mod tests {
         );
         assert!(core.pr_review_sync.cached_status(&pr()).is_none());
         assert_eq!(core.pr_review_sync.cached_diff_facts(&pr()), Some(("feature".into(), "release".into(), false)));
+        let partial = parse_detail(&json!({"baseRefName": "release"}), &pr(), "");
+        lock(&core.pr_review_sync.inner.statuses).insert(pr().key(), (Instant::now(), partial));
+        assert_eq!(core.pr_review_sync.cached_diff_facts(&pr()), Some(("".into(), "release".into(), true)));
         core.shutdown().await;
     }
 
