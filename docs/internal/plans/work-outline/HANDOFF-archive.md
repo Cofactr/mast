@@ -1159,6 +1159,7 @@ All milestones M0–M4 of the spec, then the follow-ups below. User docs: `docs/
 
 Lines 95, 92, 90, 85, 77 and 74 have no sha right after the paren, as in the original.
 
+- **Installed: release 121** (c30de77e7, 2026-12-01): nextest 2908/2908, UI 2951/0; soak vs 120 CPU 11.8 vs 11.9 %, footprint 710 vs 608 MB.
 - **Installed: release 120** (19067d80e, 2026-12-01): nextest 2891/2893 (2 engine tests that also fail on the base, bug item 9a68276e), UI 2940/0.
 - **Installed: release 119** (646da66b5, 2026-11-24): UI driver medium and scale worlds; nextest 2884/2884, UI 2940/0; soak CPU 11.8 vs 13.4 %.
 - **Installed: release 118** (56e798600, 2026-11-23): context window fix (no 200K/1M option for 1M-native Claude models); nextest 2075/2075, UI 2940/0.
@@ -1223,6 +1224,18 @@ keeping the registry row.
 - `/Applications/Zeron.app` (upstream 0.2.59, bundle id `sh.zeron.app`) went to the Trash. Old
   backup binaries were pruned to the last three installs.
 
+
+## 2026-12-23 (coordinator ca184956)
+
+- Installed release 127 (c7ee18f43) about 17:00. It merges `correct-diff-base` (Terra worker, bug aed09ae1): Michael saw
+  "Branch changes" on flagship#7097's worktree show 581 files; local `main` was 119 commits behind `origin/main` (731 files
+  vs 5). Branch changes now resolves the remote-tracking base when the local base is its ancestor and labels it; PR targets
+  use the cached PR base (expired metadata kept), else origin's default; explicit overrides win. The coordinator sent the
+  first handoff back: it errored when the 2-minute PR cache expired, replaced the PR-base-then-origin/main test, and had
+  dropped the binder fetches (including refs/pull/<n>/head for forks); all three were restored.
+- Release tests from c7ee18f43: nextest 2871/2871 (93 skipped), UI 2964/0, budget tests pass. Soak (real, abba): CPU 22.5 vs
+  21.1 %, steady 1.0 vs 0.9 %, git 366 vs 362/min, footprint 906 vs 1003 MB, growth −94 MB. Backup:
+  `~/zeron-dev-app-backups/mast-release126-3e435bfb4`.
 
 ## 2026-12-22 (coordinator ca184956)
 
